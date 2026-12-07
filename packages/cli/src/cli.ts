@@ -38,7 +38,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
   let exitCode: number = EXIT.ok;
   const program = new Command();
   program
-    .name("resolve")
+    .name("resolve-errors")
     .description("Automatic, persistent error identifiers for humans and agents.")
     .version(VERSION)
     .option("--cwd <dir>", "project root", ".")
@@ -92,7 +92,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           io.out("Resolve\n");
           io.out(r.configCreated ? `Created ${r.configPath} (namespace ${r.namespace})` : `Using existing ${r.configPath}`);
           printSummary(io, r.summary);
-          io.out("\nRun `resolve generate --dry-run` to preview changes, then `resolve generate` to apply them.");
+          io.out("\nRun `resolve-errors generate --dry-run` to preview changes, then `resolve-errors generate` to apply them.");
         }
         return r.summary.problems.length === 0 ? EXIT.ok : EXIT.failed;
       }),
@@ -144,7 +144,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           for (const i of r.issues) {
             io.out(i.file ? `${i.line ? `${i.file}:${i.line}` : i.file}\n  ${i.message}` : `  ${i.message}`);
           }
-          io.out("\nRun `resolve generate` to register new errors and update the registry.");
+          io.out("\nRun `resolve-errors generate` to register new errors and update the registry.");
           if (r.issues.some((i) => i.type === "duplicate-identifier")) {
             io.out("Duplicate identifiers must be fixed by hand: remove the identify() wrapper from the copy, then run generate.");
           }
@@ -184,7 +184,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           io.out(`Type:     ${r.kind ?? "(unknown)"}`);
           if (r.message !== null) io.out(`Message:  ${r.message}`);
           if (r.status === "active" && !r.sourceVerified) {
-            io.out("\nWarning: registered as active but not found in source. Run `resolve check`.");
+            io.out("\nWarning: registered as active but not found in source. Run `resolve-errors check`.");
           }
         }
         return EXIT.ok;

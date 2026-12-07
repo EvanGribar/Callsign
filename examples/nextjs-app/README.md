@@ -4,7 +4,7 @@ A small App Router shop that shows the complete Resolve workflow:
 
 1. A request fails in production.
 2. The user (or client) sees only a safe reference: an error code and an incident id.
-3. A coding agent runs `resolve inspect <code> --json` and lands on the exact line that threw.
+3. A coding agent runs `resolve-errors inspect <code> --json` and lands on the exact line that threw.
 
 ## Run it
 
@@ -16,8 +16,8 @@ pnpm example:build     # builds the Resolve packages, then `next build`
 pnpm --filter resolve-example-nextjs start
 ```
 
-Inside this example, run the CLI with `pnpm resolve <command>` (the workspace build
-provides it; in your own app, `npx resolve <command>` works once the package is installed).
+Inside this example, run the CLI with `pnpm resolve-errors <command>` (the workspace build
+provides it; in your own app, `npx resolve-errors <command>` works once the package is installed).
 
 ## 1. A route handler fails
 
@@ -71,7 +71,7 @@ its code and digest.
 > Investigate and fix error SHOP-140FC1D9.
 
 ```bash
-$ pnpm resolve inspect SHOP-140FC1D9 --json
+$ pnpm resolve-errors inspect SHOP-140FC1D9 --json
 {
   "schemaVersion": 1,
   "command": "inspect",
@@ -87,16 +87,16 @@ $ pnpm resolve inspect SHOP-140FC1D9 --json
 
 [lib/payments.ts](lib/payments.ts) line 20 is the planted bug: every test card starting
 with `4000` is treated as a provider outage. The agent can then fix it, run the tests, and
-run `resolve check` before finishing (see [the agent skill](../../skills/resolve/SKILL.md)).
+run `resolve-errors check` before finishing (see [the agent skill](../../skills/resolve/SKILL.md)).
 
 ## Automated proof
 
 [`scripts/e2e.test.mjs`](scripts/e2e.test.mjs) runs this workflow against the production
 build and asserts that:
 
-- the project passes `resolve check`;
+- the project passes `resolve-errors check`;
 - failing route handlers return problem+json with a code and incident id, and no internal message;
-- `resolve inspect` on that code returns the file, function and the exact line that contains it;
+- `resolve-errors inspect` on that code returns the file, function and the exact line that contains it;
 - the incident id in the response matches the server log line;
 - known client errors map to 4xx, and unregistered errors get no invented code;
 - a failing Server Component exposes the code through the error-boundary digest;

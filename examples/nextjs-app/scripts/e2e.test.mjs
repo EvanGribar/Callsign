@@ -1,6 +1,6 @@
 // End-to-end proof of the Resolve workflow against a production build:
 //   1. a request fails in production and the response carries only a safe reference;
-//   2. an agent takes that reference to `resolve inspect --json`;
+//   2. an agent takes that reference to `resolve-errors inspect --json`;
 //   3. the result points at the exact source line that threw.
 // Run after `next build`: `pnpm e2e`.
 import assert from "node:assert/strict";
@@ -59,7 +59,7 @@ before(async () => {
 
 after(() => server?.kill());
 
-test("the project passes resolve check", () => {
+test("the project passes resolve-errors check", () => {
   const r = resolve("check");
   assert.equal(r.code, 0, JSON.stringify(r.json.issues));
   assert.equal(r.json.ok, true);

@@ -450,7 +450,7 @@ export interface Manifest {
 
 export class ManifestError extends Error {
   constructor(readonly issues: CheckIssue[]) {
-    super(`Cannot build a release manifest: the project has ${issues.length} consistency issue(s). Run \`resolve check\`.`);
+    super(`Cannot build a release manifest: the project has ${issues.length} consistency issue(s). Run \`resolve-errors check\`.`);
     this.name = "ManifestError";
   }
 }

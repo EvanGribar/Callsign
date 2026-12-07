@@ -2,10 +2,29 @@
   "name": "@resolve-errors/cli",
   "version": "0.1.0",
   "description": "Automatic, persistent error identifiers for JavaScript and TypeScript. Agent-first, local-first.",
+  "keywords": [
+    "cli",
+    "errors",
+    "error-codes",
+    "error-tracking",
+    "agents",
+    "static-analysis",
+    "typescript"
+  ],
+  "homepage": "https://github.com/EvanGribar/Resolve/tree/main/packages/cli#readme",
+  "bugs": {
+    "url": "https://github.com/EvanGribar/Resolve/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/EvanGribar/Resolve.git",
+    "directory": "packages/cli"
+  },
   "license": "MIT",
+  "author": "Evan Gribar",
   "type": "module",
   "bin": {
-    "resolve": "./dist/bin.js"
+    "resolve-errors": "./dist/bin.js"
   },
   "exports": {
     ".": {
@@ -29,5 +48,8 @@
     "ignore": "^7.0.17",
     "tinyglobby": "^0.2.17",
     "zod": "^4.6.7"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

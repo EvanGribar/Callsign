@@ -1,34 +1,53 @@
 # Resolve
 
+[![CI](https://github.com/EvanGribar/Resolve/actions/workflows/ci.yml/badge.svg)](https://github.com/EvanGribar/Resolve/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 **Every error should be traceable. Automatically.**
 
 Resolve gives the errors in your JavaScript and TypeScript code persistent identifiers, keeps a
 local registry of them, and lets humans and coding agents look any identifier up from the
 command line. No account, hosted service or AI model is involved.
 
-> Status: v0.1 in development. Package and command names are provisional.
+> Status: v0.1, not yet published to npm. Package names are provisional until the permanent
+> name is chosen; see [RELEASING.md](RELEASING.md).
 
 ```text
-$ resolve init
+$ resolve-errors init
   128 source files analyzed
   34 supported error locations discovered
   29 errors without identifiers
   5 existing identifiers preserved
 
-$ resolve generate
+$ resolve-errors generate
   + APP-8F29C2A1  src/payments/checkout.ts:84 (processPayment)
   ...
 
-$ resolve inspect APP-8F29C2A1 --json
+$ resolve-errors inspect APP-8F29C2A1 --json
 { "code": "APP-8F29C2A1", "status": "active",
   "source": { "file": "src/payments/checkout.ts", "line": 84, "symbol": "processPayment" }, ... }
 ```
+
+## Quick start
+
+```bash
+npm install --save-dev @resolve-errors/cli
+npm install @resolve-errors/runtime
+
+npx resolve-errors init --namespace APP   # create resolve.config.json, report what it found
+npx resolve-errors generate --dry-run     # preview
+npx resolve-errors generate               # add identifiers and write the registry
+npx resolve-errors check                  # add this to CI
+```
+
+Commit `resolve.config.json`, `.resolve/errors.json` and the source changes. Then point your coding
+agent at the [agent skill](skills/resolve/SKILL.md).
 
 ## How it works
 
 1. **Scan.** Resolve parses your source files (it does not text-match) and finds supported error
    expressions.
-2. **Generate.** `resolve generate` wraps each unidentified error with the runtime helper and a new
+2. **Generate.** `resolve-errors generate` wraps each unidentified error with the runtime helper and a new
    identifier, and records it in `.resolve/errors.json`:
 
    ```ts
@@ -40,9 +59,9 @@ $ resolve inspect APP-8F29C2A1 --json
 
    `identify()` returns the same error object. Type, message, stack, cause and control flow are
    unchanged; the identifier is attached under a non-enumerable symbol.
-3. **Check.** `resolve check` fails (exit 1) when an error has no identifier, an identifier is
+3. **Check.** `resolve-errors check` fails (exit 1) when an error has no identifier, an identifier is
    duplicated or malformed, or the registry is out of date. Run it in CI. It never modifies files.
-4. **Inspect.** `resolve inspect <code>` returns the error's current file, line, function and type.
+4. **Inspect.** `resolve-errors inspect <code>` returns the error's current file, line, function and type.
 
 The identifier in source is the source of truth. It survives file renames, moved functions, edited
 messages and shifting line numbers. Removed errors are marked `retired` and their identifiers are
@@ -52,7 +71,7 @@ never reused. Copied identifiers are reported as duplicates rather than silently
 
 | Package | What it is |
 |---|---|
-| [`@resolve-errors/cli`](packages/cli) | Scanner, registry and the `resolve` command. Install as a dev dependency. |
+| [`@resolve-errors/cli`](packages/cli) | Scanner, registry and the `resolve-errors` command. Install as a dev dependency. |
 | [`@resolve-errors/runtime`](packages/runtime) | `identify()`, `getErrorCode()`, `findErrorCode()`, `createIncidentId()`, plus `/http` (RFC 9457) and `/next` (Next.js) entry points. Zero dependencies; ships with your app. |
 
 ## Commands
@@ -61,13 +80,13 @@ Every command accepts `--json` for stable, machine-readable output and `--cwd <d
 
 | Command | Purpose |
 |---|---|
-| `resolve init [--namespace APP]` | Create `resolve.config.json` and report what would be identified |
-| `resolve scan` | List supported error locations; changes nothing |
-| `resolve generate [--dry-run]` | Assign identifiers and update the registry |
-| `resolve check` | Validate identifiers and registry; exit 1 on problems |
-| `resolve inspect <code>` | Look up one identifier |
-| `resolve list [--status active\|retired] [--file <prefix>]` | List registered identifiers |
-| `resolve manifest --release <version> [--out file]` | Snapshot identifiers with file and line for a release. Refuses to run unless `check` passes |
+| `resolve-errors init [--namespace APP]` | Create `resolve.config.json` and report what would be identified |
+| `resolve-errors scan` | List supported error locations; changes nothing |
+| `resolve-errors generate [--dry-run]` | Assign identifiers and update the registry |
+| `resolve-errors check` | Validate identifiers and registry; exit 1 on problems |
+| `resolve-errors inspect <code>` | Look up one identifier |
+| `resolve-errors list [--status active\|retired] [--file <prefix>]` | List registered identifiers |
+| `resolve-errors manifest --release <version> [--out file]` | Snapshot identifiers with file and line for a release. Refuses to run unless `check` passes |
 
 Exit codes: `0` success, `1` validation failure or not found, `2` invalid configuration, invalid
 registry, usage error or internal error.
@@ -183,9 +202,10 @@ pnpm example:e2e    # end-to-end workflow test against that build
 ```
 
 Packages are not published to npm yet; the names are placeholders until the permanent name is chosen.
+See [RELEASING.md](RELEASING.md) for the release process and [CHANGELOG.md](CHANGELOG.md) for changes.
 
 Requires Node.js 22.12 or newer.
 
 ## License
 
-MIT
+[MIT](LICENSE)

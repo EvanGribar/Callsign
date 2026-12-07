@@ -12,7 +12,7 @@ in a local registry (`.resolve/errors.json` by default).
 ## 1. Check that Resolve is installed
 
 Resolve is in use if `resolve.config.json` exists at the project root. Run commands with the
-project's package runner, for example `npx resolve <command>` or `pnpm exec resolve <command>`.
+project's package runner, for example `npx resolve-errors <command>` or `pnpm exec resolve-errors <command>`.
 
 ## 2. Investigate an error code
 
@@ -21,7 +21,7 @@ field of an `application/problem+json` response, or a `[resolve] APP-8F29C2A1 ..
 An `incidentId` identifies one occurrence; use it to find the matching log entry.
 
 ```bash
-resolve inspect APP-8F29C2A1 --json
+resolve-errors inspect APP-8F29C2A1 --json
 ```
 
 The result gives the registered status, source file, current line, enclosing symbol, error
@@ -29,8 +29,8 @@ type and static message. Then:
 
 1. Open the reported file and line, and read the surrounding implementation.
 2. If `status` is `retired`, the error no longer exists in current source. Ask for the release the
-   user saw it in, and look for a release manifest (`resolve manifest`) or the git history.
-3. If `sourceVerified` is `false`, the registry is stale. Run `resolve check --json` and report it.
+   user saw it in, and look for a release manifest (`resolve-errors manifest`) or the git history.
+3. If `sourceVerified` is `false`, the registry is stale. Run `resolve-errors check --json` and report it.
 4. Ask for, or look up, authorized runtime context (logs, incident id, inputs) when the source alone
    does not explain the failure. Do not bypass application permissions to get it.
 
@@ -54,8 +54,8 @@ Make the smallest fix that addresses the cause, and add or update a test that re
 Before finishing a task that added or changed thrown errors:
 
 ```bash
-resolve generate --json   # assigns identifiers to new errors, updates the registry
-resolve check --json      # must exit 0
+resolve-errors generate --json   # assigns identifiers to new errors, updates the registry
+resolve-errors check --json      # must exit 0
 ```
 
 Commit the source changes and `.resolve/errors.json` together.
