@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "resolve": "resolve",
+    "resolve": "node ./node_modules/@resolve-errors/cli/dist/bin.js",
     "e2e": "node --test scripts/e2e.test.mjs"
   },
   "dependencies": {

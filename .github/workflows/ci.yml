@@ -37,5 +37,5 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm example:build
       - name: resolve check (example)
-        run: pnpm --filter resolve-example-nextjs exec resolve check
+        run: pnpm --filter resolve-example-nextjs resolve check
       - run: pnpm example:e2e

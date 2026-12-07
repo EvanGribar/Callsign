@@ -16,6 +16,9 @@ pnpm example:build     # builds the Resolve packages, then `next build`
 pnpm --filter resolve-example-nextjs start
 ```
 
+Inside this example, run the CLI with `pnpm resolve <command>` (the workspace build
+provides it; in your own app, `npx resolve <command>` works once the package is installed).
+
 ## 1. A route handler fails
 
 ```bash
@@ -68,7 +71,7 @@ its code and digest.
 > Investigate and fix error SHOP-140FC1D9.
 
 ```bash
-$ pnpm exec resolve inspect SHOP-140FC1D9 --json
+$ pnpm resolve inspect SHOP-140FC1D9 --json
 {
   "schemaVersion": 1,
   "command": "inspect",
