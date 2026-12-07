@@ -1,0 +1,25 @@
+{
+  "name": "resolve-example-nextjs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "resolve": "node ./node_modules/@resolve-errors/cli/dist/bin.js",
+    "e2e": "node --test scripts/e2e.test.mjs"
+  },
+  "dependencies": {
+    "@resolve-errors/runtime": "workspace:*",
+    "next": "16.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@resolve-errors/cli": "workspace:*",
+    "@types/node": "^22.20.7",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "typescript": "~5.9.3"
+  }
+}

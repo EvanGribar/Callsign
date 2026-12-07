@@ -1,0 +1,483 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve as resolvePath } from "node:path";
+import { isInsideRoot, isSymlink, resolveInside } from "./boundary.js";
+import { CONFIG_FILE, RUNTIME_MODULE, loadConfig, writeDefaultConfig, type LoadedConfig } from "./config.js";
+import { isValidCode, mintCode, randomHex, type IdSource } from "./ids.js";
+import {
+  emptyRegistry,
+  findDuplicates,
+  loadRegistry,
+  reconcile,
+  registryPath,
+  serializeRegistry,
+  writeRegistry,
+  type Duplicate,
+  type Registry,
+  type RegistryChange,
+  type RegistryEntry,
+} from "./registry.js";
+import { scanProject, scanSource, type ErrorSite, type FileScan, type ScanProblem, type ScanResult } from "./scan.js";
+
+/** Public, JSON-friendly view of a site (no byte offsets). */
+export interface SiteView {
+  file: string;
+  line: number;
+  column: number;
+  symbol: string | null;
+  kind: string | null;
+  message: string | null;
+  code: string | null;
+}
+
+export function viewSite(site: ErrorSite): SiteView {
+  return {
+    file: site.file,
+    line: site.line,
+    column: site.column,
+    symbol: site.symbol,
+    kind: site.kind,
+    message: site.message,
+    code: site.code,
+  };
+}
+
+function splitSites(scan: ScanResult, namespace: string) {
+  const identified = scan.sites.filter((s) => s.code !== null);
+  const valid = identified.filter((s) => isValidCode(s.code!, namespace));
+  const invalid = identified.filter((s) => !isValidCode(s.code!, namespace));
+  const missing = scan.sites.filter((s) => s.code === null);
+  return { identified, valid, invalid, missing };
+}
+
+// ---------------------------------------------------------------- init
+
+export interface InitResult {
+  configPath: string;
+  configCreated: boolean;
+  namespace: string;
+  summary: ScanSummary;
+}
+
+export async function init(root: string, namespace = "APP"): Promise<InitResult> {
+  let configCreated = false;
+  if (!existsSync(join(root, CONFIG_FILE))) {
+    writeDefaultConfig(root, namespace);
+    configCreated = true;
+  }
+  const loaded = loadConfig(root);
+  const summary = await scanSummary(loaded);
+  return { configPath: CONFIG_FILE, configCreated, namespace: loaded.config.namespace, summary };
+}
+
+// ---------------------------------------------------------------- scan
+
+export interface ScanSummary {
+  filesAnalyzed: number;
+  errorLocations: number;
+  unidentified: number;
+  identified: number;
+  invalidIdentifiers: number;
+  duplicates: number;
+  sites: SiteView[];
+  problems: ScanProblem[];
+}
+
+export async function scanSummary(loaded: LoadedConfig): Promise<ScanSummary> {
+  const scan = await scanProject(loaded);
+  const { identified, invalid, missing } = splitSites(scan, loaded.config.namespace);
+  return {
+    filesAnalyzed: scan.files.length,
+    errorLocations: scan.sites.length,
+    unidentified: missing.length,
+    identified: identified.length,
+    invalidIdentifiers: invalid.length,
+    duplicates: findDuplicates(identified).length,
+    sites: scan.sites.map(viewSite),
+    problems: scan.problems,
+  };
+}
+
+// ---------------------------------------------------------------- generate
+
+export interface GenerateOptions {
+  dryRun?: boolean;
+  idSource?: IdSource;
+}
+
+export interface GenerateResult {
+  dryRun: boolean;
+  assigned: SiteView[];
+  preserved: number;
+  filesChanged: string[];
+  skipped: { file: string; line: number; reason: string }[];
+  duplicates: { code: string; sites: SiteView[] }[];
+  invalid: SiteView[];
+  registry: { path: string; changed: boolean; changes: RegistryChange[] };
+  problems: ScanProblem[];
+}
+
+function findPackageType(root: string, file: string): "module" | "commonjs" {
+  let dir = dirname(join(root, file));
+  const top = resolvePath(root);
+  for (;;) {
+    const pkg = join(dir, "package.json");
+    if (existsSync(pkg)) {
+      try {
+        return JSON.parse(readFileSync(pkg, "utf8")).type === "module" ? "module" : "commonjs";
+      } catch {
+        return "commonjs";
+      }
+    }
+    if (resolvePath(dir) === top || dirname(dir) === dir) return "commonjs";
+    dir = dirname(dir);
+  }
+}
+
+function importStatement(style: "esm" | "cjs", local: string): string {
+  const spec = local === "identify" ? "identify" : style === "esm" ? `identify as ${local}` : `identify: ${local}`;
+  return style === "esm"
+    ? `import { ${spec} } from "${RUNTIME_MODULE}";`
+    : `const { ${spec} } = require("${RUNTIME_MODULE}");`;
+}
+
+function moduleStyle(root: string, fs: FileScan): "esm" | "cjs" {
+  if (fs.moduleKind !== "unknown") return fs.moduleKind;
+  if (/\.(ts|tsx)$/.test(fs.file)) return "esm";
+  return findPackageType(root, fs.file) === "module" ? "esm" : "cjs";
+}
+
+export async function generate(loaded: LoadedConfig, options: GenerateOptions = {}): Promise<GenerateResult> {
+  const dryRun = options.dryRun ?? false;
+  const { namespace } = loaded.config;
+  const regPath = registryPath(loaded.root, loaded.config.registry);
+  const previous = loadRegistry(regPath);
+  const scan = await scanProject(loaded);
+
+  const result: GenerateResult = {
+    dryRun,
+    assigned: [],
+    preserved: 0,
+    filesChanged: [],
+    skipped: [],
+    duplicates: [],
+    invalid: [],
+    registry: { path: loaded.config.registry, changed: false, changes: [] },
+    problems: scan.problems,
+  };
+
+  // Refuse to modify anything if any file failed to parse: a partial scan could
+  // retire identifiers that still exist in the unparseable file.
+  if (scan.problems.length > 0) return result;
+
+  const { identified, valid, invalid } = splitSites(scan, namespace);
+  result.preserved = identified.length;
+  result.invalid = invalid.map(viewSite);
+  result.duplicates = findDuplicates(valid).map((d: Duplicate) => ({ code: d.code, sites: d.sites.map(viewSite) }));
+
+  const taken = new Set<string>([...Object.keys(previous?.errors ?? {}), ...identified.map((s) => s.code!)]);
+  const idSource = options.idSource ?? randomHex;
+  const newSites: ErrorSite[] = [];
+
+  for (const fs of scan.files) {
+    const pending = fs.sites.filter((s) => s.code === null);
+    if (pending.length === 0) continue;
+
+    let local = fs.identifyLocal;
+    let needsImport = false;
+    if (!local) {
+      needsImport = true;
+      local = ["identify", "resolveIdentify", "__resolveIdentify"].find((n) => fs.isNameFree(n)) ?? null;
+      if (!local) {
+        for (const s of pending) {
+          result.skipped.push({ file: s.file, line: s.line, reason: "No unused name is available for identify() in this file" });
+        }
+        continue;
+      }
+    }
+
+    // Sites where the file's identify binding is shadowed by a local declaration
+    // cannot be wrapped safely; report them instead.
+    const blocked = pending.filter((s) => !s.identifyUsable);
+    for (const s of blocked) {
+      result.skipped.push({
+        file: s.file,
+        line: s.line,
+        reason: `\`${local}\` is shadowed by a local declaration here; rename it or wrap this error by hand`,
+      });
+    }
+    const wrappable = pending.filter((s) => s.identifyUsable);
+    if (wrappable.length === 0) continue;
+
+    // Apply edits from the end of the file backwards so offsets stay valid.
+    let text = fs.source;
+    const assignedHere: ErrorSite[] = [];
+    for (const site of [...wrappable].sort((a, b) => b.start - a.start)) {
+      const code = mintCode(namespace, taken, idSource);
+      const original = text.slice(site.start, site.end);
+      text = `${text.slice(0, site.start)}${local}(${original}, "${code}")${text.slice(site.end)}`;
+      assignedHere.unshift({ ...site, code });
+    }
+    if (needsImport) {
+      const stmt = importStatement(moduleStyle(loaded.root, fs), local);
+      // Import goes before all sites (or after directives/imports, which precede them).
+      text =
+        text.slice(0, fs.importInsertAt) + fs.importInsertPrefix + stmt + fs.importInsertSuffix + text.slice(fs.importInsertAt);
+    }
+
+    // Safety net: the result must still parse and contain exactly the codes we expect.
+    try {
+      const check = scanSource(fs.file, text);
+      const identifiedAfter = check.sites.filter((s) => s.code !== null).length;
+      const identifiedBefore = fs.sites.filter((s) => s.code !== null).length;
+      if (check.sites.length !== fs.sites.length || identifiedAfter !== identifiedBefore + wrappable.length) {
+        throw new Error("instrumented output did not round-trip");
+      }
+    } catch (err) {
+      for (const s of wrappable) {
+        result.skipped.push({ file: s.file, line: s.line, reason: `Unsafe transformation: ${(err as Error).message}` });
+      }
+      for (const s of assignedHere) taken.delete(s.code!);
+      continue;
+    }
+
+    const target = join(loaded.root, fs.file);
+    if (isSymlink(target) || !isInsideRoot(loaded.root, target)) {
+      for (const s of wrappable) {
+        result.skipped.push({ file: s.file, line: s.line, reason: "File is a symlink or resolves outside the project root" });
+      }
+      for (const s of assignedHere) taken.delete(s.code!);
+      continue;
+    }
+    if (!dryRun) writeFileSync(target, text);
+    result.filesChanged.push(fs.file);
+    newSites.push(...assignedHere);
+    result.assigned.push(...assignedHere.map(viewSite));
+  }
+
+  const { registry, changes } = reconcile(namespace, [...valid, ...newSites], previous);
+  result.registry.changes = changes;
+  const serialized = serializeRegistry(registry);
+  const current = existsSync(regPath) ? readFileSync(regPath, "utf8") : null;
+  result.registry.changed = current !== serialized;
+  if (!dryRun) writeRegistry(regPath, registry);
+  return result;
+}
+
+// ---------------------------------------------------------------- check
+
+export type CheckIssueType =
+  | "parse-error"
+  | "missing-identifier"
+  | "duplicate-identifier"
+  | "invalid-identifier"
+  | "registry-missing"
+  | "registry-invalid"
+  | "registry-out-of-date";
+
+export interface CheckIssue {
+  type: CheckIssueType;
+  message: string;
+  file?: string;
+  line?: number;
+  code?: string;
+}
+
+export interface CheckResult {
+  ok: boolean;
+  issues: CheckIssue[];
+  summary: { filesAnalyzed: number; errorLocations: number; identified: number };
+}
+
+export async function check(loaded: LoadedConfig): Promise<CheckResult> {
+  const { namespace } = loaded.config;
+  const issues: CheckIssue[] = [];
+  const scan = await scanProject(loaded);
+  for (const p of scan.problems) issues.push({ type: "parse-error", file: p.file, message: p.message });
+
+  const { identified, valid, invalid, missing } = splitSites(scan, namespace);
+  for (const s of missing) {
+    issues.push({ type: "missing-identifier", file: s.file, line: s.line, message: "Missing error identifier" });
+  }
+  for (const s of invalid) {
+    issues.push({
+      type: "invalid-identifier",
+      file: s.file,
+      line: s.line,
+      code: s.code!,
+      message: `Invalid identifier ${s.code} (expected ${namespace}-XXXXXXXX)`,
+    });
+  }
+  for (const d of findDuplicates(valid)) {
+    for (const s of d.sites) {
+      issues.push({
+        type: "duplicate-identifier",
+        file: s.file,
+        line: s.line,
+        code: d.code,
+        message: `Duplicate identifier: ${d.code}`,
+      });
+    }
+  }
+
+  const regPath = registryPath(loaded.root, loaded.config.registry);
+  let previous: Registry | null = null;
+  let registryOk = true;
+  try {
+    previous = loadRegistry(regPath);
+  } catch (err) {
+    registryOk = false;
+    const details = (err as { details?: string[] }).details ?? [];
+    issues.push({
+      type: "registry-invalid",
+      file: loaded.config.registry,
+      message: [(err as Error).message, ...details].join("; "),
+    });
+  }
+
+  if (registryOk && scan.problems.length === 0) {
+    if (!previous && valid.length > 0) {
+      issues.push({ type: "registry-missing", file: loaded.config.registry, message: "Registry file does not exist" });
+    } else {
+      if (previous && previous.namespace !== namespace) {
+        issues.push({
+          type: "registry-invalid",
+          file: loaded.config.registry,
+          message: `Registry namespace ${previous.namespace} does not match config namespace ${namespace}`,
+        });
+      }
+      const { changes } = reconcile(namespace, valid, previous ?? emptyRegistry(namespace));
+      for (const c of changes) {
+        const detail =
+          c.change === "added"
+            ? "is in source but not in the registry"
+            : c.change === "retired"
+              ? "is registered as active but no longer in source"
+              : c.change === "reactivated"
+                ? "is registered as retired but is in source"
+                : `has changed (${c.fields?.join(", ")})`;
+        issues.push({ type: "registry-out-of-date", code: c.code, message: `${c.code} ${detail}` });
+      }
+    }
+  }
+
+  return {
+    ok: issues.length === 0,
+    issues,
+    summary: { filesAnalyzed: scan.files.length, errorLocations: scan.sites.length, identified: identified.length },
+  };
+}
+
+// ---------------------------------------------------------------- inspect / list
+
+export interface InspectResult {
+  code: string;
+  status: "active" | "retired";
+  kind: string | null;
+  message: string | null;
+  source: { file: string; line: number | null; column: number | null; symbol: string | null };
+  /** False when the registry says active but the code was not found in source. */
+  sourceVerified: boolean;
+}
+
+function readRegistryOrEmpty(loaded: LoadedConfig): Registry {
+  return loadRegistry(registryPath(loaded.root, loaded.config.registry)) ?? emptyRegistry(loaded.config.namespace);
+}
+
+/**
+ * Look up a code. Line numbers are resolved live from source (they are not
+ * stored in the registry, so the registry does not churn on unrelated edits).
+ */
+export async function inspect(loaded: LoadedConfig, code: string): Promise<InspectResult | null> {
+  const registry = readRegistryOrEmpty(loaded);
+  const entry: RegistryEntry | undefined = registry.errors[code];
+  if (!entry) return null;
+
+  let site: ErrorSite | undefined;
+  if (entry.status === "active") {
+    try {
+      const target = resolveInside(loaded.root, entry.file, "registry entry file");
+      if (isSymlink(target)) throw new Error("symlink");
+      const source = readFileSync(target, "utf8");
+      site = scanSource(entry.file, source).sites.find((s) => s.code === code);
+    } catch {
+      // fall through to a full scan
+    }
+    if (!site) site = (await scanProject(loaded)).sites.find((s) => s.code === code);
+  }
+
+  return {
+    code,
+    status: entry.status,
+    kind: site?.kind ?? entry.kind,
+    message: site?.message ?? entry.message,
+    source: {
+      file: site?.file ?? entry.file,
+      line: site?.line ?? null,
+      column: site?.column ?? null,
+      symbol: site?.symbol ?? entry.symbol,
+    },
+    sourceVerified: site !== undefined,
+  };
+}
+
+export interface ListEntry extends RegistryEntry {
+  code: string;
+}
+
+export function list(loaded: LoadedConfig, filter: { status?: "active" | "retired"; file?: string } = {}): ListEntry[] {
+  const registry = readRegistryOrEmpty(loaded);
+  const prefix = filter.file?.split("\\").join("/").replace(/^\.\//, "");
+  return Object.keys(registry.errors)
+    .sort()
+    .map((code) => ({ code, ...registry.errors[code]! }))
+    .filter((e) => !filter.status || e.status === filter.status)
+    .filter((e) => !prefix || e.file.startsWith(prefix));
+}
+
+// ---------------------------------------------------------------- manifest
+
+export interface Manifest {
+  schemaVersion: number;
+  namespace: string;
+  release: string;
+  commit: string | null;
+  errors: Record<
+    string,
+    { file: string; line: number; symbol: string | null; kind: string | null; message: string | null }
+  >;
+}
+
+export class ManifestError extends Error {
+  constructor(readonly issues: CheckIssue[]) {
+    super(`Cannot build a release manifest: the project has ${issues.length} consistency issue(s). Run \`resolve check\`.`);
+    this.name = "ManifestError";
+  }
+}
+
+/**
+ * Snapshot active identifiers with their source locations for a release.
+ * Refuses to run unless `check` passes, so a manifest never records
+ * unregistered, duplicated or stale identifiers.
+ */
+export async function manifest(loaded: LoadedConfig, release: string): Promise<Manifest> {
+  const result = await check(loaded);
+  if (!result.ok) throw new ManifestError(result.issues);
+
+  const scan = await scanProject(loaded);
+  const registry = readRegistryOrEmpty(loaded);
+  const errors: Manifest["errors"] = {};
+  for (const s of [...scan.sites].sort((a, b) => a.code!.localeCompare(b.code!))) {
+    const entry = registry.errors[s.code!]!;
+    errors[s.code!] = { file: s.file, line: s.line, symbol: entry.symbol, kind: entry.kind, message: entry.message };
+  }
+  let commit: string | null = null;
+  try {
+    commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: loaded.root, stdio: ["ignore", "pipe", "ignore"] })
+      .toString()
+      .trim();
+  } catch {
+    commit = null;
+  }
+  return { schemaVersion: 1, namespace: loaded.config.namespace, release, commit, errors };
+}

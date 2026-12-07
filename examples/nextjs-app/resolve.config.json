@@ -1,0 +1,6 @@
+{
+  "namespace": "SHOP",
+  "include": ["app/**/*.{ts,tsx}", "lib/**/*.ts", "instrumentation.ts"],
+  "exclude": [],
+  "registry": ".resolve/errors.json"
+}

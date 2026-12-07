@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "namespace": "SHOP",
+  "errors": {
+    "SHOP-140FC1D9": {
+      "status": "active",
+      "file": "lib/payments.ts",
+      "symbol": "processPayment",
+      "kind": "Error",
+      "message": "Payment provider unavailable"
+    },
+    "SHOP-F208F4C2": {
+      "status": "active",
+      "file": "lib/orders.ts",
+      "symbol": "getOrder",
+      "kind": "Error",
+      "message": "Order not found in store"
+    },
+    "SHOP-F7C9DEEF": {
+      "status": "active",
+      "file": "lib/orders.ts",
+      "symbol": "getOrder",
+      "kind": "TypeError",
+      "message": "Invalid order id"
+    },
+    "SHOP-F8875361": {
+      "status": "active",
+      "file": "lib/payments.ts",
+      "symbol": "processPayment",
+      "kind": "Error",
+      "message": "Amount must be a positive number"
+    }
+  }
+}
