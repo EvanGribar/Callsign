@@ -31,6 +31,12 @@ export interface Binding {
   declStart: number;
   /** True when this binding is `identify` imported/required from the runtime package. */
   runtimeIdentify: boolean;
+  /**
+   * For bindings created by an import (or a destructured `require` of a string),
+   * the module specifier and the imported name ("default" and "*" for default
+   * and namespace imports).
+   */
+  import?: { source: string; imported: string };
 }
 
 const FUNCTION_LIKE = new Set([
@@ -115,8 +121,10 @@ function staticString(node: Node | undefined): string | null {
 
 export function collectBindings(program: Node, runtimeModule: string): Binding[] {
   const bindings: Binding[] = [];
-  const add = (id: Node, scope: Node, runtimeIdentify = false) => {
-    bindings.push({ name: id.name, scopeStart: scope.start, scopeEnd: scope.end, declStart: id.start, runtimeIdentify });
+  const add = (id: Node, scope: Node, runtimeIdentify = false, from?: { source: string; imported: string }) => {
+    const b: Binding = { name: id.name, scopeStart: scope.start, scopeEnd: scope.end, declStart: id.start, runtimeIdentify };
+    if (from) b.import = from;
+    bindings.push(b);
   };
 
   walk(program, [], (node, ancestors) => {
@@ -126,8 +134,13 @@ export function collectBindings(program: Node, runtimeModule: string): Binding[]
         const fromRuntime = node.source?.value === runtimeModule;
         for (const spec of node.specifiers as Node[]) {
           if (spec.importKind === "type" || spec.importKind === "typeof") continue;
-          const imported = spec.type === "ImportSpecifier" ? (spec.imported.name ?? spec.imported.value) : null;
-          add(spec.local, program, fromRuntime && imported === "identify");
+          const imported =
+            spec.type === "ImportSpecifier"
+              ? ((spec.imported.name ?? spec.imported.value) as string)
+              : spec.type === "ImportDefaultSpecifier"
+                ? "default"
+                : "*";
+          add(spec.local, program, fromRuntime && imported === "identify", { source: node.source.value, imported });
         }
         break;
       }
@@ -135,21 +148,25 @@ export function collectBindings(program: Node, runtimeModule: string): Binding[]
         const scope = node.kind === "var" ? nearest(ancestors, FUNCTION_LIKE) : nearest(ancestors, BLOCK_LIKE);
         for (const decl of node.declarations as Node[]) {
           const init = decl.init as Node | null;
-          const requiresRuntime =
+          const required =
             init?.type === "CallExpression" &&
             init.callee?.type === "Identifier" &&
             init.callee.name === "require" &&
-            staticString(init.arguments[0]) === runtimeModule;
-          if (requiresRuntime && decl.id.type === "ObjectPattern") {
+            init.arguments.length === 1
+              ? staticString(init.arguments[0])
+              : null;
+          const requiresRuntime = required === runtimeModule;
+          if (required !== null && decl.id.type === "ObjectPattern") {
             for (const prop of decl.id.properties as Node[]) {
               if (prop.type === "RestElement") {
                 for (const id of patternNames(prop.argument)) add(id, scope);
                 continue;
               }
-              const key = prop.key?.type === "Identifier" ? prop.key.name : staticString(prop.key);
-              const ids = patternNames(prop.value);
-              for (const id of ids) {
-                add(id, scope, key === "identify" && prop.value.type === "Identifier" && !prop.computed);
+              const key = prop.computed ? null : prop.key?.type === "Identifier" ? prop.key.name : staticString(prop.key);
+              if (prop.value.type === "Identifier" && key !== null) {
+                add(prop.value, scope, requiresRuntime && key === "identify", { source: required, imported: key });
+              } else {
+                for (const id of patternNames(prop.value)) add(id, scope);
               }
             }
           } else {

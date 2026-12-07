@@ -17,7 +17,7 @@ import {
   type RegistryChange,
   type RegistryEntry,
 } from "./registry.js";
-import { scanProject, scanSource, type ErrorSite, type FileScan, type ScanProblem, type ScanResult } from "./scan.js";
+import { scanProject, scanSource, type AmbiguousSite, type ErrorSite, type FileScan, type ScanProblem, type ScanResult } from "./scan.js";
 
 /** Public, JSON-friendly view of a site (no byte offsets). */
 export interface SiteView {
@@ -80,6 +80,8 @@ export interface ScanSummary {
   invalidIdentifiers: number;
   duplicates: number;
   sites: SiteView[];
+  /** Locations that may raise errors but were not proven safe to transform. */
+  ambiguous: AmbiguousSite[];
   problems: ScanProblem[];
 }
 
@@ -94,6 +96,7 @@ export async function scanSummary(loaded: LoadedConfig): Promise<ScanSummary> {
     invalidIdentifiers: invalid.length,
     duplicates: findDuplicates(identified).length,
     sites: scan.sites.map(viewSite),
+    ambiguous: scan.ambiguous,
     problems: scan.problems,
   };
 }
@@ -111,6 +114,8 @@ export interface GenerateResult {
   preserved: number;
   filesChanged: string[];
   skipped: { file: string; line: number; reason: string }[];
+  /** Reported for review, never transformed. Does not make generate fail. */
+  ambiguous: AmbiguousSite[];
   duplicates: { code: string; sites: SiteView[] }[];
   invalid: SiteView[];
   registry: { path: string; changed: boolean; changes: RegistryChange[] };
@@ -160,6 +165,7 @@ export async function generate(loaded: LoadedConfig, options: GenerateOptions = 
     preserved: 0,
     filesChanged: [],
     skipped: [],
+    ambiguous: scan.ambiguous,
     duplicates: [],
     invalid: [],
     registry: { path: loaded.config.registry, changed: false, changes: [] },
@@ -227,7 +233,7 @@ export async function generate(loaded: LoadedConfig, options: GenerateOptions = 
 
     // Safety net: the result must still parse and contain exactly the codes we expect.
     try {
-      const check = scanSource(fs.file, text);
+      const check = scanSource(fs.file, text, scan.index);
       const identifiedAfter = check.sites.filter((s) => s.code !== null).length;
       const identifiedBefore = fs.sites.filter((s) => s.code !== null).length;
       if (check.sites.length !== fs.sites.length || identifiedAfter !== identifiedBefore + wrappable.length) {

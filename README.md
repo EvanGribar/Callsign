@@ -187,23 +187,61 @@ and a registry or `--out` path that resolves outside the root (for example throu
 directory) fails with exit code 2. `node_modules`, `dist`, `build`, `out`, `coverage`, `.next`, `.turbo`, `.vercel`, `*.d.ts` and
 `*.min.js` are always excluded.
 
-## Supported patterns (v0.1)
+## Supported patterns
 
-Callsign detects only:
+Callsign transforms an error location only when it can prove, from source it scans, that the
+expression creates a new error object. An *error expression* is one of:
 
-- `throw new X(...)` where `X` is `Error`, `TypeError`, `RangeError`, `ReferenceError`,
-  `SyntaxError`, `EvalError` or `URIError`.
-- `identify(<expr>, "CODE")` calls, where `identify` is imported or required from
-  `@callsign/runtime` (aliases are supported).
+- `new X(...)`, where `X` is a built-in error (`Error`, `TypeError`, `RangeError`,
+  `ReferenceError`, `SyntaxError`, `EvalError`, `URIError`);
+- `new X(...)`, where `X` is a **custom error class** whose `extends` chain ends at a built-in
+  error. The class can be declared in the same file (`class X extends Error`, or
+  `const X = class extends Error {}`) or imported from another scanned file through relative
+  imports, aliases, `export { A as B }`, `export * from` barrels, default exports, or CommonJS
+  (`module.exports = { X }`, `exports.X = X`, destructured `require("./errors")`);
+- `Error(...)` called without `new` (built-ins only);
+- `f(...)`, where `f` is an **error factory**: a non-async, non-generator function (declared
+  with `function`, or assigned to a `const`) whose every `return` is an error expression.
+  Factories can be local or imported like classes.
 
-Names are resolved through lexical scope: a locally declared `Error` (an import, class,
-parameter, variable or catch binding) is not treated as the built-in, and a local `identify`
-that shadows the runtime import is not treated as the helper. Where the runtime import is
-shadowed at an error site, `generate` skips that site and says why instead of wrapping it.
+Callsign identifies an error expression in these positions:
 
-Not yet supported: custom error classes, errors created and thrown separately
-(`const e = new Error(); throw e`), `Promise.reject(...)`, error factories, and framework-specific
-handlers. Callsign does not identify every possible failure and does not diagnose root causes.
+| Pattern | Becomes |
+| --- | --- |
+| `throw <error>` | `throw identify(<error>, "APP-…")` |
+| `Promise.reject(<error>)` | `Promise.reject(identify(<error>, "APP-…"))` |
+| `reject(<error>)` inside `new Promise((resolve, reject) => …)` | `reject(identify(<error>, "APP-…"))` |
+
+A factory call gets its identifier at each call site, so two places that throw `notFound(...)`
+get two identifiers. A factory whose returns are already wrapped in `identify()` is left alone.
+`identify(<expr>, "CODE")` calls are recognized anywhere, where `identify` is imported or
+required from `@callsign/runtime` (aliases are supported).
+
+Names are resolved through lexical scope: a locally declared `Error`, `Promise` or `reject` (an
+import, class, parameter, variable or catch binding) is not treated as the built-in, and a local
+`identify` that shadows the runtime import is not treated as the helper. Where the runtime import
+is shadowed at an error site, `generate` skips that site and says why instead of wrapping it.
+
+### Ambiguous locations
+
+When a location looks like it raises an error but Callsign cannot prove the expression creates
+a new error object, it reports the location as **ambiguous** in `scan` and `generate` (with
+`--json`, under `ambiguous`, each with a `reason`) and leaves the code unchanged. Ambiguous
+locations do not make `generate` or `check` fail. Typical reasons:
+
+- the class or factory is imported from a package (`http-errors`, `@nestjs/common`) or through a
+  path alias (`@/lib/errors`), which Callsign does not follow;
+- the constructor or function is a member expression (`new errors.NotFound()`, `Errors.gone()`);
+- the class does not extend a known error, or its superclass is computed (`extends mixin(Error)`);
+- the function is async, a generator, recursive, assigned with `let`/`var`, or has a `return`
+  that is not an error expression.
+
+Wrap an ambiguous location by hand with `identify()` if it should have an identifier;
+`generate` then registers it like any other.
+
+Not detected (no report): rethrows and other values (`throw err`, `reject(err)`), errors created
+and thrown separately (`const e = new Error(); throw e`), and framework-specific handlers. Callsign
+does not identify every possible failure and does not diagnose root causes.
 
 If any file fails to parse, `generate` changes nothing and reports the file.
 

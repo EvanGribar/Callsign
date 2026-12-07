@@ -98,7 +98,7 @@ build and asserts that:
 - failing route handlers return problem+json with a code and incident id, and no internal message;
 - `callsign inspect` on that code returns the file, function and the exact line that contains it;
 - the incident id in the response matches the server log line;
-- known client errors map to 4xx, and unregistered errors get no invented code;
+- a custom error class is identified and still maps to a 4xx, and unregistered errors get no invented code;
 - a failing Server Component exposes the code through the error-boundary digest;
 - successful requests and pages are unaffected.
 
@@ -108,6 +108,7 @@ pnpm example:build && pnpm example:e2e
 
 ## What is not identified
 
-`PaymentDeclined` is a custom error class. Callsign v0.1 does not identify custom
-classes yet, so that failure is mapped to a 402 by the route and carries no `code`. Callsign
-never invents a code for an error it has not registered.
+`PaymentDeclined` is a custom error class (`class PaymentDeclined extends Error`), so Callsign
+identifies it like any built-in error, and the route still maps it to a 402. Errors that have
+no throw site in source, such as the `SyntaxError` that `JSON.parse` raises for malformed
+`metadata`, carry no `code`: Callsign never invents a code for an error it has not registered.

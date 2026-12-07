@@ -3,8 +3,12 @@ import { PaymentDeclined, processPayment } from "@/lib/payments";
 
 export const POST = withCallsign(
   async (request: Request) => {
-    const body = (await request.json().catch(() => ({}))) as { amount?: number; card?: string };
-    const charge = await processPayment({ amount: Number(body.amount), card: String(body.card ?? "") });
+    const body = (await request.json().catch(() => ({}))) as { amount?: number; card?: string; metadata?: string };
+    const charge = await processPayment({
+      amount: Number(body.amount),
+      card: String(body.card ?? ""),
+      metadata: body.metadata,
+    });
     return Response.json({ ok: true, charge });
   },
   {

@@ -6,6 +6,23 @@ All notable changes to Callsign are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Custom error classes: `throw new X(...)` where `X` extends a built-in error, declared locally
+  or imported from scanned files (relative imports, aliases, re-exports, barrels, default
+  exports and CommonJS).
+- Error factories: `throw f(...)` where every `return` of `f` creates an error.
+- Promise rejections: `Promise.reject(<error>)` and `reject(<error>)` in Promise executors.
+- `Error(...)` called without `new`.
+- Ambiguous locations (package imports, path aliases, member expressions, unproven classes or
+  factories) are reported by `scan` and `generate` under `ambiguous` with a reason, and never
+  transformed.
+
+### Changed
+
+- The registry `kind` of an identified custom error is now its class name (it was `null`).
+  Run `callsign generate` after upgrading to refresh existing entries.
+
 ## [0.1.0] - Unreleased
 
 First public release.
