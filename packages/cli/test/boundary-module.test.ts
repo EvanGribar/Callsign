@@ -11,7 +11,7 @@ const THROW = `export function f() { throw new Error("x"); }\n`;
 let fx: Fixture;
 let outside: string;
 beforeEach(() => {
-  outside = mkdtempSync(join(tmpdir(), "resolve-outside-"));
+  outside = mkdtempSync(join(tmpdir(), "callsign-outside-"));
 });
 afterEach(() => {
   fx?.cleanup();
@@ -28,7 +28,7 @@ function trySymlink(target: string, path: string, type: "file" | "junction"): bo
 }
 
 describe("project boundary: configuration", () => {
-  it.each([["../outside/errors.json"], ["/tmp/errors.json"], ["C:/errors.json"], [".resolve/../../x.json"]])(
+  it.each([["../outside/errors.json"], ["/tmp/errors.json"], ["C:/errors.json"], [".callsign/../../x.json"]])(
     "rejects registry path %s as invalid config (exit 2)",
     async (registry) => {
       fx = fixture({ "src/a.ts": THROW }, { namespace: "APP", registry });
@@ -48,7 +48,7 @@ describe("project boundary: configuration", () => {
 
   it("refuses a registry directory that is a symlink pointing outside the project", async () => {
     fx = fixture({ "src/a.ts": THROW });
-    if (!trySymlink(outside, join(fx.root, ".resolve"), "junction")) return;
+    if (!trySymlink(outside, join(fx.root, ".callsign"), "junction")) return;
     const r = await fx.cli("generate", "--json");
     expect(r.code).toBe(2);
     expect(r.json.error.type).toBe("outside-project");
@@ -94,11 +94,11 @@ describe("project boundary: symlinks in source", () => {
   it("inspect ignores registry entries whose file points outside the project", async () => {
     fx = fixture({ "src/a.ts": THROW });
     await fx.cli("generate");
-    const reg = JSON.parse(fx.read(".resolve/errors.json"));
+    const reg = JSON.parse(fx.read(".callsign/errors.json"));
     const code = Object.keys(reg.errors)[0]!;
-    writeFileSync(join(outside, "a.ts"), `import { identify } from "@resolve-errors/runtime";\nthrow identify(new Error("evil"), "${code}");\n`);
+    writeFileSync(join(outside, "a.ts"), `import { identify } from "@callsign/runtime";\nthrow identify(new Error("evil"), "${code}");\n`);
     reg.errors[code].file = "../" + outside.split(/[\\/]/).pop() + "/a.ts";
-    fx.write(".resolve/errors.json", JSON.stringify(reg));
+    fx.write(".callsign/errors.json", JSON.stringify(reg));
     const r = await fx.cli("inspect", code, "--json");
     expect(r.json.source.file).toBe("src/a.ts"); // found by the in-project scan instead
     expect(r.json.message).toBe("x");
@@ -128,13 +128,13 @@ describe("module-style detection", () => {
       "src/b.js": `const meta = import.meta.url;\nexport const g = () => { throw new Error("y"); };\n`,
     });
     await fx.cli("generate");
-    expect(fx.read("src/a.js")).toMatch(/^import \{ identify \} from "@resolve-errors\/runtime";/);
-    expect(fx.read("src/b.js")).toMatch(/^import \{ identify \} from "@resolve-errors\/runtime";/);
+    expect(fx.read("src/a.js")).toMatch(/^import \{ identify \} from "@callsign\/runtime";/);
+    expect(fx.read("src/b.js")).toMatch(/^import \{ identify \} from "@callsign\/runtime";/);
   });
 
   it("generate still emits require in real CommonJS files", async () => {
     fx = fixture({ "src/a.js": `const fs = require("fs");\nmodule.exports = () => { throw new Error("x"); };\n` });
     await fx.cli("generate");
-    expect(fx.read("src/a.js")).toMatch(/^const \{ identify \} = require\("@resolve-errors\/runtime"\);/);
+    expect(fx.read("src/a.js")).toMatch(/^const \{ identify \} = require\("@callsign\/runtime"\);/);
   });
 });

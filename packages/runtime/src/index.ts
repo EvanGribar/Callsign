@@ -1,7 +1,7 @@
 /**
- * @resolve-errors/runtime
+ * @callsign/runtime
  *
- * Associates Resolve error identifiers with error objects at runtime.
+ * Associates Callsign error identifiers with error objects at runtime.
  * Dependency-free, side-effect free, and safe to ship to browsers, Node.js
  * and edge runtimes.
  *
@@ -11,7 +11,7 @@
  * - is shared across duplicate copies of this package (Symbol.for).
  */
 
-const CODE_KEY: unique symbol = Symbol.for("resolve.errors.code") as never;
+const CODE_KEY: unique symbol = Symbol.for("callsign.code") as never;
 
 function isObjectLike(value: unknown): value is object {
   return value !== null && (typeof value === "object" || typeof value === "function");
@@ -37,7 +37,7 @@ function readOwnCode(value: unknown): string | undefined {
 }
 
 /**
- * Attach a Resolve identifier to an error and return the same error object.
+ * Attach a Callsign identifier to an error and return the same error object.
  *
  * `throw identify(new Error("Payment failed"), "APP-8F29C2A1")` behaves exactly
  * like `throw new Error("Payment failed")`, except that the thrown object now
@@ -65,7 +65,7 @@ export function identify<T>(error: T, code: string): T {
 
 /**
  * Return the identifier attached directly to `error`, or `undefined` when the
- * error was not registered with Resolve. Never fabricates an identifier and
+ * error was not registered with Callsign. Never fabricates an identifier and
  * never throws.
  */
 export function getErrorCode(error: unknown): string | undefined {
@@ -94,7 +94,7 @@ export function findErrorCode(error: unknown, maxDepth = 10): string | undefined
   return undefined;
 }
 
-/** True when the error carries a Resolve identifier. */
+/** True when the error carries a Callsign identifier. */
 export function isIdentified(error: unknown): boolean {
   return readOwnCode(error) !== undefined;
 }
@@ -105,7 +105,7 @@ const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 /**
  * Create an identifier for one occurrence of an error (an incident), as
- * opposed to the error definition. Resolve does not store incidents; pass the
+ * opposed to the error definition. Callsign does not store incidents; pass the
  * value to your own logging or observability tooling.
  *
  * Format: 10 time characters + 10 random characters (Crockford base32, ULID-like).

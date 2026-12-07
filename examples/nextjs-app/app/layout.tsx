@@ -1,4 +1,4 @@
-export const metadata = { title: "Resolve demo shop" };
+export const metadata = { title: "Callsign demo shop" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

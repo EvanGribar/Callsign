@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { scanSource } from "../src/scan.js";
 
-const RT = `import { identify } from "@resolve-errors/runtime";\n`;
+const RT = `import { identify } from "@callsign/runtime";\n`;
 
 describe("scanSource: detection", () => {
   it("finds throw new Error(...) and built-in subclasses", () => {
@@ -42,13 +42,13 @@ describe("scanSource: detection", () => {
 
     const aliased = scanSource(
       "a.ts",
-      `import { identify as tag } from "@resolve-errors/runtime";\nthrow tag(new Error("x"), "APP-00000001");`,
+      `import { identify as tag } from "@callsign/runtime";\nthrow tag(new Error("x"), "APP-00000001");`,
     );
     expect(aliased.sites[0]?.code).toBe("APP-00000001");
 
     const required = scanSource(
       "a.cjs",
-      `const { identify } = require("@resolve-errors/runtime");\nthrow identify(new Error("x"), "APP-00000002");`,
+      `const { identify } = require("@callsign/runtime");\nthrow identify(new Error("x"), "APP-00000002");`,
     );
     expect(required.sites[0]?.code).toBe("APP-00000002");
 

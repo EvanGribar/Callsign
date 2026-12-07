@@ -1,7 +1,7 @@
 export default function Home() {
   return (
     <main>
-      <h1>Resolve demo shop</h1>
+      <h1>Callsign demo shop</h1>
       <ul>
         <li>
           <a href="/orders/1001">Order 1001</a> (works)

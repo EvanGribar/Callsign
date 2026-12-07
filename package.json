@@ -1,5 +1,5 @@
 {
-  "name": "resolve-monorepo",
+  "name": "callsign-monorepo",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.28.0",
@@ -10,8 +10,8 @@
     "build": "pnpm --filter \"./packages/*\" build",
     "test": "pnpm build && vitest run",
     "typecheck": "pnpm --filter \"./packages/*\" typecheck",
-    "example:build": "pnpm build && pnpm --filter resolve-example-nextjs build",
-    "example:e2e": "pnpm --filter resolve-example-nextjs e2e"
+    "example:build": "pnpm build && pnpm --filter callsign-example-nextjs build",
+    "example:e2e": "pnpm --filter callsign-example-nextjs e2e"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

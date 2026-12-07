@@ -1,0 +1,27 @@
+# Changelog
+
+All notable changes to Callsign are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/). Both packages share one version number.
+
+## [Unreleased]
+
+## [0.1.0] - Unreleased
+
+First public release.
+
+### Added
+
+- `@callsign/cli`: Babel-based scanner, line-independent registry (`.callsign/errors.json`)
+  and the `callsign` command with `init`, `scan`, `generate`, `check`, `inspect`, `list`
+  and `manifest`. Every command supports `--json`.
+- `@callsign/runtime`: dependency-free `identify()`, `getErrorCode()`, `findErrorCode()`,
+  `isIdentified()` and `createIncidentId()`, for ES modules and CommonJS.
+- `@callsign/runtime/http`: RFC 9457 problem details responses.
+- `@callsign/runtime/next`: Next.js App Router helpers (`withCallsign`,
+  `withExposedErrorCode`, `parseErrorDigest`, `createOnRequestError`).
+- Agent skill (`skills/callsign/SKILL.md`) for investigating and registering errors.
+- Next.js demo app with an end-to-end test against a production build.
+
+[Unreleased]: https://github.com/EvanGribar/Callsign/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/EvanGribar/Callsign/releases/tag/v0.1.0
