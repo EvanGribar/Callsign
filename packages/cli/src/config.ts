@@ -31,6 +31,8 @@ const configSchema = z
     include: z.array(z.string().min(1)).min(1).default(["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]),
     exclude: z.array(z.string().min(1)).default([]),
     registry: z.string().min(1).default(".resolve/errors.json"),
+    /** Skip files ignored by .gitignore (root and nested) and .git/info/exclude. */
+    gitignore: z.boolean().default(true),
   })
   .strict();
 

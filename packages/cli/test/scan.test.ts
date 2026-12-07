@@ -83,6 +83,6 @@ describe("scanSource: detection", () => {
 
   it("is deterministic", () => {
     const src = `function a(){ throw new Error("a"); } function b(){ throw new Error("b"); }`;
-    expect(scanSource("a.ts", src)).toEqual(scanSource("a.ts", src));
+    expect(scanSource("a.ts", src).sites).toEqual(scanSource("a.ts", src).sites);
   });
 });

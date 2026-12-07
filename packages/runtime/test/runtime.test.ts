@@ -80,3 +80,86 @@ describe("createIncidentId", () => {
     expect(createIncidentId()).not.toBe(createIncidentId());
   });
 });
+
+describe("hardening against unusual objects", () => {
+  const KEY = Symbol.for("resolve.errors.code");
+
+  it("does not report identifiers inherited through the prototype chain", () => {
+    const parent = identify(new Error("parent"), "APP-AAAAAAAA");
+    const child = Object.create(parent);
+    expect(getErrorCode(child)).toBeUndefined();
+    expect(findErrorCode(child)).toBeUndefined();
+    // and child can get its own identifier
+    identify(child, "APP-BBBBBBBB");
+    expect(getErrorCode(child)).toBe("APP-BBBBBBBB");
+    expect(getErrorCode(parent)).toBe("APP-AAAAAAAA");
+  });
+
+  it("ignores accessor properties and non-string values under the key", () => {
+    let calls = 0;
+    const accessor = new Error("x");
+    Object.defineProperty(accessor, KEY, { get: () => (calls++, "APP-CCCCCCCC") });
+    expect(getErrorCode(accessor)).toBeUndefined();
+    expect(calls).toBe(0);
+
+    const numeric = new Error("x");
+    Object.defineProperty(numeric, KEY, { value: 42 });
+    expect(getErrorCode(numeric)).toBeUndefined();
+  });
+
+  it("never throws on proxies with throwing traps or revoked proxies", () => {
+    const hostile = new Proxy(new Error("x"), {
+      getOwnPropertyDescriptor() {
+        throw new Error("trap");
+      },
+      defineProperty() {
+        throw new Error("trap");
+      },
+      get() {
+        throw new Error("trap");
+      },
+    });
+    expect(() => identify(hostile, "APP-00000001")).not.toThrow();
+    expect(identify(hostile, "APP-00000001")).toBe(hostile);
+    expect(getErrorCode(hostile)).toBeUndefined();
+    expect(findErrorCode(hostile)).toBeUndefined();
+
+    const { proxy, revoke } = Proxy.revocable(new Error("x"), {});
+    revoke();
+    expect(() => identify(proxy, "APP-00000001")).not.toThrow();
+    expect(getErrorCode(proxy)).toBeUndefined();
+    expect(findErrorCode(proxy)).toBeUndefined();
+  });
+
+  it("findErrorCode stops on a throwing cause getter", () => {
+    const err = new Error("outer");
+    Object.defineProperty(err, "cause", {
+      get() {
+        throw new Error("boom");
+      },
+    });
+    expect(() => findErrorCode(err)).not.toThrow();
+    expect(findErrorCode(err)).toBeUndefined();
+  });
+
+  it("handles sealed, non-extensible and null-prototype objects", () => {
+    const sealed = Object.seal(new Error("x"));
+    expect(identify(sealed, "APP-00000001")).toBe(sealed);
+    expect(getErrorCode(sealed)).toBeUndefined();
+
+    const bare = Object.create(null);
+    identify(bare, "APP-00000002");
+    expect(getErrorCode(bare)).toBe("APP-00000002");
+  });
+
+  it("works on functions and non-Error objects thrown as errors", () => {
+    const fn = () => {};
+    expect(getErrorCode(identify(fn, "APP-00000003"))).toBe("APP-00000003");
+    expect(getErrorCode(identify({ message: "plain" }, "APP-00000004"))).toBe("APP-00000004");
+  });
+
+  it("ignores a non-string code argument", () => {
+    const err = identify(new Error("x"), 123 as unknown as string);
+    expect(getErrorCode(err)).toBeUndefined();
+  });
+});

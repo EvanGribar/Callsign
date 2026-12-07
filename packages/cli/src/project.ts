@@ -186,23 +186,32 @@ export async function generate(loaded: LoadedConfig, options: GenerateOptions = 
     let needsImport = false;
     if (!local) {
       needsImport = true;
-      local = fs.identifyNameTaken ? "resolveIdentify" : "identify";
-      if (local === "resolveIdentify" && /\bresolveIdentify\b/.test(fs.source)) {
+      local = ["identify", "resolveIdentify", "__resolveIdentify"].find((n) => fs.isNameFree(n)) ?? null;
+      if (!local) {
         for (const s of pending) {
-          result.skipped.push({
-            file: s.file,
-            line: s.line,
-            reason: "Both `identify` and `resolveIdentify` are already used in this file",
-          });
+          result.skipped.push({ file: s.file, line: s.line, reason: "No unused name is available for identify() in this file" });
         }
         continue;
       }
     }
 
+    // Sites where the file's identify binding is shadowed by a local declaration
+    // cannot be wrapped safely; report them instead.
+    const blocked = pending.filter((s) => !s.identifyUsable);
+    for (const s of blocked) {
+      result.skipped.push({
+        file: s.file,
+        line: s.line,
+        reason: `\`${local}\` is shadowed by a local declaration here; rename it or wrap this error by hand`,
+      });
+    }
+    const wrappable = pending.filter((s) => s.identifyUsable);
+    if (wrappable.length === 0) continue;
+
     // Apply edits from the end of the file backwards so offsets stay valid.
     let text = fs.source;
     const assignedHere: ErrorSite[] = [];
-    for (const site of [...pending].sort((a, b) => b.start - a.start)) {
+    for (const site of [...wrappable].sort((a, b) => b.start - a.start)) {
       const code = mintCode(namespace, taken, idSource);
       const original = text.slice(site.start, site.end);
       text = `${text.slice(0, site.start)}${local}(${original}, "${code}")${text.slice(site.end)}`;
@@ -218,12 +227,13 @@ export async function generate(loaded: LoadedConfig, options: GenerateOptions = 
     // Safety net: the result must still parse and contain exactly the codes we expect.
     try {
       const check = scanSource(fs.file, text);
-      const expected = fs.sites.length;
-      if (check.sites.length !== expected || check.sites.some((s) => s.code === null)) {
+      const identifiedAfter = check.sites.filter((s) => s.code !== null).length;
+      const identifiedBefore = fs.sites.filter((s) => s.code !== null).length;
+      if (check.sites.length !== fs.sites.length || identifiedAfter !== identifiedBefore + wrappable.length) {
         throw new Error("instrumented output did not round-trip");
       }
     } catch (err) {
-      for (const s of pending) {
+      for (const s of wrappable) {
         result.skipped.push({ file: s.file, line: s.line, reason: `Unsafe transformation: ${(err as Error).message}` });
       }
       for (const s of assignedHere) taken.delete(s.code!);
@@ -421,18 +431,34 @@ export interface Manifest {
   namespace: string;
   release: string;
   commit: string | null;
-  errors: Record<string, { file: string; line: number; symbol: string | null; kind: string | null }>;
+  errors: Record<
+    string,
+    { file: string; line: number; symbol: string | null; kind: string | null; message: string | null }
+  >;
 }
 
-export async function manifest(loaded: LoadedConfig, release: string): Promise<Manifest> {
-  const scan = await scanProject(loaded);
-  if (scan.problems.length > 0) {
-    throw new Error(`Cannot build a manifest: ${scan.problems.length} file(s) failed to parse`);
+export class ManifestError extends Error {
+  constructor(readonly issues: CheckIssue[]) {
+    super(`Cannot build a release manifest: the project has ${issues.length} consistency issue(s). Run \`resolve check\`.`);
+    this.name = "ManifestError";
   }
-  const { valid } = splitSites(scan, loaded.config.namespace);
+}
+
+/**
+ * Snapshot active identifiers with their source locations for a release.
+ * Refuses to run unless `check` passes, so a manifest never records
+ * unregistered, duplicated or stale identifiers.
+ */
+export async function manifest(loaded: LoadedConfig, release: string): Promise<Manifest> {
+  const result = await check(loaded);
+  if (!result.ok) throw new ManifestError(result.issues);
+
+  const scan = await scanProject(loaded);
+  const registry = readRegistryOrEmpty(loaded);
   const errors: Manifest["errors"] = {};
-  for (const s of [...valid].sort((a, b) => a.code!.localeCompare(b.code!))) {
-    if (!errors[s.code!]) errors[s.code!] = { file: s.file, line: s.line, symbol: s.symbol, kind: s.kind };
+  for (const s of [...scan.sites].sort((a, b) => a.code!.localeCompare(b.code!))) {
+    const entry = registry.errors[s.code!]!;
+    errors[s.code!] = { file: s.file, line: s.line, symbol: entry.symbol, kind: entry.kind, message: entry.message };
   }
   let commit: string | null = null;
   try {

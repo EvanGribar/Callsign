@@ -13,7 +13,28 @@
 
 const CODE_KEY: unique symbol = Symbol.for("resolve.errors.code") as never;
 
-type Identified = { [CODE_KEY]?: string };
+function isObjectLike(value: unknown): value is object {
+  return value !== null && (typeof value === "object" || typeof value === "function");
+}
+
+/**
+ * Read the identifier stored directly on `value`.
+ *
+ * Only an own data property counts: inherited values (an object created with
+ * an identified error as its prototype) and accessor properties are ignored,
+ * so an identifier is never fabricated. Proxies, revoked proxies and other
+ * exotic objects whose traps throw are treated as unidentified.
+ */
+function readOwnCode(value: unknown): string | undefined {
+  if (!isObjectLike(value)) return undefined;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(value, CODE_KEY);
+    if (descriptor && "value" in descriptor && typeof descriptor.value === "string") return descriptor.value;
+  } catch {
+    // Exotic object (e.g. a Proxy with a throwing trap): treat as unidentified.
+  }
+  return undefined;
+}
 
 /**
  * Attach a Resolve identifier to an error and return the same error object.
@@ -22,65 +43,60 @@ type Identified = { [CODE_KEY]?: string };
  * like `throw new Error("Payment failed")`, except that the thrown object now
  * carries its registered identifier.
  *
- * Non-object values are returned unchanged. An error that already carries an
- * identifier keeps its original one.
+ * Never throws. Primitives, frozen or non-extensible objects and exotic
+ * objects that refuse the property are returned unchanged. An error that
+ * already carries an identifier keeps its original one.
  */
 export function identify<T>(error: T, code: string): T {
-  if (error === null || (typeof error !== "object" && typeof error !== "function")) {
-    return error;
-  }
-  const target = error as unknown as Identified;
-  if (typeof target[CODE_KEY] === "string") {
-    return error;
-  }
+  if (!isObjectLike(error) || typeof code !== "string") return error;
+  if (readOwnCode(error) !== undefined) return error;
   try {
-    Object.defineProperty(target, CODE_KEY, {
+    Object.defineProperty(error, CODE_KEY, {
       value: code,
       enumerable: false,
       writable: false,
       configurable: true,
     });
   } catch {
-    // Frozen or exotic objects: preserve behavior, skip tagging.
+    // Frozen, sealed, non-extensible or exotic: preserve behavior, skip tagging.
   }
   return error;
 }
 
 /**
  * Return the identifier attached directly to `error`, or `undefined` when the
- * error was not registered with Resolve. Never fabricates an identifier.
+ * error was not registered with Resolve. Never fabricates an identifier and
+ * never throws.
  */
 export function getErrorCode(error: unknown): string | undefined {
-  if (error === null || (typeof error !== "object" && typeof error !== "function")) {
-    return undefined;
-  }
-  const code = (error as Identified)[CODE_KEY];
-  return typeof code === "string" ? code : undefined;
+  return readOwnCode(error);
 }
 
 /**
  * Like `getErrorCode`, but also follows the `cause` chain (up to `maxDepth`
  * levels). Useful at boundaries where registered errors get wrapped.
+ * Never throws: cycles, throwing `cause` getters and proxies end the search.
  */
 export function findErrorCode(error: unknown, maxDepth = 10): string | undefined {
   let current: unknown = error;
   const seen = new Set<unknown>();
-  for (let depth = 0; depth <= maxDepth && current != null; depth++) {
+  for (let depth = 0; depth <= maxDepth && isObjectLike(current); depth++) {
     if (seen.has(current)) break;
     seen.add(current);
-    const code = getErrorCode(current);
+    const code = readOwnCode(current);
     if (code !== undefined) return code;
-    current =
-      typeof current === "object" || typeof current === "function"
-        ? (current as { cause?: unknown }).cause
-        : undefined;
+    try {
+      current = (current as { cause?: unknown }).cause;
+    } catch {
+      return undefined;
+    }
   }
   return undefined;
 }
 
 /** True when the error carries a Resolve identifier. */
 export function isIdentified(error: unknown): boolean {
-  return getErrorCode(error) !== undefined;
+  return readOwnCode(error) !== undefined;
 }
 
 declare const crypto: { getRandomValues<T extends Uint8Array>(array: T): T } | undefined;

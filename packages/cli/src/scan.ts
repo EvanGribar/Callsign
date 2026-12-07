@@ -1,8 +1,10 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse, type ParserPlugin } from "@babel/parser";
+import ignore, { type Ignore } from "ignore";
 import { glob } from "tinyglobby";
 import { RUNTIME_MODULE, type LoadedConfig } from "./config.js";
+import { collectBindings, ScopeIndex, walk, type Node } from "./scope.js";
 
 /** Built-in constructors recognized in `throw new X(...)`. */
 export const SUPPORTED_CONSTRUCTORS = new Set([
@@ -32,6 +34,8 @@ export interface ErrorSite {
   /** Byte offsets of the `new X(...)` expression (for instrumentation). */
   start: number;
   end: number;
+  /** For unidentified sites: whether the file's identify binding is visible (not shadowed) here. */
+  identifyUsable: boolean;
 }
 
 export interface FileScan {
@@ -40,8 +44,8 @@ export interface FileScan {
   sites: ErrorSite[];
   /** Local name bound to identify() from the runtime package, if imported. */
   identifyLocal: string | null;
-  /** Whether the bare name `identify` is otherwise used in this file. */
-  identifyNameTaken: boolean;
+  /** Whether a name is neither declared nor referenced anywhere in this file. */
+  isNameFree: (name: string) => boolean;
   /** Info needed to insert an import. */
   importInsertAt: number;
   importInsertPrefix: string;
@@ -63,12 +67,62 @@ export interface ScanResult {
 export async function discoverFiles(loaded: LoadedConfig): Promise<string[]> {
   const files = await glob(loaded.config.include, {
     cwd: loaded.root,
-    ignore: loaded.exclude,
+    ignore: ["**/.git/**", ...loaded.exclude],
     onlyFiles: true,
     dot: false,
     expandDirectories: false,
   });
-  return files.map((f) => f.split("\\").join("/")).sort();
+  const normalized = files.map((f) => f.split("\\").join("/"));
+  const filtered = loaded.config.gitignore ? await applyGitignore(loaded, normalized) : normalized;
+  return filtered.sort();
+}
+
+interface IgnoreScope {
+  /** Directory of the ignore file, relative to root, with trailing slash ("" for root). */
+  dir: string;
+  matcher: Ignore;
+}
+
+/**
+ * Filter out files matched by .gitignore files (root and nested) and
+ * .git/info/exclude, following git's rules: patterns are relative to the
+ * directory of the file that declares them, deeper files take precedence, and
+ * negations (`!pattern`) re-include files.
+ */
+async function applyGitignore(loaded: LoadedConfig, files: string[]): Promise<string[]> {
+  const ignoreFiles = await glob(["**/.gitignore"], {
+    cwd: loaded.root,
+    ignore: ["**/.git/**", "**/node_modules/**"],
+    dot: true,
+    onlyFiles: true,
+    expandDirectories: false,
+  });
+  const scopes: IgnoreScope[] = [];
+  const excludeFile = join(loaded.root, ".git/info/exclude");
+  if (existsSync(excludeFile)) {
+    scopes.push({ dir: "", matcher: ignore().add(readFileSync(excludeFile, "utf8")) });
+  }
+  for (const f of ignoreFiles.map((x) => x.split("\\").join("/"))) {
+    const dir = f.slice(0, f.length - ".gitignore".length);
+    try {
+      scopes.push({ dir, matcher: ignore().add(readFileSync(join(loaded.root, f), "utf8")) });
+    } catch {
+      // Unreadable ignore file: fall back to not ignoring by it.
+    }
+  }
+  scopes.sort((a, b) => a.dir.split("/").length - b.dir.split("/").length || a.dir.localeCompare(b.dir));
+  if (scopes.length === 0) return files;
+
+  return files.filter((file) => {
+    let ignored = false;
+    for (const scope of scopes) {
+      if (!file.startsWith(scope.dir)) continue;
+      const result = scope.matcher.test(file.slice(scope.dir.length));
+      if (result.ignored) ignored = true;
+      else if (result.unignored) ignored = false;
+    }
+    return !ignored;
+  });
 }
 
 export async function scanProject(loaded: LoadedConfig): Promise<ScanResult> {
@@ -96,16 +150,6 @@ function pluginsFor(file: string): ParserPlugin[] {
   if (/\.(ts|mts|cts)$/.test(file)) return ["typescript"];
   if (/\.tsx$/.test(file)) return ["typescript", "jsx"];
   return ["jsx"];
-}
-
-// Minimal structural typing over Babel's AST to avoid a @babel/types dependency.
-type Node = { type: string; start: number; end: number; loc: { start: { line: number; column: number } } } & Record<
-  string,
-  any
->;
-
-function isNode(value: unknown): value is Node {
-  return typeof value === "object" && value !== null && typeof (value as Node).type === "string";
 }
 
 function staticString(node: Node | undefined): string | null {
@@ -163,23 +207,6 @@ function enclosingSymbol(ancestors: Node[]): string | null {
   return null;
 }
 
-function walk(node: Node, ancestors: Node[], visit: (node: Node, ancestors: Node[]) => void): void {
-  visit(node, ancestors);
-  ancestors.push(node);
-  for (const key of Object.keys(node)) {
-    if (key === "loc" || key === "extra" || key === "leadingComments" || key === "trailingComments" || key === "innerComments") {
-      continue;
-    }
-    const value = node[key];
-    if (Array.isArray(value)) {
-      for (const child of value) if (isNode(child)) walk(child, ancestors, visit);
-    } else if (isNode(value)) {
-      walk(value, ancestors, visit);
-    }
-  }
-  ancestors.pop();
-}
-
 export function scanSource(file: string, source: string): FileScan {
   const ast = parse(source, {
     sourceType: "unambiguous",
@@ -188,85 +215,64 @@ export function scanSource(file: string, source: string): FileScan {
   }) as unknown as { program: Node };
   const program = ast.program;
 
-  // 1. Find how identify() is bound in this file (import or require of the runtime).
-  let identifyLocal: string | null = null;
+  // 1. Bindings: which names are declared where (including runtime identify imports).
+  const scope = new ScopeIndex(collectBindings(program, RUNTIME_MODULE));
+  const runtimeTop = collectTopLevelIdentify(program, scope);
+  const identifyLocal = runtimeTop;
+
   let hasEsmSyntax = false;
-  let hasRequire = false;
   for (const stmt of program.body as Node[]) {
     if (stmt.type === "ImportDeclaration" || stmt.type.startsWith("Export")) hasEsmSyntax = true;
-    if (stmt.type === "ImportDeclaration" && stmt.source.value === RUNTIME_MODULE && stmt.importKind !== "type") {
-      for (const spec of stmt.specifiers as Node[]) {
-        if (
-          spec.type === "ImportSpecifier" &&
-          spec.importKind !== "type" &&
-          (spec.imported.name ?? spec.imported.value) === "identify"
-        ) {
-          identifyLocal = spec.local.name;
-        }
-      }
-    }
-    if (stmt.type === "VariableDeclaration") {
-      for (const decl of stmt.declarations as Node[]) {
-        const init = decl.init as Node | null;
-        if (init?.type === "CallExpression" && init.callee?.type === "Identifier" && init.callee.name === "require") {
-          hasRequire = true;
-          if (staticString(init.arguments[0]) === RUNTIME_MODULE && decl.id.type === "ObjectPattern") {
-            for (const prop of decl.id.properties as Node[]) {
-              if (prop.type === "ObjectProperty" && keyName(prop.key) === "identify" && prop.value.type === "Identifier") {
-                identifyLocal = prop.value.name;
-              }
-            }
-          }
-        }
-      }
-    }
   }
 
-  // 2. Walk the tree for error sites.
+  // 2. Walk the tree for error sites, resolving names through scope.
   const sites: ErrorSite[] = [];
-  let identifyNameTaken = false;
+  const namesUsed = new Set<string>();
+  let hasRequire = false;
   walk(program, [], (node, ancestors) => {
-    if (node.type === "Identifier" && node.name === "identify" && identifyLocal !== "identify") {
-      identifyNameTaken = true;
-    }
-    if (node.type === "CallExpression" && hasRequire === false && node.callee?.type === "Identifier" && node.callee.name === "require") {
+    if (node.type === "Identifier") namesUsed.add(node.name);
+    if (node.type === "CallExpression" && node.callee?.type === "Identifier" && node.callee.name === "require") {
       hasRequire = true;
     }
 
-    // throw identify(<expr>, "CODE")
-    if (
-      identifyLocal &&
-      node.type === "CallExpression" &&
-      node.callee?.type === "Identifier" &&
-      node.callee.name === identifyLocal
-    ) {
-      const [inner, codeArg] = node.arguments as Node[];
-      const code = staticString(codeArg);
-      if (inner && code !== null) {
-        const isCtor = inner.type === "NewExpression" && inner.callee?.type === "Identifier";
-        sites.push({
-          file,
-          line: node.loc.start.line,
-          column: node.loc.start.column + 1,
-          kind: isCtor ? (inner.callee.name as string) : null,
-          symbol: enclosingSymbol(ancestors),
-          message: isCtor ? staticString(inner.arguments[0]) : null,
-          code,
-          start: inner.start,
-          end: inner.end,
-        });
+    // identify(<expr>, "CODE"), where identify resolves to the runtime binding.
+    if (node.type === "CallExpression" && node.callee?.type === "Identifier") {
+      const binding = scope.resolve(node.callee.name, node.callee.start);
+      if (binding?.runtimeIdentify) {
+        const [inner, codeArg] = node.arguments as Node[];
+        const code = staticString(codeArg);
+        if (inner && inner.type !== "SpreadElement" && code !== null) {
+          const isCtor =
+            inner.type === "NewExpression" &&
+            inner.callee?.type === "Identifier" &&
+            scope.resolve(inner.callee.name, inner.callee.start) === null;
+          sites.push({
+            file,
+            line: node.loc.start.line,
+            column: node.loc.start.column + 1,
+            kind: isCtor ? (inner.callee.name as string) : null,
+            symbol: enclosingSymbol(ancestors),
+            message: isCtor ? staticString(inner.arguments[0]) : null,
+            code,
+            start: inner.start,
+            end: inner.end,
+            identifyUsable: true,
+          });
+          return;
+        }
       }
-      return;
     }
 
-    // throw new Error(...)
+    // throw new Error(...), where Error is the global built-in (not shadowed).
     if (node.type === "ThrowStatement") {
       const arg = node.argument as Node;
       if (
         arg?.type === "NewExpression" &&
         arg.callee?.type === "Identifier" &&
-        SUPPORTED_CONSTRUCTORS.has(arg.callee.name)
+        SUPPORTED_CONSTRUCTORS.has(arg.callee.name) &&
+        scope.resolve(arg.callee.name, arg.callee.start) === null
       ) {
+        const local = identifyLocal ? scope.resolve(identifyLocal, arg.start) : null;
         sites.push({
           file,
           line: arg.loc.start.line,
@@ -277,6 +283,7 @@ export function scanSource(file: string, source: string): FileScan {
           code: null,
           start: arg.start,
           end: arg.end,
+          identifyUsable: identifyLocal === null || local?.runtimeIdentify === true,
         });
       }
     }
@@ -315,10 +322,33 @@ export function scanSource(file: string, source: string): FileScan {
     source,
     sites,
     identifyLocal,
-    identifyNameTaken,
+    isNameFree: (name: string) => !namesUsed.has(name) && !scope.declares(name),
     importInsertAt,
     importInsertPrefix,
     importInsertSuffix,
     moduleKind,
   };
+}
+
+/** The program-level binding name of the runtime identify(), if any. */
+function collectTopLevelIdentify(program: Node, scope: ScopeIndex): string | null {
+  for (const stmt of program.body as Node[]) {
+    if (stmt.type === "ImportDeclaration") {
+      for (const spec of stmt.specifiers as Node[]) {
+        const b = scope.resolve(spec.local.name, spec.local.start);
+        if (b?.runtimeIdentify && b.declStart === spec.local.start) return spec.local.name;
+      }
+    }
+    if (stmt.type === "VariableDeclaration") {
+      for (const decl of stmt.declarations as Node[]) {
+        if (decl.id?.type !== "ObjectPattern") continue;
+        for (const prop of decl.id.properties as Node[]) {
+          if (prop.type !== "ObjectProperty" || prop.value?.type !== "Identifier") continue;
+          const b = scope.resolve(prop.value.name, prop.value.start);
+          if (b?.runtimeIdentify && b.declStart === prop.value.start) return prop.value.name;
+        }
+      }
+    }
+  }
+  return null;
 }

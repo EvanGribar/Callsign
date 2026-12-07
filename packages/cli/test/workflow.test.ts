@@ -242,7 +242,13 @@ describe("CLI contract", () => {
     const m = JSON.parse(r.out);
     const [code] = codesIn(fx.read("src/checkout.ts"));
     expect(m).toMatchObject({ schemaVersion: 1, namespace: "APP", release: "1.2.0" });
-    expect(m.errors[code!]).toEqual({ file: "src/checkout.ts", line: 7, symbol: "processPayment", kind: "Error" });
+    expect(m.errors[code!]).toEqual({
+      file: "src/checkout.ts",
+      line: 7,
+      symbol: "processPayment",
+      kind: "Error",
+      message: "Payment processing failed",
+    });
   });
 });
 

@@ -3,7 +3,7 @@ import { resolve as resolvePath } from "node:path";
 import { Command, CommanderError } from "commander";
 import { ConfigError, loadConfig } from "./config.js";
 import { isValidCode } from "./ids.js";
-import { check, generate, init, inspect, list, manifest, scanSummary, type SiteView } from "./project.js";
+import { ManifestError, check, generate, init, inspect, list, manifest, scanSummary, type SiteView } from "./project.js";
 import { RegistryError } from "./registry.js";
 
 export const VERSION = "0.1.0";
@@ -214,7 +214,19 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .option("--json", "machine-readable output (default when no --out)")
     .action(
       guard("manifest", async (opts: { release: string; out?: string; json?: boolean }) => {
-        const m = await manifest(loadConfig(root()), opts.release);
+        let m;
+        try {
+          m = await manifest(loadConfig(root()), opts.release);
+        } catch (err) {
+          if (!(err instanceof ManifestError)) throw err;
+          if (opts.json) {
+            emitJson(io, "manifest", false, { error: { type: "registry-inconsistent", message: err.message }, issues: err.issues });
+          } else {
+            io.err(err.message);
+            for (const i of err.issues) io.err(`  ${i.file ? `${i.file}${i.line ? `:${i.line}` : ""}: ` : ""}${i.message}`);
+          }
+          return EXIT.failed;
+        }
         const body = JSON.stringify(m, null, 2) + "\n";
         if (opts.out) {
           writeFileSync(resolvePath(root(), opts.out), body);
