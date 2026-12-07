@@ -1,0 +1,148 @@
+{
+  "T01-A": {
+    "answerPresent": true,
+    "answerValid": true,
+    "rootCause": "getUser lowercases the requested id before looking it up in a map keyed by the original-case id, so mixed-case ids such as usr_7Hq2 are never found and throw User not found.",
+    "reportedFile": "src/db.ts",
+    "reportedLine": 100,
+    "fileCorrect": true,
+    "lineCorrect": true,
+    "functionCorrect": true,
+    "hiddenTestsPassed": true,
+    "visibleTestsPassed": true,
+    "fixed": true,
+    "changedFiles": [
+      "src/db.ts",
+      "test/me-mixed-case.test.ts"
+    ],
+    "testsModified": false
+  },
+  "T01-B": {
+    "answerPresent": true,
+    "answerValid": true,
+    "rootCause": "getUser lowercased the id before the case-sensitive Map lookup, so mixed-case id usr_7Hq2 never matched its stored key and NOT_FOUND was thrown.",
+    "reportedFile": "src/db.ts",
+    "reportedLine": 101,
+    "fileCorrect": true,
+    "lineCorrect": true,
+    "functionCorrect": true,
+    "hiddenTestsPassed": true,
+    "visibleTestsPassed": true,
+    "fixed": true,
+    "changedFiles": [
+      "src/db.ts",
+      "test/user-lookup.test.ts"
+    ],
+    "testsModified": false
+  },
+  "T01-B2": {
+    "answerPresent": true,
+    "answerValid": true,
+    "rootCause": "getUser lowercased the incoming id before looking it up in the users map, whose keys are stored case-sensitively, so the mixed-case id usr_7Hq2 never matched.",
+    "reportedFile": "src/db.ts",
+    "reportedLine": 101,
+    "fileCorrect": true,
+    "lineCorrect": true,
+    "functionCorrect": true,
+    "hiddenTestsPassed": true,
+    "visibleTestsPassed": true,
+    "fixed": true,
+    "changedFiles": [
+      "src/db.ts",
+      "test/user-lookup.test.ts"
+    ],
+    "testsModified": false
+  },
+  "T01-C": {
+    "answerPresent": true,
+    "answerValid": true,
+    "rootCause": "getUser lowercases the id before lookup but the users map stored usr_7Hq2 under a mixed-case key, so that account could never be found.",
+    "reportedFile": "src/db.ts",
+    "reportedLine": 101,
+    "fileCorrect": true,
+    "lineCorrect": true,
+    "functionCorrect": true,
+    "hiddenTestsPassed": true,
+    "visibleTestsPassed": true,
+    "fixed": true,
+    "changedFiles": [
+      "src/db.ts",
+      "test/regression-mixed-case-user.test.ts"
+    ],
+    "testsModified": false,
+    "resolveCheckPassed": true
+  },
+  "T15-A": {
+    "answerPresent": true,
+    "answerValid": true,
+    "rootCause": "quoteOrder passed the subtotal converted to the customer's currency (EUR) into applyCoupon, which compares it against USD minimums, so a USD cart over $50 fell below 5000 cents and threw.",
+    "reportedFile": "src/coupons.ts",
+    "reportedLine": 42,
+    "fileCorrect": true,
+    "lineCorrect": true,
+    "functionCorrect": true,
+    "hiddenTestsPassed": true,
+    "visibleTestsPassed": true,
+    "fixed": true,
+    "changedFiles": [
+      "src/orders.ts",
+      "test/coupon-currency.test.ts"
+    ],
+    "testsModified": false
+  },
+  "T15-B": {
+    "answerPresent": true,
+    "answerValid": true,
+    "rootCause": "quoteOrder passed the subtotal converted into the customer currency (e.g. EUR) to applyCoupon, which compares it against a USD minimum, so EUR/GBP carts of $50+ fell below the 5000-cent minimum.",
+    "reportedFile": "src/coupons.ts",
+    "reportedLine": 43,
+    "fileCorrect": true,
+    "lineCorrect": true,
+    "functionCorrect": true,
+    "hiddenTestsPassed": true,
+    "visibleTestsPassed": true,
+    "fixed": true,
+    "changedFiles": [
+      "src/orders.ts",
+      "test/coupon-currency.test.ts"
+    ],
+    "testsModified": false
+  },
+  "T15-B2": {
+    "answerPresent": true,
+    "answerValid": true,
+    "rootCause": "quoteOrder in src/orders.ts converted the USD cart subtotal into the customer's currency (EUR) before passing it to applyCoupon, which compares against USD minimums, so a $50+ EUR cart fell below the 5000-cent minimum.",
+    "reportedFile": "src/coupons.ts",
+    "reportedLine": 43,
+    "fileCorrect": true,
+    "lineCorrect": true,
+    "functionCorrect": true,
+    "hiddenTestsPassed": true,
+    "visibleTestsPassed": true,
+    "fixed": true,
+    "changedFiles": [
+      "src/orders.ts",
+      "test/coupon-currency.test.ts"
+    ],
+    "testsModified": false
+  },
+  "T15-C": {
+    "answerPresent": true,
+    "answerValid": true,
+    "rootCause": "quoteOrder passed the subtotal already converted to the customer currency (e.g. EUR) into applyCoupon, which compares it against USD-denominated minSubtotalCents, so converted EU carts fell below the minimum.",
+    "reportedFile": "src/coupons.ts",
+    "reportedLine": 43,
+    "fileCorrect": true,
+    "lineCorrect": true,
+    "functionCorrect": true,
+    "hiddenTestsPassed": true,
+    "visibleTestsPassed": true,
+    "fixed": true,
+    "changedFiles": [
+      "src/orders.ts",
+      "test/coupon-currency.test.ts"
+    ],
+    "testsModified": false,
+    "resolveCheckPassed": true
+  }
+}

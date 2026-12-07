@@ -4,9 +4,13 @@ Does a Resolve error code make a coding agent better at debugging a production e
 benchmark measures it against two baselines. It is a development tool for this repository: it is
 not part of either package, adds no dependency to them, and is never published.
 
-> **Status: harness and tasks are ready; no model results yet.** No benchmark run has been
-> executed, so this repository makes no claim about the effect of Resolve on agents. Results
-> will be added here only from real runs, with their raw data.
+> **Status:** an 8-run pilot (T01 and T15 in groups A, B, B2 and C) is in
+> [`results/pilot-2026-12-07.md`](results/pilot-2026-12-07.md). Every run found the exact location
+> and fixed the bug, in every group. The pilot shows that the harness works with a real model.
+> These two tasks don't separate the groups, so the pilot is not evidence for or against Resolve.
+> The pilot ran as subagents rather than through `bench.mjs run`; the write-up lists the
+> differences. The next planned benchmark is deterministic and needs no model: it tests error-code
+> maintenance (new, copied, renamed, edited and removed errors, CI enforcement, and release manifests).
 
 ## The question
 
