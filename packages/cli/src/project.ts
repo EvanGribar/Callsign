@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve as resolvePath } from "node:path";
+import { isInsideRoot, isSymlink, resolveInside } from "./boundary.js";
 import { CONFIG_FILE, RUNTIME_MODULE, loadConfig, writeDefaultConfig, type LoadedConfig } from "./config.js";
 import { isValidCode, mintCode, randomHex, type IdSource } from "./ids.js";
 import {
@@ -240,7 +241,15 @@ export async function generate(loaded: LoadedConfig, options: GenerateOptions = 
       continue;
     }
 
-    if (!dryRun) writeFileSync(join(loaded.root, fs.file), text);
+    const target = join(loaded.root, fs.file);
+    if (isSymlink(target) || !isInsideRoot(loaded.root, target)) {
+      for (const s of wrappable) {
+        result.skipped.push({ file: s.file, line: s.line, reason: "File is a symlink or resolves outside the project root" });
+      }
+      for (const s of assignedHere) taken.delete(s.code!);
+      continue;
+    }
+    if (!dryRun) writeFileSync(target, text);
     result.filesChanged.push(fs.file);
     newSites.push(...assignedHere);
     result.assigned.push(...assignedHere.map(viewSite));
@@ -387,7 +396,9 @@ export async function inspect(loaded: LoadedConfig, code: string): Promise<Inspe
   let site: ErrorSite | undefined;
   if (entry.status === "active") {
     try {
-      const source = readFileSync(join(loaded.root, entry.file), "utf8");
+      const target = resolveInside(loaded.root, entry.file, "registry entry file");
+      if (isSymlink(target)) throw new Error("symlink");
+      const source = readFileSync(target, "utf8");
       site = scanSource(entry.file, source).sites.find((s) => s.code === code);
     } catch {
       // fall through to a full scan

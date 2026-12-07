@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
+import { resolveInside } from "./boundary.js";
 import { z } from "zod";
 import { CODE_PATTERN } from "./ids.js";
 import type { ErrorSite } from "./scan.js";
@@ -41,8 +42,9 @@ export function emptyRegistry(namespace: string): Registry {
   return { schemaVersion: SCHEMA_VERSION, namespace, errors: {} };
 }
 
+/** Absolute registry path; throws BoundaryError if it would leave the project root. */
 export function registryPath(root: string, relative: string): string {
-  return join(root, relative);
+  return resolveInside(root, relative, "registry");
 }
 
 /** Load the registry. Returns null when it does not exist; throws RegistryError when corrupt. */

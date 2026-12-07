@@ -135,7 +135,12 @@ workflow against a production build.
 ```
 
 Files ignored by `.gitignore` (root and nested, including negations) and `.git/info/exclude`
-are skipped unless `gitignore` is `false`. `node_modules`, `dist`, `build`, `out`, `coverage`, `.next`, `.turbo`, `.vercel`, `*.d.ts` and
+are skipped unless `gitignore` is `false`.
+
+Resolve never reads or writes outside the project root. Absolute or `..` paths in `registry`
+and `include` are rejected as invalid configuration. Symbolic links are not followed or rewritten,
+and a registry or `--out` path that resolves outside the root (for example through a symlinked
+directory) fails with exit code 2. `node_modules`, `dist`, `build`, `out`, `coverage`, `.next`, `.turbo`, `.vercel`, `*.d.ts` and
 `*.min.js` are always excluded.
 
 ## Supported patterns (v0.1)
@@ -157,6 +162,10 @@ Not yet supported: custom error classes, errors created and thrown separately
 handlers. Resolve does not identify every possible failure and does not diagnose root causes.
 
 If any file fails to parse, `generate` changes nothing and reports the file.
+
+When `generate` adds the runtime import, it uses `import` for ES modules (import/export,
+`import.meta`, top-level await, `.mjs`/`.mts`, TypeScript) and `require` for CommonJS (a call to
+the global `require`, `.cjs`/`.cts`). Otherwise it follows the nearest `package.json` `type`.
 
 ## Agent skill
 

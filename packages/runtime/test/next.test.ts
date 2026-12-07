@@ -207,3 +207,83 @@ describe("error boundary helpers", () => {
     expect(log).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("adapter robustness against unusual thrown values", () => {
+  const request = new Request("https://app.test/api/x");
+
+  function revoked() {
+    const { proxy, revoke } = Proxy.revocable(new Error("x"), {});
+    revoke();
+    return proxy;
+  }
+
+  it("isNextControlError never throws", () => {
+    const hostile = new Proxy(new Error("x"), {
+      get() {
+        throw new Error("trap");
+      },
+      getPrototypeOf() {
+        throw new Error("trap");
+      },
+      getOwnPropertyDescriptor() {
+        throw new Error("trap");
+      },
+      has() {
+        throw new Error("trap");
+      },
+    });
+    const throwingCause = new Error("x");
+    Object.defineProperty(throwingCause, "cause", {
+      get() {
+        throw new Error("boom");
+      },
+    });
+    const selfCause: Error & { cause?: unknown } = new Error("x");
+    selfCause.cause = selfCause;
+    for (const value of [revoked(), hostile, throwingCause, selfCause, undefined, null, 42, "NEXT_REDIRECT", Symbol("x"), () => {}]) {
+      expect(() => isNextControlError(value)).not.toThrow();
+      expect(isNextControlError(value)).toBe(false);
+    }
+    // a control error nested under a revoked-proxy-free cause chain is still found
+    const nested = new Error("outer", { cause: Object.assign(new Error(), { digest: "NEXT_NOT_FOUND" }) });
+    expect(isNextControlError(nested)).toBe(true);
+  });
+
+  it("withResolve returns a problem response for revoked proxies and primitives", async () => {
+    for (const thrown of [revoked(), "string", 0, null, undefined, Symbol("s")]) {
+      const handler = withResolve(
+        async () => {
+          throw thrown;
+        },
+        { onError: () => {} },
+      );
+      const res = await handler(request);
+      expect(res.status).toBe(500);
+      expect((await res.json()).code).toBeUndefined();
+    }
+  });
+
+  it("withResolve tolerates a revoked proxy as the request argument and a throwing problem mapper", async () => {
+    const handler = withResolve(
+      async (_req: unknown) => {
+        throw identify(new Error("x"), "APP-55555555");
+      },
+      {
+        onError: () => {},
+        problem: () => {
+          throw new Error("mapper broke");
+        },
+      },
+    );
+    const res = await handler(revoked());
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ code: "APP-55555555" });
+  });
+
+  it("exposeErrorCode and createOnRequestError never throw on revoked proxies", () => {
+    const value = revoked();
+    expect(() => exposeErrorCode(value)).not.toThrow();
+    const hook = createOnRequestError(() => {});
+    expect(() => hook(value, revoked() as never, revoked() as never)).not.toThrow();
+  });
+});

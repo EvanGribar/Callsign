@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 import { Command, CommanderError } from "commander";
+import { BoundaryError, resolveInside } from "./boundary.js";
 import { ConfigError, loadConfig } from "./config.js";
 import { isValidCode } from "./ids.js";
 import { ManifestError, check, generate, init, inspect, list, manifest, scanSummary, type SiteView } from "./project.js";
@@ -58,7 +59,13 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         exitCode = await fn(...args);
       } catch (err) {
         const type =
-          err instanceof ConfigError ? "config-invalid" : err instanceof RegistryError ? "registry-invalid" : "internal";
+          err instanceof ConfigError
+            ? "config-invalid"
+            : err instanceof RegistryError
+              ? "registry-invalid"
+              : err instanceof BoundaryError
+                ? "outside-project"
+                : "internal";
         const details = (err as { details?: string[] }).details ?? [];
         if (opts?.json) {
           emitJson(io, command, false, { error: { type, message: (err as Error).message, details } });
@@ -229,7 +236,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         }
         const body = JSON.stringify(m, null, 2) + "\n";
         if (opts.out) {
-          writeFileSync(resolvePath(root(), opts.out), body);
+          writeFileSync(resolveInside(root(), opts.out, "--out"), body);
           if (opts.json) emitJson(io, "manifest", true, { path: opts.out, errors: Object.keys(m.errors).length });
           else io.out(`Wrote ${opts.out} (${Object.keys(m.errors).length} errors, release ${m.release})`);
         } else {

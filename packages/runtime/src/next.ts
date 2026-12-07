@@ -18,7 +18,7 @@ const NEXT_CONTROL_DIGESTS = new Set([
 ]);
 
 function readDigest(error: unknown): string | undefined {
-  if (error === null || typeof error !== "object") return undefined;
+  if (error === null || (typeof error !== "object" && typeof error !== "function")) return undefined;
   try {
     const digest = (error as { digest?: unknown }).digest;
     return typeof digest === "string" ? digest : undefined;
@@ -33,17 +33,19 @@ function readDigest(error: unknown): string | undefined {
  * Follows `cause` like Next's own `unstable_rethrow`.
  */
 export function isNextControlError(error: unknown, depth = 0): boolean {
-  if (depth > 10) return false;
-  const digest = readDigest(error);
-  if (digest !== undefined && NEXT_CONTROL_DIGESTS.has(digest.split(";")[0]!)) return true;
-  if (error instanceof Error) {
-    try {
-      return "cause" in error && isNextControlError(error.cause, depth + 1);
-    } catch {
-      return false;
-    }
+  // Never throws: thrown values can be anything, including revoked proxies,
+  // whose `instanceof`, property reads and `in` checks all throw.
+  try {
+    if (depth > 10 || error === null || (typeof error !== "object" && typeof error !== "function")) return false;
+    const digest = readDigest(error);
+    if (digest !== undefined && NEXT_CONTROL_DIGESTS.has(digest.split(";")[0]!)) return true;
+    const cause = Object.prototype.hasOwnProperty.call(error, "cause")
+      ? (error as { cause?: unknown }).cause
+      : undefined;
+    return cause !== undefined && cause !== error && isNextControlError(cause, depth + 1);
+  } catch {
+    return false;
   }
-  return false;
 }
 
 export interface ResolveErrorInfo {
@@ -67,6 +69,14 @@ export interface WithResolveOptions {
   rethrow?: (error: unknown) => void;
   /** Customize the problem response, e.g. map known errors to 4xx statuses. */
   problem?: ProblemOptions | ((error: unknown, info: ResolveErrorInfo) => ProblemOptions);
+}
+
+function asRequest(value: unknown): Request | undefined {
+  try {
+    return typeof Request !== "undefined" && value instanceof Request ? value : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function defaultOnError(error: unknown, info: ResolveErrorInfo): void {
@@ -97,14 +107,20 @@ export function withResolve<Args extends unknown[]>(
       return await handler(...args);
     } catch (error) {
       rethrow(error);
-      const request = typeof Request !== "undefined" && args[0] instanceof Request ? args[0] : undefined;
+      const request = asRequest(args[0]);
       const info: ResolveErrorInfo = { code: findErrorCode(error), incidentId: createIncidentId(), request };
       try {
         onError(error, info);
       } catch {
         // A failing logger must not turn a handled error into an unhandled one.
       }
-      const custom = typeof options.problem === "function" ? options.problem(error, info) : options.problem;
+      let custom: ProblemOptions | undefined;
+      try {
+        custom = typeof options.problem === "function" ? options.problem(error, info) : options.problem;
+      } catch {
+        // A failing mapper falls back to the generic 500 response.
+        custom = undefined;
+      }
       let instance: string | undefined;
       try {
         instance = request ? new URL(request.url).pathname : undefined;

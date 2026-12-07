@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { parse, type ParserPlugin } from "@babel/parser";
 import ignore, { type Ignore } from "ignore";
 import { glob } from "tinyglobby";
+import { isInsideRoot, isSymlink } from "./boundary.js";
 import { RUNTIME_MODULE, type LoadedConfig } from "./config.js";
 import { collectBindings, ScopeIndex, walk, type Node } from "./scope.js";
 
@@ -71,8 +72,16 @@ export async function discoverFiles(loaded: LoadedConfig): Promise<string[]> {
     onlyFiles: true,
     dot: false,
     expandDirectories: false,
+    followSymbolicLinks: false,
   });
-  const normalized = files.map((f) => f.split("\\").join("/"));
+  // Never read or rewrite anything outside the project, or reached through a symlink
+  // (a symlink can point outside the root, or alias a file that is already scanned).
+  const normalized = files
+    .map((f) => f.split("\\").join("/"))
+    .filter((f) => {
+      const abs = join(loaded.root, f);
+      return !isSymlink(abs) && isInsideRoot(loaded.root, abs);
+    });
   const filtered = loaded.config.gitignore ? await applyGitignore(loaded, normalized) : normalized;
   return filtered.sort();
 }
@@ -96,6 +105,7 @@ async function applyGitignore(loaded: LoadedConfig, files: string[]): Promise<st
     dot: true,
     onlyFiles: true,
     expandDirectories: false,
+    followSymbolicLinks: false,
   });
   const scopes: IgnoreScope[] = [];
   const excludeFile = join(loaded.root, ".git/info/exclude");
@@ -220,10 +230,9 @@ export function scanSource(file: string, source: string): FileScan {
   const runtimeTop = collectTopLevelIdentify(program, scope);
   const identifyLocal = runtimeTop;
 
-  let hasEsmSyntax = false;
-  for (const stmt of program.body as Node[]) {
-    if (stmt.type === "ImportDeclaration" || stmt.type.startsWith("Export")) hasEsmSyntax = true;
-  }
+  // ES module signals: import/export declarations, import.meta, or top-level await
+  // (Babel's "unambiguous" mode reports these as sourceType "module").
+  let hasEsmSyntax = program.sourceType === "module";
 
   // 2. Walk the tree for error sites, resolving names through scope.
   const sites: ErrorSite[] = [];
@@ -231,9 +240,16 @@ export function scanSource(file: string, source: string): FileScan {
   let hasRequire = false;
   walk(program, [], (node, ancestors) => {
     if (node.type === "Identifier") namesUsed.add(node.name);
-    if (node.type === "CallExpression" && node.callee?.type === "Identifier" && node.callee.name === "require") {
+    // Only the global CommonJS `require` counts; a local binding (e.g. from createRequire) does not.
+    if (
+      node.type === "CallExpression" &&
+      node.callee?.type === "Identifier" &&
+      node.callee.name === "require" &&
+      scope.resolve("require", node.callee.start) === null
+    ) {
       hasRequire = true;
     }
+    if (node.type === "MetaProperty" && node.meta?.name === "import") hasEsmSyntax = true;
 
     // identify(<expr>, "CODE"), where identify resolves to the runtime binding.
     if (node.type === "CallExpression" && node.callee?.type === "Identifier") {

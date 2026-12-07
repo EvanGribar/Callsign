@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { z } from "zod";
 
 export const CONFIG_FILE = "resolve.config.json";
@@ -18,6 +18,10 @@ export const DEFAULT_EXCLUDE = [
   "**/*.min.js",
 ];
 
+function isProjectRelative(p: string): boolean {
+  return !isAbsolute(p) && !/^[a-zA-Z]:/.test(p) && !p.split(/[\\/]/).includes("..");
+}
+
 const configSchema = z
   .object({
     $schema: z.string().optional(),
@@ -28,9 +32,16 @@ const configSchema = z
         "namespace must be 2-10 uppercase letters or digits, starting with a letter (e.g. APP)",
       )
       .default("APP"),
-    include: z.array(z.string().min(1)).min(1).default(["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]),
+    include: z
+      .array(z.string().min(1).refine(isProjectRelative, "include patterns must stay inside the project (no absolute paths or ..)"))
+      .min(1)
+      .default(["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]),
     exclude: z.array(z.string().min(1)).default([]),
-    registry: z.string().min(1).default(".resolve/errors.json"),
+    registry: z
+      .string()
+      .min(1)
+      .refine(isProjectRelative, "registry must be a relative path inside the project (no absolute paths or ..)")
+      .default(".resolve/errors.json"),
     /** Skip files ignored by .gitignore (root and nested) and .git/info/exclude. */
     gitignore: z.boolean().default(true),
   })
