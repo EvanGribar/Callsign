@@ -3,8 +3,13 @@
   "compilerOptions": {
     "outDir": "dist/esm",
     "rootDir": "src",
-    "lib": ["ES2022"],
+    "lib": [
+      "ES2022",
+      "DOM"
+    ],
     "types": []
   },
-  "include": ["src"]
+  "include": [
+    "src"
+  ]
 }

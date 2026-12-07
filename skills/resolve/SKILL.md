@@ -16,6 +16,10 @@ project's package runner, for example `npx resolve <command>` or `pnpm exec reso
 
 ## 2. Investigate an error code
 
+Codes reach you from a user report, an error page ("Error code: APP-8F29C2A1"), the `code`
+field of an `application/problem+json` response, or a `[resolve] APP-8F29C2A1 ...` log line.
+An `incidentId` identifies one occurrence; use it to find the matching log entry.
+
 ```bash
 resolve inspect APP-8F29C2A1 --json
 ```

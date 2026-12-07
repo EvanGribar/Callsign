@@ -83,7 +83,7 @@ describe("generate", () => {
       "src/b.ts": `import { identify } from "./other";\nexport function b() { identify(); throw new Error("b"); }\n`,
     });
     await fx.cli("generate");
-    expect(fx.read("src/a.cjs")).toMatch(/^const \{ identify \} = require\("@resolve-errors\/runtime"\);\nconst fs/);
+    expect(fx.read("src/a.cjs")).toMatch(/^const \{ identify \} = require\("@resolve-errors\/runtime"\);\n\nconst fs/);
     expect(fx.read("src/b.ts")).toContain(`import { identify as resolveIdentify } from "@resolve-errors/runtime";`);
     expect(fx.read("src/b.ts")).toMatch(/throw resolveIdentify\(new Error\("b"\), "APP-[0-9A-F]{8}"\)/);
     expect((await fx.cli("check")).code).toBe(0);

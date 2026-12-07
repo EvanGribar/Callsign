@@ -306,7 +306,7 @@ export function scanSource(file: string, source: string): FileScan {
     importInsertPrefix = "\n";
   } else if (body.length > 0) {
     importInsertAt = body[0]!.start;
-    importInsertSuffix = "\n";
+    importInsertSuffix = "\n\n";
   } else {
     importInsertAt = source.length;
     importInsertPrefix = "\n";

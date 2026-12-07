@@ -99,7 +99,7 @@ export function isIdentified(error: unknown): boolean {
   return readOwnCode(error) !== undefined;
 }
 
-declare const crypto: { getRandomValues<T extends Uint8Array>(array: T): T } | undefined;
+
 
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
