@@ -16,6 +16,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { AGENTS } from "./lib/agents.mjs";
 import { gradeRun } from "./lib/grade.mjs";
+import { classifyOutcome } from "./lib/outcome.mjs";
 import { buildPrompt } from "./lib/prompt.mjs";
 import { writeReport } from "./lib/report.mjs";
 import { parseStreamJson, transcriptMetrics } from "./lib/transcript.mjs";
@@ -39,6 +40,8 @@ const { positionals, values } = parseArgs({
     "timeout-min": { type: "string", default: "15" },
     concurrency: { type: "string", default: "1" },
     "isolate-config": { type: "boolean", default: false },
+    "subscription-only": { type: "boolean", default: false },
+    sandbox: { type: "boolean", default: false },
     "keep-workspaces": { type: "boolean", default: false },
     "claude-bin": { type: "string" },
     "claude-arg": { type: "string", multiple: true },
@@ -94,6 +97,9 @@ function commitSha() {
 }
 
 async function run() {
+  if (values["subscription-only"] && values["isolate-config"]) {
+    die("--subscription-only and --isolate-config can't be combined: an empty config dir has no subscription sign-in.");
+  }
   const agent = AGENTS[values.agent];
   if (!agent) die(`Unknown agent ${values.agent}. Agents: ${Object.keys(AGENTS).join(", ")}`);
   const tasks = selectTasks();
@@ -124,6 +130,8 @@ async function run() {
     node: process.version,
     platform: process.platform,
     isolateConfig: values["isolate-config"],
+    subscriptionOnly: values["subscription-only"],
+    sandbox: values.sandbox,
     timeoutMin: Number(values["timeout-min"]),
   };
   writeFileSync(join(outDir, "meta.json"), JSON.stringify(meta, null, 2) + "\n");
@@ -134,8 +142,9 @@ async function run() {
 
   let next = 0;
   let done = 0;
+  let stopped;
   const worker = async () => {
-    while (next < order.length) {
+    while (next < order.length && !stopped) {
       const item = order[next++];
       const runId = `${item.task.id}-${item.group}-r${item.rep}`;
       const ws = join(workRoot, runId, "shop-service");
@@ -149,10 +158,19 @@ async function run() {
           (record.agentError ? `, agent error: ${record.agentError}` : ""),
       );
       if (!values["keep-workspaces"]) rmSync(join(workRoot, runId), { recursive: true, force: true });
+      if (record.usageLimit) {
+        stopped = `usage limit reached during ${runId}`;
+        console.error(`\nStopping: ${stopped}. Remaining runs were not started.`);
+      }
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, Number(values.concurrency)) }, worker));
   if (!values["keep-workspaces"]) rmSync(workRoot, { recursive: true, force: true });
+  meta.finishedAt = new Date().toISOString();
+  meta.plannedRuns = order.length;
+  meta.completedRuns = done;
+  if (stopped) meta.stopped = stopped;
+  writeFileSync(join(outDir, "meta.json"), JSON.stringify(meta, null, 2) + "\n");
   console.log("\n" + writeReport(outDir));
   if (values.agent === "oracle" || values.agent === "noop") {
     // The pipeline agents have known answers: oracle must get everything right, noop nothing.
@@ -183,6 +201,8 @@ async function runOne({ task, group, rep, runId, ws, cacheDir, agent, outDir }) 
       effort: values.effort,
       timeoutMs: Number(values["timeout-min"]) * 60_000,
       isolateConfig: values["isolate-config"],
+      subscriptionOnly: values["subscription-only"],
+      sandbox: values.sandbox,
       claudeBin: values["claude-bin"],
       claudeArgs: values["claude-arg"],
     },
@@ -198,10 +218,7 @@ async function runOne({ task, group, rep, runId, ws, cacheDir, agent, outDir }) 
         })
       : undefined;
   const grade = gradeRun({ ws, task, group, info });
-  let agentError;
-  if (outcome.timedOut) agentError = "timeout";
-  else if (outcome.exitCode !== 0) agentError = `exit ${outcome.exitCode}`;
-  else if (metrics?.isError) agentError = metrics.resultSubtype ?? "error result";
+  const { agentError, infrastructureFailure, usageLimit } = classifyOutcome(outcome, metrics);
   return {
     runId,
     task: task.id,
@@ -212,6 +229,8 @@ async function runOne({ task, group, rep, runId, ws, cacheDir, agent, outDir }) 
     prompt,
     wallMs,
     agentError,
+    infrastructureFailure,
+    usageLimit,
     metrics,
     grade,
   };

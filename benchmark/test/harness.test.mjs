@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { gradeLocation, normalizeFile } from "../lib/grade.mjs";
+import { classifyOutcome } from "../lib/outcome.mjs";
 import { buildPrompt } from "../lib/prompt.mjs";
 import { median, summarize, wilson } from "../lib/report.mjs";
 import { parseStreamJson, transcriptMetrics } from "../lib/transcript.mjs";
@@ -126,4 +127,25 @@ test("statistics", () => {
   assert.equal(s.groups.C.lineCorrect.rate, 1);
   assert.equal(s.paired["C-A"].lineCorrect.meanDiff, 1);
   assert.equal(s.paired["C-A"].wallMs.meanDiff, -1);
+});
+
+test("infrastructure failures and usage limits are told apart from debugging failures", () => {
+  const ok = { resultSubtype: "success", isError: false };
+  assert.deepEqual(classifyOutcome({ exitCode: 0 }, ok), { agentError: undefined, infrastructureFailure: false, usageLimit: false });
+  assert.equal(classifyOutcome({ exitCode: 143, timedOut: true }, ok).infrastructureFailure, false);
+  const limit = classifyOutcome({ exitCode: 1 }, { resultSubtype: "success", isError: true, resultText: "Claude usage limit reached. Your limit will reset at 5pm" });
+  assert.equal(limit.infrastructureFailure, true);
+  assert.equal(limit.usageLimit, true);
+  const auth = classifyOutcome({ exitCode: 1 }, { resultSubtype: "success", isError: true, resultText: "Authentication error" });
+  assert.equal(auth.infrastructureFailure, true);
+  assert.equal(classifyOutcome({ exitCode: 1, stderr: "crash" }, { resultSubtype: undefined }).infrastructureFailure, true);
+});
+
+test("summaries exclude infrastructure failures", () => {
+  const s = summarize([
+    { runId: "x", task: "T1", group: "C", wallMs: 1, infrastructureFailure: true, agentError: "Authentication error", grade: {} },
+    { runId: "y", task: "T1", group: "C", wallMs: 1, grade: { lineCorrect: true, functionCorrect: true, fileCorrect: true, fixed: false } },
+  ]);
+  assert.equal(s.groups.C.n, 1);
+  assert.equal(s.infrastructureFailures.length, 1);
 });

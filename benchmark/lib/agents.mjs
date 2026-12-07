@@ -7,9 +7,9 @@
 
 import { spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { applyPatches } from "./workspace.mjs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { REPO_ROOT, applyPatches } from "./workspace.mjs";
 import { ANSWER_FILE } from "./prompt.mjs";
 
 export const AGENTS = {
@@ -22,7 +22,32 @@ export const AGENTS = {
 export const CLAUDE_TOOLS = ["Bash", "Read", "Edit", "Write", "Glob", "Grep", "Skill", "TodoWrite"];
 export const CLAUDE_DISALLOWED = ["WebFetch", "WebSearch", "Agent", "Task"];
 
-export function claudeArgs({ prompt, model, effort, extraArgs = [] }) {
+/**
+ * Settings for --sandbox: file tools may only touch the workspace, Bash runs in Claude Code's OS
+ * sandbox with the home directory and this repository unreadable (except the Node.js install the
+ * tests need), nothing may run unsandboxed, and anything that would prompt is denied.
+ */
+export function sandboxSettings() {
+  const nodeInstall = dirname(dirname(process.execPath));
+  return {
+    permissions: {
+      blockReadsOutsideWorkingDirectories: true,
+      blockWritesOutsideWorkingDirectories: true,
+      denyInsteadOfPrompting: true,
+    },
+    sandbox: {
+      enabled: true,
+      autoAllowBashIfSandboxed: true,
+      allowUnsandboxedCommands: false,
+      filesystem: {
+        denyRead: [homedir(), REPO_ROOT],
+        allowRead: [nodeInstall],
+      },
+    },
+  };
+}
+
+export function claudeArgs({ prompt, model, effort, sandbox = false, extraArgs = [] }) {
   const args = [
     "-p",
     prompt,
@@ -40,6 +65,7 @@ export function claudeArgs({ prompt, model, effort, extraArgs = [] }) {
     "--disallowedTools",
     CLAUDE_DISALLOWED.join(","),
   ];
+  if (sandbox) args.push("--settings", JSON.stringify(sandboxSettings()));
   if (model) args.push("--model", model);
   if (effort) args.push("--effort", effort);
   return [...args, ...extraArgs];
@@ -51,12 +77,16 @@ async function runClaudeCode({ ws, prompt, options }) {
   for (const key of Object.keys(env)) {
     if (key === "CLAUDECODE" || key.startsWith("CLAUDE_CODE_")) delete env[key];
   }
+  if (options.subscriptionOnly) {
+    // Never bill an API key: use the signed-in Claude subscription only.
+    for (const key of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"]) delete env[key];
+  }
   if (options.isolateConfig) {
     // A fresh, empty config dir: no user CLAUDE.md, skills, plugins, memory or MCP servers.
     // Needs ANTHROPIC_API_KEY (or another non-keychain credential) in the environment.
     env.CLAUDE_CONFIG_DIR = mkdtempSync(join(tmpdir(), "resolve-bench-claude-config-"));
   }
-  const args = claudeArgs({ prompt, model: options.model, effort: options.effort, extraArgs: options.claudeArgs });
+  const args = claudeArgs({ prompt, model: options.model, effort: options.effort, sandbox: options.sandbox, extraArgs: options.claudeArgs });
   return new Promise((resolve) => {
     const child = spawn(options.claudeBin ?? "claude", args, { cwd: ws, env, stdio: ["ignore", "pipe", "pipe"] });
     let out = "";

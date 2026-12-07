@@ -141,8 +141,9 @@ inside temporary directories: the agent is allowed `Bash` without prompts.
 pnpm install && pnpm build
 node benchmark/bench.mjs validate                     # no model; about a minute
 
-# Pilot: 2 tasks x 3 groups x 1 repetition = 6 runs. Check cost and time before the full run.
-node benchmark/bench.mjs run --model claude-sonnet-5-5 --tasks T01,T15 --reps 1
+# Pilot: 2 tasks x 4 groups x 1 repetition = 8 runs, on your subscription, sandboxed.
+node benchmark/bench.mjs run --model claude-sonnet-5-5 --tasks T01,T15 --groups A,B,B2,C --reps 1 \
+  --subscription-only --sandbox
 
 # Full run: 30 tasks x 3 groups x 3 repetitions = 270 runs.
 ANTHROPIC_API_KEY=... node benchmark/bench.mjs run --model claude-sonnet-5-5 --reps 3 --isolate-config
@@ -154,6 +155,20 @@ node benchmark/bench.mjs run --model claude-sonnet-5-5 --groups A,B,B2,C --reps 
 Results go to `benchmark/results/<timestamp>-<agent>/`: `runs.jsonl` (one record per run,
 including the exact prompt), `transcripts/` (full stream-json transcripts), `meta.json`, and
 `summary.md`/`summary.json`. `node benchmark/bench.mjs report <dir>` rebuilds the summary.
+
+Isolation and billing options:
+
+- `--sandbox`: file tools may only read and write the workspace; `Bash` runs in Claude Code's OS
+  sandbox with your home directory and this repository unreadable (the Node.js install stays
+  readable so tests run); nothing may run outside the sandbox; anything that would need a
+  permission prompt is denied. Workspaces are in the OS temp directory, outside your home.
+- `--subscription-only`: removes `ANTHROPIC_API_KEY` and similar variables from the agent's
+  environment so runs use your signed-in Claude subscription and nothing is billed to an API key.
+  Turning off paid extra usage is an account setting the harness can't change; check it before
+  running.
+- A run that hits a usage or rate limit stops the whole benchmark; the remaining runs are not
+  started. Runs that fail for infrastructure reasons (sign-in, API errors, limits, crashes) are
+  listed separately and excluded from the results; a timeout counts as a failed attempt.
 
 Useful options: `--tasks T01,T02`, `--groups A,C`, `--reps N`, `--seed N`, `--effort high`,
 `--timeout-min 15`, `--concurrency 2`, `--keep-workspaces` (to inspect what the agent did),

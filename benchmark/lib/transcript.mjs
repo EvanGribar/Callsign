@@ -79,6 +79,10 @@ export function transcriptMetrics(events, { targetFile, forbiddenPaths = [] }) {
     ? skills.some((s) => /(^|[:/])resolve$/.test(typeof s === "string" ? s : String(s?.name ?? "")))
     : undefined;
 
+  const rateLimitEvents = events
+    .filter((e) => /rate.?limit/i.test(String(e.type ?? "")) || /rate.?limit/i.test(String(e.subtype ?? "")))
+    .map((e) => JSON.stringify(e).slice(0, 1000));
+
   return {
     model: init?.model,
     claudeCodeVersion: init?.claude_code_version,
@@ -87,6 +91,10 @@ export function transcriptMetrics(events, { targetFile, forbiddenPaths = [] }) {
     resolveSkillAvailable,
     mcpServers: init?.mcp_servers,
     resultSubtype: result?.subtype,
+    resultText: result?.is_error ? String(result?.result ?? "").slice(0, 500) : undefined,
+    apiErrorStatus: result?.api_error_status ?? undefined,
+    terminalReason: result?.terminal_reason ?? undefined,
+    rateLimitEvents,
     isError: result?.is_error ?? (result === undefined ? true : false),
     numTurns: result?.num_turns,
     apiDurationMs: result?.duration_api_ms,

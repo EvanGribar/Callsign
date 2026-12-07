@@ -68,7 +68,11 @@ function flatten(run) {
   };
 }
 
-export function summarize(runs) {
+export function summarize(allRuns) {
+  // Infrastructure failures (auth, API errors, usage limits) are not debugging attempts: they are
+  // reported separately and excluded from every rate and count below.
+  const infrastructure = allRuns.filter((r) => r.infrastructureFailure);
+  const runs = allRuns.filter((r) => !r.infrastructureFailure);
   const flat = runs.map(flatten);
   const groups = [...new Set(flat.map((r) => r.group))].sort();
   const byGroup = {};
@@ -114,7 +118,13 @@ export function summarize(runs) {
     }
     paired[`${a}-${b}`] = diffs;
   }
-  return { groups: byGroup, paired, runs: flat.length, tasks: tasks.length };
+  return {
+    groups: byGroup,
+    paired,
+    runs: flat.length,
+    tasks: tasks.length,
+    infrastructureFailures: infrastructure.map((r) => ({ runId: r.runId, group: r.group, error: r.agentError, usageLimit: Boolean(r.usageLimit) })),
+  };
 }
 
 const pct = (x) => (x === null || Number.isNaN(x) ? "n/a" : `${Math.round(x * 100)}%`);
@@ -130,6 +140,11 @@ export function renderMarkdown(summary, meta) {
   if (meta.claudeCodeVersions?.length) lines.push(`- Claude Code version: ${meta.claudeCodeVersions.join(", ")}`);
   lines.push(`- Started ${meta.startedAt}, ${summary.runs} runs over ${summary.tasks} tasks, ${meta.reps} repetition(s), seed ${meta.seed}`);
   lines.push(`- Resolve commit \`${meta.commit}\``);
+  if (meta.sandbox) lines.push(`- Isolation: Claude Code sandbox; file tools limited to the workspace; home directory and the Resolve repository unreadable`);
+  if (meta.subscriptionOnly) lines.push(`- Billing: signed-in Claude subscription only (API keys removed from the agent's environment)`);
+  if (meta.stopped) lines.push(`- **Stopped early: ${meta.stopped}.** ${meta.completedRuns} of ${meta.plannedRuns} planned runs finished.`);
+  const infra = summary.infrastructureFailures ?? [];
+  lines.push(`- Infrastructure failures excluded from the results below: ${infra.length}${infra.length ? ` (${infra.map((f) => `${f.runId}: ${String(f.error).slice(0, 80)}`).join("; ")})` : ""}`);
   if (meta.agent !== "claude-code") {
     lines.push("");
     lines.push(`> **Pipeline test, not a benchmark result.** The \`${meta.agent}\` agent does not use a model.`);
@@ -160,7 +175,7 @@ export function renderMarkdown(summary, meta) {
         .join(" | ")} |`,
     );
   }
-  lines.push(`| Agent errors or timeouts | ${groups.map((g) => summary.groups[g].errors).join(" | ")} |`);
+  lines.push(`| Agent errors or timeouts (counted as failed attempts) | ${groups.map((g) => summary.groups[g].errors).join(" | ")} |`);
   lines.push(`| Runs that modified existing tests | ${groups.map((g) => summary.groups[g].testsModified).join(" | ")} |`);
   lines.push(`| Runs flagged for contamination | ${groups.map((g) => summary.groups[g].contaminated + (summary.groups[g].skillLeaked ?? 0)).join(" | ")} |`);
   if (summary.groups.C) {
