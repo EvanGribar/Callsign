@@ -1,0 +1,10 @@
+{
+  "name": "shop-service",
+  "version": "1.4.2",
+  "private": true,
+  "type": "module",
+  "description": "Order, payment and fulfilment API for the storefront.",
+  "scripts": {
+    "test": "node --experimental-strip-types --no-warnings --test \"test/**/*.test.ts\""
+  }
+}

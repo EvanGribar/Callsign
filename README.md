@@ -172,6 +172,15 @@ the global `require`, `.cjs`/`.cts`). Otherwise it follows the nearest `package.
 [`skills/resolve/SKILL.md`](skills/resolve/SKILL.md) tells coding agents how to inspect identifiers,
 preserve them, and register new errors before finishing a task.
 
+## Does it help agents?
+
+[`benchmark/`](benchmark) holds a reproducible agent effectiveness benchmark: 30 seeded bugs in a
+small API, each investigated from a production error report by an agent that gets a generic error
+(A), a conventional error code plus normal search (B), or a Resolve code with the CLI and skill
+(C). It measures location accuracy, fix rate, time, tool calls and tokens. The tasks are
+validated in CI without a model. **No model results have been published yet**; see the
+benchmark README for the methodology, limitations and how to run it.
+
 ## Development
 
 ```bash
