@@ -11,9 +11,9 @@
     "static-analysis",
     "typescript"
   ],
-  "homepage": "https://github.com/EvanGribar/Resolve/tree/main/packages/cli#readme",
+  "homepage": "https://github.com/EvanGribar/Callsign/tree/main/packages/cli#readme",
   "bugs": {
-    "url": "https://github.com/EvanGribar/Resolve/issues"
+    "url": "https://github.com/EvanGribar/Callsign/issues"
   },
   "repository": {
     "type": "git",

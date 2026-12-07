@@ -23,5 +23,5 @@ First public release.
 - Agent skill (`skills/callsign/SKILL.md`) for investigating and registering errors.
 - Next.js demo app with an end-to-end test against a production build.
 
-[Unreleased]: https://github.com/EvanGribar/Resolve/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/EvanGribar/Resolve/releases/tag/v0.1.0
+[Unreleased]: https://github.com/EvanGribar/Callsign/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/EvanGribar/Callsign/releases/tag/v0.1.0
