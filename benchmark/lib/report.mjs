@@ -140,7 +140,8 @@ export function renderMarkdown(summary, meta) {
   if (meta.claudeCodeVersions?.length) lines.push(`- Claude Code version: ${meta.claudeCodeVersions.join(", ")}`);
   lines.push(`- Started ${meta.startedAt}, ${summary.runs} runs over ${summary.tasks} tasks, ${meta.reps} repetition(s), seed ${meta.seed}`);
   lines.push(`- Resolve commit \`${meta.commit}\``);
-  if (meta.sandbox) lines.push(`- Isolation: Claude Code sandbox; file tools limited to the workspace; home directory and the Resolve repository unreadable`);
+  if (meta.sandbox && meta.platform === "win32") lines.push(`- Isolation: file tools limited to the workspace. **Shell commands were not sandboxed**: Claude Code's Bash sandbox doesn't run on native Windows`);
+  else if (meta.sandbox) lines.push(`- Isolation: Claude Code sandbox; file tools limited to the workspace; home directory and the Resolve repository unreadable`);
   if (meta.subscriptionOnly) lines.push(`- Billing: signed-in Claude subscription only (API keys removed from the agent's environment)`);
   if (meta.stopped) lines.push(`- **Stopped early: ${meta.stopped}.** ${meta.completedRuns} of ${meta.plannedRuns} planned runs finished.`);
   const infra = summary.infrastructureFailures ?? [];

@@ -79,7 +79,7 @@ function listFiles(dir, base = dir) {
 export function applyPatches(dir, patches, { reverse = false } = {}) {
   for (const patch of patches) {
     const path = join(dir, patch.file);
-    const source = readFileSync(path, "utf8");
+    const source = readFileSync(path, "utf8").replace(/\r\n/g, "\n");
     const find = reverse ? patch.replace : patch.find;
     const replace = reverse ? patch.find : patch.replace;
     const count = source.split(find).length - 1;
@@ -131,6 +131,8 @@ export function cliBundle(cacheDir) {
       cwd: REPO_ROOT,
       encoding: "utf8",
       shell: process.platform === "win32",
+      // A flat node_modules survives being copied into each workspace (symlinked layouts don't on Windows).
+      env: { ...process.env, npm_config_node_linker: "hoisted" },
     });
     if (result.status !== 0 || !existsSync(join(dest, "dist/bin.js"))) {
       throw new Error(`pnpm deploy of the CLI failed:\n${result.stdout}\n${result.stderr}`);
@@ -194,7 +196,8 @@ export function prepareWorkspace({ task, group, dest, cacheDir }) {
     if (file.startsWith("node_modules/")) continue;
     if (group !== "C" && (file === "resolve.config.json" || file.startsWith(".resolve/"))) continue;
     mkdirSync(dirname(join(dest, file)), { recursive: true });
-    cpSync(join(FIXTURE_DIR, file), join(dest, file));
+    // Normalize line endings: a Windows checkout with core.autocrlf would otherwise break patches.
+    writeFileSync(join(dest, file), readFileSync(join(FIXTURE_DIR, file), "utf8").replace(/\r\n/g, "\n"));
   }
   applyPatches(dest, task.patches);
   if (group !== "C") {

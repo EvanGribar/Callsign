@@ -136,6 +136,9 @@ async function run() {
   };
   writeFileSync(join(outDir, "meta.json"), JSON.stringify(meta, null, 2) + "\n");
   console.log(`${order.length} runs -> ${outDir}`);
+  if (values.sandbox && process.platform === "win32") {
+    console.log("Warning: Claude Code's Bash sandbox doesn't run on native Windows. File tools stay confined, shell commands don't. Use WSL2 for full isolation.");
+  }
   if (values.agent === "claude-code" && !values["isolate-config"]) {
     console.log("Note: --isolate-config is off, so your user-level Claude Code configuration may load. See README.");
   }

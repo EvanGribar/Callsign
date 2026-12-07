@@ -162,6 +162,8 @@ Isolation and billing options:
   sandbox with your home directory and this repository unreadable (the Node.js install stays
   readable so tests run); nothing may run outside the sandbox; anything that would need a
   permission prompt is denied. Workspaces are in the OS temp directory, outside your home.
+  Claude Code's Bash sandbox runs on macOS, Linux and WSL2 only: on native Windows the file tools
+  stay confined but shell commands are not sandboxed, so use WSL2 there.
 - `--subscription-only`: removes `ANTHROPIC_API_KEY` and similar variables from the agent's
   environment so runs use your signed-in Claude subscription and nothing is billed to an API key.
   Turning off paid extra usage is an account setting the harness can't change; check it before
