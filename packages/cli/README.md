@@ -1,8 +1,9 @@
 # @resolve-errors/cli
 
 The scanner, registry and `resolve-errors` command for
-[Resolve](https://github.com/EvanGribar/Resolve): automatic, persistent identifiers for the errors in
-your JavaScript and TypeScript code.
+[Resolve](https://github.com/EvanGribar/Resolve), which automates the lifecycle of error codes in
+JavaScript and TypeScript: it assigns persistent identifiers, registers them, checks them in CI and
+retires them when errors are removed.
 
 ```bash
 npm install --save-dev @resolve-errors/cli

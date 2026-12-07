@@ -3,11 +3,12 @@
 [![CI](https://github.com/EvanGribar/Resolve/actions/workflows/ci.yml/badge.svg)](https://github.com/EvanGribar/Resolve/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Every error should be traceable. Automatically.**
+**Automate the lifecycle of your error codes.**
 
-Resolve gives the errors in your JavaScript and TypeScript code persistent identifiers, keeps a
-local registry of them, and lets humans and coding agents look any identifier up from the
-command line. No account, hosted service or AI model is involved.
+Resolve makes every supported error in your JavaScript and TypeScript code persistently
+identifiable. It assigns identifiers, keeps a local registry of them, keeps both in sync as the
+code changes, and lets humans and coding agents look any identifier up from the command line.
+No account, hosted service or AI model is involved.
 
 > Status: v0.1, not yet published to npm. Package names are provisional until the permanent
 > name is chosen; see [RELEASING.md](RELEASING.md).
@@ -42,6 +43,31 @@ npx resolve-errors check                  # add this to CI
 
 Commit `resolve.config.json`, `.resolve/errors.json` and the source changes. Then point your coding
 agent at the [agent skill](skills/resolve/SKILL.md).
+
+## The error code lifecycle
+
+Hand-maintained error codes drift: new errors ship without one, copied code duplicates them,
+and nobody retires the old ones. Resolve handles each step deterministically:
+
+| When this happens | Resolve |
+|---|---|
+| New errors are introduced | `generate` identifies and registers them |
+| Code is copied | `check` reports the duplicated identifier |
+| Files are renamed or functions moved | Existing identifiers are preserved |
+| Error messages change | The identifier stays the same |
+| Errors are removed | Their identifiers are retired and never reused |
+| Several people contribute | `check` in CI enforces identification on every change |
+| A release ships | `manifest` writes a version-specific snapshot of every identifier |
+
+## Design principles
+
+- **Agent-first.** Every command has stable `--json` output and documented exit codes, and an
+  [agent skill](skills/resolve/SKILL.md) teaches coding agents the workflow. Resolve does not
+  depend on agents, though: the same codes serve people reading logs and support tickets.
+- **Local-first.** Your source and a JSON registry in your repo are the whole system.
+- **Deterministic.** Parsing, not text matching or AI inference. The same input gives the same
+  result.
+- **Invisible at runtime.** `identify()` returns the same error object and has no dependencies.
 
 ## How it works
 
