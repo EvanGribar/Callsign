@@ -15,7 +15,9 @@
     "pack:release": "pnpm build && node scripts/pack-release.mjs",
     "verify:tarball": "node scripts/verify-tarball-install.mjs",
     "plugins:sync": "node scripts/check-plugins.mjs --write",
-    "plugins:check": "node scripts/check-plugins.mjs"
+    "plugins:check": "node scripts/check-plugins.mjs",
+    "bench": "node benchmark/bench.mjs",
+    "bench:validate": "pnpm build && node --test \"benchmark/test/*.test.mjs\" && node benchmark/bench.mjs validate --groups A,B,B2,C"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
