@@ -1,0 +1,93 @@
+name: Release
+
+# Callsign is distributed through GitHub Releases, not the npm registry.
+#
+# Pushing a tag vX.Y.Z (matching both package versions) builds the two packages with
+# `pnpm pack`, proves they install from tarball URLs into the demo app, and publishes a
+# GitHub release with the tarballs and SHA256SUMS attached. A final job installs the
+# demo app again from the real release URLs.
+#
+# Run it by hand (workflow_dispatch) for a dry run: it builds and verifies the tarballs
+# and uploads them as a workflow artifact, without creating a release.
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and verify tarballs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - name: Pack release tarballs (checks the tag matches both versions)
+        run: pnpm pack:release
+        env:
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+      - name: Install from tarball URLs with npm (lockfile, clean install, production build, e2e)
+        run: node scripts/verify-tarball-install.mjs --serve release --pm npm
+      - name: Install from tarball URLs with pnpm
+        run: node scripts/verify-tarball-install.mjs --serve release --pm pnpm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: release/
+      - run: node scripts/release-notes.mjs "$GITHUB_REF_NAME" > release-notes.md
+      - name: Create the release and attach the tarballs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --verify-tag \
+            --title "Callsign $GITHUB_REF_NAME" \
+            --notes-file release-notes.md
+
+  verify-release:
+    name: Install from the published release URLs
+    needs: publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check the published SHA256SUMS
+        run: |
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}"
+          mkdir dl && cd dl
+          curl -fsSLO "$base/SHA256SUMS"
+          for f in $(awk '{print $2}' SHA256SUMS); do curl -fsSLO "$base/$f"; done
+          sha256sum -c SHA256SUMS
+      - run: node scripts/verify-tarball-install.mjs --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}" --pm npm

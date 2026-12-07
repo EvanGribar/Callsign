@@ -11,7 +11,11 @@
     "test": "pnpm build && vitest run",
     "typecheck": "pnpm --filter \"./packages/*\" typecheck",
     "example:build": "pnpm build && pnpm --filter callsign-example-nextjs build",
-    "example:e2e": "pnpm --filter callsign-example-nextjs e2e"
+    "example:e2e": "pnpm --filter callsign-example-nextjs e2e",
+    "pack:release": "pnpm build && node scripts/pack-release.mjs",
+    "verify:tarball": "node scripts/verify-tarball-install.mjs",
+    "plugins:sync": "node scripts/check-plugins.mjs --write",
+    "plugins:check": "node scripts/check-plugins.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

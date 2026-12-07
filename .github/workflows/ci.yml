@@ -39,3 +39,31 @@ jobs:
       - name: callsign check (example)
         run: pnpm --filter callsign-example-nextjs callsign check
       - run: pnpm example:e2e
+
+  tarball-install:
+    name: Install from release tarballs (${{ matrix.pm }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        pm: [npm, pnpm]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm pack:release
+      - run: node scripts/verify-tarball-install.mjs --serve release --pm ${{ matrix.pm }}
+
+  plugins:
+    name: Agent plugin manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/check-plugins.mjs

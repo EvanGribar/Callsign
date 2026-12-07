@@ -1,0 +1,20 @@
+{
+  "name": "callsign",
+  "interface": {
+    "displayName": "Callsign"
+  },
+  "plugins": [
+    {
+      "name": "callsign",
+      "source": {
+        "source": "local",
+        "path": "./plugins/callsign"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}
