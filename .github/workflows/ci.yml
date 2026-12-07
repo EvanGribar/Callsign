@@ -39,3 +39,18 @@ jobs:
       - name: callsign check (example)
         run: pnpm --filter callsign-example-nextjs callsign check
       - run: pnpm example:e2e
+
+  benchmark:
+    name: Agent benchmark (validate tasks, no model)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm bench:validate
+      - name: Pipeline smoke test (oracle agent)
+        run: node benchmark/bench.mjs run --agent oracle --reps 1 --tasks T01,T15,T27 --out "$RUNNER_TEMP/bench-oracle"

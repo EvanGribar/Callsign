@@ -216,6 +216,17 @@ the global `require`, `.cjs`/`.cts`). Otherwise it follows the nearest `package.
 [`skills/callsign/SKILL.md`](skills/callsign/SKILL.md) tells coding agents how to inspect identifiers,
 preserve them, and register new errors before finishing a task.
 
+## Does it help agents?
+
+[`benchmark/`](benchmark) holds a reproducible agent effectiveness benchmark: 30 seeded bugs in a
+small API, each investigated from a production error report by an agent that gets a generic error
+(A), a conventional error code plus normal search (B), or a Callsign code with the CLI and skill
+(C). It measures location accuracy, fix rate, time, tool calls and tokens. The tasks are
+validated in CI without a model. An 8-run pilot found no difference between the groups: every
+run succeeded. It confirmed that the harness works, but it is not evidence either way. See the
+benchmark README for the methodology, the limitations and the planned deterministic maintenance
+benchmark.
+
 ## Development
 
 ```bash
