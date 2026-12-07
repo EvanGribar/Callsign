@@ -1,0 +1,101 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { z } from "zod";
+
+export const CONFIG_FILE = "resolve.config.json";
+export const RUNTIME_MODULE = "@resolve-errors/runtime";
+
+export const DEFAULT_EXCLUDE = [
+  "**/node_modules/**",
+  "**/dist/**",
+  "**/build/**",
+  "**/out/**",
+  "**/coverage/**",
+  "**/.next/**",
+  "**/.turbo/**",
+  "**/.vercel/**",
+  "**/*.d.ts",
+  "**/*.min.js",
+];
+
+const configSchema = z
+  .object({
+    $schema: z.string().optional(),
+    namespace: z
+      .string()
+      .regex(
+        /^[A-Z][A-Z0-9]{1,9}$/,
+        "namespace must be 2-10 uppercase letters or digits, starting with a letter (e.g. APP)",
+      )
+      .default("APP"),
+    include: z.array(z.string().min(1)).min(1).default(["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]),
+    exclude: z.array(z.string().min(1)).default([]),
+    registry: z.string().min(1).default(".resolve/errors.json"),
+  })
+  .strict();
+
+export type ResolveConfig = z.output<typeof configSchema>;
+
+export interface LoadedConfig {
+  root: string;
+  config: ResolveConfig;
+  /** Whether a config file exists (false = defaults). */
+  fromFile: boolean;
+  /** Effective exclude list: defaults + user excludes. */
+  exclude: string[];
+}
+
+export class ConfigError extends Error {
+  constructor(
+    message: string,
+    readonly details: string[] = [],
+  ) {
+    super(message);
+    this.name = "ConfigError";
+  }
+}
+
+export function loadConfig(root: string): LoadedConfig {
+  const path = join(root, CONFIG_FILE);
+  let raw: unknown = {};
+  const fromFile = existsSync(path);
+  if (fromFile) {
+    try {
+      raw = JSON.parse(readFileSync(path, "utf8"));
+    } catch (err) {
+      throw new ConfigError(`${CONFIG_FILE} is not valid JSON`, [String((err as Error).message)]);
+    }
+  }
+  const parsed = configSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new ConfigError(
+      `${CONFIG_FILE} is invalid`,
+      parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`),
+    );
+  }
+  return {
+    root,
+    config: parsed.data,
+    fromFile,
+    exclude: [...DEFAULT_EXCLUDE, ...parsed.data.exclude],
+  };
+}
+
+export function writeDefaultConfig(root: string, namespace: string): string {
+  const path = join(root, CONFIG_FILE);
+  const parsed = configSchema.safeParse({ namespace });
+  if (!parsed.success) {
+    throw new ConfigError(
+      "Invalid namespace",
+      parsed.error.issues.map((i) => i.message),
+    );
+  }
+  const body = {
+    namespace: parsed.data.namespace,
+    include: parsed.data.include,
+    exclude: ["**/*.test.*", "**/*.spec.*"],
+    registry: parsed.data.registry,
+  };
+  writeFileSync(path, JSON.stringify(body, null, 2) + "\n");
+  return path;
+}

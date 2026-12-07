@@ -1,0 +1,281 @@
+import { writeFileSync } from "node:fs";
+import { resolve as resolvePath } from "node:path";
+import { Command, CommanderError } from "commander";
+import { ConfigError, loadConfig } from "./config.js";
+import { isValidCode } from "./ids.js";
+import { check, generate, init, inspect, list, manifest, scanSummary, type SiteView } from "./project.js";
+import { RegistryError } from "./registry.js";
+
+export const VERSION = "0.1.0";
+
+/** Exit codes are part of the public contract. */
+export const EXIT = { ok: 0, failed: 1, error: 2 } as const;
+
+interface Io {
+  out: (text: string) => void;
+  err: (text: string) => void;
+}
+
+const defaultIo: Io = {
+  out: (t) => process.stdout.write(t.endsWith("\n") ? t : `${t}\n`),
+  err: (t) => process.stderr.write(t.endsWith("\n") ? t : `${t}\n`),
+};
+
+function emitJson(io: Io, command: string, ok: boolean, data: object): void {
+  io.out(JSON.stringify({ schemaVersion: 1, command, ok, ...data }, null, 2));
+}
+
+function loc(s: { file: string; line: number | null }): string {
+  return s.line === null ? s.file : `${s.file}:${s.line}`;
+}
+
+function describe(s: SiteView): string {
+  return `${loc(s)}${s.symbol ? ` (${s.symbol})` : ""}`;
+}
+
+export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
+  let exitCode: number = EXIT.ok;
+  const program = new Command();
+  program
+    .name("resolve")
+    .description("Automatic, persistent error identifiers for humans and agents.")
+    .version(VERSION)
+    .option("--cwd <dir>", "project root", ".")
+    .showHelpAfterError()
+    .exitOverride()
+    .configureOutput({ writeOut: (t) => io.out(t), writeErr: (t) => io.err(t) });
+
+  const root = () => resolvePath(program.opts<{ cwd: string }>().cwd);
+
+  // Shared error handling: config/registry problems are exit code 2.
+  const guard =
+    <A extends unknown[]>(command: string, fn: (...args: A) => Promise<number>) =>
+    async (...args: A) => {
+      const opts = args.find((a) => a && typeof a === "object" && !Array.isArray(a) && !(a instanceof Command)) as
+        | { json?: boolean }
+        | undefined;
+      try {
+        exitCode = await fn(...args);
+      } catch (err) {
+        const type =
+          err instanceof ConfigError ? "config-invalid" : err instanceof RegistryError ? "registry-invalid" : "internal";
+        const details = (err as { details?: string[] }).details ?? [];
+        if (opts?.json) {
+          emitJson(io, command, false, { error: { type, message: (err as Error).message, details } });
+        } else {
+          io.err(`Resolve: ${(err as Error).message}`);
+          for (const d of details) io.err(`  ${d}`);
+        }
+        exitCode = EXIT.error;
+      }
+    };
+
+  program
+    .command("init")
+    .description("Create resolve.config.json (if missing) and report what Resolve would identify")
+    .option("--namespace <ns>", "identifier namespace, e.g. APP", "APP")
+    .option("--json", "machine-readable output")
+    .action(
+      guard("init", async (opts: { namespace: string; json?: boolean }) => {
+        const r = await init(root(), opts.namespace);
+        if (opts.json) {
+          const { sites: _sites, ...summary } = r.summary;
+          emitJson(io, "init", r.summary.problems.length === 0, { ...r, summary });
+        } else {
+          io.out("Resolve\n");
+          io.out(r.configCreated ? `Created ${r.configPath} (namespace ${r.namespace})` : `Using existing ${r.configPath}`);
+          printSummary(io, r.summary);
+          io.out("\nRun `resolve generate --dry-run` to preview changes, then `resolve generate` to apply them.");
+        }
+        return r.summary.problems.length === 0 ? EXIT.ok : EXIT.failed;
+      }),
+    );
+
+  program
+    .command("scan")
+    .description("Report supported error locations without modifying anything")
+    .option("--json", "machine-readable output")
+    .action(
+      guard("scan", async (opts: { json?: boolean }) => {
+        const s = await scanSummary(loadConfig(root()));
+        if (opts.json) emitJson(io, "scan", s.problems.length === 0, s);
+        else {
+          printSummary(io, s);
+          for (const site of s.sites) io.out(`  ${site.code ?? "(none)".padEnd(12)}  ${describe(site)}`);
+        }
+        return s.problems.length === 0 ? EXIT.ok : EXIT.failed;
+      }),
+    );
+
+  program
+    .command("generate")
+    .description("Assign identifiers to unidentified errors and update the registry")
+    .option("--dry-run", "show what would change without writing files")
+    .option("--json", "machine-readable output")
+    .action(
+      guard("generate", async (opts: { dryRun?: boolean; json?: boolean }) => {
+        const r = await generate(loadConfig(root()), { dryRun: opts.dryRun });
+        const ok = r.problems.length === 0 && r.duplicates.length === 0 && r.skipped.length === 0 && r.invalid.length === 0;
+        if (opts.json) emitJson(io, "generate", ok, r);
+        else printGenerate(io, r);
+        return ok ? EXIT.ok : EXIT.failed;
+      }),
+    );
+
+  program
+    .command("check")
+    .description("Validate identifiers and registry (never modifies files); exits 1 on failure")
+    .option("--json", "machine-readable output")
+    .action(
+      guard("check", async (opts: { json?: boolean }) => {
+        const r = await check(loadConfig(root()));
+        if (opts.json) emitJson(io, "check", r.ok, r);
+        else if (r.ok) {
+          io.out(`Resolve check passed. ${r.summary.identified} identified error locations in ${r.summary.filesAnalyzed} files.`);
+        } else {
+          io.out("Resolve check failed.\n");
+          for (const i of r.issues) {
+            io.out(i.file ? `${i.line ? `${i.file}:${i.line}` : i.file}\n  ${i.message}` : `  ${i.message}`);
+          }
+          io.out("\nRun `resolve generate` to register new errors and update the registry.");
+          if (r.issues.some((i) => i.type === "duplicate-identifier")) {
+            io.out("Duplicate identifiers must be fixed by hand: remove the identify() wrapper from the copy, then run generate.");
+          }
+        }
+        return r.ok ? EXIT.ok : EXIT.failed;
+      }),
+    );
+
+  program
+    .command("inspect")
+    .description("Show the registered definition and current source location of an identifier")
+    .argument("<code>", "error identifier, e.g. APP-8F29C2A1")
+    .option("--json", "machine-readable output")
+    .action(
+      guard("inspect", async (rawCode: string, opts: { json?: boolean }) => {
+        const code = rawCode.trim().toUpperCase();
+        const loaded = loadConfig(root());
+        if (!isValidCode(code)) {
+          const message = `${rawCode} is not a valid identifier (expected ${loaded.config.namespace}-XXXXXXXX)`;
+          if (opts.json) emitJson(io, "inspect", false, { error: { type: "invalid-identifier", message } });
+          else io.err(message);
+          return EXIT.failed;
+        }
+        const r = await inspect(loaded, code);
+        if (!r) {
+          const message = `${code} is not in the registry`;
+          if (opts.json) emitJson(io, "inspect", false, { error: { type: "not-found", message } });
+          else io.err(message);
+          return EXIT.failed;
+        }
+        if (opts.json) emitJson(io, "inspect", true, r);
+        else {
+          io.out(`Error: ${r.code}\n`);
+          io.out(`Status:   ${r.status}`);
+          io.out(`File:     ${loc(r.source)}`);
+          io.out(`Function: ${r.source.symbol ?? "(unknown)"}`);
+          io.out(`Type:     ${r.kind ?? "(unknown)"}`);
+          if (r.message !== null) io.out(`Message:  ${r.message}`);
+          if (r.status === "active" && !r.sourceVerified) {
+            io.out("\nWarning: registered as active but not found in source. Run `resolve check`.");
+          }
+        }
+        return EXIT.ok;
+      }),
+    );
+
+  program
+    .command("list")
+    .description("List registered identifiers")
+    .option("--status <status>", "active or retired")
+    .option("--file <path>", "only entries whose file starts with this path")
+    .option("--json", "machine-readable output")
+    .action(
+      guard("list", async (opts: { status?: string; file?: string; json?: boolean }) => {
+        if (opts.status && opts.status !== "active" && opts.status !== "retired") {
+          throw new ConfigError(`--status must be "active" or "retired"`);
+        }
+        const entries = list(loadConfig(root()), {
+          status: opts.status as "active" | "retired" | undefined,
+          file: opts.file,
+        });
+        if (opts.json) emitJson(io, "list", true, { count: entries.length, errors: entries });
+        else if (entries.length === 0) io.out("No registered errors.");
+        else for (const e of entries) io.out(`${e.code}  ${e.status.padEnd(7)}  ${e.file}${e.symbol ? ` (${e.symbol})` : ""}`);
+        return EXIT.ok;
+      }),
+    );
+
+  program
+    .command("manifest")
+    .description("Write a release manifest of identifiers and their source locations")
+    .requiredOption("--release <version>", "release version or tag, e.g. 1.2.0")
+    .option("--out <file>", "write to a file instead of stdout")
+    .option("--json", "machine-readable output (default when no --out)")
+    .action(
+      guard("manifest", async (opts: { release: string; out?: string; json?: boolean }) => {
+        const m = await manifest(loadConfig(root()), opts.release);
+        const body = JSON.stringify(m, null, 2) + "\n";
+        if (opts.out) {
+          writeFileSync(resolvePath(root(), opts.out), body);
+          if (opts.json) emitJson(io, "manifest", true, { path: opts.out, errors: Object.keys(m.errors).length });
+          else io.out(`Wrote ${opts.out} (${Object.keys(m.errors).length} errors, release ${m.release})`);
+        } else {
+          io.out(body);
+        }
+        return EXIT.ok;
+      }),
+    );
+
+  try {
+    await program.parseAsync(argv, { from: "user" });
+  } catch (err) {
+    if (err instanceof CommanderError) {
+      return err.code === "commander.helpDisplayed" || err.code === "commander.version" || err.exitCode === 0
+        ? EXIT.ok
+        : EXIT.error;
+    }
+    throw err;
+  }
+  return exitCode;
+}
+
+function printSummary(
+  io: Io,
+  s: { filesAnalyzed: number; errorLocations: number; unidentified: number; identified: number; invalidIdentifiers: number; duplicates: number; problems: { file: string; message: string }[] },
+): void {
+  io.out("");
+  io.out(`  ${s.filesAnalyzed} source files analyzed`);
+  io.out(`  ${s.errorLocations} supported error locations discovered`);
+  io.out(`  ${s.unidentified} errors without identifiers`);
+  io.out(`  ${s.identified} existing identifiers preserved`);
+  if (s.invalidIdentifiers) io.out(`  ${s.invalidIdentifiers} invalid identifiers`);
+  if (s.duplicates) io.out(`  ${s.duplicates} duplicated identifiers`);
+  for (const p of s.problems) io.out(`  ! ${p.file}: ${p.message}`);
+}
+
+function printGenerate(io: Io, r: Awaited<ReturnType<typeof generate>>): void {
+  if (r.problems.length > 0) {
+    io.out("Resolve did not change anything because some files could not be analyzed:");
+    for (const p of r.problems) io.out(`  ${p.file}: ${p.message}`);
+    return;
+  }
+  if (r.dryRun) io.out("Dry run: no files were changed.\n");
+  for (const a of r.assigned) io.out(`  + ${a.code}  ${describe(a)}`);
+  io.out(`${r.assigned.length} error identifiers ${r.dryRun ? "would be generated" : "generated"}`);
+  io.out(`${r.preserved} existing identifiers preserved`);
+  const retired = r.registry.changes.filter((c) => c.change === "retired").length;
+  if (retired) io.out(`${retired} identifiers ${r.dryRun ? "would be retired" : "retired"}`);
+  io.out(
+    r.registry.changed
+      ? `Error registry ${r.dryRun ? "would be updated" : "updated"} (${r.registry.path})`
+      : "Error registry already up to date",
+  );
+  for (const s of r.skipped) io.out(`Skipped ${s.file}:${s.line}: ${s.reason}`);
+  for (const s of r.invalid) io.out(`Invalid identifier ${s.code} at ${describe(s)}: fix by hand`);
+  for (const d of r.duplicates) {
+    io.out(`Duplicate identifier ${d.code}:`);
+    for (const s of d.sites) io.out(`  ${describe(s)}`);
+  }
+  if (r.duplicates.length === 0 && r.skipped.length === 0 && r.invalid.length === 0) io.out("No duplicate identifiers detected");
+}
