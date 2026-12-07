@@ -1,5 +1,5 @@
 import { stock, type OrderLine } from "./db.ts";
-import { identify } from "@resolve-errors/runtime";
+import { identify } from "@callsign/runtime";
 
 export function available(sku: string): number {
   const entry = stock.get(sku);

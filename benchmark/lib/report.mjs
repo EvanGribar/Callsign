@@ -89,12 +89,12 @@ export function summarize(allRuns) {
       s[key] = { n: vals.length, median: median(vals), p25: quantile(vals, 0.25), p75: quantile(vals, 0.75), mean: mean(vals) };
     }
     if (g === "C") {
-      s.usedResolveCli = rs.filter((r) => (r.metrics?.resolveCliCalls ?? 0) > 0).length;
-      s.usedResolveSkill = rs.filter((r) => r.metrics?.resolveSkillUsed).length;
-      s.resolveCheckPassed = rs.filter((r) => r.grade?.resolveCheckPassed).length;
-      s.skillNotAvailable = rs.filter((r) => r.metrics?.resolveSkillAvailable === false).length;
+      s.usedCli = rs.filter((r) => (r.metrics?.cliCalls ?? 0) > 0).length;
+      s.usedSkill = rs.filter((r) => r.metrics?.skillUsed).length;
+      s.callsignCheckPassed = rs.filter((r) => r.grade?.callsignCheckPassed).length;
+      s.skillNotAvailable = rs.filter((r) => r.metrics?.skillAvailable === false).length;
     } else {
-      s.skillLeaked = rs.filter((r) => r.metrics?.resolveSkillAvailable === true).length;
+      s.skillLeaked = rs.filter((r) => r.metrics?.skillAvailable === true).length;
     }
     s.contaminated = rs.filter((r) => r.metrics?.contamination?.length).length;
     s.testsModified = rs.filter((r) => r.grade?.testsModified).length;
@@ -139,9 +139,9 @@ export function renderMarkdown(summary, meta) {
   if (meta.observedModels?.length) lines.push(`- Model reported by the agent: ${meta.observedModels.join(", ")}`);
   if (meta.claudeCodeVersions?.length) lines.push(`- Claude Code version: ${meta.claudeCodeVersions.join(", ")}`);
   lines.push(`- Started ${meta.startedAt}, ${summary.runs} runs over ${summary.tasks} tasks, ${meta.reps} repetition(s), seed ${meta.seed}`);
-  lines.push(`- Resolve commit \`${meta.commit}\``);
+  lines.push(`- Callsign commit \`${meta.commit}\``);
   if (meta.sandbox && meta.platform === "win32") lines.push(`- Isolation: file tools limited to the workspace. **Shell commands were not sandboxed**: Claude Code's Bash sandbox doesn't run on native Windows`);
-  else if (meta.sandbox) lines.push(`- Isolation: Claude Code sandbox; file tools limited to the workspace; home directory and the Resolve repository unreadable`);
+  else if (meta.sandbox) lines.push(`- Isolation: Claude Code sandbox; file tools limited to the workspace; home directory and the Callsign repository unreadable`);
   if (meta.subscriptionOnly) lines.push(`- Billing: signed-in Claude subscription only (API keys removed from the agent's environment)`);
   if (meta.stopped) lines.push(`- **Stopped early: ${meta.stopped}.** ${meta.completedRuns} of ${meta.plannedRuns} planned runs finished.`);
   const infra = summary.infrastructureFailures ?? [];
@@ -182,7 +182,7 @@ export function renderMarkdown(summary, meta) {
   if (summary.groups.C) {
     const c = summary.groups.C;
     lines.push("");
-    lines.push(`Group C runs that called the Resolve CLI: ${c.usedResolveCli}/${c.n}. Used the skill: ${c.usedResolveSkill}/${c.n}. \`resolve check\` still passing after the fix: ${c.resolveCheckPassed}/${c.n}. Runs where the session did not list the Resolve skill: ${c.skillNotAvailable}.`);
+    lines.push(`Group C runs that called the Callsign CLI: ${c.usedCli}/${c.n}. Used the skill: ${c.usedSkill}/${c.n}. \`callsign check\` still passing after the fix: ${c.callsignCheckPassed}/${c.n}. Runs where the session did not list the Callsign skill: ${c.skillNotAvailable}.`);
   }
   for (const [pair, diffs] of Object.entries(summary.paired)) {
     const [a, b] = pair.split("-");

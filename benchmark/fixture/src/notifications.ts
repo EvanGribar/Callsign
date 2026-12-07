@@ -1,4 +1,4 @@
-import { identify } from "@resolve-errors/runtime";
+import { identify } from "@callsign/runtime";
 
 const TEMPLATES: Record<string, string> = {
   "order-confirmation": "Hi {email}, thanks for order {orderId}. Total: {total}.",

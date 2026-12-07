@@ -8,7 +8,7 @@ import { sendEmail } from "./notifications.ts";
 import { chargeCard, refundCharge, type Card } from "./payments.ts";
 import { carrierFor, quoteShipping, type Address } from "./shipping.ts";
 import { computeTax } from "./tax.ts";
-import { identify } from "@resolve-errors/runtime";
+import { identify } from "@callsign/runtime";
 
 export interface CheckoutRequest {
   items: CartItem[];

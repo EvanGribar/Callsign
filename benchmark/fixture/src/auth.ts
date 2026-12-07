@@ -1,6 +1,6 @@
 import { clock } from "./clock.ts";
 import { getUser, sessions, type Role, type User } from "./db.ts";
-import { identify } from "@resolve-errors/runtime";
+import { identify } from "@callsign/runtime";
 
 const ROLE_RANK: Record<Role, number> = { customer: 0, support: 1, admin: 2 };
 

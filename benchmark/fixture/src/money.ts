@@ -1,5 +1,5 @@
 import type { Currency } from "./db.ts";
-import { identify } from "@resolve-errors/runtime";
+import { identify } from "@callsign/runtime";
 
 /** Units of each currency per 1 USD. Refreshed nightly in production. */
 const RATES: Record<Currency, number> = { USD: 1, EUR: 0.92, GBP: 0.79, CAD: 1.36 };

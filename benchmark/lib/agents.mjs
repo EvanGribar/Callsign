@@ -84,7 +84,7 @@ async function runClaudeCode({ ws, prompt, options }) {
   if (options.isolateConfig) {
     // A fresh, empty config dir: no user CLAUDE.md, skills, plugins, memory or MCP servers.
     // Needs ANTHROPIC_API_KEY (or another non-keychain credential) in the environment.
-    env.CLAUDE_CONFIG_DIR = mkdtempSync(join(tmpdir(), "resolve-bench-claude-config-"));
+    env.CLAUDE_CONFIG_DIR = mkdtempSync(join(tmpdir(), "callsign-bench-claude-config-"));
   }
   const args = claudeArgs({ prompt, model: options.model, effort: options.effort, sandbox: options.sandbox, extraArgs: options.claudeArgs });
   return new Promise((resolve) => {

@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import { ANSWER_FILE } from "./prompt.mjs";
-import { gitDiffStat, resolveCheck, runAcceptance } from "./workspace.mjs";
+import { gitDiffStat, callsignCheck, runAcceptance } from "./workspace.mjs";
 
 export const LINE_TOLERANCE = 3;
 
@@ -56,8 +56,8 @@ export function gradeRun({ ws, task, group, info }) {
     testsModified,
   };
   if (group === "C") {
-    const check = resolveCheck(ws);
-    result.resolveCheckPassed = check.ok;
+    const check = callsignCheck(ws);
+    result.callsignCheckPassed = check.ok;
   }
   return result;
 }

@@ -1,6 +1,6 @@
 import { clock } from "./clock.ts";
 import type { Currency } from "./db.ts";
-import { identify } from "@resolve-errors/runtime";
+import { identify } from "@callsign/runtime";
 
 export interface Card {
   number: string;

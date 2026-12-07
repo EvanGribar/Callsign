@@ -1,13 +1,13 @@
 # Agent effectiveness benchmark
 
-Does a Resolve error code make a coding agent better at debugging a production error? This
+Does a Callsign error code make a coding agent better at debugging a production error? This
 benchmark measures it against two baselines. It is a development tool for this repository: it is
 not part of either package, adds no dependency to them, and is never published.
 
 > **Status:** an 8-run pilot (T01 and T15 in groups A, B, B2 and C) is in
 > [`results/pilot-2026-12-07.md`](results/pilot-2026-12-07.md). Every run found the exact location
 > and fixed the bug, in every group. The pilot shows that the harness works with a real model.
-> These two tasks don't separate the groups, so the pilot is not evidence for or against Resolve.
+> These two tasks don't separate the groups, so the pilot is not evidence for or against Callsign.
 > The pilot ran as subagents rather than through `bench.mjs run`; the write-up lists the
 > differences. The next planned benchmark is deterministic and needs no model: it tests error-code
 > maintenance (new, copied, renamed, edited and removed errors, CI enforcement, and release manifests).
@@ -23,24 +23,24 @@ the error was thrown, and fix the cause?
 |---|---|---|
 | **A** | No error code (generic `500 Internal Server Error` problem response) | The repository and the usual tools |
 | **B** | A conventional category code, e.g. `"code": "NOT_FOUND"`, shared by every error of that kind (2 to 11 locations each, 6.5 on average) | The same, with codes attached by a hand-written `coded()` helper |
-| **C** | A Resolve identifier, e.g. `"code": "SHOP-5594D068"` | The same, plus `resolve.config.json`, `.resolve/errors.json`, the `resolve` CLI and the Resolve agent skill in `.claude/skills/resolve` |
+| **C** | A Callsign identifier, e.g. `"code": "SHOP-5594D068"` | The same, plus `callsign.config.json`, `.callsign/errors.json`, the `callsign` CLI and the Callsign agent skill in `.claude/skills/callsign` |
 | B2 (optional) | A hand-written unique code per location, e.g. `"code": "USER_NOT_FOUND"` | As B |
 
 B2 is not part of the default run. It answers the obvious objection to B ("we'd just write
-unique codes by hand"). If C and B2 come out the same, the finding is that Resolve's value is
+unique codes by hand"). If C and B2 come out the same, the finding is that Callsign's value is
 in generating and maintaining unique codes automatically, not in the lookup itself. That would
 be a legitimate result and should be reported as such.
 
 Everything else is held constant:
 
-- **Same code.** The fixture is stored once, in Resolve form, with identifiers produced by the
-  real `resolve generate`. A and B are derived mechanically from it (`lib/workspace.mjs`):
+- **Same code.** The fixture is stored once, in Callsign form, with identifiers produced by the
+  real `callsign generate`. A and B are derived mechanically from it (`lib/workspace.mjs`):
   `throw identify(new Error("Order not found"), "SHOP-A3CE9CBA")` becomes
   `throw new Error("Order not found")` in A and `throw coded(new Error("Order not found"), "NOT_FOUND")` in B.
   Control flow, messages and file layout are identical.
 - **Same prompt.** `lib/prompt.mjs` builds one prompt for every group. The only difference is
   the JSON body of the response, which is the response the buggy service actually returned for
-  the hidden scenario in that group's workspace. The prompt never mentions Resolve: whether the
+  the hidden scenario in that group's workspace. The prompt never mentions Callsign: whether the
   agent notices and uses the CLI or skill is part of what group C measures.
 - **Same model, tools and limits.** Every run uses the same agent, model, effort and timeout,
   and the tools `Bash, Read, Edit, Write, Glob, Grep, Skill, TodoWrite`. Web access and
@@ -105,7 +105,7 @@ for every task in every group and without a model, that:
 3. the hidden acceptance tests fail on the buggy code;
 4. the reference fix (the reverse of the seeded patch) passes the acceptance tests and the
    visible suite;
-5. in group C, `resolve check` passes on the workspace the agent receives.
+5. in group C, `callsign check` passes on the workspace the agent receives.
 
 CI runs this for all four groups on every push.
 
@@ -125,9 +125,9 @@ All grading is mechanical; no model judges another model.
 | Tokens | Input + output + cache creation + cache read, as reported by Claude Code's `result` event; output tokens separately |
 | Cost | `total_cost_usd` as reported by Claude Code. Not meaningful on a subscription plan |
 
-Also recorded per run: the agent's diff, whether existing tests were modified, Resolve CLI calls
-and skill use (group C), whether `resolve check` still passes after the fix (group C), and
-contamination flags (any tool call that references this repository, or the Resolve skill being
+Also recorded per run: the agent's diff, whether existing tests were modified, Callsign CLI calls
+and skill use (group C), whether `callsign check` still passes after the fix (group C), and
+contamination flags (any tool call that references this repository, or the Callsign skill being
 available outside group C).
 
 `summary.md` reports each rate with a Wilson 95% confidence interval and each count as a median
@@ -196,10 +196,10 @@ labelled as pipeline tests.
 Read these before quoting a number.
 
 - **The scenario favours codes by design.** The incident has no stack trace, log line or request
-  payload, because that is the situation Resolve is built for. When an agent can reproduce the
+  payload, because that is the situation Callsign is built for. When an agent can reproduce the
   failure locally, it gets a stack trace and the code matters much less. Results apply to
   debugging from a production report, not to debugging in general.
-- **The fixture and tasks were written by the people building Resolve.** The notes were written
+- **The fixture and tasks were written by the people building Callsign.** The notes were written
   not to name files, functions or messages (a unit test enforces this), and every task was
   checked to be solvable from the code alone, but authorship bias can't be ruled out. Tasks
   written by someone else would make the result stronger.

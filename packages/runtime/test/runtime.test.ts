@@ -82,7 +82,7 @@ describe("createIncidentId", () => {
 });
 
 describe("hardening against unusual objects", () => {
-  const KEY = Symbol.for("resolve.errors.code");
+  const KEY = Symbol.for("callsign.code");
 
   it("does not report identifiers inherited through the prototype chain", () => {
     const parent = identify(new Error("parent"), "APP-AAAAAAAA");

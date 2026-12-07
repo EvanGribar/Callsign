@@ -1,4 +1,4 @@
-import { withExposedErrorCode } from "@resolve-errors/runtime/next";
+import { withExposedErrorCode } from "@callsign/runtime/next";
 import { getOrder } from "@/lib/orders";
 
 export const dynamic = "force-dynamic";

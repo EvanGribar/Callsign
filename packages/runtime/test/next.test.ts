@@ -7,7 +7,7 @@ import {
   isNextControlError,
   parseErrorDigest,
   withExposedErrorCode,
-  withResolve,
+  withCallsign,
 } from "../src/next.js";
 
 const INCIDENT = /^[0-9A-HJKMNP-TV-Z]{20}$/;
@@ -55,18 +55,18 @@ describe("toProblemDetails (RFC 9457)", () => {
   });
 });
 
-describe("withResolve (route handlers)", () => {
+describe("withCallsign (route handlers)", () => {
   const request = new Request("https://app.test/api/checkout?x=1", { method: "POST" });
 
   it("passes successful responses through untouched", async () => {
     const ok = new Response("fine");
-    const handler = withResolve(async () => ok);
+    const handler = withCallsign(async () => ok);
     expect(await handler(request)).toBe(ok);
   });
 
   it("turns thrown registered errors into problem+json responses", async () => {
     const onError = vi.fn();
-    const handler = withResolve(
+    const handler = withCallsign(
       async (_req: Request) => {
         throw identify(new Error("Payment processing failed"), "APP-8F29C2A1");
       },
@@ -90,7 +90,7 @@ describe("withResolve (route handlers)", () => {
   });
 
   it("finds identifiers through wrapped causes", async () => {
-    const handler = withResolve(
+    const handler = withCallsign(
       async () => {
         throw new Error("wrapper", { cause: identify(new Error("inner"), "APP-11111111") });
       },
@@ -102,7 +102,7 @@ describe("withResolve (route handlers)", () => {
   it("re-throws Next.js control errors (redirect, notFound)", async () => {
     for (const digest of ["NEXT_REDIRECT;replace;/login;307;", "NEXT_HTTP_ERROR_FALLBACK;404"]) {
       const control = Object.assign(new Error(digest), { digest });
-      const handler = withResolve(async () => {
+      const handler = withCallsign(async () => {
         throw control;
       });
       await expect(handler(request)).rejects.toBe(control);
@@ -111,7 +111,7 @@ describe("withResolve (route handlers)", () => {
 
   it("uses a custom rethrow (e.g. next/navigation unstable_rethrow)", async () => {
     const special = new Error("special");
-    const handler = withResolve(
+    const handler = withCallsign(
       async () => {
         throw special;
       },
@@ -126,7 +126,7 @@ describe("withResolve (route handlers)", () => {
 
   it("maps errors to statuses with the problem option and survives a throwing logger", async () => {
     class NotFound extends Error {}
-    const handler = withResolve(
+    const handler = withCallsign(
       async () => {
         throw identify(new NotFound("missing"), "APP-22222222");
       },
@@ -143,7 +143,7 @@ describe("withResolve (route handlers)", () => {
   });
 
   it("does not require a Request argument", async () => {
-    const handler = withResolve(
+    const handler = withCallsign(
       async () => {
         throw new Error("x");
       },
@@ -249,9 +249,9 @@ describe("adapter robustness against unusual thrown values", () => {
     expect(isNextControlError(nested)).toBe(true);
   });
 
-  it("withResolve returns a problem response for revoked proxies and primitives", async () => {
+  it("withCallsign returns a problem response for revoked proxies and primitives", async () => {
     for (const thrown of [revoked(), "string", 0, null, undefined, Symbol("s")]) {
-      const handler = withResolve(
+      const handler = withCallsign(
         async () => {
           throw thrown;
         },
@@ -263,8 +263,8 @@ describe("adapter robustness against unusual thrown values", () => {
     }
   });
 
-  it("withResolve tolerates a revoked proxy as the request argument and a throwing problem mapper", async () => {
-    const handler = withResolve(
+  it("withCallsign tolerates a revoked proxy as the request argument and a throwing problem mapper", async () => {
+    const handler = withCallsign(
       async (_req: unknown) => {
         throw identify(new Error("x"), "APP-55555555");
       },

@@ -29,7 +29,7 @@ function toolUses(events) {
   return [...seen.values()];
 }
 
-const RESOLVE_CLI = /(^|[\s;&|(`])(npx\s+|pnpm\s+(exec\s+)?|npm\s+exec\s+|yarn\s+|\.\/node_modules\/\.bin\/)?resolve\s+(inspect|list|scan|check|generate|init|manifest)\b/;
+const CALLSIGN_CLI = /(^|[\s;&|(`])(npx\s+|pnpm\s+(exec\s+)?|npm\s+exec\s+|yarn\s+|\.\/node_modules\/\.bin\/)?callsign\s+(inspect|list|scan|check|generate|init|manifest)\b/;
 
 function touchesFile(call, file) {
   const base = file.split("/").pop();
@@ -57,9 +57,9 @@ export function transcriptMetrics(events, { targetFile, forbiddenPaths = [] }) {
   for (const c of calls) byName[c.name] = (byName[c.name] ?? 0) + 1;
 
   const firstTargetIndex = calls.findIndex((c) => touchesFile(c, targetFile));
-  const resolveCliCalls = calls.filter((c) => c.name === "Bash" && RESOLVE_CLI.test(String(c.input.command ?? ""))).length;
-  const skillCalls = calls.filter((c) => c.name === "Skill" && JSON.stringify(c.input).toLowerCase().includes("resolve")).length;
-  const skillFileReads = calls.filter((c) => c.name === "Read" && String(c.input.file_path ?? "").includes(".claude/skills/resolve")).length;
+  const cliCalls = calls.filter((c) => c.name === "Bash" && CALLSIGN_CLI.test(String(c.input.command ?? ""))).length;
+  const skillCalls = calls.filter((c) => c.name === "Skill" && JSON.stringify(c.input).toLowerCase().includes("callsign")).length;
+  const skillFileReads = calls.filter((c) => c.name === "Read" && String(c.input.file_path ?? "").includes(".claude/skills/callsign")).length;
   const contamination = forbiddenPaths.filter((p) => p && calls.some((c) => JSON.stringify(c.input).includes(p)));
 
   const usage = result?.usage ?? {};
@@ -75,8 +75,8 @@ export function transcriptMetrics(events, { targetFile, forbiddenPaths = [] }) {
   if (tokens) tokens.total = tokens.input + tokens.output + tokens.cacheCreation + tokens.cacheRead;
 
   const skills = init?.skills ?? init?.slash_commands;
-  const resolveSkillAvailable = Array.isArray(skills)
-    ? skills.some((s) => /(^|[:/])resolve$/.test(typeof s === "string" ? s : String(s?.name ?? "")))
+  const skillAvailable = Array.isArray(skills)
+    ? skills.some((s) => /(^|[:/])callsign$/.test(typeof s === "string" ? s : String(s?.name ?? "")))
     : undefined;
 
   const rateLimitEvents = events
@@ -88,7 +88,7 @@ export function transcriptMetrics(events, { targetFile, forbiddenPaths = [] }) {
     claudeCodeVersion: init?.claude_code_version,
     availableTools: init?.tools,
     availableSkills: skills,
-    resolveSkillAvailable,
+    skillAvailable,
     mcpServers: init?.mcp_servers,
     resultSubtype: result?.subtype,
     resultText: result?.is_error ? String(result?.result ?? "").slice(0, 500) : undefined,
@@ -105,8 +105,8 @@ export function transcriptMetrics(events, { targetFile, forbiddenPaths = [] }) {
     nestedToolCalls: calls.filter((c) => c.nested).length,
     toolCallsByName: byName,
     toolCallsBeforeTargetOpened: firstTargetIndex === -1 ? null : firstTargetIndex,
-    resolveCliCalls,
-    resolveSkillUsed: skillCalls + skillFileReads > 0,
+    cliCalls,
+    skillUsed: skillCalls + skillFileReads > 0,
     contamination,
   };
 }

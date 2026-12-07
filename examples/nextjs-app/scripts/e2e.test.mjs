@@ -1,6 +1,6 @@
-// End-to-end proof of the Resolve workflow against a production build:
+// End-to-end proof of the Callsign workflow against a production build:
 //   1. a request fails in production and the response carries only a safe reference;
-//   2. an agent takes that reference to `resolve inspect --json`;
+//   2. an agent takes that reference to `callsign inspect --json`;
 //   3. the result points at the exact source line that threw.
 // Run after `next build`: `pnpm e2e`.
 import assert from "node:assert/strict";
@@ -12,7 +12,7 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const resolveBin = join(root, "node_modules/@resolve-errors/cli/dist/bin.js");
+const resolveBin = join(root, "node_modules/@callsign/cli/dist/bin.js");
 const nextBin = join(root, "node_modules/next/dist/bin/next");
 
 function resolve(...args) {
@@ -59,7 +59,7 @@ before(async () => {
 
 after(() => server?.kill());
 
-test("the project passes resolve check", () => {
+test("the project passes callsign check", () => {
   const r = resolve("check");
   assert.equal(r.code, 0, JSON.stringify(r.json.issues));
   assert.equal(r.json.ok, true);
@@ -89,7 +89,7 @@ test("route handler failure → problem+json reference → inspect → exact sou
   assert.equal(inspected.json.source.line, lineOf("lib/payments.ts", problem.code));
 
   // The incident id ties the response to the server log line.
-  assert.match(logs, new RegExp(`\\[resolve\\] ${problem.code} incident=${problem.incidentId}`));
+  assert.match(logs, new RegExp(`\\[callsign\\] ${problem.code} incident=${problem.incidentId}`));
 });
 
 test("known client errors map to 4xx; unregistered errors get no fabricated code", async () => {
@@ -116,14 +116,14 @@ test("server component failure → error boundary digest carries the code → in
   const res = await fetch(`${baseUrl}/orders/9999`);
   const html = await res.text();
   const match = /(SHOP-[0-9A-F]{8}):([0-9A-Z]{20})/.exec(html);
-  assert.ok(match, "error boundary payload should contain the Resolve digest");
+  assert.ok(match, "error boundary payload should contain the Callsign digest");
   assert.ok(!html.includes("Order not found in store"), "internal message must not leak");
 
   const inspected = resolve("inspect", match[1]);
   assert.equal(inspected.json.source.file, "lib/orders.ts");
   assert.equal(inspected.json.source.symbol, "getOrder");
   assert.equal(inspected.json.source.line, lineOf("lib/orders.ts", match[1]));
-  assert.match(logs, new RegExp(`\\[resolve\\] ${match[1]} digest=${match[1]}:${match[2]} GET /orders/9999`));
+  assert.match(logs, new RegExp(`\\[callsign\\] ${match[1]} digest=${match[1]}:${match[2]} GET /orders/9999`));
 });
 
 test("working pages render normally", async () => {

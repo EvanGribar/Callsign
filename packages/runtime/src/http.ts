@@ -2,7 +2,7 @@
  * Framework-independent RFC 9457 ("Problem Details for HTTP APIs") helpers.
  *
  * Public responses carry only what is safe to show a client: an HTTP status,
- * a generic title, the registered Resolve identifier (when there is one) and
+ * a generic title, the registered Callsign identifier (when there is one) and
  * an incident id. Error messages, stacks and source locations are never
  * included unless you pass them explicitly.
  */
@@ -17,9 +17,9 @@ export interface ProblemDetails {
   status: number;
   detail?: string;
   instance?: string;
-  /** Resolve extension: the registered error identifier, if the error has one. */
+  /** Callsign extension: the registered error identifier, if the error has one. */
   code?: string;
-  /** Resolve extension: identifies this occurrence, for correlating with logs. */
+  /** Callsign extension: identifies this occurrence, for correlating with logs. */
   incidentId?: string;
   [extension: string]: unknown;
 }

@@ -9,7 +9,7 @@ import { parseStreamJson, transcriptMetrics } from "../lib/transcript.mjs";
 import { locationFor, registeredLocations, transformSource, uniqueConventionalCode } from "../lib/workspace.mjs";
 import { TASKS } from "../tasks/tasks.mjs";
 
-const SAMPLE = `import { identify } from "@resolve-errors/runtime";
+const SAMPLE = `import { identify } from "@callsign/runtime";
 
 export function f(x: number) {
   if (x < 0) {
@@ -71,7 +71,7 @@ test("prompts differ between groups only in the response body", () => {
   const c = buildPrompt({ task, response: { ...base, body: { ...base.body, code: "SHOP-12345678" } } });
   const strip = (s) => s.replace(/\{\n[\s\S]*?\n\}/, "{}");
   assert.equal(strip(a), strip(c));
-  assert.ok(!a.toLowerCase().includes("resolve"));
+  assert.ok(!a.toLowerCase().includes("callsign"));
 });
 
 test("location grading", () => {
@@ -90,8 +90,8 @@ test("location grading", () => {
 
 // Synthetic transcript in the stream-json shape, for parser tests only.
 const STREAM = [
-  { type: "system", subtype: "init", model: "test-model", tools: ["Bash", "Read"], skills: ["resolve"] },
-  { type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "npx resolve inspect SHOP-12345678 --json" } }] } },
+  { type: "system", subtype: "init", model: "test-model", tools: ["Bash", "Read"], skills: ["callsign"] },
+  { type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "npx callsign inspect SHOP-12345678 --json" } }] } },
   { type: "assistant", message: { content: [{ type: "tool_use", id: "t2", name: "Grep", input: { pattern: "x" } }] } },
   { type: "assistant", message: { content: [{ type: "tool_use", id: "t3", name: "Read", input: { file_path: "/tmp/ws/src/db.ts" } }] } },
   { type: "assistant", message: { content: [{ type: "tool_use", id: "t3", name: "Read", input: { file_path: "/tmp/ws/src/db.ts" } }] } },
@@ -103,8 +103,8 @@ test("transcript metrics", () => {
   const m = transcriptMetrics(parseStreamJson(STREAM + "\nnot json\n"), { targetFile: "src/db.ts", forbiddenPaths: ["/repo"] });
   assert.equal(m.toolCalls, 3);
   assert.equal(m.toolCallsBeforeTargetOpened, 2);
-  assert.equal(m.resolveCliCalls, 1);
-  assert.equal(m.resolveSkillAvailable, true);
+  assert.equal(m.cliCalls, 1);
+  assert.equal(m.skillAvailable, true);
   assert.deepEqual(m.tokens, { input: 10, output: 20, cacheCreation: 30, cacheRead: 40, total: 100 });
   assert.equal(m.isError, false);
   assert.deepEqual(m.contamination, []);

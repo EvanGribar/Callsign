@@ -1,5 +1,5 @@
 import { clock } from "./clock.ts";
-import { identify } from "@resolve-errors/runtime";
+import { identify } from "@callsign/runtime";
 
 export interface Coupon {
   code: string;

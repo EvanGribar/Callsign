@@ -1,5 +1,5 @@
 /** Sales tax / VAT rates by region, in basis points. */
-import { identify } from "@resolve-errors/runtime";
+import { identify } from "@callsign/runtime";
 
 const RATES_BPS: Record<string, number> = {
   "US-CA": 725,

@@ -2,7 +2,7 @@ import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 
 /**
- * Project-boundary protection. Resolve only reads and writes files inside the
+ * Project-boundary protection. Callsign only reads and writes files inside the
  * project root, after resolving symbolic links, so a crafted config, registry
  * entry or symlink can never make it touch files elsewhere.
  */

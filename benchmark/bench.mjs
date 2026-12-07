@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Resolve agent effectiveness benchmark. See benchmark/README.md.
+// Callsign agent effectiveness benchmark. See benchmark/README.md.
 //
 //   node benchmark/bench.mjs validate [--groups A,B,C] [--tasks T01,T02]
 //   node benchmark/bench.mjs candidates
@@ -110,7 +110,7 @@ async function run() {
   const outDir = resolve(values.out ?? join(BENCH_DIR, "results", `${stamp}-${values.agent}`));
   mkdirSync(join(outDir, "transcripts"), { recursive: true });
   // Workspaces live outside the repository so agents can't find the tasks or reference fixes.
-  const workRoot = mkdtempSync(join(tmpdir(), "resolve-bench-"));
+  const workRoot = mkdtempSync(join(tmpdir(), "callsign-bench-"));
   const cacheDir = join(workRoot, "_cache");
 
   const plan = [];
@@ -179,7 +179,7 @@ async function run() {
     // The pipeline agents have known answers: oracle must get everything right, noop nothing.
     const runs = readFileSync(join(outDir, "runs.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
     const expected = values.agent === "oracle";
-    const wrong = runs.filter((r) => r.grade.lineCorrect !== expected || r.grade.fixed !== expected || (r.group === "C" && !r.grade.resolveCheckPassed));
+    const wrong = runs.filter((r) => r.grade.lineCorrect !== expected || r.grade.fixed !== expected || (r.group === "C" && !r.grade.callsignCheckPassed));
     if (wrong.length) {
       console.error(`Pipeline check failed for ${wrong.map((r) => r.runId).join(", ")}`);
       process.exit(1);
@@ -261,7 +261,7 @@ async function main() {
       if (!task || !GROUPS[values.group] || !values.out) die("Usage: prepare --task T01 --group C --out <dir>");
       const dest = resolve(values.out);
       if (existsSync(dest)) die(`${dest} already exists`);
-      const info = prepareWorkspace({ task, group: values.group, dest, cacheDir: join(tmpdir(), "resolve-bench-cache") });
+      const info = prepareWorkspace({ task, group: values.group, dest, cacheDir: join(tmpdir(), "callsign-bench-cache") });
       const response = runScenario(dest, task);
       writeFileSync(join(dest, "..", `${task.id}-${values.group}.prompt.txt`), buildPrompt({ task, response }));
       console.log(`Workspace: ${dest}\nPrompt: ${join(dest, "..", `${task.id}-${values.group}.prompt.txt`)}\nTarget: ${info.location.file}:${info.throwLine}`);

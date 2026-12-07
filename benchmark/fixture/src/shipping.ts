@@ -1,4 +1,4 @@
-import { identify } from "@resolve-errors/runtime";
+import { identify } from "@callsign/runtime";
 
 export interface Address {
   name: string;

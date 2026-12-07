@@ -1,7 +1,7 @@
 /**
  * Minimal lexical scope analysis over a Babel AST.
  *
- * Resolve only needs to answer one question safely: "at this position, does
+ * Callsign only needs to answer one question safely: "at this position, does
  * the name X refer to a local declaration, and if so, which one?" That is
  * enough to avoid misreading a shadowed `Error` as the built-in, or a local
  * `identify` as the runtime helper.

@@ -1,7 +1,7 @@
 /** In-memory data store. Stands in for the production database in this service. */
 import { outbox } from "./notifications.ts";
 import type { Address } from "./shipping.ts";
-import { identify } from "@resolve-errors/runtime";
+import { identify } from "@callsign/runtime";
 
 export type Role = "customer" | "support" | "admin";
 
