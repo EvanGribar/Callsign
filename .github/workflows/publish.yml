@@ -2,8 +2,8 @@ name: Publish
 
 # Publishes both packages to npm when a GitHub release is published.
 #
-# DISABLED: the `publish` job is gated by `if: false` until the permanent package
-# name is chosen and the first manual publish is done. See RELEASING.md.
+# DISABLED: the `publish` job is gated by `if: false` until the npm org exists and
+# the first manual publish is done. See RELEASING.md.
 #
 # Uses npm trusted publishing (OIDC), so no npm token is stored in the repo.
 

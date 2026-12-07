@@ -1,6 +1,6 @@
 "use client";
 
-import { parseErrorDigest } from "@resolve-errors/runtime/next";
+import { parseErrorDigest } from "@callsign/runtime/next";
 
 export default function OrderError({ error }: { error: Error & { digest?: string } }) {
   const ref = parseErrorDigest(error.digest);

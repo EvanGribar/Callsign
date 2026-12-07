@@ -2,8 +2,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
 
-export const CONFIG_FILE = "resolve.config.json";
-export const RUNTIME_MODULE = "@resolve-errors/runtime";
+export const CONFIG_FILE = "callsign.config.json";
+export const RUNTIME_MODULE = "@callsign/runtime";
 
 export const DEFAULT_EXCLUDE = [
   "**/node_modules/**",
@@ -41,17 +41,17 @@ const configSchema = z
       .string()
       .min(1)
       .refine(isProjectRelative, "registry must be a relative path inside the project (no absolute paths or ..)")
-      .default(".resolve/errors.json"),
+      .default(".callsign/errors.json"),
     /** Skip files ignored by .gitignore (root and nested) and .git/info/exclude. */
     gitignore: z.boolean().default(true),
   })
   .strict();
 
-export type ResolveConfig = z.output<typeof configSchema>;
+export type CallsignConfig = z.output<typeof configSchema>;
 
 export interface LoadedConfig {
   root: string;
-  config: ResolveConfig;
+  config: CallsignConfig;
   /** Whether a config file exists (false = defaults). */
   fromFile: boolean;
   /** Effective exclude list: defaults + user excludes. */

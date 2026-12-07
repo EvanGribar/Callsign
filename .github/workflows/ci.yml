@@ -36,6 +36,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm example:build
-      - name: resolve-errors check (example)
-        run: pnpm --filter resolve-example-nextjs resolve-errors check
+      - name: callsign check (example)
+        run: pnpm --filter callsign-example-nextjs callsign check
       - run: pnpm example:e2e

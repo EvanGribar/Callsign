@@ -38,7 +38,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
   let exitCode: number = EXIT.ok;
   const program = new Command();
   program
-    .name("resolve-errors")
+    .name("callsign")
     .description("Automatic, persistent error identifiers for humans and agents.")
     .version(VERSION)
     .option("--cwd <dir>", "project root", ".")
@@ -70,7 +70,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         if (opts?.json) {
           emitJson(io, command, false, { error: { type, message: (err as Error).message, details } });
         } else {
-          io.err(`Resolve: ${(err as Error).message}`);
+          io.err(`Callsign: ${(err as Error).message}`);
           for (const d of details) io.err(`  ${d}`);
         }
         exitCode = EXIT.error;
@@ -79,7 +79,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
   program
     .command("init")
-    .description("Create resolve.config.json (if missing) and report what Resolve would identify")
+    .description("Create callsign.config.json (if missing) and report what Callsign would identify")
     .option("--namespace <ns>", "identifier namespace, e.g. APP", "APP")
     .option("--json", "machine-readable output")
     .action(
@@ -89,10 +89,10 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           const { sites: _sites, ...summary } = r.summary;
           emitJson(io, "init", r.summary.problems.length === 0, { ...r, summary });
         } else {
-          io.out("Resolve\n");
+          io.out("Callsign\n");
           io.out(r.configCreated ? `Created ${r.configPath} (namespace ${r.namespace})` : `Using existing ${r.configPath}`);
           printSummary(io, r.summary);
-          io.out("\nRun `resolve-errors generate --dry-run` to preview changes, then `resolve-errors generate` to apply them.");
+          io.out("\nRun `callsign generate --dry-run` to preview changes, then `callsign generate` to apply them.");
         }
         return r.summary.problems.length === 0 ? EXIT.ok : EXIT.failed;
       }),
@@ -138,13 +138,13 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         const r = await check(loadConfig(root()));
         if (opts.json) emitJson(io, "check", r.ok, r);
         else if (r.ok) {
-          io.out(`Resolve check passed. ${r.summary.identified} identified error locations in ${r.summary.filesAnalyzed} files.`);
+          io.out(`Callsign check passed. ${r.summary.identified} identified error locations in ${r.summary.filesAnalyzed} files.`);
         } else {
-          io.out("Resolve check failed.\n");
+          io.out("Callsign check failed.\n");
           for (const i of r.issues) {
             io.out(i.file ? `${i.line ? `${i.file}:${i.line}` : i.file}\n  ${i.message}` : `  ${i.message}`);
           }
-          io.out("\nRun `resolve-errors generate` to register new errors and update the registry.");
+          io.out("\nRun `callsign generate` to register new errors and update the registry.");
           if (r.issues.some((i) => i.type === "duplicate-identifier")) {
             io.out("Duplicate identifiers must be fixed by hand: remove the identify() wrapper from the copy, then run generate.");
           }
@@ -184,7 +184,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           io.out(`Type:     ${r.kind ?? "(unknown)"}`);
           if (r.message !== null) io.out(`Message:  ${r.message}`);
           if (r.status === "active" && !r.sourceVerified) {
-            io.out("\nWarning: registered as active but not found in source. Run `resolve-errors check`.");
+            io.out("\nWarning: registered as active but not found in source. Run `callsign check`.");
           }
         }
         return EXIT.ok;
@@ -275,7 +275,7 @@ function printSummary(
 
 function printGenerate(io: Io, r: Awaited<ReturnType<typeof generate>>): void {
   if (r.problems.length > 0) {
-    io.out("Resolve did not change anything because some files could not be analyzed:");
+    io.out("Callsign did not change anything because some files could not be analyzed:");
     for (const p of r.problems) io.out(`  ${p.file}: ${p.message}`);
     return;
   }

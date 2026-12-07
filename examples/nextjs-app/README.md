@@ -1,10 +1,10 @@
-# Resolve + Next.js demo
+# Callsign + Next.js demo
 
-A small App Router shop that shows the complete Resolve workflow:
+A small App Router shop that shows the complete Callsign workflow:
 
 1. A request fails in production.
 2. The user (or client) sees only a safe reference: an error code and an incident id.
-3. A coding agent runs `resolve-errors inspect <code> --json` and lands on the exact line that threw.
+3. A coding agent runs `callsign inspect <code> --json` and lands on the exact line that threw.
 
 ## Run it
 
@@ -12,12 +12,12 @@ From the repository root:
 
 ```bash
 pnpm install
-pnpm example:build     # builds the Resolve packages, then `next build`
-pnpm --filter resolve-example-nextjs start
+pnpm example:build     # builds the Callsign packages, then `next build`
+pnpm --filter callsign-example-nextjs start
 ```
 
-Inside this example, run the CLI with `pnpm resolve-errors <command>` (the workspace build
-provides it; in your own app, `npx resolve-errors <command>` works once the package is installed).
+Inside this example, run the CLI with `pnpm callsign <command>` (the workspace build
+provides it; in your own app, `npx callsign <command>` works once the package is installed).
 
 ## 1. A route handler fails
 
@@ -41,13 +41,13 @@ The body follows RFC 9457 (`application/problem+json`). The internal message
 line carries the same reference:
 
 ```text
-[resolve] SHOP-140FC1D9 incident=01M98Y1JXQXC2Y72EZ8C Error: Payment provider unavailable
+[callsign] SHOP-140FC1D9 incident=01M98Y1JXQXC2Y72EZ8C Error: Payment provider unavailable
 ```
 
 This is all the route needs ([app/api/checkout/route.ts](app/api/checkout/route.ts)):
 
 ```ts
-export const POST = withResolve(async (request: Request) => { ... });
+export const POST = withCallsign(async (request: Request) => { ... });
 ```
 
 ## 2. A page fails
@@ -71,7 +71,7 @@ its code and digest.
 > Investigate and fix error SHOP-140FC1D9.
 
 ```bash
-$ pnpm resolve-errors inspect SHOP-140FC1D9 --json
+$ pnpm callsign inspect SHOP-140FC1D9 --json
 {
   "schemaVersion": 1,
   "command": "inspect",
@@ -87,16 +87,16 @@ $ pnpm resolve-errors inspect SHOP-140FC1D9 --json
 
 [lib/payments.ts](lib/payments.ts) line 20 is the planted bug: every test card starting
 with `4000` is treated as a provider outage. The agent can then fix it, run the tests, and
-run `resolve-errors check` before finishing (see [the agent skill](../../skills/resolve/SKILL.md)).
+run `callsign check` before finishing (see [the agent skill](../../skills/callsign/SKILL.md)).
 
 ## Automated proof
 
 [`scripts/e2e.test.mjs`](scripts/e2e.test.mjs) runs this workflow against the production
 build and asserts that:
 
-- the project passes `resolve-errors check`;
+- the project passes `callsign check`;
 - failing route handlers return problem+json with a code and incident id, and no internal message;
-- `resolve-errors inspect` on that code returns the file, function and the exact line that contains it;
+- `callsign inspect` on that code returns the file, function and the exact line that contains it;
 - the incident id in the response matches the server log line;
 - known client errors map to 4xx, and unregistered errors get no invented code;
 - a failing Server Component exposes the code through the error-boundary digest;
@@ -108,6 +108,6 @@ pnpm example:build && pnpm example:e2e
 
 ## What is not identified
 
-`PaymentDeclined` is a custom error class. Resolve v0.1 does not identify custom
-classes yet, so that failure is mapped to a 402 by the route and carries no `code`. Resolve
+`PaymentDeclined` is a custom error class. Callsign v0.1 does not identify custom
+classes yet, so that failure is mapped to a 402 by the route and carries no `code`. Callsign
 never invents a code for an error it has not registered.

@@ -1,5 +1,5 @@
 {
-  "name": "@resolve-errors/cli",
+  "name": "@callsign/cli",
   "version": "0.1.0",
   "description": "Automates the lifecycle of error codes in JavaScript and TypeScript: assign, register, check and retire persistent error identifiers. Local-first and agent-friendly.",
   "keywords": [
@@ -17,14 +17,14 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/EvanGribar/Resolve.git",
+    "url": "git+https://github.com/EvanGribar/Callsign.git",
     "directory": "packages/cli"
   },
   "license": "MIT",
   "author": "Evan Gribar",
   "type": "module",
   "bin": {
-    "resolve-errors": "./dist/bin.js"
+    "callsign": "./dist/bin.js"
   },
   "exports": {
     ".": {

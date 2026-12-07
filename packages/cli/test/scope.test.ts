@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { scanSource } from "../src/scan.js";
 import { codesIn, fixture, type Fixture } from "./helpers.js";
 
-const RT = `import { identify } from "@resolve-errors/runtime";\n`;
+const RT = `import { identify } from "@callsign/runtime";\n`;
 
 describe("lexical scope: shadowed Error", () => {
   it("ignores `new Error` when Error is a local, import, class, param or catch binding", () => {
@@ -39,7 +39,7 @@ describe("lexical scope: shadowed identify", () => {
   });
 
   it("ignores type-only imports of identify", () => {
-    const s = scanSource("a.ts", `import type { identify } from "@resolve-errors/runtime";\nthrow identify(new Error("x"), "APP-00000001");`);
+    const s = scanSource("a.ts", `import type { identify } from "@callsign/runtime";\nthrow identify(new Error("x"), "APP-00000001");`);
     expect(s.sites).toEqual([]);
   });
 
@@ -74,11 +74,11 @@ describe("generate: scope safety", () => {
   it("picks an unused local name when identify is declared anywhere in the file", async () => {
     fx = fixture({
       "src/a.ts": `export function f() {\n  const identify = 1;\n  return identify;\n}\nexport function g() {\n  throw new Error("x");\n}\n`,
-      "src/b.ts": `const identify = 1, resolveIdentify = 2;\nexport function g() {\n  throw new Error("x");\n}\n`,
+      "src/b.ts": `const identify = 1, callsignIdentify = 2;\nexport function g() {\n  throw new Error("x");\n}\n`,
     });
     await fx.cli("generate");
-    expect(fx.read("src/a.ts")).toContain(`import { identify as resolveIdentify } from "@resolve-errors/runtime";`);
-    expect(fx.read("src/b.ts")).toContain(`import { identify as __resolveIdentify } from "@resolve-errors/runtime";`);
+    expect(fx.read("src/a.ts")).toContain(`import { identify as callsignIdentify } from "@callsign/runtime";`);
+    expect(fx.read("src/b.ts")).toContain(`import { identify as __callsignIdentify } from "@callsign/runtime";`);
     expect((await fx.cli("check")).code).toBe(0);
   });
 

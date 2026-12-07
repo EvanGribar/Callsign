@@ -14,7 +14,7 @@ export interface Fixture {
 }
 
 export function fixture(files: Record<string, string> = {}, config: object | null = { namespace: "APP", include: ["src/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"] }): Fixture {
-  const root = mkdtempSync(join(tmpdir(), "resolve-test-"));
+  const root = mkdtempSync(join(tmpdir(), "callsign-test-"));
   const f: Fixture = {
     root,
     write(file, content) {
@@ -40,7 +40,7 @@ export function fixture(files: Record<string, string> = {}, config: object | nul
     },
     cleanup: () => rmSync(root, { recursive: true, force: true }),
   };
-  if (config) f.write("resolve.config.json", JSON.stringify(config));
+  if (config) f.write("callsign.config.json", JSON.stringify(config));
   for (const [file, content] of Object.entries(files)) f.write(file, content);
   return f;
 }

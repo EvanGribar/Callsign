@@ -1,7 +1,7 @@
-import { withResolve } from "@resolve-errors/runtime/next";
+import { withCallsign } from "@callsign/runtime/next";
 import { PaymentDeclined, processPayment } from "@/lib/payments";
 
-export const POST = withResolve(
+export const POST = withCallsign(
   async (request: Request) => {
     const body = (await request.json().catch(() => ({}))) as { amount?: number; card?: string };
     const charge = await processPayment({ amount: Number(body.amount), card: String(body.card ?? "") });

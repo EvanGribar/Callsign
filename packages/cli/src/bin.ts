@@ -6,7 +6,7 @@ run(process.argv.slice(2)).then(
     process.exitCode = code;
   },
   (err) => {
-    process.stderr.write(`Resolve: unexpected error: ${err instanceof Error ? err.stack : String(err)}\n`);
+    process.stderr.write(`Callsign: unexpected error: ${err instanceof Error ? err.stack : String(err)}\n`);
     process.exitCode = 2;
   },
 );

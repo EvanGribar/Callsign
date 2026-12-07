@@ -34,14 +34,14 @@ describe("generate", () => {
     const out = fx.read("src/checkout.ts");
     const [code] = codesIn(out);
     expect(out).toBe(
-      CHECKOUT.replace(`import { db } from "./db";`, `import { db } from "./db";\nimport { identify } from "@resolve-errors/runtime";`).replace(
+      CHECKOUT.replace(`import { db } from "./db";`, `import { db } from "./db";\nimport { identify } from "@callsign/runtime";`).replace(
         `throw new Error("Payment processing failed");`,
         `throw identify(new Error("Payment processing failed"), "${code}");`,
       ),
     );
     expect(out.startsWith(`"use server";`)).toBe(true);
 
-    const registry = JSON.parse(fx.read(".resolve/errors.json"));
+    const registry = JSON.parse(fx.read(".callsign/errors.json"));
     expect(registry).toEqual({
       schemaVersion: 1,
       namespace: "APP",
@@ -63,18 +63,18 @@ describe("generate", () => {
     expect(r.json.assigned).toHaveLength(1);
     expect(r.json.registry.changed).toBe(true);
     expect(fx.read("src/checkout.ts")).toBe(CHECKOUT);
-    expect(() => fx.read(".resolve/errors.json")).toThrow();
+    expect(() => fx.read(".callsign/errors.json")).toThrow();
   });
 
   it("is idempotent", async () => {
     fx = fixture({ "src/checkout.ts": CHECKOUT, "src/x.js": `module.exports = () => { throw new Error("x"); };\n` });
     await fx.cli("generate");
-    const first = [fx.read("src/checkout.ts"), fx.read("src/x.js"), fx.read(".resolve/errors.json")];
+    const first = [fx.read("src/checkout.ts"), fx.read("src/x.js"), fx.read(".callsign/errors.json")];
     const r = await fx.cli("generate", "--json");
     expect(r.json.assigned).toEqual([]);
     expect(r.json.filesChanged).toEqual([]);
     expect(r.json.registry.changed).toBe(false);
-    expect([fx.read("src/checkout.ts"), fx.read("src/x.js"), fx.read(".resolve/errors.json")]).toEqual(first);
+    expect([fx.read("src/checkout.ts"), fx.read("src/x.js"), fx.read(".callsign/errors.json")]).toEqual(first);
   });
 
   it("uses require() in CommonJS files and an alias when `identify` is taken", async () => {
@@ -83,9 +83,9 @@ describe("generate", () => {
       "src/b.ts": `import { identify } from "./other";\nexport function b() { identify(); throw new Error("b"); }\n`,
     });
     await fx.cli("generate");
-    expect(fx.read("src/a.cjs")).toMatch(/^const \{ identify \} = require\("@resolve-errors\/runtime"\);\n\nconst fs/);
-    expect(fx.read("src/b.ts")).toContain(`import { identify as resolveIdentify } from "@resolve-errors/runtime";`);
-    expect(fx.read("src/b.ts")).toMatch(/throw resolveIdentify\(new Error\("b"\), "APP-[0-9A-F]{8}"\)/);
+    expect(fx.read("src/a.cjs")).toMatch(/^const \{ identify \} = require\("@callsign\/runtime"\);\n\nconst fs/);
+    expect(fx.read("src/b.ts")).toContain(`import { identify as callsignIdentify } from "@callsign/runtime";`);
+    expect(fx.read("src/b.ts")).toMatch(/throw callsignIdentify\(new Error\("b"\), "APP-[0-9A-F]{8}"\)/);
     expect((await fx.cli("check")).code).toBe(0);
   });
 
@@ -106,7 +106,7 @@ describe("generate", () => {
     const again = ["AAAAAAAA", "CCCCCCCC"];
     await generate(loadConfig(fx.root), { idSource: () => again.shift()! });
     expect(codesIn(fx.read("src/a.ts"))).toEqual(["APP-CCCCCCCC"]);
-    const reg = JSON.parse(fx.read(".resolve/errors.json"));
+    const reg = JSON.parse(fx.read(".callsign/errors.json"));
     expect(reg.errors["APP-AAAAAAAA"].status).toBe("retired");
   });
 });
@@ -161,7 +161,7 @@ describe("identifier stability", () => {
     const code = await setup();
     fx.write(
       "src/payments/copy.ts",
-      `import { identify } from "@resolve-errors/runtime";\nexport function refund(){ throw identify(new Error("Payment processing failed"), "${code}"); }\n`,
+      `import { identify } from "@callsign/runtime";\nexport function refund(){ throw identify(new Error("Payment processing failed"), "${code}"); }\n`,
     );
     const c = await fx.cli("check", "--json");
     expect(c.code).toBe(1);
@@ -192,12 +192,12 @@ describe("check", () => {
 
   it("flags invalid identifiers, a missing registry, and a corrupt registry", async () => {
     fx = fixture({
-      "src/a.ts": `import { identify } from "@resolve-errors/runtime";\nthrow identify(new Error("a"), "OTHER-12345678");\nthrow identify(new Error("b"), "APP-12345678");\n`,
+      "src/a.ts": `import { identify } from "@callsign/runtime";\nthrow identify(new Error("a"), "OTHER-12345678");\nthrow identify(new Error("b"), "APP-12345678");\n`,
     });
     let r = await fx.cli("check", "--json");
     expect(r.json.issues.map((i: { type: string }) => i.type).sort()).toEqual(["invalid-identifier", "registry-missing"]);
 
-    fx.write(".resolve/errors.json", "{ nope");
+    fx.write(".callsign/errors.json", "{ nope");
     r = await fx.cli("check", "--json");
     expect(r.json.issues.map((i: { type: string }) => i.type)).toContain("registry-invalid");
   });
@@ -206,7 +206,7 @@ describe("check", () => {
     fx = fixture({ "src/a.ts": CHECKOUT });
     await fx.cli("check");
     expect(fx.read("src/a.ts")).toBe(CHECKOUT);
-    expect(() => fx.read(".resolve/errors.json")).toThrow();
+    expect(() => fx.read(".callsign/errors.json")).toThrow();
   });
 });
 
@@ -225,7 +225,7 @@ describe("CLI contract", () => {
     const r = await fx.cli("init", "--namespace", "SHOP", "--json");
     expect(r.code).toBe(0);
     expect(r.json).toMatchObject({ ok: true, configCreated: true, namespace: "SHOP", summary: { unidentified: 1 } });
-    expect(JSON.parse(fx.read("resolve.config.json")).namespace).toBe("SHOP");
+    expect(JSON.parse(fx.read("callsign.config.json")).namespace).toBe("SHOP");
   });
 
   it("inspect returns not-found for unknown codes", async () => {
@@ -259,11 +259,11 @@ describe("behavior preservation (end to end)", () => {
       "src/legacy.cjs": `exports.load = () => { throw new Error("legacy"); };\n`,
     });
     await fx.cli("generate");
-    mkdirSync(join(fx.root, "node_modules/@resolve-errors"), { recursive: true });
-    symlinkSync(runtimeDir, join(fx.root, "node_modules/@resolve-errors/runtime"), "junction");
+    mkdirSync(join(fx.root, "node_modules/@callsign"), { recursive: true });
+    symlinkSync(runtimeDir, join(fx.root, "node_modules/@callsign/runtime"), "junction");
 
     const script = `
-      import { getErrorCode } from "@resolve-errors/runtime";
+      import { getErrorCode } from "@callsign/runtime";
       import { pay } from "./src/app.mjs";
       import { createRequire } from "node:module";
       const { load } = createRequire(import.meta.url)("./src/legacy.cjs");

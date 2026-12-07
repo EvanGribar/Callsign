@@ -1,30 +1,29 @@
-# Resolve
+# Callsign
 
 [![CI](https://github.com/EvanGribar/Resolve/actions/workflows/ci.yml/badge.svg)](https://github.com/EvanGribar/Resolve/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **Automate the lifecycle of your error codes.**
 
-Resolve makes every supported error in your JavaScript and TypeScript code persistently
+Callsign makes every supported error in your JavaScript and TypeScript code persistently
 identifiable. It assigns identifiers, keeps a local registry of them, keeps both in sync as the
 code changes, and lets humans and coding agents look any identifier up from the command line.
 No account, hosted service or AI model is involved.
 
-> Status: v0.1, not yet published to npm. Package names are provisional until the permanent
-> name is chosen; see [RELEASING.md](RELEASING.md).
+> Status: v0.1, not yet published to npm. See [RELEASING.md](RELEASING.md).
 
 ```text
-$ resolve-errors init
+$ callsign init
   128 source files analyzed
   34 supported error locations discovered
   29 errors without identifiers
   5 existing identifiers preserved
 
-$ resolve-errors generate
+$ callsign generate
   + APP-8F29C2A1  src/payments/checkout.ts:84 (processPayment)
   ...
 
-$ resolve-errors inspect APP-8F29C2A1 --json
+$ callsign inspect APP-8F29C2A1 --json
 { "code": "APP-8F29C2A1", "status": "active",
   "source": { "file": "src/payments/checkout.ts", "line": 84, "symbol": "processPayment" }, ... }
 ```
@@ -32,24 +31,24 @@ $ resolve-errors inspect APP-8F29C2A1 --json
 ## Quick start
 
 ```bash
-npm install --save-dev @resolve-errors/cli
-npm install @resolve-errors/runtime
+npm install --save-dev @callsign/cli
+npm install @callsign/runtime
 
-npx resolve-errors init --namespace APP   # create resolve.config.json, report what it found
-npx resolve-errors generate --dry-run     # preview
-npx resolve-errors generate               # add identifiers and write the registry
-npx resolve-errors check                  # add this to CI
+npx callsign init --namespace APP   # create callsign.config.json, report what it found
+npx callsign generate --dry-run     # preview
+npx callsign generate               # add identifiers and write the registry
+npx callsign check                  # add this to CI
 ```
 
-Commit `resolve.config.json`, `.resolve/errors.json` and the source changes. Then point your coding
-agent at the [agent skill](skills/resolve/SKILL.md).
+Commit `callsign.config.json`, `.callsign/errors.json` and the source changes. Then point your coding
+agent at the [agent skill](skills/callsign/SKILL.md).
 
 ## The error code lifecycle
 
 Hand-maintained error codes drift: new errors ship without one, copied code duplicates them,
-and nobody retires the old ones. Resolve handles each step deterministically:
+and nobody retires the old ones. Callsign handles each step deterministically:
 
-| When this happens | Resolve |
+| When this happens | Callsign |
 |---|---|
 | New errors are introduced | `generate` identifies and registers them |
 | Code is copied | `check` reports the duplicated identifier |
@@ -62,7 +61,7 @@ and nobody retires the old ones. Resolve handles each step deterministically:
 ## Design principles
 
 - **Agent-first.** Every command has stable `--json` output and documented exit codes, and an
-  [agent skill](skills/resolve/SKILL.md) teaches coding agents the workflow. Resolve does not
+  [agent skill](skills/callsign/SKILL.md) teaches coding agents the workflow. Callsign does not
   depend on agents, though: the same codes serve people reading logs and support tickets.
 - **Local-first.** Your source and a JSON registry in your repo are the whole system.
 - **Deterministic.** Parsing, not text matching or AI inference. The same input gives the same
@@ -71,10 +70,10 @@ and nobody retires the old ones. Resolve handles each step deterministically:
 
 ## How it works
 
-1. **Scan.** Resolve parses your source files (it does not text-match) and finds supported error
+1. **Scan.** Callsign parses your source files (it does not text-match) and finds supported error
    expressions.
-2. **Generate.** `resolve-errors generate` wraps each unidentified error with the runtime helper and a new
-   identifier, and records it in `.resolve/errors.json`:
+2. **Generate.** `callsign generate` wraps each unidentified error with the runtime helper and a new
+   identifier, and records it in `.callsign/errors.json`:
 
    ```ts
    // before
@@ -85,9 +84,9 @@ and nobody retires the old ones. Resolve handles each step deterministically:
 
    `identify()` returns the same error object. Type, message, stack, cause and control flow are
    unchanged; the identifier is attached under a non-enumerable symbol.
-3. **Check.** `resolve-errors check` fails (exit 1) when an error has no identifier, an identifier is
+3. **Check.** `callsign check` fails (exit 1) when an error has no identifier, an identifier is
    duplicated or malformed, or the registry is out of date. Run it in CI. It never modifies files.
-4. **Inspect.** `resolve-errors inspect <code>` returns the error's current file, line, function and type.
+4. **Inspect.** `callsign inspect <code>` returns the error's current file, line, function and type.
 
 The identifier in source is the source of truth. It survives file renames, moved functions, edited
 messages and shifting line numbers. Removed errors are marked `retired` and their identifiers are
@@ -97,8 +96,8 @@ never reused. Copied identifiers are reported as duplicates rather than silently
 
 | Package | What it is |
 |---|---|
-| [`@resolve-errors/cli`](packages/cli) | Scanner, registry and the `resolve-errors` command. Install as a dev dependency. |
-| [`@resolve-errors/runtime`](packages/runtime) | `identify()`, `getErrorCode()`, `findErrorCode()`, `createIncidentId()`, plus `/http` (RFC 9457) and `/next` (Next.js) entry points. Zero dependencies; ships with your app. |
+| [`@callsign/cli`](packages/cli) | Scanner, registry and the `callsign` command. Install as a dev dependency. |
+| [`@callsign/runtime`](packages/runtime) | `identify()`, `getErrorCode()`, `findErrorCode()`, `createIncidentId()`, plus `/http` (RFC 9457) and `/next` (Next.js) entry points. Zero dependencies; ships with your app. |
 
 ## Commands
 
@@ -106,13 +105,13 @@ Every command accepts `--json` for stable, machine-readable output and `--cwd <d
 
 | Command | Purpose |
 |---|---|
-| `resolve-errors init [--namespace APP]` | Create `resolve.config.json` and report what would be identified |
-| `resolve-errors scan` | List supported error locations; changes nothing |
-| `resolve-errors generate [--dry-run]` | Assign identifiers and update the registry |
-| `resolve-errors check` | Validate identifiers and registry; exit 1 on problems |
-| `resolve-errors inspect <code>` | Look up one identifier |
-| `resolve-errors list [--status active\|retired] [--file <prefix>]` | List registered identifiers |
-| `resolve-errors manifest --release <version> [--out file]` | Snapshot identifiers with file and line for a release. Refuses to run unless `check` passes |
+| `callsign init [--namespace APP]` | Create `callsign.config.json` and report what would be identified |
+| `callsign scan` | List supported error locations; changes nothing |
+| `callsign generate [--dry-run]` | Assign identifiers and update the registry |
+| `callsign check` | Validate identifiers and registry; exit 1 on problems |
+| `callsign inspect <code>` | Look up one identifier |
+| `callsign list [--status active\|retired] [--file <prefix>]` | List registered identifiers |
+| `callsign manifest --release <version> [--out file]` | Snapshot identifiers with file and line for a release. Refuses to run unless `check` passes |
 
 Exit codes: `0` success, `1` validation failure or not found, `2` invalid configuration, invalid
 registry, usage error or internal error.
@@ -120,7 +119,7 @@ registry, usage error or internal error.
 ## Using the identifier at runtime
 
 ```ts
-import { findErrorCode, getErrorCode, createIncidentId } from "@resolve-errors/runtime";
+import { findErrorCode, getErrorCode, createIncidentId } from "@callsign/runtime";
 
 findErrorCode(err); // "APP-8F29C2A1", following `cause`; undefined if unregistered (never invented)
 ```
@@ -131,7 +130,7 @@ reads identifiers stored directly on the error (not inherited through a prototyp
 ### Any framework: RFC 9457 problem details
 
 ```ts
-import { problemResponse, toProblemDetails } from "@resolve-errors/runtime/http";
+import { problemResponse, toProblemDetails } from "@callsign/runtime/http";
 
 return problemResponse(toProblemDetails(err));
 // 500 application/problem+json
@@ -145,17 +144,17 @@ Messages, stacks and source locations are never included unless you pass a `deta
 
 ```ts
 // app/api/checkout/route.ts
-import { withResolve } from "@resolve-errors/runtime/next";
-export const POST = withResolve(async (request) => { ... });
+import { withCallsign } from "@callsign/runtime/next";
+export const POST = withCallsign(async (request) => { ... });
 ```
 
 ```ts
 // instrumentation.ts
-import { createOnRequestError } from "@resolve-errors/runtime/next";
+import { createOnRequestError } from "@callsign/runtime/next";
 export const onRequestError = createOnRequestError();
 ```
 
-- `withResolve` turns thrown errors into problem+json responses with the code and an incident id,
+- `withCallsign` turns thrown errors into problem+json responses with the code and an incident id,
   re-throws Next.js control errors (`redirect()`, `notFound()`), and accepts `problem` to map known
   errors to 4xx statuses and `rethrow: unstable_rethrow` for exact parity with your Next.js version.
 - `withExposedErrorCode(() => loadData())` in a Server Component puts the code into the `digest`
@@ -167,14 +166,14 @@ workflow against a production build.
 
 ## Configuration
 
-`resolve.config.json` (all fields optional):
+`callsign.config.json` (all fields optional):
 
 ```json
 {
   "namespace": "APP",
   "include": ["src/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
   "exclude": ["**/*.test.*"],
-  "registry": ".resolve/errors.json",
+  "registry": ".callsign/errors.json",
   "gitignore": true
 }
 ```
@@ -182,7 +181,7 @@ workflow against a production build.
 Files ignored by `.gitignore` (root and nested, including negations) and `.git/info/exclude`
 are skipped unless `gitignore` is `false`.
 
-Resolve never reads or writes outside the project root. Absolute or `..` paths in `registry`
+Callsign never reads or writes outside the project root. Absolute or `..` paths in `registry`
 and `include` are rejected as invalid configuration. Symbolic links are not followed or rewritten,
 and a registry or `--out` path that resolves outside the root (for example through a symlinked
 directory) fails with exit code 2. `node_modules`, `dist`, `build`, `out`, `coverage`, `.next`, `.turbo`, `.vercel`, `*.d.ts` and
@@ -190,12 +189,12 @@ directory) fails with exit code 2. `node_modules`, `dist`, `build`, `out`, `cove
 
 ## Supported patterns (v0.1)
 
-Resolve detects only:
+Callsign detects only:
 
 - `throw new X(...)` where `X` is `Error`, `TypeError`, `RangeError`, `ReferenceError`,
   `SyntaxError`, `EvalError` or `URIError`.
 - `identify(<expr>, "CODE")` calls, where `identify` is imported or required from
-  `@resolve-errors/runtime` (aliases are supported).
+  `@callsign/runtime` (aliases are supported).
 
 Names are resolved through lexical scope: a locally declared `Error` (an import, class,
 parameter, variable or catch binding) is not treated as the built-in, and a local `identify`
@@ -204,7 +203,7 @@ shadowed at an error site, `generate` skips that site and says why instead of wr
 
 Not yet supported: custom error classes, errors created and thrown separately
 (`const e = new Error(); throw e`), `Promise.reject(...)`, error factories, and framework-specific
-handlers. Resolve does not identify every possible failure and does not diagnose root causes.
+handlers. Callsign does not identify every possible failure and does not diagnose root causes.
 
 If any file fails to parse, `generate` changes nothing and reports the file.
 
@@ -214,7 +213,7 @@ the global `require`, `.cjs`/`.cts`). Otherwise it follows the nearest `package.
 
 ## Agent skill
 
-[`skills/resolve/SKILL.md`](skills/resolve/SKILL.md) tells coding agents how to inspect identifiers,
+[`skills/callsign/SKILL.md`](skills/callsign/SKILL.md) tells coding agents how to inspect identifiers,
 preserve them, and register new errors before finishing a task.
 
 ## Development
@@ -227,7 +226,7 @@ pnpm example:build  # Next.js production build of the demo
 pnpm example:e2e    # end-to-end workflow test against that build
 ```
 
-Packages are not published to npm yet; the names are placeholders until the permanent name is chosen.
+Packages are not published to npm yet.
 See [RELEASING.md](RELEASING.md) for the release process and [CHANGELOG.md](CHANGELOG.md) for changes.
 
 Requires Node.js 22.12 or newer.

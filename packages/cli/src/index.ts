@@ -1,5 +1,5 @@
 export { run, EXIT, VERSION } from "./cli.js";
-export { loadConfig, ConfigError, CONFIG_FILE, RUNTIME_MODULE, type ResolveConfig, type LoadedConfig } from "./config.js";
+export { loadConfig, ConfigError, CONFIG_FILE, RUNTIME_MODULE, type CallsignConfig, type LoadedConfig } from "./config.js";
 export { CODE_PATTERN, isValidCode, mintCode } from "./ids.js";
 export { scanProject, scanSource, SUPPORTED_CONSTRUCTORS, type ErrorSite, type ScanResult } from "./scan.js";
 export { loadRegistry, serializeRegistry, reconcile, findDuplicates, RegistryError, type Registry } from "./registry.js";

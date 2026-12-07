@@ -187,7 +187,7 @@ export async function generate(loaded: LoadedConfig, options: GenerateOptions = 
     let needsImport = false;
     if (!local) {
       needsImport = true;
-      local = ["identify", "resolveIdentify", "__resolveIdentify"].find((n) => fs.isNameFree(n)) ?? null;
+      local = ["identify", "callsignIdentify", "__callsignIdentify"].find((n) => fs.isNameFree(n)) ?? null;
       if (!local) {
         for (const s of pending) {
           result.skipped.push({ file: s.file, line: s.line, reason: "No unused name is available for identify() in this file" });
@@ -450,7 +450,7 @@ export interface Manifest {
 
 export class ManifestError extends Error {
   constructor(readonly issues: CheckIssue[]) {
-    super(`Cannot build a release manifest: the project has ${issues.length} consistency issue(s). Run \`resolve-errors check\`.`);
+    super(`Cannot build a release manifest: the project has ${issues.length} consistency issue(s). Run \`callsign check\`.`);
     this.name = "ManifestError";
   }
 }

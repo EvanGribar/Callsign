@@ -48,19 +48,19 @@ export function isNextControlError(error: unknown, depth = 0): boolean {
   }
 }
 
-export interface ResolveErrorInfo {
+export interface CallsignErrorInfo {
   /** Registered identifier, or undefined for unregistered errors. */
   code: string | undefined;
   incidentId: string;
   request: Request | undefined;
 }
 
-export interface WithResolveOptions {
+export interface WithCallsignOptions {
   /**
    * Called for every handled error, before the response is sent. Use it to log
    * or forward to your existing tooling. Defaults to `console.error`.
    */
-  onError?: (error: unknown, info: ResolveErrorInfo) => void;
+  onError?: (error: unknown, info: CallsignErrorInfo) => void;
   /**
    * Called first with each error; throw to let Next.js handle it. Pass Next's
    * `unstable_rethrow` from "next/navigation" for exact parity with your Next.js
@@ -68,7 +68,7 @@ export interface WithResolveOptions {
    */
   rethrow?: (error: unknown) => void;
   /** Customize the problem response, e.g. map known errors to 4xx statuses. */
-  problem?: ProblemOptions | ((error: unknown, info: ResolveErrorInfo) => ProblemOptions);
+  problem?: ProblemOptions | ((error: unknown, info: CallsignErrorInfo) => ProblemOptions);
 }
 
 function asRequest(value: unknown): Request | undefined {
@@ -79,9 +79,9 @@ function asRequest(value: unknown): Request | undefined {
   }
 }
 
-function defaultOnError(error: unknown, info: ResolveErrorInfo): void {
+function defaultOnError(error: unknown, info: CallsignErrorInfo): void {
   const ref = `${info.code ?? "unregistered"} incident=${info.incidentId}`;
-  console.error(`[resolve] ${ref}`, error);
+  console.error(`[callsign] ${ref}`, error);
 }
 
 function defaultRethrow(error: unknown): void {
@@ -90,15 +90,15 @@ function defaultRethrow(error: unknown): void {
 
 /**
  * Wrap a route handler so that thrown errors become RFC 9457 problem
- * responses carrying the Resolve identifier and an incident id.
+ * responses carrying the Callsign identifier and an incident id.
  *
  * ```ts
- * export const POST = withResolve(async (request) => { ... });
+ * export const POST = withCallsign(async (request) => { ... });
  * ```
  */
-export function withResolve<Args extends unknown[]>(
+export function withCallsign<Args extends unknown[]>(
   handler: (...args: Args) => Response | Promise<Response>,
-  options: WithResolveOptions = {},
+  options: WithCallsignOptions = {},
 ): (...args: Args) => Promise<Response> {
   const onError = options.onError ?? defaultOnError;
   const rethrow = options.rethrow ?? defaultRethrow;
@@ -108,7 +108,7 @@ export function withResolve<Args extends unknown[]>(
     } catch (error) {
       rethrow(error);
       const request = asRequest(args[0]);
-      const info: ResolveErrorInfo = { code: findErrorCode(error), incidentId: createIncidentId(), request };
+      const info: CallsignErrorInfo = { code: findErrorCode(error), incidentId: createIncidentId(), request };
       try {
         onError(error, info);
       } catch {
@@ -187,7 +187,7 @@ export function parseErrorDigest(digest: string | undefined | null): { code: str
 /**
  * Build an `onRequestError` hook for `instrumentation.ts`, which Next.js calls
  * for every server error (route handlers, Server Components, Server Actions,
- * middleware). Logs the Resolve identifier next to Next's digest so an error
+ * middleware). Logs the Callsign identifier next to Next's digest so an error
  * reference shown to a user can be traced.
  */
 export function createOnRequestError(
@@ -200,7 +200,7 @@ export function createOnRequestError(
     error: unknown;
   }) => void = (entry) =>
     console.error(
-      `[resolve] ${entry.code ?? "unregistered"} digest=${entry.digest ?? "-"} ${entry.method ?? ""} ${entry.path ?? ""}`.trim(),
+      `[callsign] ${entry.code ?? "unregistered"} digest=${entry.digest ?? "-"} ${entry.method ?? ""} ${entry.path ?? ""}`.trim(),
     ),
 ) {
   return (
