@@ -214,7 +214,7 @@ Promise.resolve(new Error("x"));`;
 describe("scanSource: factories that are not provably safe (review regressions)", () => {
   it("treats factories that can fall through to an implicit return as ambiguous", () => {
     const src = `function a(ok: boolean) { if (ok) return new Error("x"); }
-function b(n: number) { switch (n) { case 1: return new Error("1"); default: return new Error("d"); } }
+function b(n: number) { switch (n) { case 1: return new Error("1"); default: break; } }
 function c() { for (;;) { return new Error("loop"); } }
 function d() { try { return new Error("t"); } catch { console.log("swallowed"); } }
 function e() { lbl: { return new Error("l"); } }

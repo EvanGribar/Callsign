@@ -139,10 +139,11 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .command("check")
     .description("Validate identifiers and registry (never modifies files); exits 1 on failure")
     .option("--changed [base]", "only report issues in files changed since a git revision (default: HEAD)")
+    .option("--strict", "also fail on ambiguous locations (errors Callsign cannot prove), like \"strict\": true in the config")
     .option("--json", "machine-readable output")
     .action(
-      guard("check", async (opts: { changed?: string | true; json?: boolean }) => {
-        const r = await check(loadConfig(root()), { changed: opts.changed });
+      guard("check", async (opts: { changed?: string | true; strict?: boolean; json?: boolean }) => {
+        const r = await check(loadConfig(root()), { changed: opts.changed, strict: opts.strict ? true : undefined });
         if (opts.json) emitJson(io, "check", r.ok, r);
         else printCheck(io, r);
         return r.ok ? EXIT.ok : EXIT.failed;
@@ -276,6 +277,9 @@ function printCheck(io: Io, r: CheckResult): void {
       : "";
   if (r.ok) {
     io.out(`Callsign check passed${scopeNote}. ${r.summary.identified} identified error locations in ${r.summary.filesAnalyzed} files.`);
+    if (!r.strict && r.summary.ambiguous) {
+      io.out(`${r.summary.ambiguous} ambiguous locations were not checked (see \`callsign scan\`; use --strict to fail on them).`);
+    }
     return;
   }
   io.out(`Callsign check failed${scopeNote}.\n`);

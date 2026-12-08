@@ -124,8 +124,8 @@ Then review what `generate` did and include it in your work:
 - `assigned` lists the new codes. Mention them to the user in your summary.
 - If `ambiguous` lists a location **you added**, Callsign could not prove it creates an error.
   Prefer a pattern it can prove (a class that extends `Error` in a project file, imported with a
-  relative path), or wrap it by hand with `identify()` and run `generate` again. Leave ambiguous
-  locations you did not touch alone.
+  relative path or a tsconfig path alias), or wrap it by hand with `identify()` and run `generate`
+  again. Leave ambiguous locations you did not touch alone.
 - Commit `.callsign/errors.json` together with the source changes, never separately.
 
 ## 4. `callsign check` failed
@@ -143,6 +143,7 @@ below is the same by `type`:
 | `invalid-identifier` | A code is malformed or uses another namespace | Remove that `identify()` wrapper by hand, then `generate` |
 | `registry-invalid` | The registry is unreadable or has the wrong namespace | Restore it from git (`git checkout -- .callsign/errors.json`) or fix the namespace, then `generate` |
 | `parse-error` | A file has a syntax error | Fix the syntax error, or add the file to `exclude` in the config if it is not source |
+| `unresolved-error` | Strict mode: Callsign cannot prove a location creates an error | Rewrite it to a pattern Callsign can prove, wrap it with `identify()` by hand, or, only if it should have no code, put `// callsign-ignore: <reason>` on the line above. Never turn strict mode off to pass |
 
 Never "fix" a failing check by deleting the registry, editing codes by hand to make them unique, or
 removing the CI step.

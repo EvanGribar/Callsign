@@ -14,7 +14,9 @@ export type CheckIssueType =
   | "registry-missing"
   | "registry-invalid"
   | "registry-conflict"
-  | "registry-out-of-date";
+  | "registry-out-of-date"
+  /** Strict mode only: a location that may raise an error, but that Callsign cannot prove creates one. */
+  | "unresolved-error";
 
 export interface CheckIssue {
   type: CheckIssueType;
@@ -43,13 +45,17 @@ export interface CheckResult {
   /** True when every issue can be fixed by running `callsign generate` alone. */
   autoFixable: boolean;
   issues: CheckIssue[];
-  summary: { filesAnalyzed: number; errorLocations: number; identified: number };
+  summary: { filesAnalyzed: number; errorLocations: number; identified: number; ambiguous: number };
   scope: CheckScope;
+  /** Whether ambiguous locations were reported as `unresolved-error` issues. */
+  strict: boolean;
 }
 
 export interface CheckOptions {
   /** Only report issues in files changed since this git revision (`true` = since HEAD). */
   changed?: string | true;
+  /** Report ambiguous locations as issues. Defaults to `strict` in callsign.config.json. */
+  strict?: boolean;
 }
 
 /** Issue types that make the whole result unreliable, so `--changed` always reports them. */
@@ -76,6 +82,17 @@ export async function checkProject(
   const scan = await scanProject(loaded);
   const sites = splitSites(scan, namespace);
   const issues = sourceIssues(scan, sites, namespace);
+  const strict = options.strict ?? loaded.config.strict;
+  if (strict) {
+    for (const a of scan.ambiguous) {
+      issues.push({
+        type: "unresolved-error",
+        file: a.file,
+        line: a.line,
+        message: `Cannot tell whether \`${a.expression}\` creates an error: ${a.reason}`,
+      });
+    }
+  }
   const { issues: registryProblems, registry } = registryIssues(loaded, scan, sites.valid);
   issues.push(...registryProblems);
 
@@ -87,8 +104,14 @@ export async function checkProject(
     ok: withFixes.length === 0,
     autoFixable: withFixes.length > 0 && withFixes.every((i) => i.fix.autoFixable),
     issues: withFixes,
-    summary: { filesAnalyzed: scan.files.length, errorLocations: scan.sites.length, identified: sites.identified.length },
+    summary: {
+      filesAnalyzed: scan.files.length,
+      errorLocations: scan.sites.length,
+      identified: sites.identified.length,
+      ambiguous: scan.ambiguous.length,
+    },
     scope,
+    strict,
   };
   return { result, scan, registry };
 }

@@ -45,6 +45,22 @@ const configSchema = z
       .default(".callsign/errors.json"),
     /** Skip files ignored by .gitignore (root and nested) and .git/info/exclude. */
     gitignore: z.boolean().default(true),
+    /**
+     * Where path aliases (`compilerOptions.paths`, `baseUrl`) come from: a tsconfig file,
+     * or false to not follow aliases. Default: each file's nearest tsconfig.json or jsconfig.json.
+     */
+    tsconfig: z
+      .union([z.string().min(1).refine(isProjectRelative, "tsconfig must be a relative path inside the project"), z.literal(false)])
+      .optional(),
+    /** Error classes and factories exported by packages, added to the built-in list. */
+    packageErrors: z
+      .record(
+        z.string().min(1),
+        z.object({ classes: z.array(z.string().min(1)).optional(), factories: z.array(z.string().min(1)).optional() }).strict(),
+      )
+      .default({}),
+    /** Make `check` fail on ambiguous error locations (also `check --strict`). */
+    strict: z.boolean().default(false),
   })
   .strict();
 

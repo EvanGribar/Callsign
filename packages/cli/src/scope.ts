@@ -102,6 +102,11 @@ export function collectBindings(program: Node, runtimeModule: string): Binding[]
     const scope = nearest(ancestors, node.kind === "var" ? FUNCTION_LIKE : BLOCK_LIKE);
     for (const decl of node.declarations as Node[]) {
       const required = requiredModule(decl.init);
+      if (required !== null && decl.id.type === "Identifier") {
+        // `const errors = require("x")` reads x's exports like `import * as errors from "x"`.
+        fromRequire.push({ binding: add(decl.id, scope, false, { source: required, imported: "*" }), requireAt: decl.init.callee.start });
+        continue;
+      }
       if (required === null || decl.id.type !== "ObjectPattern") {
         for (const id of patternNames(decl.id)) add(id, scope);
         continue;

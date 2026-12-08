@@ -17,7 +17,8 @@ export interface FixHint {
     | "replace-invalid-identifier"
     | "fix-syntax-or-exclude"
     | "restore-registry"
-    | "fix-registry-namespace";
+    | "fix-registry-namespace"
+    | "resolve-unresolved-error";
   command: string | null;
   autoFixable: boolean;
   instructions: string;
@@ -63,6 +64,14 @@ export function fixHint(issue: Omit<CheckIssue, "fix">, registryFile: string): F
         command: GENERATE,
         autoFixable: false,
         instructions: "Remove this identify() wrapper by hand (never invent a code), then run generate to assign a valid one.",
+      };
+    case "unresolved-error":
+      return {
+        action: "resolve-unresolved-error",
+        command: null,
+        autoFixable: false,
+        instructions:
+          "Make the error provable (import the class or factory directly, or list the package's error in packageErrors in callsign.config.json), wrap it by hand with identify() and a new code, or put a `// callsign-ignore` comment on the line above if it should not get a code. Then check again.",
       };
     case "parse-error":
       return {

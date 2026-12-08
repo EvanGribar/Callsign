@@ -1,7 +1,8 @@
 # Configuration and registry
 
 **In short:** Callsign uses two small JSON files in your repository. `callsign.config.json` says
-which files to scan and which prefix to use for codes. `.callsign/errors.json`, the registry, lists
+which files to scan and which prefix to use for codes, and optionally which package errors to
+recognize and whether CI should be strict. `.callsign/errors.json`, the registry, lists
 every code Callsign has ever assigned and what it points to. You edit the first by hand if you need
 to; Callsign maintains the second. Commit both.
 
@@ -25,6 +26,9 @@ Lives at the project root. Every field is optional. `callsign init` writes one l
 | `exclude` | `[]` | Glob patterns to skip, added to the built-in exclusions below |
 | `registry` | `".callsign/errors.json"` | Where the registry lives, relative to the project root |
 | `gitignore` | `true` | Skip files ignored by git (see below) |
+| `tsconfig` | nearest `tsconfig.json` | Where [path aliases](#path-aliases) come from, or `false` to not follow them |
+| `packageErrors` | `{}` | Extra [error classes and factories from packages](#package-errors) |
+| `strict` | `false` | Make `check` fail on ambiguous locations ([strict mode](supported-patterns.md#strict-mode)) |
 | `$schema` | none | Allowed, for editor tooling; ignored by Callsign |
 
 Unknown fields are rejected, so typos fail loudly (exit code 2) instead of being ignored. Without a
@@ -40,6 +44,44 @@ config file, Callsign uses the defaults.
 paths and `..` in `registry` and `include` are rejected as invalid configuration. Symbolic links are
 not followed or rewritten, and a registry or `--out` path that resolves outside the root (for
 example through a symlinked directory) fails with exit code 2.
+
+## Path aliases
+
+Callsign follows TypeScript path aliases (`compilerOptions.paths` and `baseUrl`) so that
+`import { NotFound } from "@/lib/errors"` is read like a relative import. By default each file uses
+the nearest `tsconfig.json` or `jsconfig.json` in its folder or a parent folder inside the project,
+with anything it inherits through a relative `extends`. You rarely need to set anything:
+
+```json
+{ "tsconfig": "tsconfig.app.json" }
+```
+
+uses that one file (relative to the project root) for every source file, and `"tsconfig": false`
+turns aliases off. Configs from packages and files outside the project are never read.
+
+## Package errors
+
+Callsign knows the error classes and factories of a few popular packages (see [Errors from
+packages](supported-patterns.md#errors-from-packages)). Add others, such as a shared errors package
+in a monorepo, with `packageErrors`:
+
+```json
+{
+  "packageErrors": {
+    "@acme/errors": {
+      "classes": ["AcmeError", "NotFoundError"],
+      "factories": ["createError", "default.notFound"]
+    }
+  }
+}
+```
+
+Keys are the module name exactly as imported. `classes` are exports used with `new`; `factories`
+are exported functions that return a new error each time they are called. A name is a named export
+(`AcmeError`), the default export (`default`), or a property of an export (`default.notFound` for
+`import errors from "@acme/errors"; errors.notFound()`). Namespace imports and `require()` use the
+names without `default.`. Only list exports that really create a new error on every call: Callsign
+trusts this list instead of reading the package.
 
 ## The registry: `.callsign/errors.json`
 

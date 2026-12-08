@@ -215,11 +215,12 @@ by hand (`git log` usually shows which is newer), then run `generate`.
 ## check
 
 ```bash
-callsign check [--changed [base]] [--json]
+callsign check [--changed [base]] [--strict] [--json]
 ```
 
 Validates the project without modifying anything. Run it in CI. Exit 0 when everything is
-consistent, 1 otherwise.
+consistent, 1 otherwise. With `--strict` (or `"strict": true` in the config), ambiguous locations
+also fail the check; see [Strict mode](#strict-mode).
 
 ```json
 {
@@ -241,8 +242,9 @@ consistent, 1 otherwise.
       }
     }
   ],
-  "summary": { "filesAnalyzed": 128, "errorLocations": 35, "identified": 34 },
-  "scope": { "mode": "full", "base": null, "fallbackReason": null }
+  "summary": { "filesAnalyzed": 128, "errorLocations": 35, "identified": 34, "ambiguous": 2 },
+  "scope": { "mode": "full", "base": null, "fallbackReason": null },
+  "strict": false
 }
 ```
 
@@ -257,6 +259,7 @@ consistent, 1 otherwise.
 | `registry-out-of-date` | The registry does not match the source (a code was added, moved, retired or reactivated) | `generate` | Run `callsign generate` |
 | `registry-conflict` | The registry has git merge conflict markers | `generate` | Run `callsign generate`, then `git add` the registry and finish the merge |
 | `parse-error` | A file could not be read or parsed | `fix-syntax-or-exclude` | Fix the syntax error, or exclude the file |
+| `unresolved-error` | (strict mode only) A location may raise an error, but Callsign cannot prove it creates one | `resolve-unresolved-error` | Make it provable (import the class directly, or add the package to `packageErrors`), wrap it with `identify()` by hand, or mark it `// callsign-ignore` |
 
 Issues carry `file` and `line` when they point at source, and `code` when they concern one code.
 For `registry-out-of-date`, `file` and `line` point at the code's place in the source, or, for a
@@ -276,6 +279,24 @@ Every issue has a `fix` object, so an agent can act without parsing the message:
 The top-level `autoFixable` is `true` when there is at least one issue and every issue is
 auto-fixable, which means `callsign generate` fixes the whole check. The human-readable output
 prints each issue's instructions on a `Fix:` line.
+
+### Strict mode
+
+`summary.ambiguous` counts the locations Callsign could not prove are errors (`callsign scan`
+lists them with reasons). Normally they never fail `check`, and the human output just mentions how
+many there are. In strict mode each one becomes an `unresolved-error` issue, `ok` is `false` and
+`strict` is `true`. It is opt-in, for projects that want every error location in CI to either have
+a code or be deliberately skipped:
+
+```bash
+callsign check --strict
+```
+
+or `"strict": true` in `callsign.config.json` (the flag can only turn strict mode on). Each issue
+has the same three ways out: make the error provable, wrap it with `identify()` and a new code by
+hand, or put a `// callsign-ignore` comment on the line above it. See [Ambiguous
+locations](supported-patterns.md#ambiguous-locations). `--changed` filters these like any other
+issue, so `check --changed --strict` only fails on unresolved errors in files you touched.
 
 ### Checking only changed files
 

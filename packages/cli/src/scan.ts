@@ -7,7 +7,20 @@ import { isInsideRoot, isSymlink } from "./boundary.js";
 import { RUNTIME_MODULE, type LoadedConfig } from "./config.js";
 import { staticString, unwrapTs, walk, type Node } from "./ast.js";
 import { collectBindings, ScopeIndex } from "./scope.js";
-import { calleeRef, collectFacts, ErrorIndex, SUPPORTED_CONSTRUCTORS, type FileFacts, type Resolution } from "./errors.js";
+import { aliasResolver } from "./aliases.js";
+import {
+  calleeRef,
+  CALLABLE_CONSTRUCTORS,
+  collectFacts,
+  constInitializers,
+  ErrorIndex,
+  isObjectAssign,
+  messageArgument,
+  SUPPORTED_CONSTRUCTORS,
+  type FileFacts,
+  type Resolution,
+} from "./errors.js";
+import { packageErrors } from "./packages.js";
 import { toPosix } from "./util.js";
 
 export { SUPPORTED_CONSTRUCTORS };
@@ -169,16 +182,29 @@ export async function scanProject(loaded: LoadedConfig): Promise<ScanResult> {
       problems.push({ file, message: `Parse error: ${(err as Error).message}` });
     }
   }
-  const index = new ErrorIndex(new Map(parsed.map((p) => [p.file, p.facts])));
+  const index = new ErrorIndex(new Map(parsed.map((p) => [p.file, p.facts])), {
+    aliases: aliasResolver(loaded.root, loaded.config.tsconfig),
+    packages: packageErrors(loaded.config.packageErrors),
+  });
   const files = parsed.map((p) => classify(p, index));
   return { files, problems, sites: files.flatMap((f) => f.sites), ambiguous: files.flatMap((f) => f.ambiguous), index };
 }
 
 function pluginsFor(file: string): ParserPlugin[] {
-  if (/\.(ts|mts|cts)$/.test(file)) return ["typescript"];
-  if (/\.tsx$/.test(file)) return ["typescript", "jsx"];
-  return ["jsx"];
+  // Decorators (NestJS, TypeORM, Angular, MobX) are common enough to always enable.
+  if (/\.(ts|mts|cts)$/.test(file)) return ["typescript", "decorators"];
+  if (/\.tsx$/.test(file)) return ["typescript", "jsx", "decorators"];
+  return ["jsx", "decorators"];
 }
+
+/**
+ * Errors Babel reports that leave a complete, correct syntax tree, so the file can
+ * still be analyzed: TypeScript parameter decorators (`constructor(@Inject() x)`,
+ * which only the legacy decorators proposal defines), and a name declared twice,
+ * which Babel flags for valid TypeScript such as a `declare global { var x }` beside
+ * `export const x` (scope analysis already treats such names as unknown).
+ */
+const RECOVERABLE = new Set(["UnsupportedParameterDecorator", "VarRedeclaration"]);
 
 function keyName(key: Node | undefined): string | null {
   if (!key) return null;
@@ -239,14 +265,29 @@ interface ParsedFile {
   /** Whether a callee is the runtime's identify(), as imported in this file. */
   isRuntimeIdentify: (callee: Node | undefined) => boolean;
   facts: FileFacts;
+  /** `const x = <init>`: declaration position -> initializer. */
+  constInits: Map<number, Node>;
+  /** Lines with a `callsign-ignore` comment: an error location on that line or the next is skipped. */
+  ignoreLines: Set<number>;
 }
+
+const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression", "ObjectMethod", "ClassMethod", "ClassPrivateMethod"]);
+
+/** Comment text that skips the next error location: `// callsign-ignore` (optionally followed by a reason). */
+const IGNORE_COMMENT = /^\s*\*?\s*callsign-ignore\b/;
 
 function parseFile(file: string, source: string): ParsedFile {
   const ast = parse(source, {
     sourceType: "unambiguous",
     plugins: pluginsFor(file),
-    errorRecovery: false,
-  }) as unknown as { program: Node };
+    errorRecovery: true,
+  }) as unknown as { program: Node; errors?: { reasonCode?: string }[]; comments?: Node[] };
+  const fatal = (ast.errors ?? []).find((e) => !RECOVERABLE.has(e.reasonCode ?? ""));
+  if (fatal) throw fatal;
+  const ignoreLines = new Set<number>();
+  for (const c of ast.comments ?? []) {
+    if (IGNORE_COMMENT.test(c.value as string)) ignoreLines.add((c.loc as unknown as { end: { line: number } }).end.line);
+  }
   const program = ast.program;
   const scope = new ScopeIndex(collectBindings(program, RUNTIME_MODULE));
   const isRuntimeIdentify = (callee: Node | undefined) =>
@@ -259,6 +300,8 @@ function parseFile(file: string, source: string): ParsedFile {
     identifyLocal: collectTopLevelIdentify(program, scope),
     isRuntimeIdentify,
     facts: collectFacts(program, scope, file, isRuntimeIdentify),
+    constInits: constInitializers(program),
+    ignoreLines,
   };
 }
 
@@ -324,7 +367,7 @@ function importInsertion(program: Node, source: string): { at: number; prefix: s
 }
 
 function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
-  const { file, source, program, scope, identifyLocal, isRuntimeIdentify } = parsed;
+  const { file, source, program, scope, identifyLocal, isRuntimeIdentify, constInits, ignoreLines } = parsed;
 
   /** Does this expression create a new error object? */
   const classifyExpr = (raw: Node | undefined): Classified => {
@@ -333,16 +376,17 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
     if (e.type === "NewExpression") {
       const ref = calleeRef(e.callee, scope, file);
       if (!ref) return { type: "ambiguous", reason: "the constructor is not a name or a property of a name" };
-      return fromResolution(index.constructs(ref), staticString(e.arguments[0]));
+      const res = index.constructs(ref);
+      return fromResolution(res, staticString(e.arguments[res.ok && res.kind ? messageArgument(res.kind) : 0]));
     }
     if (e.type === "CallExpression") {
       if (isRuntimeIdentify(e.callee)) return { type: "ignore" };
+      // `Object.assign(new Error("x"), { status: 404 })` returns the new error.
+      if (isObjectAssign(e, scope)) return classifyExpr(e.arguments[0]);
       const ref = calleeRef(e.callee, scope, file);
       if (!ref) return { type: "ambiguous", reason: "the function is not a name or a property of a name" };
-      const message =
-        e.callee.type === "Identifier" && ref.t === "global" && SUPPORTED_CONSTRUCTORS.has(e.callee.name)
-          ? staticString(e.arguments[0])
-          : null;
+      const builtin = e.callee.type === "Identifier" && ref.t === "global" && CALLABLE_CONSTRUCTORS.has(e.callee.name);
+      const message = builtin ? staticString(e.arguments[messageArgument(e.callee.name)]) : null;
       return fromResolution(index.creates(ref), message);
     }
     // Rethrows (`throw err`), awaits, conditionals and other values are not error sites.
@@ -361,11 +405,42 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
 
   const position = (node: Node) => ({ file, line: node.loc.start.line, column: node.loc.start.column + 1 });
 
+  /** Thrown or rejected `const` variables, by declaration position. */
+  const heldErrors = new Set<number>();
+  const declaratorAncestors = new Map<number, Node[]>();
+
+  /**
+   * A thrown or rejected value: an error expression, each branch of `a ? b : c`, or a
+   * `const` holding one (`const err = new Error(); err.status = 404; throw err;`), whose
+   * initializer becomes the site. Other values (`throw err` from a catch) are rethrows.
+   */
+  const considerValue = (raw: Node | undefined, ancestors: Node[]) => {
+    if (!raw || raw.type === "SpreadElement") return;
+    const e = unwrapTs(raw);
+    if (e.type === "ConditionalExpression") {
+      considerValue(e.consequent, ancestors);
+      considerValue(e.alternate, ancestors);
+      return;
+    }
+    if (e.type === "Identifier") {
+      // Only a `const` declared in the function that throws it: one from an outer scope may be a
+      // shared object created once (`const TIMEOUT = new Error(); ... throw TIMEOUT;`).
+      const fn = [...ancestors].reverse().find((a) => FUNCTIONS.has(a.type));
+      const b = scope.resolve(e.name, e.start);
+      const local = b && fn && b.scopeStart >= fn.start && b.scopeEnd <= fn.end && !scope.mutable.has(b.declStart);
+      if (local && constInits.has(b.declStart)) heldErrors.add(b.declStart);
+      return;
+    }
+    consider(e, ancestors);
+  };
+
   /** An expression that may raise an error: record it as a site to identify, or as ambiguous. */
   const consider = (raw: Node, ancestors: Node[]) => {
+    const e = unwrapTs(raw);
+    // `// callsign-ignore` on the line above (or at the end of the same line) skips the location.
+    if (ignoreLines.has(e.loc.start.line) || ignoreLines.has(e.loc.start.line - 1)) return;
     const c = classifyExpr(raw);
     if (c.type === "ignore") return;
-    const e = unwrapTs(raw);
     if (c.type === "ambiguous") {
       const text = source.slice(e.start, e.end).replace(/\s+/g, " ");
       ambiguous.push({ ...position(e), symbol: enclosingSymbol(ancestors), expression: text.length > 80 ? `${text.slice(0, 77)}...` : text, reason: c.reason });
@@ -416,8 +491,11 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
       considerIdentified(node, ancestors);
       return;
     }
+    if (node.type === "VariableDeclarator" && node.id?.type === "Identifier" && constInits.has(node.id.start)) {
+      declaratorAncestors.set(node.id.start, [...ancestors, node]);
+    }
     if (node.type === "ThrowStatement") {
-      consider(node.argument, [...ancestors, node]);
+      considerValue(node.argument, [...ancestors, node]);
       return;
     }
     const rejectParam = executorRejectParam(node, scope);
@@ -429,9 +507,17 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
       const callee = node.callee as Node;
       const isExecutorReject =
         callee.type === "Identifier" && rejectParams.has(scope.resolve(callee.name, callee.start)?.declStart ?? -1);
-      if (isPromiseReject(callee, scope) || isExecutorReject) consider(node.arguments[0], [...ancestors, node]);
+      if (isPromiseReject(callee, scope) || isExecutorReject) considerValue(node.arguments[0], [...ancestors, node]);
     }
   });
+  // After the walk, so a variable declared below the function that throws it is known.
+  // A Set visits entries added while iterating, so `const a = c ? b : new X()` with a held `b` is followed too.
+  for (const decl of heldErrors) {
+    const e = unwrapTs(constInits.get(decl)!);
+    if (e.type === "ConditionalExpression" || e.type === "NewExpression" || e.type === "CallExpression") {
+      considerValue(e, declaratorAncestors.get(decl) ?? []);
+    }
+  }
 
   let moduleKind: FileScan["moduleKind"] = "unknown";
   if (/\.(mjs|mts)$/.test(file) || hasEsmSyntax) moduleKind = "esm";
