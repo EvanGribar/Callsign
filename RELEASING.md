@@ -100,3 +100,28 @@ pnpm verify:tarball --base-url https://github.com/EvanGribar/Callsign/releases/d
 ```
 
 `claude plugin validate .` checks the Claude Code marketplace and plugin manifests.
+
+## Directory listings
+
+The plugin can also be listed in each agent's own directory, so people can find it without adding
+this repository as a marketplace. Each listing reads `plugins/callsign`, and
+`pnpm plugins:check` enforces the rules below in CI.
+
+| Directory | How it updates after the first submission | Listing rules this repository meets |
+|---|---|---|
+| [Claude directory](https://claude.ai/directory/manage) (Claude Code, claude.ai, Cowork) | Follows `main` and scans each new commit; a passing version is published by a reviewer or by auto-publish | `plugins/callsign/README.md` (40+ words), `license` in the manifest, a square PNG icon at `plugins/callsign/assets/icon.png`, nothing but text and images in the folder |
+| [OpenAI plugin directory](https://platform.openai.com/plugins) (Codex, ChatGPT) | Needs a new ZIP for every skill or metadata change, so upload one after each release | `displayName` and `shortDescription` of 30 characters or fewer, at most 3 starter prompts, `composerIcon` and `logo` in `plugins/callsign/assets/` |
+| [skills.sh](https://skills.sh/EvanGribar/Callsign) | Nothing to do: it lists the skills in `skills/` as people install them with `npx skills add EvanGribar/Callsign` | A `SKILL.md` with `name` and `description` for each skill |
+
+The icon's source is `plugins/callsign/assets/icon.svg`. The Claude directory takes the icon only
+the first time the plugin is submitted, so changing it later doesn't change the listing.
+
+To build the ZIP for the OpenAI directory after a release:
+
+```bash
+git checkout vX.Y.Z
+cd plugins && zip -r ../callsign-plugin-X.Y.Z.zip callsign -x '*.DS_Store'
+```
+
+Run `claude plugin validate ./plugins/callsign` before a first submission to the Claude directory;
+it also runs a subset of the directory's own checks.

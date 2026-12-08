@@ -10,7 +10,7 @@ and coding agents.
 | [`callsign init`](#init) | Create `callsign.config.json` and report what Callsign would identify | Creates the config if missing |
 | [`callsign scan`](#scan) | List every supported error location | No |
 | [`callsign generate`](#generate) | Assign codes to new errors and update the registry | Yes (not with `--dry-run`) |
-| [`callsign check`](#check) | Validate codes and registry; exit 1 on problems | No |
+| [`callsign check`](#check) | Validate codes and registry, with a fix for each problem; exit 1 on problems | No |
 | [`callsign inspect <code>`](#inspect) | Look up one code | No |
 | [`callsign list`](#list) | List registered codes | No |
 | [`callsign manifest`](#manifest) | Snapshot codes and their lines for a release | Only with `--out` |
@@ -211,7 +211,7 @@ by hand (`git log` usually shows which is newer), then run `generate`.
 ## check
 
 ```bash
-callsign check [--json]
+callsign check [--changed [base]] [--json]
 ```
 
 Validates the project without modifying anything. Run it in CI. Exit 0 when everything is
@@ -222,24 +222,87 @@ consistent, 1 otherwise.
   "schemaVersion": 1,
   "command": "check",
   "ok": false,
+  "autoFixable": true,
   "issues": [
-    { "type": "missing-identifier", "file": "src/cart.ts", "line": 42, "message": "Missing error identifier" }
+    {
+      "type": "missing-identifier",
+      "file": "src/cart.ts",
+      "line": 42,
+      "message": "Missing error identifier",
+      "fix": {
+        "action": "generate",
+        "command": "callsign generate --json",
+        "autoFixable": true,
+        "instructions": "Run generate to give this error a code and register it, then commit the source and registry together."
+      }
+    }
   ],
-  "summary": { "filesAnalyzed": 128, "errorLocations": 35, "identified": 34 }
+  "summary": { "filesAnalyzed": 128, "errorLocations": 35, "identified": 34 },
+  "scope": { "mode": "full", "base": null, "fallbackReason": null }
 }
 ```
 
-| Issue `type` | Meaning | Fix |
-|---|---|---|
-| `missing-identifier` | An error has no code | Run `callsign generate` |
-| `invalid-identifier` | A code is malformed or uses another namespace | Fix or remove the `identify()` by hand, then `generate` |
-| `duplicate-identifier` | The same code appears in more than one place (one issue per place) | Run `callsign generate --fix-duplicates`; if it reports the duplicate as not fixable, remove the `identify()` wrapper from the copy, then `generate` |
-| `registry-missing` | Codes exist in source but the registry file does not | Run `callsign generate` |
-| `registry-invalid` | The registry cannot be read, fails validation, or its namespace differs from the config | Fix the file, or restore it from git and run `generate` |
-| `registry-out-of-date` | The registry does not match the source (a code was added, moved, retired or reactivated) | Run `callsign generate` |
-| `parse-error` | A file could not be read or parsed | Fix the syntax error, or exclude the file |
+| Issue `type` | Meaning | `fix.action` | Fix |
+|---|---|---|---|
+| `missing-identifier` | An error has no code | `generate` | Run `callsign generate` |
+| `invalid-identifier` | A code is malformed or uses another namespace | `replace-invalid-identifier` | Remove the `identify()` by hand, then `generate` |
+| `duplicate-identifier` | The same code appears in more than one place (one issue per place) | `remove-duplicate-identifier` | Run `callsign generate --fix-duplicates`; if it reports the duplicate as not fixable, remove the `identify()` wrapper from the copy, then `generate` |
+| `registry-missing` | Codes exist in source but the registry file does not | `generate` | Run `callsign generate` |
+| `registry-invalid` | The registry cannot be read or fails validation | `restore-registry` | Restore the file from git and run `generate` |
+| `registry-invalid` | The registry's namespace differs from the config | `fix-registry-namespace` | Make the two namespaces agree, then `generate` |
+| `registry-out-of-date` | The registry does not match the source (a code was added, moved, retired or reactivated) | `generate` | Run `callsign generate` |
+| `parse-error` | A file could not be read or parsed | `fix-syntax-or-exclude` | Fix the syntax error, or exclude the file |
 
 Issues carry `file` and `line` when they point at source, and `code` when they concern one code.
+For `registry-out-of-date`, `file` and `line` point at the code's place in the source, or, for a
+code that is no longer in the source, `file` is the file the registry last named.
+
+### Fix hints
+
+Every issue has a `fix` object, so an agent can act without parsing the message:
+
+| Field | Meaning |
+|---|---|
+| `action` | A stable name for the fix, from the table above |
+| `command` | The Callsign command that applies or finishes the fix, or `null` when a file must be edited by hand first |
+| `autoFixable` | `true` when running `command` alone fixes the issue |
+| `instructions` | The same fix in one plain sentence |
+
+The top-level `autoFixable` is `true` when there is at least one issue and every issue is
+auto-fixable, which means `callsign generate` fixes the whole check. The human-readable output
+prints each issue's instructions on a `Fix:` line.
+
+### Checking only changed files
+
+`--changed` reports only issues in files that changed, so a large project with older problems
+does not bury the ones you just introduced. It is meant for agents and local use before
+finishing a task. CI should keep running the full `callsign check`.
+
+- `callsign check --changed` compares with `HEAD`: staged and unstaged edits, deletions and
+  untracked files.
+- `callsign check --changed main` compares with the point where the current branch left `main`
+  (its merge base), plus any uncommitted changes. Use this for "everything on my branch".
+
+Callsign still analyzes the whole project (error classes in one file decide what counts as an
+error in another), then filters what it reports:
+
+- Kept: issues whose `file` changed. A deleted file counts, so a code you removed shows up.
+- Always kept: `parse-error`, `registry-invalid` and `registry-missing`, because they make the
+  result unreliable. If the registry file itself changed, every `registry-out-of-date` issue is
+  kept too.
+- Not shown: everything else, counted in `scope.hiddenIssues`.
+
+`scope` says what was checked:
+
+```json
+{ "mode": "changed", "base": "main", "changedFiles": ["src/cart.ts"], "hiddenIssues": 3 }
+```
+
+When Callsign cannot tell what changed, it never guesses. It checks the whole project, reports
+`"mode": "full"` with a `fallbackReason`, and prints that reason to stderr in human output.
+This happens when the project is not in a git repository, git is not installed, the base does not
+exist or shares no history with `HEAD`, or `callsign.config.json` itself changed (a new
+`include` or namespace can affect every file).
 
 ## inspect
 

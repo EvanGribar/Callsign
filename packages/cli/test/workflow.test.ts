@@ -129,7 +129,12 @@ describe("identifier stability", () => {
     const before = await fx.cli("check", "--json");
     expect(before.code).toBe(1);
     expect(before.json.issues).toEqual([
-      { type: "registry-out-of-date", code, message: `${code} has changed (file, message)` },
+      expect.objectContaining({
+        type: "registry-out-of-date",
+        file: "src/billing/pay.ts",
+        code,
+        message: `${code} has changed (file, message)`,
+      }),
     ]);
 
     const r = await fx.cli("generate", "--json");
@@ -184,10 +189,23 @@ describe("check", () => {
     const r = await fx.cli("check", "--json");
     expect(r.code).toBe(1);
     expect(r.json.issues).toEqual([
-      { type: "missing-identifier", file: "src/auth/login.ts", line: 3, message: "Missing error identifier" },
+      {
+        type: "missing-identifier",
+        file: "src/auth/login.ts",
+        line: 3,
+        message: "Missing error identifier",
+        fix: {
+          action: "generate",
+          command: "callsign generate --json",
+          autoFixable: true,
+          instructions: expect.any(String),
+        },
+      },
     ]);
+    expect(r.json.autoFixable).toBe(true);
+    expect(r.json.scope).toEqual({ mode: "full", base: null, fallbackReason: null });
     const human = await fx.cli("check");
-    expect(human.out).toContain("src/auth/login.ts:3\n  Missing error identifier");
+    expect(human.out).toContain("src/auth/login.ts:3\n  Missing error identifier\n  Fix: Run generate");
   });
 
   it("flags invalid identifiers, a missing registry, and a corrupt registry", async () => {

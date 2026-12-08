@@ -100,12 +100,24 @@ you touched any errors. It is fast and only reads files unless something needs r
 callsign check --json
 ```
 
-If `ok` is `true`, you are done. If it reports `missing-identifier` or `registry-out-of-date`:
+If `ok` is `true`, you are done. Otherwise every issue has a `fix` with an `action`, a `command`
+and one-sentence `instructions`. If the top-level `autoFixable` is `true` (only
+`missing-identifier`, `registry-missing` or `registry-out-of-date`):
 
 ```bash
 callsign generate --json   # assigns codes to new errors and updates the registry
 callsign check --json      # must now pass
 ```
+
+Otherwise fix the issues whose `fix.autoFixable` is `false` first (section 4), then run the
+same two commands.
+
+If the check fails on problems that were there before your task (files you did not touch), run
+`callsign check --changed --json` to see only the files you changed (staged, unstaged and
+untracked), or `callsign check --changed main --json` for everything on your branch. Fix what it
+reports, and tell the user about the older problems instead of silently fixing unrelated code. If
+`scope.mode` is `"full"`, git could not list your changes (`scope.fallbackReason` says why), so
+treat the result as a full check. CI still runs the full check.
 
 Then review what `generate` did and include it in your work:
 
@@ -118,7 +130,8 @@ Then review what `generate` did and include it in your work:
 
 ## 4. `callsign check` failed
 
-Run `callsign check --json` locally and fix each issue by `type`:
+Run `callsign check --json` locally. Each issue's `fix.instructions` says what to do; the table
+below is the same by `type`:
 
 | Issue | What it means | Fix |
 |---|---|---|

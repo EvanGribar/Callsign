@@ -7,7 +7,8 @@
 //   - plugins/callsign/skills/<name>/SKILL.md matches skills/<name>/SKILL.md for every skill;
 //   - both plugin manifests carry the packages' version, and every name is "callsign";
 //   - both marketplaces point at plugins/callsign;
-//   - the versioned release URLs in the install docs and the setup skill name the current version.
+//   - the versioned release URLs in the install docs and the setup skill name the current version;
+//   - the plugin meets the Claude and Codex directory listing rules (README, icon, field lengths).
 //
 // release-please bumps the package and plugin manifests itself. The release-please workflow then
 // runs this script with --write on the release PR, which rewrites the versioned URLs and re-syncs
@@ -67,6 +68,21 @@ for (const p of ["plugins/callsign/.claude-plugin/plugin.json", "plugins/callsig
   const m = json(p);
   expect(m.name === "callsign", `${p}: name must be "callsign"`);
   expect(m.version === version, `${p}: version ${m.version} must match the packages (${version})`);
+}
+
+// Directory listing rules, so a manifest edit can't silently break a submission.
+// Anthropic's directory needs a README in the plugin folder and a square PNG icon; OpenAI's
+// plugin directory caps displayName and shortDescription at 30 characters and needs both icons.
+const pluginDir = "plugins/callsign";
+expect(existsSync(join(root, pluginDir, "README.md")), `${pluginDir}/README.md is required by the Claude plugin directory`);
+expect(existsSync(join(root, pluginDir, "assets/icon.png")), `${pluginDir}/assets/icon.png is required as the listing icon`);
+const ui = json(`${pluginDir}/plugin.json`).extensions?.["com.openai"]?.interface ?? {};
+for (const field of ["displayName", "shortDescription"]) {
+  expect(typeof ui[field] === "string" && ui[field].length > 0 && ui[field].length <= 30, `${pluginDir}/plugin.json interface.${field} must be 1-30 characters for the Codex directory`);
+}
+expect((ui.defaultPrompt ?? []).length <= 3 && (ui.defaultPrompt ?? []).every((p) => p.length <= 128), `${pluginDir}/plugin.json interface.defaultPrompt allows at most 3 prompts of 128 characters`);
+for (const field of ["composerIcon", "logo"]) {
+  expect(typeof ui[field] === "string" && existsSync(join(root, pluginDir, ui[field])), `${pluginDir}/plugin.json interface.${field} must point to a file in the plugin`);
 }
 
 const claude = json(".claude-plugin/marketplace.json");

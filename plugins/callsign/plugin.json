@@ -15,17 +15,21 @@
     "com.openai": {
       "interface": {
         "displayName": "Callsign",
-        "shortDescription": "Persistent error codes for JavaScript and TypeScript",
+        "shortDescription": "Persistent JS/TS error codes",
         "longDescription": "Teaches your agent when and why to use Callsign: it installs Callsign from GitHub Releases, gives every supported error a persistent code, looks codes from bug reports and logs up to the exact source line, keeps codes correct while it edits, and runs the check before it finishes a task or when CI fails.",
         "developerName": "Evan Gribar",
         "category": "Productivity",
         "capabilities": ["Read", "Write"],
         "websiteURL": "https://github.com/EvanGribar/Callsign",
+        "supportURL": "https://github.com/EvanGribar/Callsign/issues",
         "defaultPrompt": [
           "Set up Callsign in this project and maintain error codes from now on.",
           "A user reported error code APP-8F29C2A1. Find out why and fix it.",
           "CI is failing on the callsign check. Fix it."
-        ]
+        ],
+        "brandColor": "#0E1116",
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/icon.png"
       }
     }
   }

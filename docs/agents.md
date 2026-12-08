@@ -123,8 +123,12 @@ in the [CLI reference](cli.md#json-output). The parts automation depends on:
   rather than retrying.
 - `inspect` returns `status` (`active` or `retired`), `source` (`file`, `line`, `column`,
   `symbol`), `kind`, `message` and `sourceVerified`.
-- `check` returns `issues`, each with a `type`. The skill maps every type to its fix: see [`check`
-  issue types](cli.md#check).
+- `check` returns `issues`, each with a `type` and a `fix` (`action`, `command`, `autoFixable`,
+  `instructions`), and a top-level `autoFixable` that is `true` when `callsign generate` alone
+  fixes everything. See [fix hints](cli.md#fix-hints).
+- `check --changed [base]` reports only issues in files changed since `base` (default `HEAD`), and
+  says in `scope` what it checked. When git cannot answer it checks everything and gives a
+  `fallbackReason`. See [checking only changed files](cli.md#checking-only-changed-files).
 - `generate` returns `assigned` (new codes), `ambiguous` (locations Callsign could not prove are
   errors) and `registry.changes`.
 
@@ -142,8 +146,11 @@ in the [CLI reference](cli.md#json-output). The parts automation depends on:
    a custom error class, a factory call or `Promise.reject(new Error(...))`) and let Callsign
    assign a new code. If `generate` reports an `ambiguous` location the agent added, it prefers a
    pattern Callsign can prove, or wraps it by hand.
-5. Before finishing a task that changed source code, run `callsign check --json`. If it fails, run
-   `callsign generate --json` and check again. Commit `.callsign/errors.json` with the source.
+5. Before finishing a task that changed source code, run `callsign check --json`. If it fails,
+   follow each issue's `fix` (when `autoFixable` is `true`, that is just `callsign generate --json`)
+   and check again. Commit `.callsign/errors.json` with the source. If the project already had
+   problems before the task, `callsign check --changed --json` (or `--changed main` for a whole
+   branch) separates the ones the task introduced; the agent fixes those and mentions the rest.
 6. Never make a failing check pass by deleting the registry, editing codes by hand or removing the
    CI step.
 

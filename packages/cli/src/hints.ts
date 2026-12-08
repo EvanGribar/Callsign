@@ -1,0 +1,82 @@
+import type { CheckIssue } from "./project.js";
+
+/**
+ * A machine-readable fix for one `check` issue, so an agent can act on it
+ * without parsing the message.
+ *
+ * - `action` names the fix and is stable across releases.
+ * - `command` is the Callsign command that applies it, or null when a person
+ *   (or agent) has to edit a file first.
+ * - `autoFixable` is true when running `command` alone fixes the issue.
+ * - `instructions` says the same thing in one sentence.
+ */
+export interface FixHint {
+  action:
+    | "generate"
+    | "remove-duplicate-identifier"
+    | "replace-invalid-identifier"
+    | "fix-syntax-or-exclude"
+    | "restore-registry"
+    | "fix-registry-namespace";
+  command: string | null;
+  autoFixable: boolean;
+  instructions: string;
+}
+
+const GENERATE = "callsign generate --json";
+
+export function fixHint(issue: Omit<CheckIssue, "fix">, registryFile: string): FixHint {
+  switch (issue.type) {
+    case "missing-identifier":
+      return {
+        action: "generate",
+        command: GENERATE,
+        autoFixable: true,
+        instructions: "Run generate to give this error a code and register it, then commit the source and registry together.",
+      };
+    case "registry-missing":
+    case "registry-out-of-date":
+      return {
+        action: "generate",
+        command: GENERATE,
+        autoFixable: true,
+        instructions: `Run generate to bring ${registryFile} in step with the source, then commit it with the source.`,
+      };
+    case "duplicate-identifier":
+      return {
+        action: "remove-duplicate-identifier",
+        command: "callsign generate --fix-duplicates --json",
+        autoFixable: false,
+        instructions:
+          "Run generate --fix-duplicates: it keeps the code on the original (the location the registry names) and gives copies new codes. If the duplicate is reported with fixable: false, remove the identify() wrapper from the copy by hand (check git log), then run generate.",
+      };
+    case "invalid-identifier":
+      return {
+        action: "replace-invalid-identifier",
+        command: GENERATE,
+        autoFixable: false,
+        instructions: "Remove this identify() wrapper by hand (never invent a code), then run generate to assign a valid one.",
+      };
+    case "parse-error":
+      return {
+        action: "fix-syntax-or-exclude",
+        command: null,
+        autoFixable: false,
+        instructions: "Fix the syntax error, or add the file to exclude in callsign.config.json if it is not project source, then check again.",
+      };
+    case "registry-invalid":
+      return /namespace .* does not match/.test(issue.message)
+        ? {
+            action: "fix-registry-namespace",
+            command: null,
+            autoFixable: false,
+            instructions: `Make the namespace in ${registryFile} and callsign.config.json agree (restore the one that changed from git), then run generate.`,
+          }
+        : {
+            action: "restore-registry",
+            command: null,
+            autoFixable: false,
+            instructions: `Restore ${registryFile} from git (git checkout -- ${registryFile}), then run generate. Never delete it.`,
+          };
+  }
+}
