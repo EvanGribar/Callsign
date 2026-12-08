@@ -14,6 +14,20 @@ released together, and the agent plugin carries the same version.
 The plugin and skills are read straight from the default branch, so they update when changes merge.
 The packages only change when a release is cut.
 
+## First release (v0.1.0)
+
+Versions are already `0.1.0` everywhere and the changelog has a single `0.1.0` section. To ship it:
+
+1. In one small PR: change `## [0.1.0] - Unreleased` in `CHANGELOG.md` to the release date, and
+   remove "not released yet" from the status line at the top of `README.md`. Merge it.
+2. Tag that merge commit `v0.1.0` and push the tag (step 5 below).
+3. Watch the **Release** workflow. When it is green, check the release page lists
+   `callsign-cli-0.1.0.tgz`, `callsign-runtime-0.1.0.tgz` and `SHA256SUMS`, then try the agent path
+   once: install the plugin and ask the agent to set Callsign up in a scratch project.
+
+Until the first release exists, the `callsign-setup` skill (which looks up the latest release)
+has nothing to install.
+
 ## Cutting a release
 
 1. Bump `version` to `X.Y.Z` in all four places:
