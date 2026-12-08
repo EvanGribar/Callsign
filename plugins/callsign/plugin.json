@@ -27,7 +27,7 @@
           "A user reported error code APP-8F29C2A1. Find out why and fix it.",
           "CI is failing on the callsign check. Fix it."
         ],
-        "brandColor": "#0E1116",
+        "brandColor": "#111110",
         "composerIcon": "./assets/icon.png",
         "logo": "./assets/icon.png"
       }
