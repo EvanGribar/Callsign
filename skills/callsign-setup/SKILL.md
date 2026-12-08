@@ -121,6 +121,11 @@ Then run `generate` and `check` at the root, which run every project. See docs/m
   code and an incident id, never the message or stack.
 - **Next.js App Router:** wrap route handlers with `withCallsign` from `@callsign/runtime/next`, and
   export `onRequestError = createOnRequestError()` from `instrumentation.ts`.
+- **Express, Hono or Fastify (if the project uses one):** register `callsignErrorHandler()` from
+  `@callsign/runtime/express` (`app.use(...)` after the routes), `/hono` (`app.onError(...)`) or
+  `/fastify` (`fastify.setErrorHandler(...)`). Error responses then carry the code and an incident
+  id, never the message or stack. If the project already has an error handler, ask before replacing
+  it; its custom statuses can move into the `problem` option.
 - **Monitoring (if the project already uses Sentry, OpenTelemetry, Pino or PostHog):** add the
   matching helper from `@callsign/runtime/observability` so production errors carry
   `callsign.code`: `sentryIntegration()` in `Sentry.init({ integrations })`,

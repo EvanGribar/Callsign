@@ -6,13 +6,14 @@ API or write it to your logs. It never exposes internal details such as messages
 to users, and it never makes up a code for an error Callsign does not know.
 
 The package has no dependencies, works in Node.js, browsers and edge runtimes, and ships both ES
-module and CommonJS builds. It has four entry points:
+module and CommonJS builds. It has seven entry points:
 
 | Import from | For |
 |---|---|
 | `@callsign/runtime` | Attaching and reading codes, and making incident ids |
 | `@callsign/runtime/http` | Safe error responses for any HTTP framework ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details) |
 | `@callsign/runtime/next` | Next.js App Router helpers |
+| `@callsign/runtime/express`, `/hono`, `/fastify` | One-line error handlers for Express, Hono and Fastify |
 | `@callsign/runtime/observability` | Putting codes into Sentry, OpenTelemetry, Pino and PostHog |
 
 ## Core API
@@ -185,6 +186,78 @@ digest a user sees to the code. Pass your own function to log elsewhere; it rece
 throws.
 
 `isNextControlError(error)` is also exported, if you need the same check elsewhere.
+
+## Express, Hono and Fastify
+
+**In short:** add one error handler to your server. When a request fails, the client gets a plain
+error response with the error's code and an incident id, and nothing else: no message, no stack
+trace, no file paths. Whoever gets the report runs `callsign inspect <code>` to find the source.
+
+```ts
+// Express (4 and 5): after your routes
+import { callsignErrorHandler } from "@callsign/runtime/express";
+app.use(callsignErrorHandler());
+
+// Hono (any runtime)
+import { callsignErrorHandler } from "@callsign/runtime/hono";
+app.onError(callsignErrorHandler());
+
+// Fastify
+import { callsignErrorHandler } from "@callsign/runtime/fastify";
+fastify.setErrorHandler(callsignErrorHandler());
+```
+
+A failing request gets the same [problem response](#any-framework-problem-details) as everywhere
+else, with the request path as `instance` (the query string is left out):
+
+```json
+{
+  "type": "about:blank",
+  "title": "Internal Server Error",
+  "status": 500,
+  "instance": "/checkout",
+  "code": "BILLING-8F29C2A1",
+  "incidentId": "01M98Y1JXQXC2Y72EZ8C"
+}
+```
+
+The code works the same in a [monorepo](monorepos.md): each package's errors keep their own
+namespace, so an API that calls a shared package returns that package's code.
+
+How each handler behaves:
+
+- **Status.** An error with a `status` or `statusCode` from 400 to 599 keeps it, as in each
+  framework's own handler, so a bad JSON body is still a `400` and Fastify's validation errors are
+  still `400`. Anything else is a `500`. The title is the standard phrase for the status.
+- **Message.** Never sent, not even for `4xx` errors. To show a client-safe explanation, return a
+  `detail` from the `problem` option (below).
+- **Logging.** Each handled error is logged with its code and incident id, so the id a user reports
+  finds the log line: `console.error("[callsign] BILLING-8F29C2A1 incident=...", error)`, or
+  `request.log.error(...)` with `callsign.code` and `incidentId` fields under Fastify.
+- **Express:** when the response has already started, the error is passed on to Express.
+- **Hono:** an `HTTPException` without a code keeps the response it was thrown with, as in Hono's
+  default handler, so `throw new HTTPException(401, { message: "Sign in first" })` is unchanged.
+
+All three take the same options:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `onError(error, info)` | log as above | Called for every handled error before the response is sent. `info` has `code` (or `undefined`), `incidentId` and the framework's `request` (Express `req`, Hono context, Fastify `request`). |
+| `problem` | none | [Problem options](#any-framework-problem-details), or a function `(error, info) => options`. Use it to set a status, a `type` or a client-safe `detail`. |
+
+```ts
+app.use(
+  callsignErrorHandler({
+    onError: (error, info) => logger.error({ err: error, "callsign.code": info.code, incidentId: info.incidentId }),
+    problem: (error, info) =>
+      error instanceof PaymentDeclined ? { status: 402, detail: "Your payment was declined." } : {},
+  }),
+);
+```
+
+A failing `onError` or `problem` never turns a handled error into a crash: the response falls back
+to the default. The handlers do not import the frameworks, so they work with any version that has
+these hooks.
 
 ## Monitoring tools: Sentry, OpenTelemetry, Pino and PostHog
 

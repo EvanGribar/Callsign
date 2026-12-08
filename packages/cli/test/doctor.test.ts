@@ -41,7 +41,8 @@ describe("doctor", () => {
     for (const id of ["config", "cli", "runtime", "check", "ambiguous", "ci", "agents"]) expect(c[id].status, id).toBe("pass");
     expect(c.ci.details).toEqual([".github/workflows/ci.yml"]);
     expect(c.monitoring.status).toBe("skip");
-    expect(r.json.summary).toEqual({ passed: 7, warnings: 0, failed: 0, skipped: 2 });
+    expect(c.framework.status).toBe("skip");
+    expect(r.json.summary).toEqual({ passed: 7, warnings: 0, failed: 0, skipped: 3 });
   });
 
   it("warns, without failing, on a project that has not set Callsign up", async () => {
@@ -144,6 +145,26 @@ describe("doctor", () => {
     );
     c = byId((await fx.cli("doctor", "--json")).json);
     expect(c.monitoring).toMatchObject({ status: "pass", message: "Monitoring sends callsign.code (Sentry, Pino)" });
+  });
+
+  it("suggests the adapter for each web framework the project depends on", async () => {
+    fx = installed({ "src/a.ts": `export const x = 1;\n` }, { dependencies: { "@callsign/runtime": "x", express: "x", fastify: "x" } });
+    let c = byId((await fx.cli("doctor", "--json")).json);
+    expect(c.framework).toMatchObject({
+      status: "warn",
+      message: "Express, Fastify error responses do not carry the code",
+      fix: { action: "add-framework-adapter", autoFixable: false, command: null },
+    });
+    expect(c.framework.fix.instructions).toContain("@callsign/runtime/express and add app.use(callsignErrorHandler())");
+
+    fx.write("src/server.ts", `import { callsignErrorHandler } from "@callsign/runtime/express";\nexport const h = callsignErrorHandler();\n`);
+    c = byId((await fx.cli("doctor", "--json")).json);
+    expect(c.framework).toMatchObject({ status: "warn", message: "Fastify error responses do not carry the code" });
+    expect(c.framework.details).toEqual(["Express: @callsign/runtime/express in use", "Fastify: @callsign/runtime/fastify not found"]);
+
+    fx.write("src/fastify.ts", `import { callsignErrorHandler } from "@callsign/runtime/fastify";\nexport const h = callsignErrorHandler();\n`);
+    c = byId((await fx.cli("doctor", "--json")).json);
+    expect(c.framework).toMatchObject({ status: "pass", message: "Error responses carry the code (Express, Fastify)" });
   });
 
   it("prints a readable report", async () => {

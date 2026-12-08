@@ -391,7 +391,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
   program
     .command("doctor")
-    .description("Check the whole Callsign setup (packages, config, registry, CI, agent instructions, monitoring) and say how to fix each problem")
+    .description("Check the whole Callsign setup (packages, config, registry, CI, agent instructions, monitoring, framework adapters) and say how to fix each problem")
     .option("--fix", "apply the safe, automatic fixes (generate, baseline --prune), then check again")
     .option("--json", "machine-readable output")
     .action(
