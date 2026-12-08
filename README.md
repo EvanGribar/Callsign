@@ -10,7 +10,8 @@ identifiable. It assigns identifiers, keeps a local registry of them, keeps both
 code changes, and lets humans and coding agents look any identifier up from the command line.
 No account, hosted service or AI model is involved.
 
-> Status: v0.1, not yet published to npm. See [RELEASING.md](RELEASING.md).
+> Status: v0.1, not released yet. Callsign is distributed through GitHub Releases and coding agent
+> plugins, not the npm registry. See [Install](#install).
 
 ```text
 $ callsign init
@@ -28,20 +29,54 @@ $ callsign inspect APP-8F29C2A1 --json
   "source": { "file": "src/payments/checkout.ts", "line": 84, "symbol": "processPayment" }, ... }
 ```
 
-## Quick start
+## Install
+
+Callsign is distributed through [GitHub Releases](https://github.com/EvanGribar/Callsign/releases)
+and coding agent plugins. It is **not** published to the npm registry, so don't install
+`@callsign/*` by name.
+
+### With a coding agent (recommended)
+
+Install the Callsign plugin or skill, then ask your agent:
+
+> Set up Callsign and maintain error codes throughout this project.
+
+The agent finds the latest release, installs both packages from it, runs `callsign init` and
+`generate`, and adds `callsign check` to CI.
+
+| Agent | Install |
+|---|---|
+| Claude Code | `/plugin marketplace add EvanGribar/Callsign`, then `/plugin install callsign@callsign` |
+| Codex | `codex plugin marketplace add EvanGribar/Callsign`, then `codex plugin add callsign@callsign` (or install it from the Plugins Directory) |
+| Other agents ([skills.sh](https://skills.sh)) | `npx skills add EvanGribar/Callsign` |
+
+The plugin and the skills provide two skills: `callsign-setup` (install, configure, upgrade) and
+`callsign` (investigate codes, preserve them, register new errors). Their source is in
+[`skills/`](skills).
+
+### By hand
+
+Install both packages from the same release, using versioned URLs (shown for v0.1.0):
 
 ```bash
-npm install --save-dev @callsign/cli
-npm install @callsign/runtime
+npm install https://github.com/EvanGribar/Callsign/releases/download/v0.1.0/callsign-runtime-0.1.0.tgz
+npm install --save-dev https://github.com/EvanGribar/Callsign/releases/download/v0.1.0/callsign-cli-0.1.0.tgz
+```
 
+`pnpm add` takes the same URLs. Your `package.json` records the URL and your lockfile pins it with
+an integrity hash, so installs are reproducible. Each release also has a `SHA256SUMS` file. To
+upgrade, install the new release's URLs.
+
+Then:
+
+```bash
 npx callsign init --namespace APP   # create callsign.config.json, report what it found
 npx callsign generate --dry-run     # preview
 npx callsign generate               # add identifiers and write the registry
 npx callsign check                  # add this to CI
 ```
 
-Commit `callsign.config.json`, `.callsign/errors.json` and the source changes. Then point your coding
-agent at the [agent skill](skills/callsign/SKILL.md).
+Commit `callsign.config.json`, `.callsign/errors.json` and the source changes.
 
 ## The error code lifecycle
 
@@ -270,6 +305,20 @@ the global `require`, `.cjs`/`.cts`). Otherwise it follows the nearest `package.
 
 [`skills/callsign/SKILL.md`](skills/callsign/SKILL.md) tells coding agents how to inspect identifiers,
 preserve them, and register new errors before finishing a task.
+[`skills/callsign-setup/SKILL.md`](skills/callsign-setup/SKILL.md) tells them how to install Callsign
+from GitHub Releases, configure it and upgrade it. Both ship in the Claude Code and Codex plugin
+([`plugins/callsign`](plugins/callsign)) and through skills.sh. See [Install](#install).
+
+## Does it help agents?
+
+[`benchmark/`](benchmark) holds a reproducible agent effectiveness benchmark: 30 seeded bugs in a
+small API, each investigated from a production error report by an agent that gets a generic error
+(A), a conventional error code plus normal search (B), or a Callsign code with the CLI and skill
+(C). It measures location accuracy, fix rate, time, tool calls and tokens. The tasks are
+validated in CI without a model. An 8-run pilot found no difference between the groups: every
+run succeeded. It confirmed that the harness works, but it is not evidence either way. See the
+benchmark README for the methodology, the limitations and the planned deterministic maintenance
+benchmark.
 
 ## Development
 
@@ -279,9 +328,11 @@ pnpm test           # builds the packages, then runs vitest
 pnpm typecheck
 pnpm example:build  # Next.js production build of the demo
 pnpm example:e2e    # end-to-end workflow test against that build
+pnpm pack:release   # build the release tarballs and SHA256SUMS into release/
+pnpm verify:tarball --serve release  # install the demo from those tarballs by URL, build, e2e
+pnpm plugins:sync   # copy skills/ into the agent plugin after editing a skill
 ```
 
-Packages are not published to npm yet.
 See [RELEASING.md](RELEASING.md) for the release process and [CHANGELOG.md](CHANGELOG.md) for changes.
 
 Requires Node.js 22.12 or newer.

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "callsign",
+  "version": "0.1.0",
+  "description": "Set up Callsign and maintain persistent error codes in JavaScript and TypeScript projects: install from GitHub Releases, assign and register identifiers, and inspect codes from error reports.",
+  "author": {
+    "name": "Evan Gribar",
+    "url": "https://github.com/EvanGribar"
+  },
+  "homepage": "https://github.com/EvanGribar/Callsign#readme",
+  "repository": "https://github.com/EvanGribar/Callsign",
+  "license": "MIT",
+  "keywords": ["errors", "error-codes", "javascript", "typescript", "nextjs"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Callsign",
+        "shortDescription": "Persistent error codes for JavaScript and TypeScript",
+        "longDescription": "Installs Callsign from GitHub Releases, gives every supported error a persistent identifier, keeps the registry in sync as code changes, and looks codes from error reports up to the exact source line.",
+        "developerName": "Evan Gribar",
+        "category": "Productivity",
+        "capabilities": ["Read", "Write"],
+        "websiteURL": "https://github.com/EvanGribar/Callsign",
+        "defaultPrompt": [
+          "Set up Callsign in this project and maintain error codes from now on.",
+          "A user reported error code APP-8F29C2A1. Find where it comes from."
+        ]
+      }
+    }
+  }
+}

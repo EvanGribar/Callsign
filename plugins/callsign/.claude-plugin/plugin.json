@@ -1,0 +1,14 @@
+{
+  "name": "callsign",
+  "displayName": "Callsign",
+  "version": "0.1.0",
+  "description": "Set up Callsign and maintain persistent error codes in JavaScript and TypeScript projects: install from GitHub Releases, assign and register identifiers, and inspect codes from error reports.",
+  "author": {
+    "name": "Evan Gribar",
+    "url": "https://github.com/EvanGribar"
+  },
+  "homepage": "https://github.com/EvanGribar/Callsign#readme",
+  "repository": "https://github.com/EvanGribar/Callsign",
+  "license": "MIT",
+  "keywords": ["errors", "error-codes", "javascript", "typescript", "nextjs"]
+}

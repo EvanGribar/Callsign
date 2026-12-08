@@ -1,0 +1,16 @@
+{
+  "name": "callsign",
+  "description": "Callsign: automate the lifecycle of error codes in JavaScript and TypeScript.",
+  "owner": {
+    "name": "Evan Gribar",
+    "url": "https://github.com/EvanGribar"
+  },
+  "plugins": [
+    {
+      "name": "callsign",
+      "source": "./plugins/callsign",
+      "description": "Set up Callsign from GitHub Releases and maintain persistent error codes.",
+      "category": "development"
+    }
+  ]
+}

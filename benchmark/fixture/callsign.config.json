@@ -1,0 +1,6 @@
+{
+  "namespace": "SHOP",
+  "include": ["src/**/*.ts"],
+  "exclude": [],
+  "registry": ".callsign/errors.json"
+}
