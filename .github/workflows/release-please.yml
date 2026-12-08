@@ -1,0 +1,74 @@
+name: release-please
+
+# Opens and updates a release PR from Conventional Commits on main (version bumps for both
+# packages and both plugin manifests, plus CHANGELOG.md). Merging that PR creates the tag and the
+# GitHub release, then the Release workflow builds, verifies and attaches the tarballs.
+#
+# Tokens: with the default GITHUB_TOKEN, CI does not run on the release PR, because GitHub doesn't
+# start workflows for events that token creates. Add a fine-grained personal access token as the
+# repository secret RELEASE_PLEASE_TOKEN (Contents and Pull requests: read and write) to get CI
+# on release PRs. See RELEASING.md.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      prs_created: ${{ steps.release.outputs.prs_created }}
+      pr: ${{ steps.release.outputs.pr }}
+    steps:
+      - uses: googleapis/release-please-action@v4
+        id: release
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  # release-please bumps the JSON manifests itself. The versioned install URLs in the docs and the
+  # plugin's copy of the skills are kept in step by scripts/check-plugins.mjs.
+  sync-release-pr:
+    name: Sync docs and plugin skills on the release PR
+    needs: release-please
+    if: needs.release-please.outputs.prs_created == 'true' && needs.release-please.outputs.pr
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/check-plugins.mjs --write
+      - name: Commit changes, if any
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -am "chore: sync versioned install URLs and plugin skills"
+            git push
+          fi
+
+  release:
+    name: Build and attach release assets
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}

@@ -1,10 +1,10 @@
 # Changelog
 
-All notable changes to Callsign are documented here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
-[Semantic Versioning](https://semver.org/). Both packages share one version number.
-
-## [Unreleased]
+All notable changes to Callsign are documented here. The project uses
+[Semantic Versioning](https://semver.org/), and both packages share one version number.
+After 0.1.0, [release-please](https://github.com/googleapis/release-please) writes the entries
+from [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
+[RELEASING.md](RELEASING.md).
 
 ## [0.1.0] - Unreleased
 
@@ -40,5 +40,4 @@ First public release. Callsign is distributed through GitHub Releases (package t
 - `callsign-setup` agent skill: install Callsign from GitHub Releases, configure and upgrade it.
   Both skills install through skills.sh (`npx skills add EvanGribar/Callsign`).
 
-[Unreleased]: https://github.com/EvanGribar/Callsign/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/EvanGribar/Callsign/releases/tag/v0.1.0
