@@ -1,6 +1,6 @@
 {
   "name": "@callsign/runtime",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Tiny, dependency-free runtime for Callsign error identifiers, with RFC 9457 and Next.js helpers.",
   "keywords": [
     "errors",
