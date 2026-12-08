@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
@@ -10,6 +11,7 @@ import { codesIn, fixture, type Fixture } from "./helpers.js";
  * and nothing else may be reported or changed.
  */
 const root = join(dirname(fileURLToPath(import.meta.url)), "fixtures/patterns");
+const runtimeDir = join(dirname(fileURLToPath(import.meta.url)), "../../runtime");
 
 function readTree(dir: string, out: Record<string, string> = {}): Record<string, string> {
   for (const name of readdirSync(dir)) {
@@ -154,5 +156,79 @@ describe("supported patterns fixture", () => {
     expect(r.json.ambiguous.map((s: any) => s.line)).toEqual([7]);
     expect(fx.read("src/use.cjs")).toMatch(/^const \{ identify \} = require\("@callsign\/runtime"\);/);
     expect((await fx.cli("check", "--json")).json.ok).toBe(true);
+  });
+
+  it("only follows a destructured require() when require is the CommonJS global", async () => {
+    fx = fixture({
+      "src/errors.cjs": `class AppError extends Error {}\nmodule.exports = { AppError };\n`,
+      "src/fake.cjs": [
+        `function require(_) { return { AppError: class {} }; }`,
+        `const { AppError } = require("./errors.cjs");`,
+        `function f() { throw new AppError("x"); }`,
+        ``,
+      ].join("\n"),
+    });
+    const r = await fx.cli("generate", "--json");
+    expect(r.json.assigned).toEqual([]);
+    expect(r.json.ambiguous.map((a: any) => [a.file, a.line])).toEqual([["src/fake.cjs", 3]]);
+  });
+
+  it("generated code gives every identified site its own code at runtime; unsafe factories are left alone", async () => {
+    fx = fixture({
+      "package.json": `{ "type": "module" }`,
+      "src/factories.mjs": [
+        `export function safe(what) { if (!what) throw new TypeError("what is required"); return new Error(what + " failed"); }`,
+        `export function makeError(ok) { if (ok) return new Error("x"); }`,
+        `export function swapped() { return new Error("fresh"); }`,
+        `const shared = new Error("shared");`,
+        `swapped = () => shared;`,
+        `export function a() { throw safe("a"); }`,
+        `export function b() { throw safe("b"); }`,
+        `export function c() { throw makeError(false); }`,
+        `export function d() { throw swapped(); }`,
+        `export function e() { throw swapped(); }`,
+        `export function f() { return Promise.reject(safe("f")); }`,
+        `export function g() { return new Promise((_, reject) => reject(new RangeError("g"))); }`,
+        ``,
+      ].join("\n"),
+    });
+    const r = await fx.cli("generate", "--json");
+    expect(r.code).toBe(0);
+    expect(r.json.assigned.map((s: any) => s.line)).toEqual([1, 6, 7, 11, 12]);
+    expect(r.json.ambiguous.map((s: any) => [s.line, s.expression])).toEqual([
+      [8, "makeError(false)"],
+      [9, "swapped()"],
+      [10, "swapped()"],
+    ]);
+    expect((await fx.cli("check", "--json")).json.ok).toBe(true);
+
+    // Run the instrumented module against the real runtime.
+    mkdirSync(join(fx.root, "node_modules/@callsign"), { recursive: true });
+    symlinkSync(runtimeDir, join(fx.root, "node_modules/@callsign/runtime"), "junction");
+    fx.write(
+      "run.mjs",
+      `import { getErrorCode } from "@callsign/runtime";
+import * as m from "./src/factories.mjs";
+const out = {};
+for (const name of ["a", "b", "c", "d", "e"]) {
+  try { m[name](); } catch (err) { out[name] = err === undefined ? "undefined" : getErrorCode(err) ?? null; }
+}
+for (const name of ["f", "g"]) out[name] = await m[name]().catch((err) => getErrorCode(err));
+console.log(JSON.stringify(out));
+`,
+    );
+    const result = JSON.parse(execFileSync(process.execPath, [join(fx.root, "run.mjs")], { cwd: fx.root }).toString());
+    // Codes as assigned to each source line (before the runtime import was added).
+    const codeOn = (line: number) => r.json.assigned.find((s: any) => s.line === line)?.code;
+    expect(result).toEqual({
+      a: codeOn(6),
+      b: codeOn(7),
+      c: "undefined", // a fall-through factory: no code was invented for it
+      d: null,
+      e: null, // the shared object was never tagged, so no site can report the wrong identity
+      f: codeOn(11),
+      g: codeOn(12),
+    });
+    expect(new Set([result.a, result.b, result.f, result.g]).size).toBe(4);
   });
 });

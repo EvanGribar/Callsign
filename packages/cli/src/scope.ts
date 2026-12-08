@@ -121,6 +121,8 @@ function staticString(node: Node | undefined): string | null {
 
 export function collectBindings(program: Node, runtimeModule: string): Binding[] {
   const bindings: Binding[] = [];
+  /** Bindings from a destructured `require(...)`, with the position of that `require` reference. */
+  const fromRequire: { binding: Binding; requireAt: number }[] = [];
   const add = (id: Node, scope: Node, runtimeIdentify = false, from?: { source: string; imported: string }) => {
     const b: Binding = { name: id.name, scopeStart: scope.start, scopeEnd: scope.end, declStart: id.start, runtimeIdentify };
     if (from) b.import = from;
@@ -165,6 +167,7 @@ export function collectBindings(program: Node, runtimeModule: string): Binding[]
               const key = prop.computed ? null : prop.key?.type === "Identifier" ? prop.key.name : staticString(prop.key);
               if (prop.value.type === "Identifier" && key !== null) {
                 add(prop.value, scope, requiresRuntime && key === "identify", { source: required, imported: key });
+                fromRequire.push({ binding: bindings[bindings.length - 1]!, requireAt: init!.callee.start });
               } else {
                 for (const id of patternNames(prop.value)) add(id, scope);
               }
@@ -204,6 +207,12 @@ export function collectBindings(program: Node, runtimeModule: string): Binding[]
         break;
     }
   });
+  // A destructured require() is a module import only when `require` is the CommonJS global,
+  // not a local function (createRequire results keep their v0.1 handling for identify()).
+  const index = new ScopeIndex(bindings);
+  for (const { binding, requireAt } of fromRequire) {
+    if (index.resolve("require", requireAt) !== null) delete binding.import;
+  }
   return bindings;
 }
 
@@ -226,6 +235,19 @@ export class ScopeIndex {
       if (!best || b.scopeEnd - b.scopeStart < best.scopeEnd - best.scopeStart) best = b;
     }
     return best;
+  }
+
+  /** Declarations that share a name and a scope with another declaration (e.g. `function f` twice, or `var f` and `function f`). */
+  redeclared(): Set<number> {
+    const out = new Set<number>();
+    for (const list of this.byName.values()) {
+      for (const a of list) {
+        for (const b of list) {
+          if (a.declStart !== b.declStart && a.scopeStart === b.scopeStart && a.scopeEnd === b.scopeEnd) out.add(a.declStart);
+        }
+      }
+    }
+    return out;
   }
 
   /** Whether `name` is declared anywhere in the file. */

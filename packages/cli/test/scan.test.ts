@@ -210,3 +210,62 @@ Promise.resolve(new Error("x"));`;
     expect(ambiguous(src)).toEqual([]);
   });
 });
+
+describe("scanSource: factories that are not provably safe (review regressions)", () => {
+  it("treats factories that can fall through to an implicit return as ambiguous", () => {
+    const src = `function a(ok: boolean) { if (ok) return new Error("x"); }
+function b(n: number) { switch (n) { case 1: return new Error("1"); default: return new Error("d"); } }
+function c() { for (;;) { return new Error("loop"); } }
+function d() { try { return new Error("t"); } catch { console.log("swallowed"); } }
+function e() { lbl: { return new Error("l"); } }
+throw a(false);
+throw b(1);
+throw c();
+throw d();
+throw e();`;
+    expect(sites(src)).toEqual([]);
+    expect(ambiguous(src).map(([line]) => line)).toEqual([6, 7, 8, 9, 10]);
+    expect(ambiguous(src)[0]![1]).toMatch(/can finish without a `return`, so it may return undefined/);
+  });
+
+  it("still accepts factories where every path returns or throws", () => {
+    expect(
+      sites(`function a(ok: boolean) { if (ok) return new Error("a"); else return new TypeError("b"); }
+function b(ok: boolean) { if (!ok) throw new Error("bad input"); return new RangeError("b"); }
+function c() { try { return new Error("t"); } finally { console.log("done"); } }
+function d() { try { return new Error("t"); } catch { return new Error("c"); } }
+function e() { { return new Error("nested"); } }
+throw a(true);
+throw b(true);
+throw c();
+throw d();
+throw e();`).filter(([line]) => (line as number) >= 6),
+    ).toEqual([
+      [6, null],
+      [7, "RangeError"],
+      [8, "Error"],
+      [9, "Error"],
+      [10, "Error"],
+    ]);
+  });
+
+  it("treats reassigned or redeclared factories and classes as ambiguous", () => {
+    const src = `function makeError() { return new Error("x"); }
+const shared = new Error("shared");
+makeError = () => shared;
+function a() { throw makeError(); }
+function b() { throw makeError(); }
+function dup() { return new Error("1"); }
+function dup() { return new Error("2"); }
+throw dup();
+class Swappable extends Error {}
+[Swappable] = [class {}];
+throw new Swappable();
+var both = 1;
+function both() { return new Error(); }
+throw both();`;
+    expect(sites(src)).toEqual([]);
+    expect(ambiguous(src).map(([line]) => line)).toEqual([4, 5, 8, 11, 14]);
+    expect(ambiguous(src)[0]![1]).toMatch(/`makeError` is reassigned or declared more than once/);
+  });
+});

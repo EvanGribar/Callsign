@@ -201,7 +201,8 @@ expression creates a new error object. An *error expression* is one of:
   (`module.exports = { X }`, `exports.X = X`, destructured `require("./errors")`);
 - `Error(...)` called without `new` (built-ins only);
 - `f(...)`, where `f` is an **error factory**: a non-async, non-generator function (declared
-  with `function`, or assigned to a `const`) whose every `return` is an error expression.
+  with `function`, or assigned to a `const`) that is never reassigned, whose every `return` is an
+  error expression, and that always ends in `return` or `throw` (no implicit `undefined`).
   Factories can be local or imported like classes.
 
 Callsign identifies an error expression in these positions:
@@ -233,8 +234,11 @@ locations do not make `generate` or `check` fail. Typical reasons:
   path alias (`@/lib/errors`), which Callsign does not follow;
 - the constructor or function is a member expression (`new errors.NotFound()`, `Errors.gone()`);
 - the class does not extend a known error, or its superclass is computed (`extends mixin(Error)`);
-- the function is async, a generator, recursive, assigned with `let`/`var`, or has a `return`
-  that is not an error expression.
+- the function is async, a generator, recursive, assigned with `let`/`var`, has a `return`
+  that is not an error expression, or can finish without a `return` (it may return `undefined`);
+- the class or function binding is reassigned (`makeError = ...`) or declared more than once,
+  so the value called at the site is not known;
+- a destructured `require(...)` uses a local `require` function rather than the CommonJS global.
 
 Wrap an ambiguous location by hand with `identify()` if it should have an identifier;
 `generate` then registers it like any other.

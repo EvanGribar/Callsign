@@ -48,6 +48,8 @@ interface ClassFact {
 interface FactoryFact {
   name: string;
   returns: Produced[];
+  /** True unless every path through the body ends in `return` or `throw`. */
+  fallsThrough: boolean;
 }
 
 export interface FileFacts {
@@ -58,6 +60,8 @@ export interface FileFacts {
   exports: Map<string, Ref>;
   /** Sources of `export * from "..."`. */
   starExports: string[];
+  /** Declarations whose binding is assigned to, or declared more than once, somewhere in the file. */
+  mutable: Set<number>;
 }
 
 export function refOf(id: Node, scope: ScopeIndex, file: string): Ref {
@@ -90,6 +94,51 @@ function returnsOf(fn: Node): (Node | null)[] {
   return out;
 }
 
+/**
+ * Whether control can never reach the end of the statement. Conservative:
+ * loops, switches and labeled statements are assumed to fall through.
+ */
+function terminates(s: Node | null | undefined): boolean {
+  if (!s) return false;
+  switch (s.type) {
+    case "ReturnStatement":
+    case "ThrowStatement":
+      return true;
+    case "BlockStatement":
+      return (s.body as Node[]).some(terminates);
+    case "IfStatement":
+      return terminates(s.consequent) && terminates(s.alternate);
+    case "TryStatement":
+      return terminates(s.finalizer) || (terminates(s.block) && (!s.handler || terminates(s.handler.body)));
+    default:
+      return false;
+  }
+}
+
+/** Identifiers written by an assignment target (`x = ...`, `[x, y] = ...`, `x++`, `for (x of ...)`). */
+function assignedIds(target: Node | null | undefined, out: Node[] = []): Node[] {
+  if (!target) return out;
+  const t = unwrapTs(target);
+  switch (t.type) {
+    case "Identifier":
+      out.push(t);
+      break;
+    case "ObjectPattern":
+      for (const p of t.properties as Node[]) assignedIds(p.type === "RestElement" ? p.argument : p.value, out);
+      break;
+    case "ArrayPattern":
+      for (const el of t.elements as (Node | null)[]) assignedIds(el, out);
+      break;
+    case "AssignmentPattern":
+      assignedIds(t.left, out);
+      break;
+    case "RestElement":
+      assignedIds(t.argument, out);
+      break;
+  }
+  return out;
+}
+
 /** Strip TypeScript-only wrappers that do not change the runtime value. */
 export function unwrapTs(node: Node): Node {
   let n = node;
@@ -112,7 +161,14 @@ export function collectFacts(
   file: string,
   isRuntimeIdentify: (callee: Node) => boolean,
 ): FileFacts {
-  const facts: FileFacts = { file, classes: new Map(), factories: new Map(), exports: new Map(), starExports: [] };
+  const facts: FileFacts = {
+    file,
+    classes: new Map(),
+    factories: new Map(),
+    exports: new Map(),
+    starExports: [],
+    mutable: scope.redeclared(),
+  };
 
   const classFact = (cls: Node, name: string): ClassFact => {
     const sup = cls.superClass ? unwrapTs(cls.superClass) : null;
@@ -137,7 +193,8 @@ export function collectFacts(
       }
       return { how: "other" };
     });
-    return returns.length > 0 ? { name, returns } : null;
+    const fallsThrough = fn.body.type === "BlockStatement" && !terminates(fn.body);
+    return returns.length > 0 ? { name, returns, fallsThrough } : null;
   };
 
   const declare = (decl: number, node: Node, name: string) => {
@@ -171,6 +228,19 @@ export function collectFacts(
       visitDecl(node, parent?.type === "ExportNamedDeclaration");
     }
     if (node.type === "ClassExpression" && node.id && parent?.type !== "VariableDeclarator") declare(node.id.start, node, node.id.name);
+    // Any write to a binding makes its value at a call site unknown.
+    const written =
+      node.type === "AssignmentExpression"
+        ? assignedIds(node.left)
+        : node.type === "UpdateExpression"
+          ? assignedIds(node.argument)
+          : (node.type === "ForInStatement" || node.type === "ForOfStatement") && node.left.type !== "VariableDeclaration"
+            ? assignedIds(node.left)
+            : [];
+    for (const id of written) {
+      const b = scope.resolve(id.name, id.start);
+      if (b) facts.mutable.add(b.declStart);
+    }
     for (const key of Object.keys(node)) {
       if (SKIP_KEYS.has(key)) continue;
       const v = node[key];
@@ -217,7 +287,9 @@ export function collectFacts(
         e.left.type === "MemberExpression" && !e.left.computed && e.left.property.type === "Identifier" &&
         (isExports(e.left.object) || isModuleExports(e.left.object))
       ) {
-        if (right.type === "Identifier") facts.exports.set(e.left.property.name, refOf(right, scope, file));
+        if (facts.exports.has(e.left.property.name)) {
+          facts.exports.set(e.left.property.name, { t: "unknown", reason: `export "${e.left.property.name}" is assigned more than once` });
+        } else if (right.type === "Identifier") facts.exports.set(e.left.property.name, refOf(right, scope, file));
         else if (right.type === "ClassExpression" || right.type === "FunctionExpression" || right.type === "ArrowFunctionExpression") {
           declare(right.start, right, e.left.property.name);
           facts.exports.set(e.left.property.name, { t: "local", file, decl: right.start });
@@ -297,7 +369,11 @@ export class ErrorIndex {
     const key = `${r.file}\0${r.decl}`;
     if (seen.has(key)) return { ok: false, reason: "its class hierarchy is circular" };
     seen.add(key);
-    const cls = this.files.get(r.file)?.classes.get(r.decl);
+    const facts = this.files.get(r.file);
+    const cls = facts?.classes.get(r.decl);
+    if (cls && facts!.mutable.has(r.decl)) {
+      return { ok: false, reason: `\`${cls.name}\` is reassigned or declared more than once, so its value here is not known` };
+    }
     if (!cls) return { ok: false, reason: "it is not a class declaration Callsign can follow" };
     if (!cls.superRef) return { ok: false, reason: `class \`${cls.name}\` does not extend Error` };
     const sup = this.constructs(cls.superRef, seen);
@@ -317,9 +393,16 @@ export class ErrorIndex {
     const key = `${r.file}\0${r.decl}`;
     if (seen.has(key)) return { ok: false, reason: "the factory is recursive" };
     seen.add(key);
-    const fact = this.files.get(r.file)?.factories.get(r.decl);
+    const facts = this.files.get(r.file);
+    const fact = facts?.factories.get(r.decl);
     if (!fact) return { ok: false, reason: "it is not a function Callsign recognizes as an error factory" };
-    if (fact.returns.every((p) => p.how === "identify")) return { ok: false, identified: true };
+    if (facts!.mutable.has(r.decl)) {
+      return { ok: false, reason: `\`${fact.name}\` is reassigned or declared more than once, so the function called here is not known` };
+    }
+    if (fact.returns.every((p) => p.how === "identify") && !fact.fallsThrough) return { ok: false, identified: true };
+    if (fact.fallsThrough) {
+      return { ok: false, reason: `\`${fact.name}\` can finish without a \`return\`, so it may return undefined` };
+    }
     const kinds = new Set<string | null>();
     for (const p of fact.returns) {
       if (p.how !== "new" && p.how !== "call") {
