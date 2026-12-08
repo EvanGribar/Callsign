@@ -19,6 +19,10 @@
  *
  * - imports from packages listed in packages.ts (or `packageErrors` in the config),
  *   and imports through TypeScript path aliases, which are followed like relative ones.
+ * - `new X(...)` where `X` is a `const` (or a property of a `const` object) holding the
+ *   result of a known package class factory: `const X = createError("CODE", "msg")`
+ *   with `@fastify/error`. Calling `X(...)` without `new` counts only when the package's
+ *   classes are known to allow it.
  *
  * Anything that cannot be proven (unknown package imports, computed or dynamic
  * member access, reassigned names, cycles) is reported as ambiguous instead.
@@ -54,7 +58,8 @@ export function messageArgument(kind: string): number {
 export type Ref =
   | { t: "global"; name: string }
   | { t: "local"; file: string; decl: number }
-  | { t: "import"; file: string; source: string; imported: string }
+  /** `omit`: names a `...rest` of a required module leaves out. */
+  | { t: "import"; file: string; source: string; imported: string; omit?: string[] }
   /** A property of another value: `base.prop`. */
   | { t: "member"; base: Ref; prop: string }
   /** An export of a package Callsign does not scan; `path` is like `default.NotFound`. */
@@ -72,6 +77,13 @@ interface ClassFact {
   constructorReturns: boolean;
 }
 
+/** `const X = make(...)`: a value returned by a call, which may be a class from a class factory. */
+interface MadeFact {
+  name: string;
+  ref: Ref;
+  callee: string;
+}
+
 interface FactoryFact {
   name: string;
   returns: Produced[];
@@ -83,6 +95,8 @@ export interface FileFacts {
   file: string;
   classes: Map<number, ClassFact>;
   factories: Map<number, FactoryFact>;
+  /** Declarations holding the result of a call (`const X = createError(...)`, `{ X: createError(...) }`). */
+  made: Map<number, MadeFact>;
   /** Exported name -> what it refers to (a local declaration or a re-export). */
   exports: Map<string, Ref>;
   /** Sources of `export * from "..."`. */
@@ -95,7 +109,7 @@ export interface FileFacts {
   memberWritten: Set<number>;
 }
 
-function refOf(id: Node, scope: ScopeIndex, file: string): Ref {
+function refOf(id: Node, scope: ScopeIndex, file: string, depth = 0): Ref {
   const b = scope.resolve(id.name, id.start);
   if (!b) return { t: "global", name: id.name };
   // Checked before following imports: `let { f } = require("./x"); f = other;` must not resolve to x's f.
@@ -103,6 +117,17 @@ function refOf(id: Node, scope: ScopeIndex, file: string): Ref {
     return { t: "unknown", reason: `\`${id.name}\` is reassigned or declared more than once, so its value here is not known` };
   }
   if (b.import) return { t: "import", file, ...b.import };
+  if (b.property) {
+    // `const { X } = errors`: the same as reading `errors.X` here.
+    const obj = b.property.object;
+    const ob = scope.resolve(obj.name, obj.start);
+    if (ob && scope.memberWritten.has(ob.declStart)) {
+      return { t: "unknown", reason: `properties of \`${obj.name}\` are assigned in this file, so \`${id.name}\` is not known` };
+    }
+    // `const { a } = b; const { b } = a;` refer to each other.
+    if (depth > 16) return { t: "unknown", reason: `\`${id.name}\` is destructured from objects that refer to each other` };
+    return { t: "member", base: refOf(obj, scope, file, depth + 1), prop: b.property.key };
+  }
   return { t: "local", file, decl: b.declStart };
 }
 
@@ -334,6 +359,16 @@ function collectCommonJsExport(e: Node, scope: ScopeIndex, facts: FileFacts, dec
     n.property.name === "exports" && scope.resolve("module", n.object.start) === null;
   const isExports = (n: Node) => n.type === "Identifier" && n.name === "exports" && scope.resolve("exports", n.start) === null;
   const right = unwrapTs(e.right);
+  // `const codes = { A: ..., B: ... }; module.exports = codes`: each property is an export.
+  // Read through the object, so writes to it (`codes.A = ...`) still make A unknown.
+  if (isModuleExports(e.left) && right.type === "Identifier") {
+    const base = refOf(right, scope, file);
+    const table = base.t === "local" ? facts.members.get(base.decl) : undefined;
+    if (table) {
+      for (const key of table.keys()) exports.set(key, { t: "member", base, prop: key });
+      return;
+    }
+  }
   if (isModuleExports(e.left) && right.type === "ObjectExpression") {
     for (const p of right.properties as Node[]) {
       if (p.type !== "ObjectProperty" || p.computed || p.key.type !== "Identifier" || p.value.type !== "Identifier") continue;
@@ -369,6 +404,7 @@ export function collectFacts(
     file,
     classes: new Map(),
     factories: new Map(),
+    made: new Map(),
     exports: new Map(),
     starExports: [],
     mutable: scope.mutable,
@@ -490,6 +526,10 @@ export function collectFacts(
       const obj = objectLiteral(node);
       const table = obj && objectMembers(obj);
       if (table) facts.members.set(decl, table);
+      else if (!obj && node.type === "CallExpression") {
+        const ref = calleeRef(node.callee, scope, file);
+        if (ref) facts.made.set(decl, { name, ref, callee: calleeName(node.callee) });
+      }
     }
   };
 
@@ -527,7 +567,8 @@ export function collectFacts(
 const EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
 
 export type Resolution =
-  | { ok: true; kind: string | null }
+  /** `callable`: only for class factories, whether their classes also work without `new`. */
+  | { ok: true; kind: string | null; callable?: boolean }
   /** A factory whose results are already wrapped in identify(): nothing to do at call sites. */
   | { ok: false; identified: true }
   | { ok: false; identified?: false; reason: string };
@@ -609,7 +650,9 @@ export class ErrorIndex {
   private derefMember(ref: Extract<Ref, { t: "member" }>, seen: Set<string>): Exclude<Ref, { t: "import" } | { t: "member" }> {
     // `import * as errors from "./errors"`: `errors.notFound` is that module's export.
     if (ref.base.t === "import" && ref.base.imported === "*") {
-      return this.deref({ ...ref.base, imported: ref.prop }, seen);
+      if (ref.base.omit?.includes(ref.prop)) return { t: "unknown", reason: `\`${ref.prop}\` is left out of the object by \`...rest\`` };
+      const { omit: _, ...base } = ref.base;
+      return this.deref({ ...base, imported: ref.prop }, seen);
     }
     const base = this.deref(ref.base, seen);
     if (base.t === "unknown") return base;
@@ -635,7 +678,7 @@ export class ErrorIndex {
     ref: Ref,
     seen: Set<string>,
     reasons: { missing: (name: string) => string; cycle: string },
-    want: "class" | "factory",
+    want: "class" | "factory" | "class-factory",
   ): Resolution | { facts: FileFacts | undefined; decl: number } {
     const r = this.deref(ref);
     if (r.t === "unknown") return { ok: false, reason: r.reason };
@@ -643,14 +686,16 @@ export class ErrorIndex {
       // A namespace import or require() of a CommonJS module that is itself a function (`createError(404)`).
       const path = r.path === "*" ? "default" : r.path;
       const entry = this.packages.get(r.module)?.get(path);
-      if (entry?.type === want) return { ok: true, kind: entry.kind };
+      if (entry?.type === want) return { ok: true, kind: entry.kind, callable: entry.callable };
       const name = path === "default" ? "the default export" : `\`${path}\``;
+      const what = want === "class-factory" ? "error class factory" : `error ${want}`;
       return {
         ok: false,
-        reason: `it is imported from "${r.module}", and ${name} is not a known error ${want} of that package (add it to packageErrors in callsign.config.json if it is one)`,
+        reason: `it is imported from "${r.module}", and ${name} is not a known ${what} of that package (add it to packageErrors in callsign.config.json if it is one)`,
       };
     }
     if (r.t === "global") {
+      if (want === "class-factory") return { ok: false, reason: reasons.missing(r.name) };
       const known = want === "class" ? SUPPORTED_CONSTRUCTORS : CALLABLE_CONSTRUCTORS;
       return known.has(r.name) ? { ok: true, kind: r.name } : { ok: false, reason: reasons.missing(r.name) };
     }
@@ -658,6 +703,28 @@ export class ErrorIndex {
     if (seen.has(key)) return { ok: false, reason: reasons.cycle };
     seen.add(key);
     return { facts: this.files.get(r.file), decl: r.decl };
+  }
+
+  /**
+   * `const X = createError(...)`: whether `new X()` (or `X()`) creates an error. Only
+   * when the callee is a known package class factory; the kind is the name `X` is stored under.
+   */
+  private madeClass(facts: FileFacts, decl: number, made: MadeFact, how: "new" | "call"): Resolution {
+    if (facts.mutable.has(decl)) {
+      return { ok: false, reason: `\`${made.name}\` is reassigned or declared more than once, so its value here is not known` };
+    }
+    const factory = this.lookup(made.ref, new Set(), {
+      missing: (name) => `\`${name}\` is not a known error class factory`,
+      cycle: "it is defined in a cycle",
+    }, "class-factory");
+    if (!("ok" in factory)) {
+      return { ok: false, reason: `\`${made.name}\` holds the result of \`${made.callee}(...)\`, which is not a known error class factory` };
+    }
+    if (!factory.ok) return { ok: false, reason: `\`${made.name}\` holds the result of \`${made.callee}(...)\`: ${"reason" in factory ? factory.reason : ""}` };
+    if (how === "call" && !factory.callable) {
+      return { ok: false, reason: `\`${made.name}\` is an error class from \`${made.callee}(...)\`; call it with \`new\`` };
+    }
+    return { ok: true, kind: made.name };
   }
 
   /** Whether `new <ref>()` creates an error; kind is the class name. */
@@ -668,6 +735,8 @@ export class ErrorIndex {
     }, "class");
     if ("ok" in found) return found;
     const { facts, decl } = found;
+    const made = facts?.made.get(decl);
+    if (made) return this.madeClass(facts!, decl, made, "new");
     const cls = facts?.classes.get(decl);
     if (!cls) return { ok: false, reason: "it is not a class declaration Callsign can follow" };
     if (facts!.mutable.has(decl)) {
@@ -690,6 +759,8 @@ export class ErrorIndex {
     }, "factory");
     if ("ok" in found) return found;
     const { facts, decl } = found;
+    const made = facts?.made.get(decl);
+    if (made) return this.madeClass(facts!, decl, made, "call");
     const fact = facts?.factories.get(decl);
     if (!fact) return { ok: false, reason: "it is not a function Callsign recognizes as an error factory" };
     if (facts!.mutable.has(decl)) {

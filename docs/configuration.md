@@ -27,7 +27,7 @@ Lives at the project root. Every field is optional. `callsign init` writes one l
 | `registry` | `".callsign/errors.json"` | Where the registry lives, relative to the project root |
 | `gitignore` | `true` | Skip files ignored by git (see below) |
 | `tsconfig` | nearest `tsconfig.json` | Where [path aliases](#path-aliases) come from, or `false` to not follow them |
-| `packageErrors` | `{}` | Extra [error classes and factories from packages](#package-errors) |
+| `packageErrors` | `{}` | Extra [error classes, factories and class factories from packages](#package-errors) |
 | `strict` | `false` | Make `check` fail on ambiguous locations ([strict mode](supported-patterns.md#strict-mode)) |
 | `$schema` | none | Allowed, for editor tooling; ignored by Callsign |
 
@@ -70,14 +70,26 @@ in a monorepo, with `packageErrors`:
   "packageErrors": {
     "@acme/errors": {
       "classes": ["AcmeError", "NotFoundError"],
-      "factories": ["createError", "default.notFound"]
+      "factories": ["createError", "default.notFound"],
+      "classFactories": ["defineError"]
     }
   }
 }
 ```
 
-Keys are the module name exactly as imported. `classes` are exports used with `new`; `factories`
-are exported functions that return a new error each time they are called. A name is a named export
+Keys are the module name exactly as imported. Each list says what an export does:
+
+| List | The export… | Example | Recognized |
+| --- | --- | --- | --- |
+| `classes` | is an error class | `new NotFoundError()` | `new X(…)` |
+| `factories` | returns a new error each time it is called | `createError(404)` | `f(…)` |
+| `classFactories` | returns a new error class, which is then used with `new` | `const Oops = defineError("OOPS")`, then `new Oops()` | `new Oops(…)` where `Oops` is a `const` (or a property of a `const` object) holding the result |
+
+A class from a class factory gets the name it is stored under as its kind (`Oops`). Calling it
+without `new` (`throw Oops()`) stays ambiguous for packages you add, because Callsign can't tell
+whether the class allows that; the built-in `@fastify/error` rule allows it, since its classes do.
+
+A name is a named export
 (`AcmeError`), the default export (`default`), or a property of an export (`default.notFound` for
 `import errors from "@acme/errors"; errors.notFound()`). Namespace imports and `require()` use the
 names without `default.`. Only list exports that really create a new error on every call: Callsign

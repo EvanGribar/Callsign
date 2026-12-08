@@ -52,11 +52,17 @@ const configSchema = z
     tsconfig: z
       .union([z.string().min(1).refine(isProjectRelative, "tsconfig must be a relative path inside the project"), z.literal(false)])
       .optional(),
-    /** Error classes and factories exported by packages, added to the built-in list. */
+    /** Error classes, factories and class factories exported by packages, added to the built-in list. */
     packageErrors: z
       .record(
         z.string().min(1),
-        z.object({ classes: z.array(z.string().min(1)).optional(), factories: z.array(z.string().min(1)).optional() }).strict(),
+        z
+          .object({
+            classes: z.array(z.string().min(1)).optional(),
+            factories: z.array(z.string().min(1)).optional(),
+            classFactories: z.array(z.string().min(1)).optional(),
+          })
+          .strict(),
       )
       .default({}),
     /** Make `check` fail on ambiguous error locations (also `check --strict`). */

@@ -27,7 +27,9 @@ export interface Binding {
    * the module specifier and the imported name ("default" and "*" for default
    * and namespace imports).
    */
-  import?: { source: string; imported: string };
+  import?: Import;
+  /** For `const { a } = obj` (obj a plain name): the object and the property read. */
+  property?: { object: Node; key: string };
 }
 
 const FUNCTION_LIKE = new Set([
@@ -56,7 +58,8 @@ function nearest(ancestors: Node[], types: Set<string>): Node {
   return ancestors[0]!;
 }
 
-type Import = { source: string; imported: string };
+/** `omit`: for `const { a, ...rest } = require("x")`, the names `rest` does not have. */
+type Import = { source: string; imported: string; omit?: string[] };
 
 /** The module a `require("...")` call with one static string argument loads, or null. */
 function requiredModule(init: Node | null | undefined): string | null {
@@ -107,19 +110,38 @@ export function collectBindings(program: Node, runtimeModule: string): Binding[]
         fromRequire.push({ binding: add(decl.id, scope, false, { source: required, imported: "*" }), requireAt: decl.init.callee.start });
         continue;
       }
-      if (required === null || decl.id.type !== "ObjectPattern") {
+      const init = decl.init?.type === "Identifier" ? decl.init : null;
+      if ((required === null && !init) || decl.id.type !== "ObjectPattern") {
         for (const id of patternNames(decl.id)) add(id, scope);
         continue;
       }
+      const keyOf = (prop: Node) => (prop.computed ? null : prop.key?.type === "Identifier" ? prop.key.name : staticString(prop.key));
+      if (init) {
+        // `const { a, b: c } = obj` reads properties of obj.
+        for (const prop of decl.id.properties as Node[]) {
+          const key = prop.type === "RestElement" ? null : keyOf(prop);
+          const target = prop.type === "RestElement" ? prop.argument : prop.value;
+          if (key !== null && target.type === "Identifier") add(target, scope).property = { object: init, key };
+          else for (const id of patternNames(target)) add(id, scope);
+        }
+        continue;
+      }
+      const keys = (decl.id.properties as Node[]).filter((p) => p.type !== "RestElement").map(keyOf);
       // `const { a, b: c } = require("x")` imports a and b from x.
       for (const prop of decl.id.properties as Node[]) {
         if (prop.type === "RestElement") {
-          for (const id of patternNames(prop.argument)) add(id, scope);
+          // `...rest` holds every other export of x, like a namespace import without the listed names.
+          if (prop.argument.type === "Identifier" && !keys.includes(null)) {
+            const omit = keys as string[];
+            fromRequire.push({ binding: add(prop.argument, scope, false, { source: required!, imported: "*", omit }), requireAt: decl.init.callee.start });
+          } else {
+            for (const id of patternNames(prop.argument)) add(id, scope);
+          }
           continue;
         }
-        const key = prop.computed ? null : prop.key?.type === "Identifier" ? prop.key.name : staticString(prop.key);
+        const key = keyOf(prop);
         if (prop.value.type === "Identifier" && key !== null) {
-          const binding = add(prop.value, scope, required === runtimeModule && key === "identify", { source: required, imported: key });
+          const binding = add(prop.value, scope, required === runtimeModule && key === "identify", { source: required!, imported: key });
           fromRequire.push({ binding, requireAt: decl.init.callee.start });
         } else {
           for (const id of patternNames(prop.value)) add(id, scope);
