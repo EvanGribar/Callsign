@@ -352,6 +352,17 @@ function executorRejectParam(node: Node, scope: ScopeIndex): number | null {
 }
 
 /**
+ * Past a comment that ends the line at `at` (`import x from "y" // note`), so the
+ * comment stays on its own statement's line. Otherwise `at` itself.
+ */
+function afterTrailingComment(source: string, at: number): number {
+  const eol = source.indexOf("\n", at);
+  const end = eol < 0 ? source.length : source[eol - 1] === "\r" ? eol - 1 : eol;
+  const rest = source.slice(at, end);
+  return /\/[/*]/.test(rest) && /^[ \t]*(?:\/\*.*?\*\/[ \t]*)*(?:\/\/.*)?$/.test(rest) ? end : at;
+}
+
+/**
  * Where an import/require would go: after the last top-level import,
  * otherwise after directives ("use client", "use strict"), otherwise before
  * the first statement (after any leading comments/shebang).
@@ -360,8 +371,8 @@ function importInsertion(program: Node, source: string): { at: number; prefix: s
   const body = program.body as Node[];
   const directives = (program.directives ?? []) as Node[];
   const lastImport = [...body].reverse().find((s) => s.type === "ImportDeclaration");
-  if (lastImport) return { at: lastImport.end, prefix: "\n", suffix: "" };
-  if (directives.length > 0) return { at: directives[directives.length - 1]!.end, prefix: "\n", suffix: "" };
+  if (lastImport) return { at: afterTrailingComment(source, lastImport.end!), prefix: "\n", suffix: "" };
+  if (directives.length > 0) return { at: afterTrailingComment(source, directives[directives.length - 1]!.end!), prefix: "\n", suffix: "" };
   if (body.length > 0) return { at: body[0]!.start, prefix: "", suffix: "\n\n" };
   return { at: source.length, prefix: "\n", suffix: "" };
 }

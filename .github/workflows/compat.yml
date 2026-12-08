@@ -1,0 +1,43 @@
+name: Real-world compatibility
+
+# Clones pinned open-source repositories (benchmark/compat/repos.json), instruments them
+# with Callsign and runs their own test suites before and after. Too heavy for every
+# push, so it runs on demand and once a month. Results go to the job summary and an artifact;
+# to update the committed numbers, run `pnpm bench:compat --tests --write` and commit.
+
+on:
+  workflow_dispatch:
+    inputs:
+      repos:
+        description: "Comma-separated repository names (empty = all)"
+        required: false
+        default: ""
+  schedule:
+    - cron: "17 6 1 * *"
+
+permissions:
+  contents: read
+
+jobs:
+  compat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Run benchmark
+        env:
+          REPOS: ${{ inputs.repos }}
+        run: node benchmark/compat/run.mjs --tests --out "$RUNNER_TEMP/compat-results.json" ${REPOS:+--repos "$REPOS"}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compat-results
+          path: ${{ runner.temp }}/compat-results.json
+          if-no-files-found: ignore

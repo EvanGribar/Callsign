@@ -20,6 +20,7 @@
     "bench": "node benchmark/bench.mjs",
     "bench:validate": "pnpm build && node --test \"benchmark/test/*.test.mjs\" && node benchmark/bench.mjs validate --groups A,B,B2,C",
     "bench:maintenance": "pnpm build && node benchmark/maintenance/run.mjs",
+    "bench:compat": "pnpm build && node benchmark/compat/run.mjs",
     "bench:maintenance:check": "pnpm build && node --test \"benchmark/maintenance/test/*.test.mjs\" && node benchmark/maintenance/run.mjs --check"
   },
   "devDependencies": {

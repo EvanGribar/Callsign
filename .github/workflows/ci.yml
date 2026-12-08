@@ -69,6 +69,9 @@ jobs:
       # Re-runs the scripted history against the current CLI and fails if the committed results
       # changed. If a CLI change moves the numbers, run `pnpm bench:maintenance --write` and commit.
       - run: pnpm bench:maintenance:check
+      # Unit tests for the real-world compatibility benchmark's measuring code. The benchmark
+      # itself clones other projects, so it runs in compat.yml (on demand and monthly).
+      - run: node --test "benchmark/compat/test/*.test.mjs"
 
   tarball-install:
     name: Install from release tarballs (${{ matrix.pm }})

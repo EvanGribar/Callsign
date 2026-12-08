@@ -176,3 +176,7 @@ A second, deterministic benchmark needs no model. It replays a scripted developm
 copied, renamed, moved, reworded, removed and reverted errors, parallel branches, releases) and
 compares Callsign with hand-written codes: see the [maintenance benchmark](../benchmark/maintenance/README.md)
 for the results, including where Callsign does worse.
+
+A third runs Callsign on pinned releases of Next.js, Express, Hono, Fastify and Zod, checks that
+the instrumented code is exactly the original plus error codes, and runs each project's own test
+suite before and after: see the [real-world compatibility benchmark](../benchmark/compat/README.md).

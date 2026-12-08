@@ -1,0 +1,72 @@
+{
+  "$comment": "Pinned open-source repositories for `pnpm bench:compat`. `commit` must match `tag`, so a moved tag fails the run instead of silently changing results. `include` is what Callsign scans and instruments (tests are always excluded). `tests` runs the project's own suite before and after instrumentation; `null` with `testsSkipped` says why not.",
+  "repos": [
+    {
+      "name": "Next.js",
+      "url": "https://github.com/vercel/next.js.git",
+      "tag": "v16.5.1",
+      "commit": "22ab07987c4de8e903097dd651c3a8ee99816a2a",
+      "sparse": ["packages/next"],
+      "include": ["packages/next/src/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+      "exclude": ["packages/next/src/compiled/**"],
+      "tests": null,
+      "testsSkipped": "Next.js tests need the full monorepo build (Rust SWC, Turbopack) and take hours; detection and transformation only."
+    },
+    {
+      "name": "Express",
+      "url": "https://github.com/expressjs/express.git",
+      "tag": "v5.3.0",
+      "commit": "cf6722bf89a86905281d9160b6482e08166b5ef0",
+      "include": ["index.js", "lib/**/*.js"],
+      "setup": [["npm", "install", "--no-audit", "--no-fund", "--ignore-scripts"]],
+      "tests": {
+        "command": ["node_modules/.bin/mocha", "--require", "test/support/env", "--reporter", "json", "--check-leaks", "test/", "test/acceptance/"],
+        "output": "stdout",
+        "reporter": "mocha-json"
+      }
+    },
+    {
+      "name": "Hono",
+      "url": "https://github.com/honojs/hono.git",
+      "tag": "v5.0.0",
+      "commit": "f2d18687692ee6300620f80f392f9eaea2c1ab29",
+      "include": ["src/**/*.{ts,tsx}"],
+      "exclude": ["src/test-utils/**"],
+      "setup": [["npx", "-y", "pnpm@12.6.0", "install", "--frozen-lockfile"]],
+      "tests": {
+        "command": ["node_modules/.bin/vitest", "run", "--project", "main", "--coverage.enabled=false", "--reporter=json", "--outputFile={report}"],
+        "output": "{report}",
+        "reporter": "vitest-json"
+      },
+      "typecheck": ["node_modules/.bin/tsc", "-p", "tsconfig.spec.json"]
+    },
+    {
+      "name": "Fastify",
+      "url": "https://github.com/fastify/fastify.git",
+      "tag": "v5.12.8",
+      "commit": "0c7413a8332a7892e12dcc351c27a190fefc0053",
+      "include": ["fastify.js", "lib/**/*.js"],
+      "setup": [["npm", "install", "--no-audit", "--no-fund", "--ignore-scripts"]],
+      "tests": {
+        "command": ["node_modules/.bin/borp", "--reporter=tap"],
+        "output": "stdout",
+        "reporter": "node-tap"
+      }
+    },
+    {
+      "name": "Zod",
+      "url": "https://github.com/colinhacks/zod.git",
+      "tag": "v4.6.7",
+      "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
+      "include": ["packages/zod/src/**/*.ts"],
+      "setupFiles": { "pnpm-workspace.yaml": "packages:\n  - \"packages/*\"\n" },
+      "setup": [["npx", "-y", "pnpm@10.28.0", "install", "--no-frozen-lockfile", "--ignore-scripts", "--config.package-manager-strict=false"]],
+      "setupNote": "Zod uses the nub package manager, which is not on npm; its pnpm-lock.yaml is incomplete, so pnpm resolves the rest.",
+      "tests": {
+        "command": ["node_modules/.bin/vitest", "run", "--reporter=json", "--outputFile={report}"],
+        "output": "{report}",
+        "reporter": "vitest-json"
+      }
+    }
+  ]
+}

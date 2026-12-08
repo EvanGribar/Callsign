@@ -1,0 +1,77 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { isLossless, unwrap } from "../lib/accuracy.mjs";
+import { classifyThrow, normalizeReason, throwsIn } from "../lib/measure.mjs";
+import { mochaJson, nodeTap, vitestJson } from "../lib/reporters.mjs";
+
+const codes = new Set(["APP-1A2B3C", "APP-4D5E6F"]);
+
+test("unwrap removes identify() wrappers, including nested ones", () => {
+  const after = 'import { identify } from "@callsign/runtime";\nthrow identify(new Error("a", { cause: identify(new Error("b"), "APP-4D5E6F") }), "APP-1A2B3C");\n';
+  assert.equal(unwrap("x.ts", after, codes), 'import { identify } from "@callsign/runtime";\nthrow new Error("a", { cause: new Error("b") });\n');
+});
+
+test("unwrap leaves identify() calls with other codes alone", () => {
+  const after = 'const { identify } = require("@callsign/runtime");\nthrow identify(new Error("a"), "APP-999999");\n';
+  assert.equal(unwrap("x.js", after, codes), after);
+});
+
+test("isLossless accepts only wrapper and import changes", () => {
+  const before = '"use strict";\nfunction f() {\n  throw new TypeError("bad");\n}\n';
+  const good = '"use strict";\nconst { identify } = require("@callsign/runtime");\nfunction f() {\n  throw identify(new TypeError("bad"), "APP-1A2B3C");\n}\n';
+  const bad = good.replace('"bad"', '"bad!"');
+  assert.equal(isLossless("x.js", before, good, codes), true);
+  assert.equal(isLossless("x.js", before, bad, codes), false);
+  const aliased = 'import { identify as callsignIdentify } from "@callsign/runtime";\n\nconst identify = 1;\nthrow callsignIdentify(new Error("x"), "APP-1A2B3C");\n';
+  assert.equal(isLossless("x.ts", '\nconst identify = 1;\nthrow new Error("x");\n', aliased, codes), true);
+});
+
+test("classifyThrow sorts uncovered throws by cause", () => {
+  const src = 'try {} catch (e) { throw e }\nconst x = 1; throw x;\nthrow new Weird();\nthrow make();\nthrow "str";\nthrow this.err;\n';
+  const kinds = throwsIn("x.js", src).map((t) => classifyThrow(src, t));
+  assert.deepEqual(
+    kinds.map((k) => k.category),
+    ["rethrow", "thrown-variable", "unrecognized-constructor", "unrecognized-call", "non-error-value", "thrown-variable"],
+  );
+  assert.equal(kinds[2].detail, "Weird");
+});
+
+test("normalizeReason groups reasons that differ only by names", () => {
+  assert.equal(normalizeReason('"./errors" has no export named "FST_X" that Callsign can follow'), '"…" has no export named "…" that Callsign can follow');
+  assert.equal(normalizeReason("class `A` is not known to extend Error: `B` is gone"), "class `…` is not known to extend Error");
+});
+
+test("reporters read failures by name", () => {
+  const v = vitestJson(
+    {
+      numTotalTests: 3,
+      numPassedTests: 1,
+      numPendingTests: 1,
+      testResults: [
+        { name: "/r/a.test.ts", status: "failed", assertionResults: [{ status: "failed", fullName: "x y" }] },
+        { name: "/r/b.test.ts", status: "failed", assertionResults: [] },
+      ],
+    },
+    "/r",
+  );
+  assert.deepEqual(v.failures, ["a.test.ts > x y", "b.test.ts (file failed)"]);
+  const m = mochaJson({ stats: { tests: 2, passes: 1, pending: 0 }, failures: [{ fullTitle: "app x" }] });
+  assert.deepEqual([m.failed, m.failures], [1, ["app x"]]);
+  const tap = [
+    "TAP version 13",
+    "# Subtest: suite",
+    "    # Subtest: inner",
+    "    not ok 1 - inner",
+    "    ok 2 - fine",
+    "    not ok 3 - skipped one # SKIP",
+    "not ok 1 - suite",
+    "1..1",
+    "# tests 3",
+    "# pass 1",
+    "# fail 1",
+    "# skipped 1",
+  ].join("\n");
+  const n = nodeTap(tap);
+  assert.deepEqual(n.failures, ["suite > inner"]);
+  assert.deepEqual([n.total, n.passed, n.failed, n.skipped], [3, 1, 1, 1]);
+});
