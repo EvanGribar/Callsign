@@ -18,8 +18,8 @@ its own while it works.
 It works on JavaScript and TypeScript projects. Everything runs on your own machine and lives in
 your own repository: no account, hosted service or AI model is involved.
 
-> **Status:** v0.1, not released yet. Callsign is distributed through GitHub Releases and coding
-> agent plugins, not the npm registry. See [Install](docs/install.md).
+> **Status:** v0.1.0. Callsign is distributed through GitHub Releases and coding agent plugins,
+> not the npm registry. See [Install](docs/install.md).
 
 ## Get started with your coding agent
 

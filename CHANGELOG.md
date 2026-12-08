@@ -6,7 +6,7 @@ After 0.1.0, [release-please](https://github.com/googleapis/release-please) writ
 from [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [RELEASING.md](RELEASING.md).
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-07
 
 First public release. Callsign is distributed through GitHub Releases (package tarballs with
 `SHA256SUMS`) and coding agent plugins. It is not published to the npm registry.
