@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "callsign",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Lets your coding agent use and maintain Callsign error codes in JavaScript and TypeScript projects: set Callsign up from GitHub Releases, look up codes from bug reports and logs, keep codes correct while editing, and run the check before finishing a task.",
   "author": {
     "name": "Evan Gribar",
@@ -10,7 +10,13 @@
   "homepage": "https://github.com/EvanGribar/Callsign#readme",
   "repository": "https://github.com/EvanGribar/Callsign",
   "license": "MIT",
-  "keywords": ["errors", "error-codes", "javascript", "typescript", "nextjs"],
+  "keywords": [
+    "errors",
+    "error-codes",
+    "javascript",
+    "typescript",
+    "nextjs"
+  ],
   "extensions": {
     "com.openai": {
       "interface": {
@@ -19,7 +25,10 @@
         "longDescription": "Teaches your agent when and why to use Callsign: it installs Callsign from GitHub Releases, gives every supported error a persistent code, looks codes from bug reports and logs up to the exact source line, keeps codes correct while it edits, and runs the check before it finishes a task or when CI fails.",
         "developerName": "Evan Gribar",
         "category": "Productivity",
-        "capabilities": ["Read", "Write"],
+        "capabilities": [
+          "Read",
+          "Write"
+        ],
         "websiteURL": "https://github.com/EvanGribar/Callsign",
         "supportURL": "https://github.com/EvanGribar/Callsign/issues",
         "defaultPrompt": [
