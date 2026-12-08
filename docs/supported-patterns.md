@@ -7,7 +7,7 @@ popular libraries such as NestJS, tRPC, Hono and `http-errors`, errors built up 
 before they are thrown, and rejected Promises. It follows imports, including TypeScript path
 aliases like `@/lib/errors`. It reads your code's structure to be sure each match really creates an
 error. When it cannot be sure, it tells you (an *ambiguous* location) and leaves that code
-untouched rather than guessing. Turn on [strict mode](#strict-mode) to make CI fail on those.
+untouched rather than guessing. Turn on [strict or baseline enforcement](#strict-mode) to make CI fail on those.
 
 ## At a glance
 
@@ -169,10 +169,12 @@ comment only applies to the error that starts on the next line (or the same line
 ## Strict mode
 
 By default, ambiguous locations are reported but never make `check` fail, so adopting Callsign
-never blocks CI. Once a codebase has been cleaned up, `callsign check --strict` (or `"strict": true`
+never blocks CI. Once a codebase has been cleaned up, `callsign check --strict` (or `"enforcement": "strict"`
 in `callsign.config.json`) reports each ambiguous location as an `unresolved-error` issue and
 fails, so every new error location is either proven, wrapped by hand, or marked with
-`callsign-ignore`. See [`check`](cli.md#check).
+`callsign-ignore`. For an existing codebase, baseline enforcement (`callsign baseline`, then
+`callsign check --baseline` or `"enforcement": "baseline"`) allows the locations that exist today and
+fails only on new ones. See [Enforcement levels](cli.md#enforcement-levels).
 
 ## Limits of static analysis
 

@@ -105,6 +105,10 @@ dry-run summary first when the project has many errors.
 
 - **CI:** add `callsign check` (through the package runner) to the project's CI, next to the tests.
   It exits 1 when an error has no identifier, an identifier is duplicated, or the registry is stale.
+- **Stricter CI (optional, ask the user):** if they want CI to also fail on errors Callsign cannot
+  prove (ambiguous locations), set `"enforcement": "strict"` in `callsign.config.json`. For an
+  existing project with many ambiguous locations, offer `"enforcement": "baseline"` instead: run
+  `callsign baseline` once and commit `.callsign/baseline.json`, so only new ones fail.
 - **Scripts (optional):** add `"errors:check": "callsign check"` to `package.json` scripts.
 - **HTTP APIs:** `@callsign/runtime/http` turns errors into RFC 9457 problem responses that carry the
   code and an incident id, never the message or stack.

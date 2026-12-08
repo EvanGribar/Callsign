@@ -4,6 +4,7 @@ import { Command, CommanderError } from "commander";
 import { BoundaryError, resolveInside } from "./boundary.js";
 import { ConfigError, loadConfig } from "./config.js";
 import { isValidCode } from "./ids.js";
+import { BaselineError, updateBaseline, type BaselineEntry, type BaselineResult } from "./baseline.js";
 import { check, type CheckResult } from "./check.js";
 import { generate, type GenerateResult } from "./generate.js";
 import { ManifestError, ManifestFileError, manifest } from "./manifests.js";
@@ -40,6 +41,7 @@ function errorType(err: unknown): string {
   if (err instanceof ConfigError) return "config-invalid";
   if (err instanceof RegistryError) return "registry-invalid";
   if (err instanceof BoundaryError) return "outside-project";
+  if (err instanceof BaselineError) return "baseline-invalid";
   if (err instanceof ManifestFileError) return err.type;
   return "internal";
 }
@@ -139,14 +141,32 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .command("check")
     .description("Validate identifiers and registry (never modifies files); exits 1 on failure")
     .option("--changed [base]", "only report issues in files changed since a git revision (default: HEAD)")
-    .option("--strict", "also fail on ambiguous locations (errors Callsign cannot prove), like \"strict\": true in the config")
+    .option("--strict", "also fail on every ambiguous location (errors Callsign cannot prove), like \"enforcement\": \"strict\"")
+    .option("--baseline", "also fail on ambiguous locations not recorded by `callsign baseline`, like \"enforcement\": \"baseline\"")
     .option("--json", "machine-readable output")
     .action(
-      guard("check", async (opts: { changed?: string | true; strict?: boolean; json?: boolean }) => {
-        const r = await check(loadConfig(root()), { changed: opts.changed, strict: opts.strict ? true : undefined });
+      guard("check", async (opts: { changed?: string | true; strict?: boolean; baseline?: boolean; json?: boolean }) => {
+        if (opts.strict && opts.baseline) throw new ConfigError("--strict and --baseline cannot be used together");
+        const enforcement = opts.strict ? "strict" : opts.baseline ? "baseline" : undefined;
+        const r = await check(loadConfig(root()), { changed: opts.changed, enforcement });
         if (opts.json) emitJson(io, "check", r.ok, r);
         else printCheck(io, r);
         return r.ok ? EXIT.ok : EXIT.failed;
+      }),
+    );
+
+  program
+    .command("baseline")
+    .description("Record existing ambiguous locations so baseline enforcement only fails on new ones")
+    .option("--prune", "only remove entries that no longer match (never add new ones)")
+    .option("--dry-run", "show what would change without writing the file")
+    .option("--json", "machine-readable output")
+    .action(
+      guard("baseline", async (opts: { prune?: boolean; dryRun?: boolean; json?: boolean }) => {
+        const r = await updateBaseline(loadConfig(root()), { prune: opts.prune, dryRun: opts.dryRun });
+        if (opts.json) emitJson(io, "baseline", true, r);
+        else printBaseline(io, r);
+        return EXIT.ok;
       }),
     );
 
@@ -277,9 +297,10 @@ function printCheck(io: Io, r: CheckResult): void {
       : "";
   if (r.ok) {
     io.out(`Callsign check passed${scopeNote}. ${r.summary.identified} identified error locations in ${r.summary.filesAnalyzed} files.`);
-    if (!r.strict && r.summary.ambiguous) {
-      io.out(`${r.summary.ambiguous} ambiguous locations were not checked (see \`callsign scan\`; use --strict to fail on them).`);
+    if (r.enforcement === "default" && r.summary.ambiguous) {
+      io.out(`${r.summary.ambiguous} ambiguous locations were not checked (see \`callsign scan\`; use --strict or --baseline to fail on them).`);
     }
+    if (r.baseline?.covered) io.out(`${r.baseline.covered} ambiguous locations allowed by the baseline (${r.baseline.file}).`);
     return;
   }
   io.out(`Callsign check failed${scopeNote}.\n`);
@@ -288,9 +309,18 @@ function printCheck(io: Io, r: CheckResult): void {
     io.out(`  Fix: ${i.fix.instructions}`);
   }
   if (r.autoFixable) io.out("\nRun `callsign generate` to fix all of these.");
+  else if (r.issues.every((i) => i.type === "baseline-stale")) io.out("\nRun `callsign baseline --prune` to fix all of these.");
   if (r.issues.some((i) => i.type === "duplicate-identifier")) {
     io.out("Duplicate identifiers: run `callsign generate --fix-duplicates --dry-run` to see which copies can get new identifiers.");
   }
+}
+
+function printBaseline(io: Io, r: BaselineResult): void {
+  const entry = (e: BaselineEntry) => `  ${e.file}${e.symbol ? ` (${e.symbol})` : ""}: ${e.expression}`;
+  if (r.dryRun) io.out("Dry run: no files were changed.\n");
+  if (r.added.length) io.out(`Added ${r.added.length} locations:\n${r.added.map(entry).join("\n")}`);
+  if (r.removed.length) io.out(`Removed ${r.removed.length} locations that are gone:\n${r.removed.map(entry).join("\n")}`);
+  io.out(r.changed ? `${r.dryRun ? "Would write" : "Wrote"} ${r.file} (${r.entries} locations). Commit it.` : `${r.file} is up to date (${r.entries} locations).`);
 }
 
 function printInspect(io: Io, r: InspectResult): void {

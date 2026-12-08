@@ -18,7 +18,10 @@ export interface FixHint {
     | "fix-syntax-or-exclude"
     | "restore-registry"
     | "fix-registry-namespace"
-    | "resolve-unresolved-error";
+    | "resolve-unresolved-error"
+    | "record-baseline"
+    | "restore-baseline"
+    | "prune-baseline";
   command: string | null;
   autoFixable: boolean;
   instructions: string;
@@ -26,8 +29,29 @@ export interface FixHint {
 
 const GENERATE = "callsign generate --json";
 
-export function fixHint(issue: Omit<CheckIssue, "fix">, registryFile: string): FixHint {
+export function fixHint(issue: Omit<CheckIssue, "fix">, { registryFile, baselineFile }: { registryFile: string; baselineFile: string }): FixHint {
   switch (issue.type) {
+    case "baseline-stale":
+      return {
+        action: "prune-baseline",
+        command: "callsign baseline --prune --json",
+        autoFixable: true,
+        instructions: `This location was fixed or moved. Run baseline --prune to drop it from ${baselineFile} (it never adds entries), then commit the baseline.`,
+      };
+    case "baseline-missing":
+      return {
+        action: "record-baseline",
+        command: "callsign baseline --json",
+        autoFixable: false,
+        instructions: `Record the existing ambiguous locations once with callsign baseline and commit ${baselineFile}. Only do this when adopting baseline enforcement, with the project owner's agreement.`,
+      };
+    case "baseline-invalid":
+      return {
+        action: "restore-baseline",
+        command: null,
+        autoFixable: false,
+        instructions: `Restore ${baselineFile} from git (git checkout -- ${baselineFile}), then check again. Never regenerate it to make check pass.`,
+      };
     case "missing-identifier":
       return {
         action: "generate",
@@ -71,7 +95,7 @@ export function fixHint(issue: Omit<CheckIssue, "fix">, registryFile: string): F
         command: null,
         autoFixable: false,
         instructions:
-          "Make the error provable (import the class or factory directly, or list the package's error in packageErrors in callsign.config.json), wrap it by hand with identify() and a new code, or put a `// callsign-ignore` comment on the line above if it should not get a code. Then check again.",
+          "Make the error provable (import the class or factory directly, or list the package's error in packageErrors in callsign.config.json), wrap it by hand with identify() and a new code, or put a `// callsign-ignore` comment on the line above if it should not get a code. Then check again. Never add it to the baseline to make check pass.",
       };
     case "parse-error":
       return {
