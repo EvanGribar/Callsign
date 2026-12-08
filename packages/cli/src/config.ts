@@ -6,6 +6,10 @@ import { formatIssues } from "./util.js";
 export const CONFIG_FILE = "callsign.config.json";
 export const RUNTIME_MODULE = "@callsign/runtime";
 
+/** How strictly `check` treats ambiguous error locations. */
+export const ENFORCEMENT_LEVELS = ["default", "strict", "baseline"] as const;
+export type Enforcement = (typeof ENFORCEMENT_LEVELS)[number];
+
 const DEFAULT_EXCLUDE = [
   "**/node_modules/**",
   "**/dist/**",
@@ -65,10 +69,30 @@ const configSchema = z
           .strict(),
       )
       .default({}),
-    /** Make `check` fail on ambiguous error locations (also `check --strict`). */
-    strict: z.boolean().default(false),
+    /**
+     * How `check` treats ambiguous error locations: `default` reports them without failing,
+     * `strict` fails on every one, `baseline` fails only on ones not recorded in the baseline file.
+     */
+    enforcement: z.enum(ENFORCEMENT_LEVELS).optional(),
+    /** Older spelling of `"enforcement": "strict"`. */
+    strict: z.boolean().optional(),
+    /** Where `callsign baseline` records existing ambiguous locations. */
+    baseline: z
+      .string()
+      .min(1)
+      .refine(isProjectRelative, "baseline must be a relative path inside the project (no absolute paths or ..)")
+      .default(".callsign/baseline.json"),
   })
-  .strict();
+  .strict()
+  .superRefine((c, ctx) => {
+    if (c.strict === true && c.enforcement !== undefined && c.enforcement !== "strict") {
+      ctx.addIssue({ code: "custom", path: ["strict"], message: `"strict": true conflicts with "enforcement": "${c.enforcement}"; remove "strict"` });
+    }
+  })
+  .transform(({ strict, enforcement, ...rest }) => ({
+    ...rest,
+    enforcement: enforcement ?? (strict ? ("strict" as const) : ("default" as const)),
+  }));
 
 export type CallsignConfig = z.output<typeof configSchema>;
 

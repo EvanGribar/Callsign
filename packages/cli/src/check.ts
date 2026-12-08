@@ -1,8 +1,9 @@
 import { changedFiles } from "./changed.js";
-import { CONFIG_FILE, type LoadedConfig } from "./config.js";
+import { BaselineError, baselinePath, compareBaseline, readBaseline } from "./baseline.js";
+import { CONFIG_FILE, type Enforcement, type LoadedConfig } from "./config.js";
 import { fixHint, type FixHint } from "./hints.js";
 import { emptyRegistry, findDuplicates, readRegistry, reconcile, registryPath, type Registry, type RegistryChange } from "./registry.js";
-import { scanProject, type ErrorSite, type ScanResult } from "./scan.js";
+import { scanProject, type AmbiguousSite, type ErrorSite, type ScanResult } from "./scan.js";
 import { splitSites } from "./sites.js";
 import { compareSites, toPosix } from "./util.js";
 
@@ -15,8 +16,14 @@ export type CheckIssueType =
   | "registry-invalid"
   | "registry-conflict"
   | "registry-out-of-date"
-  /** Strict mode only: a location that may raise an error, but that Callsign cannot prove creates one. */
-  | "unresolved-error";
+  /** Strict or baseline enforcement: a location that may raise an error, but that Callsign cannot prove creates one. */
+  | "unresolved-error"
+  /** Baseline enforcement: the baseline file does not exist. */
+  | "baseline-missing"
+  /** Baseline enforcement: the baseline file cannot be read. */
+  | "baseline-invalid"
+  /** Baseline enforcement: a recorded location is gone (fixed or moved), so the baseline can shrink. */
+  | "baseline-stale";
 
 export interface CheckIssue {
   type: CheckIssueType;
@@ -24,6 +31,9 @@ export interface CheckIssue {
   file?: string;
   line?: number;
   code?: string;
+  /** For unresolved-error and baseline-stale: the location's function and expression, as the baseline stores them. */
+  symbol?: string | null;
+  expression?: string;
   /** How to fix this issue, for agents. */
   fix: FixHint;
 }
@@ -47,19 +57,30 @@ export interface CheckResult {
   issues: CheckIssue[];
   summary: { filesAnalyzed: number; errorLocations: number; identified: number; ambiguous: number };
   scope: CheckScope;
-  /** Whether ambiguous locations were reported as `unresolved-error` issues. */
+  /** How ambiguous locations were treated: `default` (not reported), `strict` (all reported) or `baseline` (new ones reported). */
+  enforcement: Enforcement;
+  /** Whether ambiguous locations were reported as `unresolved-error` issues (strict or baseline). */
   strict: boolean;
+  /** Baseline enforcement only: the baseline file and how it matched. */
+  baseline: { file: string; entries: number; covered: number; stale: number } | null;
 }
 
 export interface CheckOptions {
   /** Only report issues in files changed since this git revision (`true` = since HEAD). */
   changed?: string | true;
-  /** Report ambiguous locations as issues. Defaults to `strict` in callsign.config.json. */
-  strict?: boolean;
+  /** How to treat ambiguous locations. Defaults to `enforcement` in callsign.config.json. */
+  enforcement?: Enforcement;
 }
 
 /** Issue types that make the whole result unreliable, so `--changed` always reports them. */
-const ALWAYS_REPORTED = new Set<CheckIssueType>(["parse-error", "registry-invalid", "registry-conflict", "registry-missing"]);
+const ALWAYS_REPORTED = new Set<CheckIssueType>([
+  "parse-error",
+  "registry-invalid",
+  "registry-conflict",
+  "registry-missing",
+  "baseline-missing",
+  "baseline-invalid",
+]);
 
 const FULL: CheckScope = { mode: "full", base: null, fallbackReason: null };
 
@@ -82,27 +103,20 @@ export async function checkProject(
   const scan = await scanProject(loaded);
   const sites = splitSites(scan, namespace);
   const issues = sourceIssues(scan, sites, namespace);
-  const strict = options.strict ?? loaded.config.strict;
-  if (strict) {
-    for (const a of scan.ambiguous) {
-      issues.push({
-        type: "unresolved-error",
-        file: a.file,
-        line: a.line,
-        message: `Cannot tell whether \`${a.expression}\` creates an error: ${a.reason}`,
-      });
-    }
-  }
+  const enforcement = options.enforcement ?? loaded.config.enforcement;
+  const { issues: ambiguityIssues, baseline } = enforce(loaded, scan, enforcement);
+  issues.push(...ambiguityIssues);
   const { issues: registryProblems, registry } = registryIssues(loaded, scan, sites.valid);
   issues.push(...registryProblems);
 
   const registryFile = toPosix(loaded.config.registry).replace(/^\.\//, "");
+  const baselineFile = toPosix(loaded.config.baseline).replace(/^\.\//, "");
   const { reported, scope } = options.changed === undefined ? { reported: issues, scope: FULL } : limitToChanged(loaded, issues, options.changed, registryFile);
 
-  const withFixes = reported.map((i) => ({ ...i, fix: fixHint(i, registryFile) }));
+  const withFixes = reported.map((i) => ({ ...i, fix: fixHint(i, { registryFile, baselineFile }) }));
   const result: CheckResult = {
     ok: withFixes.length === 0,
-    autoFixable: withFixes.length > 0 && withFixes.every((i) => i.fix.autoFixable),
+    autoFixable: withFixes.length > 0 && withFixes.every((i) => i.fix.autoFixable && i.fix.action === "generate"),
     issues: withFixes,
     summary: {
       filesAnalyzed: scan.files.length,
@@ -111,9 +125,55 @@ export async function checkProject(
       ambiguous: scan.ambiguous.length,
     },
     scope,
-    strict,
+    enforcement,
+    strict: enforcement !== "default",
+    baseline,
   };
   return { result, scan, registry };
+}
+
+/** Ambiguous locations reported under `strict` (all of them) or `baseline` (those not in the baseline). */
+function enforce(loaded: LoadedConfig, scan: ScanResult, enforcement: Enforcement): { issues: Issue[]; baseline: CheckResult["baseline"] } {
+  const unresolved = (a: AmbiguousSite): Issue => ({
+    type: "unresolved-error",
+    file: a.file,
+    line: a.line,
+    symbol: a.symbol,
+    expression: a.expression,
+    message: `Cannot tell whether \`${a.expression}\` creates an error: ${a.reason}`,
+  });
+  if (enforcement === "default") return { issues: [], baseline: null };
+  if (enforcement === "strict") return { issues: scan.ambiguous.map(unresolved), baseline: null };
+
+  const file = loaded.config.baseline;
+  let recorded;
+  try {
+    recorded = readBaseline(baselinePath(loaded));
+  } catch (err) {
+    if (!(err instanceof BaselineError)) throw err;
+    return { issues: [{ type: "baseline-invalid", file, message: [err.message, ...err.details].join("; ") }], baseline: null };
+  }
+  if (!recorded) {
+    return { issues: [{ type: "baseline-missing", file, message: "Baseline enforcement is on, but the baseline file does not exist" }], baseline: null };
+  }
+  const { covered, uncovered, stale } = compareBaseline(scan.ambiguous, recorded);
+  const issues = uncovered.map(unresolved);
+  // A partial scan cannot tell whether an entry is really gone.
+  if (scan.problems.length === 0) {
+    for (const e of stale) {
+      issues.push({
+        type: "baseline-stale",
+        file: e.file,
+        symbol: e.symbol,
+        expression: e.expression,
+        message: `Baseline entry \`${e.expression}\`${e.symbol ? ` in ${e.symbol}` : ""} no longer matches an ambiguous location`,
+      });
+    }
+  }
+  return {
+    issues,
+    baseline: { file, entries: recorded.entries.length, covered: covered.length, stale: scan.problems.length === 0 ? stale.length : 0 },
+  };
 }
 
 /** Parse errors, and sites that are unidentified, invalid or duplicated. */
