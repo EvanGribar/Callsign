@@ -82,3 +82,4 @@ jobs:
         with:
           node-version: 24
       - run: node scripts/check-plugins.mjs
+      - run: node scripts/check-agent-docs.mjs

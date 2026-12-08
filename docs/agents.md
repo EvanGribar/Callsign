@@ -1,10 +1,24 @@
-# Agents
+# Using Callsign with coding agents
 
-**In short:** coding agents such as Claude Code and Codex can set Callsign up, look codes up and
-keep them correct while they edit, as long as they have the Callsign plugin or skills installed.
-Every command also speaks JSON, so any agent or script can use it.
+**In short:** Callsign is built to be run by coding agents such as Claude Code and Codex, not by
+hand. Install the plugin (or skill) once, ask your agent to set Callsign up, and from then on the
+agent uses it on its own: it looks up error codes from bug reports, keeps codes correct while it
+edits, and checks everything before it says a task is done. You never need to learn the commands.
 
-## Install
+## Why agents and Callsign fit together
+
+Keeping error codes correct is the kind of chore people forget and agents do reliably: after every
+change, make sure each new error has a code, no code was copied, and the list of codes matches the
+source. Callsign turns that chore into two commands with clear yes-or-no answers, so an agent can
+do it on every task without being reminded.
+
+In the other direction, Callsign gives an agent a head start when something breaks. Instead of
+searching logs and guessing from an error message, which may have been reworded since, the agent
+runs one command and gets the exact file, function and line where the error was raised.
+
+## Set it up in three steps
+
+**1. Install the plugin for your agent.**
 
 | Agent | Install |
 |---|---|
@@ -12,47 +26,131 @@ Every command also speaks JSON, so any agent or script can use it.
 | Codex | `codex plugin marketplace add EvanGribar/Callsign`, then `codex plugin add callsign@callsign` (or install it from the Plugins Directory) |
 | Other agents ([skills.sh](https://skills.sh)) | `npx skills add EvanGribar/Callsign` |
 
+**2. Ask your agent to set Callsign up.**
+
+> Set up Callsign and maintain error codes throughout this project.
+
+The agent installs Callsign from its latest GitHub release, gives every error a code, adds a check
+to your CI, and adds a short "Error codes" section to your project's `AGENTS.md` (or `CLAUDE.md`)
+so that every agent working in the repository follows the same rules.
+
+**3. Review and commit what it did.** That's it. From here on, the agent uses Callsign whenever it
+is relevant.
+
+## When your agent uses Callsign
+
+You do not have to ask. The plugin teaches the agent to reach for Callsign at four moments:
+
+| When | What the agent does | Why it helps you |
+|---|---|---|
+| **It sees an error code** in a bug report, log, error page, API response or test failure | Runs `callsign inspect <code>` and starts from the exact file and line | It skips the search and goes straight to the right place, even after the code has been moved or reworded |
+| **It adds or changes code that raises errors** | Writes plain errors, keeps existing codes in place, never copies a code | Each code keeps pointing to exactly one place |
+| **It is about to finish a task** that changed code | Runs `callsign check`, and `callsign generate` if new errors need codes | New errors ship with a code, and the registry stays in step with the code |
+| **CI reports `callsign check` failed** | Reads the issues and applies the matching fix | A red build gets fixed correctly, not worked around |
+
+Things you might say that lead the agent to Callsign:
+
+> A customer reported error APP-8F29C2A1 when checking out. Find out why and fix it.
+
+> Add input validation to the orders API.
+
+> CI is failing on the callsign check. Fix it.
+
+> What does error code APP-1C0FFEE2 mean?
+
+## Add Callsign to your agent instructions
+
+The plugin only helps agents that have it installed. Teammates, CI bots and other tools may use a
+different agent. To make every agent follow the rules, add this block to the `AGENTS.md` (or
+`CLAUDE.md`) file at the root of your project. The setup skill does this for you; copy it by hand
+if you set Callsign up yourself. If you use pnpm, replace `npx --no -- callsign` with
+`pnpm exec callsign`.
+
+<!-- callsign:agents-snippet:start -->
+```markdown
+## Error codes (Callsign)
+
+This project gives every error a permanent code like `APP-8F29C2A1`, using Callsign. The codes
+let anyone go from a bug report or log line straight to the code that failed, so keep them correct.
+
+- **Given an error code?** Run `npx --no -- callsign inspect <code> --json` first and start from
+  the file and line it reports.
+- **Adding an error?** Write a plain `throw new Error("...")` (or a custom error class). Never
+  copy, edit or invent an `identify(..., "CODE")` call: Callsign assigns codes.
+- **Moving, renaming or rewording code?** Fine. Keep the `identify(...)` wrapper; the code moves
+  with it.
+- **Before finishing a task that changed source code:** run `npx --no -- callsign check --json`.
+  If it fails, run `npx --no -- callsign generate --json`, then check again, and commit
+  `.callsign/errors.json` with the source changes.
+- Use the project's own CLI (`npx --no -- callsign`), never a bare `npx callsign`.
+```
+<!-- callsign:agents-snippet:end -->
+
+## The two skills
+
+The plugin contains two skills. Agents load a skill automatically when its description matches the
+task, so each description names the situations it covers.
+
+| Skill | The agent uses it when | What it teaches |
+|---|---|---|
+| [`callsign-setup`](../skills/callsign-setup/SKILL.md) | You ask to set up or upgrade Callsign, or to add error codes to a JavaScript or TypeScript project | Install both packages from the latest GitHub release with the project's package manager, run `init` and `generate`, add `check` to CI, add the agent instructions above, and report back |
+| [`callsign`](../skills/callsign/SKILL.md) | The project has `callsign.config.json` and the agent sees an error code, edits code that raises errors, is finishing a task, or sees `callsign check` fail | Look codes up first, keep codes correct while editing, run `check` (and `generate`) before finishing, and fix each kind of `check` failure correctly |
+
 One plugin, in [`plugins/callsign`](../plugins/callsign), serves both Claude Code and Codex. The
 skills are also published on their own through skills.sh. Both are read from this repository's
 default branch.
 
-## The two skills
+## For developers: the details agents rely on
 
-| Skill | Used when | What it teaches |
-|---|---|---|
-| [`callsign-setup`](../skills/callsign-setup/SKILL.md) | You ask an agent to set up, configure or upgrade Callsign | Find the latest GitHub release, install both packages from it with the project's package manager, run `init` and `generate`, and add `check` to CI. Never install `@callsign/*` by name from npm. |
-| [`callsign`](../skills/callsign/SKILL.md) | The agent is given an error code, or changes errors in a project that uses Callsign | Look the code up, investigate before fixing, keep existing codes intact while editing, register new errors and run `check` before finishing |
+Everything below is what the skills tell agents to do, so you can check their work or wire
+Callsign into your own tools.
 
-The `callsign` skill's core rules, which you can also give to any agent by hand:
+### Running the CLI
 
-1. Given a code, run `callsign inspect <code> --json` and open the reported file and line.
-2. If the code is `retired`, find the release where it was seen and use its manifest or git
-   history. If `sourceVerified` is `false`, the registry is stale: run `callsign check`.
+Agents run the project's locally installed CLI: `npx --no -- callsign <command>` with npm,
+`pnpm exec callsign <command>` with pnpm, `yarn callsign` with yarn and `bun run callsign` with
+bun. They never run a bare `npx callsign`: an unrelated package named `callsign` exists on the npm
+registry, and npx would download it if the local install were missing.
+
+### The JSON contract
+
+Every command accepts `--json` and prints one JSON object. The full field list for each command is
+in the [CLI reference](cli.md#json-output). The parts automation depends on:
+
+- `ok` always matches the exit code (`0` is `true`).
+- Exit code `1` means Callsign ran and found a problem (a failed check, an unknown code). Exit code
+  `2` means it could not run at all, for example because of a broken config. Agents report a `2`
+  rather than retrying.
+- `inspect` returns `status` (`active` or `retired`), `source` (`file`, `line`, `column`,
+  `symbol`), `kind`, `message` and `sourceVerified`.
+- `check` returns `issues`, each with a `type`. The skill maps every type to its fix: see [`check`
+  issue types](cli.md#check).
+- `generate` returns `assigned` (new codes), `ambiguous` (locations Callsign could not prove are
+  errors) and `registry.changes`.
+
+### The rules agents follow
+
+1. Given a code, run `callsign inspect <code> --json` before anything else and open the reported
+   file and line. The code says *where* a failure was raised, not *why*: investigate before fixing.
+2. If the code is `retired`, find the release where it was seen and use its
+   [manifest](configuration.md#release-manifest) or git history. If `sourceVerified` is `false`,
+   the registry is stale: run `callsign check`.
 3. Never remove, change or reuse an existing `identify(..., "CODE")`. Moving code and editing
    messages are fine: the code travels with the call.
-4. Never copy an `identify(...)` call to a new place. Write a plain `throw new Error(...)` (or a
-   custom error class, factory call or `Promise.reject(new Error(...))`) and let Callsign assign a
-   new code. If `generate` reports an `ambiguous` location you added, prefer a pattern Callsign can
-   prove, or wrap it by hand.
-5. Before finishing, run `callsign generate --json` and `callsign check --json`, and commit the
-   source changes and `.callsign/errors.json` together.
+4. Never copy an `identify(...)` call to a new place. Write a plain error (`throw new Error(...)`,
+   a custom error class, a factory call or `Promise.reject(new Error(...))`) and let Callsign
+   assign a new code. If `generate` reports an `ambiguous` location the agent added, it prefers a
+   pattern Callsign can prove, or wraps it by hand.
+5. Before finishing a task that changed source code, run `callsign check --json`. If it fails, run
+   `callsign generate --json` and check again. Commit `.callsign/errors.json` with the source.
+6. Never make a failing check pass by deleting the registry, editing codes by hand or removing the
+   CI step.
 
-## Example prompts
+### Without a plugin
 
-> Set up Callsign and maintain error codes throughout this project.
-
-> A customer reported error APP-8F29C2A1 when checking out. Investigate and fix it.
-
-> Add input validation to the orders API and make sure the new errors are registered.
-
-## Using the JSON output
-
-Everything an agent needs is in the [CLI reference](cli.md): each command's `--json` fields, the
-`check` issue types and the exit codes. Two details matter most for automation:
-
-- `ok` in the output always matches the exit code (`0` is `true`).
-- Exit code `2` means Callsign could not run at all (for example, a broken config). Report it
-  rather than retrying.
+Any agent that can run shell commands can use Callsign. The [agent instructions](#add-callsign-to-your-agent-instructions)
+block above is enough on its own for everyday work. For more depth, point the agent at the
+[`callsign` skill](../skills/callsign/SKILL.md): it is plain Markdown.
 
 ## Does it help agents?
 

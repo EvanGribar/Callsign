@@ -3,6 +3,11 @@
 New to Callsign? Start with the [README](../README.md), which explains what it does and why in
 plain language. Each page below opens with a short summary, then goes into full detail.
 
+**Start here**
+
+- [Using Callsign with coding agents](agents.md): when and why your agent uses Callsign, and the
+  block to add to your `AGENTS.md`. Most people only need this page.
+
 **Understand it**
 
 - [How Callsign works](how-it-works.md): codes, the registry, the lifecycle and the design
@@ -12,7 +17,6 @@ plain language. Each page below opens with a short summary, then goes into full 
 
 - [Install and upgrade](install.md): with a coding agent or by hand, CI setup, upgrades.
 - [Runtime and frameworks](runtime.md): show codes to users, return them from APIs, Next.js.
-- [Agents](agents.md): plugins, skills and how agents use Callsign.
 
 **Reference**
 

@@ -1,13 +1,32 @@
 ---
 name: callsign-setup
-description: Install, configure or upgrade Callsign (persistent error codes for JavaScript and TypeScript) in a project. Use when asked to set up Callsign, add error codes or identifiers to a JS/TS project, or upgrade Callsign to a newer release.
+description: Install, configure or upgrade Callsign, which gives every error in a JavaScript or TypeScript project a permanent code (like APP-8F29C2A1) that leads straight to the failing line. Use when asked to set up or upgrade Callsign, to add error codes, error IDs or traceable errors to a JS/TS project, or to make bug reports and production errors easier to trace back to the code.
 ---
 
 # Setting up Callsign
 
-Callsign gives each supported error in a JavaScript or TypeScript project a persistent identifier
-such as `APP-8F29C2A1`, and keeps a registry of them in `.callsign/errors.json`. It ships as two
-packages:
+## Why
+
+When an app fails, users usually see "something went wrong" and engineers search logs and code by
+hand. Callsign gives each error in the source a short, permanent code such as `APP-8F29C2A1`. The
+app can show the code to users and write it to logs, and one command turns it into the exact file
+and line. Codes
+are written next to each error (`throw identify(new Error("..."), "APP-8F29C2A1")`) and listed in
+`.callsign/errors.json`, so they survive renames, moves and rewording. A CI check keeps them
+correct. Everything runs locally: no account, service or AI model.
+
+## When to use this skill
+
+- The user asks to set up, install, add or upgrade Callsign.
+- The user wants error codes, error IDs or traceable errors in a JavaScript or TypeScript project.
+
+If `callsign.config.json` already exists, Callsign is already set up: use the `callsign` skill for
+day-to-day work, and come back here only to upgrade (step 8) or to add the agent instructions
+(step 6).
+
+## What gets installed
+
+Callsign ships as two packages:
 
 - `@callsign/runtime`: a tiny, dependency-free runtime dependency (`identify()` and helpers).
 - `@callsign/cli`: the `callsign` command. A dev dependency.
@@ -20,8 +39,7 @@ else ever claims the name. Install from the tarballs attached to a GitHub releas
 ## 1. Check the project
 
 - Node.js 22.12 or newer is required for the CLI.
-- If `callsign.config.json` already exists, Callsign is set up. Skip to step 5 or use the
-  `callsign` skill.
+- If `callsign.config.json` already exists, Callsign is set up. Skip to step 5.
 - Find the package manager from the lockfile: `pnpm-lock.yaml` (pnpm), `package-lock.json` (npm),
   `yarn.lock` (yarn), `bun.lock` or `bun.lockb` (bun). In a monorepo, install into the app or
   package that throws the errors, not the workspace root, unless the user says otherwise.
@@ -91,16 +109,53 @@ dry-run summary first when the project has many errors.
 - **HTTP APIs:** `@callsign/runtime/http` turns errors into RFC 9457 problem responses that carry the
   code and an incident id, never the message or stack.
 - **Next.js App Router:** wrap route handlers with `withCallsign` from `@callsign/runtime/next`, and
-  export `onRequestError = createOnRequestError()` from `instrumentation.ts`. See the README's
-  Next.js section.
+  export `onRequestError = createOnRequestError()` from `instrumentation.ts`. See
+  https://github.com/EvanGribar/Callsign/blob/main/docs/runtime.md.
 
-Commit `callsign.config.json`, `.callsign/errors.json`, the source changes, `package.json` and the
-lockfile together.
+Commit `callsign.config.json`, `.callsign/errors.json`, the source changes, `package.json`, the
+lockfile and the agent instructions from step 6 together.
 
-## 6. Upgrade
+## 6. Tell future agents about Callsign
+
+The codes only stay correct if every agent that edits this project follows a few rules, including
+agents that do not have the Callsign plugin or skill. Add the block below to the project's agent
+instructions file: `AGENTS.md` if it exists, otherwise `CLAUDE.md` if that exists, otherwise create
+`AGENTS.md` at the project root. If both exist and `CLAUDE.md` does not already point to
+`AGENTS.md`, add it to both. Replace `npx --no -- callsign` with the project's local runner if it
+does not use npm (`pnpm exec callsign`, `yarn callsign`, `bun run callsign`). Do not add it twice:
+skip this step if the file already has a "## Error codes (Callsign)" section.
+
+<!-- callsign:agents-snippet:start -->
+```markdown
+## Error codes (Callsign)
+
+This project gives every error a permanent code like `APP-8F29C2A1`, using Callsign. The codes
+let anyone go from a bug report or log line straight to the code that failed, so keep them correct.
+
+- **Given an error code?** Run `npx --no -- callsign inspect <code> --json` first and start from
+  the file and line it reports.
+- **Adding an error?** Write a plain `throw new Error("...")` (or a custom error class). Never
+  copy, edit or invent an `identify(..., "CODE")` call: Callsign assigns codes.
+- **Moving, renaming or rewording code?** Fine. Keep the `identify(...)` wrapper; the code moves
+  with it.
+- **Before finishing a task that changed source code:** run `npx --no -- callsign check --json`.
+  If it fails, run `npx --no -- callsign generate --json`, then check again, and commit
+  `.callsign/errors.json` with the source changes.
+- Use the project's own CLI (`npx --no -- callsign`), never a bare `npx callsign`.
+```
+<!-- callsign:agents-snippet:end -->
+
+## 7. Report to the user
+
+Tell the user, in plain language: how many errors got codes, the namespace, which files to review
+and commit, that CI now checks the codes, and where you added the agent instructions. Mention any
+`ambiguous` locations from `generate` as errors Callsign could not label on its own.
+
+## 8. Upgrade
 
 Find the new tag (step 2) and install both packages again with the new versioned URLs. Then run
-`callsign check --json`. Read the release notes for changes to the registry or commands.
+`callsign generate --json` (a newer version may recognize more errors) and `callsign check --json`,
+and commit any changes. Read the release notes for changes to the registry or commands.
 
 ## Safety
 

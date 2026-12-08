@@ -2,7 +2,7 @@
   "name": "callsign",
   "displayName": "Callsign",
   "version": "0.1.0",
-  "description": "Set up Callsign and maintain persistent error codes in JavaScript and TypeScript projects: install from GitHub Releases, assign and register identifiers, and inspect codes from error reports.",
+  "description": "Lets your coding agent use and maintain Callsign error codes in JavaScript and TypeScript projects: set Callsign up from GitHub Releases, look up codes from bug reports and logs, keep codes correct while editing, and run the check before finishing a task.",
   "author": {
     "name": "Evan Gribar",
     "url": "https://github.com/EvanGribar"
