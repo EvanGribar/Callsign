@@ -22,7 +22,7 @@ import { findWorkspace, listProjects, type Workspace } from "./workspaces.js";
 
 export type DoctorStatus = "pass" | "warn" | "fail" | "skip";
 
-export type DoctorCheckId = "config" | "workspace" | "cli" | "runtime" | "check" | "ambiguous" | "ci" | "agents" | "monitoring";
+export type DoctorCheckId = "config" | "workspace" | "cli" | "runtime" | "check" | "ambiguous" | "ci" | "agents" | "monitoring" | "framework";
 
 export interface DoctorFix {
   action:
@@ -38,7 +38,8 @@ export interface DoctorFix {
     | "choose-enforcement"
     | "add-ci-check"
     | "add-agent-instructions"
-    | "add-monitoring-helper";
+    | "add-monitoring-helper"
+    | "add-framework-adapter";
   /** The Callsign command that applies the fix, or null when a file has to be edited first. */
   command: string | null;
   /** True when running `command` alone fixes it; `doctor --fix` applies only these. */
@@ -76,6 +77,14 @@ const MONITORING = [
   { name: "OpenTelemetry", match: (d: string) => d.startsWith("@opentelemetry/"), helper: "recordSpanError", where: "where spans record errors" },
   { name: "Pino", match: (d: string) => d === "pino", helper: "pinoLogFormatter", where: "as Pino's formatters.log" },
   { name: "PostHog", match: (d: string) => d === "posthog-node" || d === "posthog-js", helper: "errorAttributes", where: "as captureException properties" },
+] as const;
+
+/** Web frameworks and the `@callsign/runtime` adapter that puts the code in their error responses. */
+const FRAMEWORKS = [
+  { name: "Next.js", dep: "next", module: "next", where: "wrap route handlers with withCallsign()" },
+  { name: "Express", dep: "express", module: "express", where: "add app.use(callsignErrorHandler()) after the routes" },
+  { name: "Hono", dep: "hono", module: "hono", where: "add app.onError(callsignErrorHandler())" },
+  { name: "Fastify", dep: "fastify", module: "fastify", where: "add fastify.setErrorHandler(callsignErrorHandler())" },
 ] as const;
 
 interface PackageJson {
@@ -146,6 +155,7 @@ async function diagnose(root: string, version: string): Promise<{ loaded: Loaded
   checks.push(checkCi(root, pkg));
   checks.push(checkAgents(root));
   checks.push(checkMonitoring(pkg, checked?.scan ?? null));
+  checks.push(checkFramework(pkg, checked?.scan ?? null));
   return { loaded, checks };
 }
 
@@ -524,6 +534,35 @@ function checkMonitoring(pkg: PackageJson | null, scan: ScanResult | null): Doct
       command: null,
       autoFixable: false,
       instructions: `Import from ${RUNTIME_MODULE}/observability and use ${missing.map((m) => `${m.helper}() ${m.where}`).join("; ")}. See docs/runtime.md.`,
+    },
+  };
+}
+
+// ---------------------------------------------------------------- framework
+
+function checkFramework(pkg: PackageJson | null, scan: ScanResult | null): DoctorCheck {
+  const deps = new Set(Object.keys({ ...pkg?.dependencies, ...pkg?.devDependencies, ...pkg?.optionalDependencies }));
+  const used = FRAMEWORKS.filter((f) => deps.has(f.dep));
+  if (used.length === 0) {
+    return { id: "framework", status: "skip", message: "No Next.js, Express, Hono or Fastify dependency", details: [], fix: null };
+  }
+  const sources = (scan?.files ?? []).map((f) => f.source);
+  const wired = used.filter((f) => sources.some((s) => s.includes(`${RUNTIME_MODULE}/${f.module}`)));
+  const missing = used.filter((f) => !wired.includes(f));
+  const details = used.map((f) => `${f.name}: ${RUNTIME_MODULE}/${f.module} ${wired.includes(f) ? "in use" : "not found"}`);
+  if (missing.length === 0) {
+    return { id: "framework", status: "pass", message: `Error responses carry the code (${wired.map((f) => f.name).join(", ")})`, details, fix: null };
+  }
+  return {
+    id: "framework",
+    status: "warn",
+    message: `${missing.map((f) => f.name).join(", ")} error responses do not carry the code`,
+    details,
+    fix: {
+      action: "add-framework-adapter",
+      command: null,
+      autoFixable: false,
+      instructions: missing.map((f) => `${f.name}: import from ${RUNTIME_MODULE}/${f.module} and ${f.where}.`).join(" ") + " See docs/runtime.md.",
     },
   };
 }

@@ -12,7 +12,7 @@ print JSON for scripts and coding agents.
 | [`callsign scan`](#scan) | List every supported error location | No |
 | [`callsign generate`](#generate) | Assign codes to new errors and update the registry | Yes (not with `--dry-run`) |
 | [`callsign check`](#check) | Validate codes and registry, with a fix for each problem; exit 1 on problems | No |
-| [`callsign doctor`](#doctor) | Check the whole setup (packages, config, registry, CI, agent instructions, monitoring) and say how to fix each problem | Only with `--fix` |
+| [`callsign doctor`](#doctor) | Check the whole setup (packages, config, registry, CI, agent instructions, monitoring, framework adapters) and say how to fix each problem | Only with `--fix` |
 | [`callsign baseline`](#baseline) | Record existing ambiguous locations so only new ones fail ([baseline enforcement](#enforcement-levels)) | Yes (not with `--dry-run`) |
 | [`callsign inspect <code>`](#inspect) | Look up one code | No |
 | [`callsign list`](#list) | List registered codes | No |
@@ -410,6 +410,7 @@ Callsign doctor (0.2.0)
 | `ci` | A CI file runs `callsign check`, directly or through a `package.json` script | `warn` |
 | `agents` | `AGENTS.md` or `CLAUDE.md` has the [`## Error codes (Callsign)`](agents.md#add-callsign-to-your-agent-instructions) section | `warn` |
 | `monitoring` | Each Sentry, OpenTelemetry, Pino or PostHog dependency has its [`@callsign/runtime/observability`](runtime.md) helper in the scanned source | `warn` per tool without it; `skip` when the project uses none of them |
+| `framework` | Each Next.js, Express, Hono or Fastify dependency has its [adapter](runtime.md#express-hono-and-fastify) (`@callsign/runtime/next`, `/express`, `/hono`, `/fastify`) imported in the scanned source | `warn` per framework without it; `skip` when the project uses none of them |
 
 `ci` and `agents` look in the project root and its parent folders up to the git repository root,
 so a package inside a monorepo finds the repository's CI and `AGENTS.md`. `monitoring` looks for
@@ -459,7 +460,7 @@ commit what `--fix` changed.
 otherwise has the same shape as a [`check` fix hint](#fix-hints). Its `action` is one of
 `create-config`, `fix-config`, `install-cli`, `install-runtime`, `match-versions`, `generate`,
 `prune-baseline`, `fix-check-issues` (run `check --json` and follow each issue's fix),
-`choose-enforcement`, `add-ci-check`, `add-agent-instructions` and `add-monitoring-helper`.
+`choose-enforcement`, `add-ci-check`, `add-agent-instructions`, `add-monitoring-helper` and `add-framework-adapter`.
 `fixed` lists `{ id, action, command, summary }` for each fix `--fix` applied.
 
 ## baseline

@@ -3,9 +3,20 @@ import type { Integration } from "@sentry/core";
 import type { Span } from "@opentelemetry/api";
 import type { LoggerOptions } from "pino";
 import { pinoLogFormatter, recordSpanError, sentryIntegration } from "../src/observability.js";
+import express from "express";
+import { Hono } from "hono";
+import Fastify from "fastify";
+import { callsignErrorHandler as expressHandler } from "../src/express.js";
+import { callsignErrorHandler as honoHandler } from "../src/hono.js";
+import { callsignErrorHandler as fastifyHandler } from "../src/fastify.js";
 
 export const integration: Integration = sentryIntegration({ groupByCode: true });
 export function record(span: Span, error: unknown): string | undefined {
   return recordSpanError(span, error);
 }
 export const options: LoggerOptions = { formatters: { log: pinoLogFormatter() } };
+
+// Framework adapters: each handler plugs into the real framework's API.
+express().use(expressHandler({ problem: (_error, info) => ({ extensions: { path: info.request.originalUrl } }) }));
+new Hono().onError(honoHandler());
+Fastify().setErrorHandler(fastifyHandler());
