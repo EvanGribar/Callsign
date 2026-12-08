@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve as resolvePath } from "node:path";
 import { Command, CommanderError } from "commander";
 import { BoundaryError, resolveInside } from "./boundary.js";
@@ -7,6 +7,7 @@ import { isValidCode } from "./ids.js";
 import { BaselineError, updateBaseline, type BaselineEntry, type BaselineResult } from "./baseline.js";
 import { check, type CheckResult } from "./check.js";
 import { generate, type GenerateResult } from "./generate.js";
+import { doctor, type DoctorCheck, type DoctorResult } from "./doctor.js";
 import { CURRENT, DiffSourceError, diff, formatMarkdown, formatText } from "./diff.js";
 import { ManifestError, ManifestFileError, manifest } from "./manifests.js";
 import { init, inspect, inspectRelease, list, scanSummary, type InspectResult, type ReleaseInspectResult, type ScanSummary } from "./project.js";
@@ -14,7 +15,8 @@ import { RegistryError } from "./registry.js";
 import type { AmbiguousSite } from "./scan.js";
 import { describeSite as describe } from "./util.js";
 
-export const VERSION = "0.1.0";
+/** The CLI version, from its package.json (release-please bumps it there). */
+export const VERSION: string = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
 /** Exit codes are part of the public contract. */
 export const EXIT = { ok: 0, failed: 1, error: 2 } as const;
@@ -278,6 +280,20 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       }),
     );
 
+  program
+    .command("doctor")
+    .description("Check the whole Callsign setup (packages, config, registry, CI, agent instructions, monitoring) and say how to fix each problem")
+    .option("--fix", "apply the safe, automatic fixes (generate, baseline --prune), then check again")
+    .option("--json", "machine-readable output")
+    .action(
+      guard("doctor", async (opts: { fix?: boolean; json?: boolean }) => {
+        const r = await doctor(root(), VERSION, { fix: opts.fix });
+        if (opts.json) emitJson(io, "doctor", r.ok, r);
+        else printDoctor(io, r);
+        return r.ok ? EXIT.ok : EXIT.failed;
+      }),
+    );
+
   try {
     await program.parseAsync(argv, { from: "user" });
   } catch (err) {
@@ -331,6 +347,24 @@ function printCheck(io: Io, r: CheckResult): void {
   if (r.issues.some((i) => i.type === "duplicate-identifier")) {
     io.out("Duplicate identifiers: run `callsign generate --fix-duplicates --dry-run` to see which copies can get new identifiers.");
   }
+}
+
+const DOCTOR_MARK: Record<DoctorCheck["status"], string> = { pass: "✓", warn: "!", fail: "✗", skip: "-" };
+
+function printDoctor(io: Io, r: DoctorResult): void {
+  io.out(`Callsign doctor (${r.version})\n`);
+  for (const f of r.fixed) io.out(`  Fixed: ${f.summary} (${f.command})`);
+  if (r.fixed.length) io.out("");
+  for (const c of r.checks) {
+    io.out(`  ${DOCTOR_MARK[c.status]} ${c.message}`);
+    for (const d of c.details) io.out(`      ${d}`);
+    if (c.fix && (c.status === "warn" || c.status === "fail")) io.out(`      Fix: ${c.fix.instructions}`);
+  }
+  const { passed, warnings, failed } = r.summary;
+  const parts = [`${passed} checks passed`, `${warnings} warnings`];
+  if (failed) parts.push(`${failed} failed`);
+  io.out(`\n${parts.join(" · ")}`);
+  if (r.checks.some((c) => c.fix?.autoFixable && c.status !== "pass")) io.out("Run `callsign doctor --fix` to apply the automatic fixes.");
 }
 
 function printBaseline(io: Io, r: BaselineResult): void {

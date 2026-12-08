@@ -94,7 +94,7 @@ task, so each description names the situations it covers.
 | Skill | The agent uses it when | What it teaches |
 |---|---|---|
 | [`callsign-setup`](../skills/callsign-setup/SKILL.md) | You ask to set up or upgrade Callsign, or to add error codes to a JavaScript or TypeScript project | Install both packages from the latest GitHub release with the project's package manager, run `init` and `generate`, add `check` to CI, add the agent instructions above, and report back |
-| [`callsign`](../skills/callsign/SKILL.md) | The project has `callsign.config.json` and the agent sees an error code, edits code that raises errors, is finishing a task, or sees `callsign check` fail | Look codes up first, keep codes correct while editing, run `check` (and `generate`) before finishing, and fix each kind of `check` failure correctly |
+| [`callsign`](../skills/callsign/SKILL.md) | The project has `callsign.config.json` and the agent sees an error code, edits code that raises errors, is finishing a task, or sees `callsign check` fail | Look codes up first, keep codes correct while editing, run `check` (and `generate`) before finishing, fix each kind of `check` failure correctly, and run `doctor` to diagnose the setup |
 
 One plugin, in [`plugins/callsign`](../plugins/callsign), serves both Claude Code and Codex. The
 skills are also published on their own through skills.sh. Both are read from this repository's
@@ -129,6 +129,10 @@ in the [CLI reference](cli.md#json-output). The parts automation depends on:
 - `check --changed [base]` reports only issues in files changed since `base` (default `HEAD`), and
   says in `scope` what it checked. When git cannot answer it checks everything and gives a
   `fallbackReason`. See [checking only changed files](cli.md#checking-only-changed-files).
+- `doctor` returns `checks` (each with an `id`, a `status` of `pass`, `warn`, `fail` or `skip`, and
+  a `fix` shaped like a check fix hint) covering the config, packages, registry, CI, agent
+  instructions and monitoring. `doctor --fix` applies only the `autoFixable` ones. See
+  [doctor](cli.md#doctor).
 - `generate` returns `assigned` (new codes), `ambiguous` (locations Callsign could not prove are
   errors) and `registry.changes`.
 

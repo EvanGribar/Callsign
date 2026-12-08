@@ -3,8 +3,8 @@
 **In short:** you mostly need four commands. `generate` adds codes to new errors, `check` (in CI)
 makes sure nothing is missing, `inspect <code>` tells you where an error lives, and `manifest`
 records every code's location when you ship a release (`diff` then shows what changed between
-releases). Every command can print JSON for scripts
-and coding agents.
+releases). `doctor` checks the whole setup and says how to fix what is missing. Every command can
+print JSON for scripts and coding agents.
 
 | Command | Purpose | Changes files? |
 |---|---|---|
@@ -12,6 +12,7 @@ and coding agents.
 | [`callsign scan`](#scan) | List every supported error location | No |
 | [`callsign generate`](#generate) | Assign codes to new errors and update the registry | Yes (not with `--dry-run`) |
 | [`callsign check`](#check) | Validate codes and registry, with a fix for each problem; exit 1 on problems | No |
+| [`callsign doctor`](#doctor) | Check the whole setup (packages, config, registry, CI, agent instructions, monitoring) and say how to fix each problem | Only with `--fix` |
 | [`callsign baseline`](#baseline) | Record existing ambiguous locations so only new ones fail ([baseline enforcement](#enforcement-levels)) | Yes (not with `--dry-run`) |
 | [`callsign inspect <code>`](#inspect) | Look up one code | No |
 | [`callsign list`](#list) | List registered codes | No |
@@ -359,6 +360,103 @@ When Callsign cannot tell what changed, it never guesses. It checks the whole pr
 This happens when the project is not in a git repository, git is not installed, the base does not
 exist or shares no history with `HEAD`, or `callsign.config.json` itself changed (a new
 `include` or namespace can affect every file).
+
+## doctor
+
+```bash
+callsign doctor [--fix] [--json]
+```
+
+**In short:** one command that tells you (or your agent) whether Callsign is set up properly, and
+what to do about anything that is not.
+
+`check` answers "are the codes correct?". `doctor` answers "is Callsign itself set up?": it runs
+`check` and also looks at the packages, CI, agent instructions and monitoring around it.
+
+```text
+Callsign doctor (0.2.0)
+
+  ✓ Configuration valid
+      callsign.config.json: namespace APP, enforcement default
+  ✓ CLI installed
+      @callsign/cli 0.2.0 (devDependencies)
+  ✓ Runtime installed
+      @callsign/runtime 0.2.0 (dependencies)
+  ✓ Registry in sync with the source
+      34 identified error locations in 128 files
+  ! 3 ambiguous error locations are not enforced
+      Fix: Make them provable or wrap them with identify() by hand, or ask the project owner ...
+  ✓ CI runs callsign check
+      .github/workflows/ci.yml
+  ✓ Agent instructions found
+      AGENTS.md
+  ! Sentry is not sending callsign.code
+      Fix: Import from @callsign/runtime/observability and use sentryIntegration() in Sentry.init({ integrations }). ...
+
+6 checks passed · 2 warnings
+```
+
+| Check `id` | Passes when | Otherwise |
+|---|---|---|
+| `config` | `callsign.config.json` exists and is valid | `warn` when it is missing (defaults are used), `fail` when it is invalid (then `check` and `ambiguous` are skipped) |
+| `cli` | `@callsign/cli` is in `package.json` and installed | `warn`: CI and teammates may not have the same CLI |
+| `runtime` | `@callsign/runtime` is a regular dependency, installed, at the CLI's version | `fail` when source calls `identify()` but the runtime is missing; otherwise `warn` (missing, a dev dependency, or a different version) |
+| `check` | `callsign check` passes, at the configured enforcement level | `fail`, with the issue counts by type |
+| `ambiguous` | There are no ambiguous locations, or `strict`/`baseline` enforcement covers them | `warn` under default enforcement |
+| `ci` | A CI file runs `callsign check`, directly or through a `package.json` script | `warn` |
+| `agents` | `AGENTS.md` or `CLAUDE.md` has the [`## Error codes (Callsign)`](agents.md#add-callsign-to-your-agent-instructions) section | `warn` |
+| `monitoring` | Each Sentry, OpenTelemetry, Pino or PostHog dependency has its [`@callsign/runtime/observability`](runtime.md) helper in the scanned source | `warn` per tool without it; `skip` when the project uses none of them |
+
+`ci` and `agents` look in the project root and its parent folders up to the git repository root,
+so a package inside a monorepo finds the repository's CI and `AGENTS.md`. `monitoring` looks for
+the helper (`sentryIntegration`, `recordSpanError`, `pinoLogFormatter`, `errorAttributes`) in files
+that import `@callsign/runtime/observability`, among the files Callsign scans.
+
+Exit code 0 when no check failed (warnings are allowed), 1 when one did, 2 when Callsign could
+not run.
+
+### Automatic fixes
+
+`--fix` applies only the fixes that are safe to run without a person: the ones whose
+`fix.autoFixable` is `true`. Today that is the `check` row, when `callsign generate` alone fixes
+every `check` issue, or `callsign baseline --prune` alone does. Then `doctor` runs every check
+again and reports what it changed in `fixed`. It never installs packages, edits CI, agent
+instructions or the config, or picks a namespace: those come back as instructions. Review and
+commit what `--fix` changed.
+
+### JSON
+
+```json
+{
+  "schemaVersion": 1,
+  "command": "doctor",
+  "ok": false,
+  "version": "0.2.0",
+  "checks": [
+    {
+      "id": "check",
+      "status": "fail",
+      "message": "callsign check fails with 2 issues",
+      "details": ["1 missing-identifier", "1 registry-out-of-date"],
+      "fix": {
+        "action": "generate",
+        "command": "callsign generate --json",
+        "autoFixable": true,
+        "instructions": "Run generate (or doctor --fix), then commit the source and registry together."
+      }
+    }
+  ],
+  "summary": { "passed": 5, "warnings": 2, "failed": 1, "skipped": 0 },
+  "fixed": []
+}
+```
+
+`status` is `pass`, `warn`, `fail` or `skip`. `fix` is `null` on a passing or skipped check, and
+otherwise has the same shape as a [`check` fix hint](#fix-hints). Its `action` is one of
+`create-config`, `fix-config`, `install-cli`, `install-runtime`, `match-versions`, `generate`,
+`prune-baseline`, `fix-check-issues` (run `check --json` and follow each issue's fix),
+`choose-enforcement`, `add-ci-check`, `add-agent-instructions` and `add-monitoring-helper`.
+`fixed` lists `{ id, action, command, summary }` for each fix `--fix` applied.
 
 ## baseline
 
