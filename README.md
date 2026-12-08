@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/EvanGribar/Callsign/actions/workflows/ci.yml/badge.svg)](https://github.com/EvanGribar/Callsign/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![skills.sh](https://skills.sh/b/EvanGribar/Callsign)](https://skills.sh/EvanGribar/Callsign)
+[![Release](https://img.shields.io/github/v/release/EvanGribar/Callsign)](https://github.com/EvanGribar/Callsign/releases/latest)
 
 **Callsign automates the lifecycle of software error codes. Persistent by design. Built for humans
 and agents.**
