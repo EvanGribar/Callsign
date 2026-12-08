@@ -136,8 +136,9 @@ in the [CLI reference](cli.md#json-output). The parts automation depends on:
 
 1. Given a code, run `callsign inspect <code> --json` before anything else and open the reported
    file and line. The code says *where* a failure was raised, not *why*: investigate before fixing.
-2. If the code is `retired`, find the release where it was seen and use its
-   [manifest](configuration.md#release-manifest) or git history. If `sourceVerified` is `false`,
+2. If the error came from an older release, or the code is `retired`, run
+   `callsign inspect <code> --manifest <version> --json` to get the file and line in that release
+   (see [errors from older releases](cli.md#errors-from-older-releases)), or use git history. If `sourceVerified` is `false`,
    the registry is stale: run `callsign check`.
 3. Never remove, change or reuse an existing `identify(..., "CODE")`. Moving code and editing
    messages are fine: the code travels with the call.

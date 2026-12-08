@@ -45,10 +45,10 @@ export function fixHint(issue: Omit<CheckIssue, "fix">, registryFile: string): F
     case "duplicate-identifier":
       return {
         action: "remove-duplicate-identifier",
-        command: GENERATE,
+        command: "callsign generate --fix-duplicates --json",
         autoFixable: false,
         instructions:
-          "Keep the identify() wrapper at the original location (the one the registry names; check git log), remove it from the copy, then run generate to give the copy a new code.",
+          "Run generate --fix-duplicates: it keeps the code on the original (the location the registry names) and gives copies new codes. If the duplicate is reported with fixable: false, remove the identify() wrapper from the copy by hand (check git log), then run generate.",
       };
     case "invalid-identifier":
       return {

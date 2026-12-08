@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve as resolvePath } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
 import { isInsideRoot, isSymlink, resolveInside } from "./boundary.js";
 import { CONFIG_FILE, RUNTIME_MODULE, loadConfig, writeDefaultConfig, type LoadedConfig } from "./config.js";
+import { resolveDuplicate, type DuplicateResolution } from "./duplicates.js";
+import { locateManifest, readManifest } from "./manifests.js";
 import { changedFiles } from "./changed.js";
 import { fixHint, type FixHint } from "./hints.js";
 import { isValidCode, mintCode, randomHex, type IdSource } from "./ids.js";
@@ -107,6 +109,8 @@ export async function scanSummary(loaded: LoadedConfig): Promise<ScanSummary> {
 
 export interface GenerateOptions {
   dryRun?: boolean;
+  /** Give copies of a duplicated code new codes when the original is clear from the registry. */
+  fixDuplicates?: boolean;
   idSource?: IdSource;
 }
 
@@ -118,7 +122,21 @@ export interface GenerateResult {
   skipped: { file: string; line: number; reason: string }[];
   /** Reported for review, never transformed. Does not make generate fail. */
   ambiguous: AmbiguousSite[];
-  duplicates: { code: string; sites: SiteView[] }[];
+  /**
+   * Codes found in more than one place and not fixed by this run. `original`
+   * is the location the registry identifies as the original (null when
+   * ambiguous); `fixable` means `--fix-duplicates` would give the copies new codes.
+   */
+  duplicates: {
+    code: string;
+    sites: SiteView[];
+    original: SiteView | null;
+    copies: SiteView[];
+    fixable: boolean;
+    reason: string;
+  }[];
+  /** Copies given a new code by --fix-duplicates: `from` is the duplicated code, the site holds the new one. */
+  recoded: (SiteView & { from: string })[];
   invalid: SiteView[];
   registry: { path: string; changed: boolean; changes: RegistryChange[] };
   problems: ScanProblem[];
@@ -169,6 +187,7 @@ export async function generate(loaded: LoadedConfig, options: GenerateOptions = 
     skipped: [],
     ambiguous: scan.ambiguous,
     duplicates: [],
+    recoded: [],
     invalid: [],
     registry: { path: loaded.config.registry, changed: false, changes: [] },
     problems: scan.problems,
@@ -181,89 +200,167 @@ export async function generate(loaded: LoadedConfig, options: GenerateOptions = 
   const { identified, valid, invalid } = splitSites(scan, namespace);
   result.preserved = identified.length;
   result.invalid = invalid.map(viewSite);
-  result.duplicates = findDuplicates(valid).map((d: Duplicate) => ({ code: d.code, sites: d.sites.map(viewSite) }));
+
+  // Duplicates: decide which location is the original from the registry. With
+  // --fix-duplicates, copies of a clearly identified original get new codes;
+  // anything ambiguous is only reported.
+  const resolutions = findDuplicates(valid).map((d: Duplicate) => resolveDuplicate(d, previous?.errors[d.code]));
+  const copiesByFile = new Map<string, { site: ErrorSite; resolution: DuplicateResolution }[]>();
+  if (options.fixDuplicates) {
+    for (const r of resolutions) {
+      for (const site of r.copies) {
+        const list = copiesByFile.get(site.file) ?? [];
+        list.push({ site, resolution: r });
+        copiesByFile.set(site.file, list);
+      }
+    }
+  }
 
   const taken = new Set<string>([...Object.keys(previous?.errors ?? {}), ...identified.map((s) => s.code!)]);
   const idSource = options.idSource ?? randomHex;
   const newSites: ErrorSite[] = [];
+  /** Copies that were given a new code; their old (duplicated) site is dropped from `valid`. */
+  const recodedOld = new Set<ErrorSite>();
+  /** Copies that could not be rewritten; their duplicate stays unresolved. */
+  const failedCopies = new Map<ErrorSite, string>();
 
   for (const fs of scan.files) {
     const pending = fs.sites.filter((s) => s.code === null);
-    if (pending.length === 0) continue;
+    const copies = copiesByFile.get(fs.file) ?? [];
+    if (pending.length === 0 && copies.length === 0) continue;
 
     let local = fs.identifyLocal;
     let needsImport = false;
-    if (!local) {
-      needsImport = true;
-      local = ["identify", "callsignIdentify", "__callsignIdentify"].find((n) => fs.isNameFree(n)) ?? null;
+    let wrappable: ErrorSite[] = [];
+    if (pending.length > 0) {
       if (!local) {
+        needsImport = true;
+        local = ["identify", "callsignIdentify", "__callsignIdentify"].find((n) => fs.isNameFree(n)) ?? null;
+      }
+      if (!local) {
+        needsImport = false;
         for (const s of pending) {
           result.skipped.push({ file: s.file, line: s.line, reason: "No unused name is available for identify() in this file" });
         }
-        continue;
+      } else {
+        // Sites where the file's identify binding is shadowed by a local declaration
+        // cannot be wrapped safely; report them instead.
+        for (const s of pending.filter((p) => !p.identifyUsable)) {
+          result.skipped.push({
+            file: s.file,
+            line: s.line,
+            reason: `\`${local}\` is shadowed by a local declaration here; rename it or wrap this error by hand`,
+          });
+        }
+        wrappable = pending.filter((s) => s.identifyUsable);
+        if (wrappable.length === 0) needsImport = false;
       }
     }
 
-    // Sites where the file's identify binding is shadowed by a local declaration
-    // cannot be wrapped safely; report them instead.
-    const blocked = pending.filter((s) => !s.identifyUsable);
-    for (const s of blocked) {
-      result.skipped.push({
-        file: s.file,
-        line: s.line,
-        reason: `\`${local}\` is shadowed by a local declaration here; rename it or wrap this error by hand`,
-      });
+    // Copies: replace only the code inside the string literal, keeping its quotes.
+    const recodable: ErrorSite[] = [];
+    for (const { site } of copies) {
+      const raw = site.codeStart !== null && site.codeEnd !== null ? fs.source.slice(site.codeStart, site.codeEnd) : "";
+      if (raw.length === site.code!.length + 2 && raw.slice(1, -1) === site.code) recodable.push(site);
+      else failedCopies.set(site, "The code is not written as a plain string literal; change it by hand");
     }
-    const wrappable = pending.filter((s) => s.identifyUsable);
-    if (wrappable.length === 0) continue;
+    if (wrappable.length === 0 && recodable.length === 0) continue;
 
     // Apply edits from the end of the file backwards so offsets stay valid.
+    type Edit = { start: number; end: number; site: ErrorSite; text: (code: string) => string };
+    const edits: Edit[] = [
+      ...wrappable.map((site) => ({
+        start: site.start,
+        end: site.end,
+        site,
+        text: (code: string) => `${local}(${fs.source.slice(site.start, site.end)}, "${code}")`,
+      })),
+      ...recodable.map((site) => ({
+        start: site.codeStart!,
+        end: site.codeEnd!,
+        site,
+        text: (code: string) => {
+          const quote = fs.source[site.codeStart!]!;
+          return `${quote}${code}${quote}`;
+        },
+      })),
+    ].sort((x, y) => y.start - x.start);
+
     let text = fs.source;
     const assignedHere: ErrorSite[] = [];
-    for (const site of [...wrappable].sort((a, b) => b.start - a.start)) {
+    const recodedHere: { from: ErrorSite; to: ErrorSite }[] = [];
+    for (const edit of edits) {
       const code = mintCode(namespace, taken, idSource);
-      const original = text.slice(site.start, site.end);
-      text = `${text.slice(0, site.start)}${local}(${original}, "${code}")${text.slice(site.end)}`;
-      assignedHere.unshift({ ...site, code });
+      text = `${text.slice(0, edit.start)}${edit.text(code)}${text.slice(edit.end)}`;
+      if (edit.site.code === null) assignedHere.unshift({ ...edit.site, code });
+      else recodedHere.unshift({ from: edit.site, to: { ...edit.site, code } });
     }
     if (needsImport) {
-      const stmt = importStatement(moduleStyle(loaded.root, fs), local);
+      const stmt = importStatement(moduleStyle(loaded.root, fs), local!);
       // Import goes before all sites (or after directives/imports, which precede them).
       text =
         text.slice(0, fs.importInsertAt) + fs.importInsertPrefix + stmt + fs.importInsertSuffix + text.slice(fs.importInsertAt);
     }
 
+    const undo = (reason: string) => {
+      for (const s of wrappable) result.skipped.push({ file: s.file, line: s.line, reason });
+      for (const s of recodable) failedCopies.set(s, reason);
+      for (const s of assignedHere) taken.delete(s.code!);
+      for (const r of recodedHere) taken.delete(r.to.code!);
+    };
+
     // Safety net: the result must still parse and contain exactly the codes we expect.
     try {
       const check = scanSource(fs.file, text, scan.index);
-      const identifiedAfter = check.sites.filter((s) => s.code !== null).length;
-      const identifiedBefore = fs.sites.filter((s) => s.code !== null).length;
-      if (check.sites.length !== fs.sites.length || identifiedAfter !== identifiedBefore + wrappable.length) {
+      const codesAfter = check.sites.filter((s) => s.code !== null).map((s) => s.code!).sort();
+      const expected = [
+        ...fs.sites.filter((s) => s.code !== null && !recodable.includes(s)).map((s) => s.code!),
+        ...assignedHere.map((s) => s.code!),
+        ...recodedHere.map((r) => r.to.code!),
+      ].sort();
+      if (check.sites.length !== fs.sites.length || codesAfter.join() !== expected.join()) {
         throw new Error("instrumented output did not round-trip");
       }
     } catch (err) {
-      for (const s of wrappable) {
-        result.skipped.push({ file: s.file, line: s.line, reason: `Unsafe transformation: ${(err as Error).message}` });
-      }
-      for (const s of assignedHere) taken.delete(s.code!);
+      undo(`Unsafe transformation: ${(err as Error).message}`);
       continue;
     }
 
     const target = join(loaded.root, fs.file);
     if (isSymlink(target) || !isInsideRoot(loaded.root, target)) {
-      for (const s of wrappable) {
-        result.skipped.push({ file: s.file, line: s.line, reason: "File is a symlink or resolves outside the project root" });
-      }
-      for (const s of assignedHere) taken.delete(s.code!);
+      undo("File is a symlink or resolves outside the project root");
       continue;
     }
     if (!dryRun) writeFileSync(target, text);
     result.filesChanged.push(fs.file);
-    newSites.push(...assignedHere);
+    newSites.push(...assignedHere, ...recodedHere.map((r) => r.to));
     result.assigned.push(...assignedHere.map(viewSite));
+    for (const r of recodedHere) {
+      recodedOld.add(r.from);
+      result.recoded.push({ from: r.from.code!, ...viewSite(r.to) });
+    }
   }
 
-  const { registry, changes } = reconcile(namespace, [...valid, ...newSites], previous);
+  // Report every duplicate that is not fully fixed, with Callsign's reading of it.
+  for (const r of resolutions) {
+    const unfixed = r.copies.filter((s) => !recodedOld.has(s));
+    if (options.fixDuplicates && r.original && unfixed.length === 0) continue;
+    const failures = unfixed.map((s) => failedCopies.get(s)).filter((x): x is string => x !== undefined);
+    result.duplicates.push({
+      code: r.code,
+      sites: r.sites.map(viewSite),
+      original: r.original ? viewSite(r.original) : null,
+      copies: r.copies.map(viewSite),
+      fixable: r.original !== null,
+      reason: failures.length ? `${r.reason}. Could not rewrite a copy: ${failures[0]}` : r.reason,
+    });
+  }
+
+  const { registry, changes } = reconcile(
+    namespace,
+    [...valid.filter((s) => !recodedOld.has(s)), ...newSites],
+    previous,
+  );
   result.registry.changes = changes;
   const serialized = serializeRegistry(registry);
   const current = existsSync(regPath) ? readFileSync(regPath, "utf8") : null;
@@ -483,6 +580,45 @@ export async function inspect(loaded: LoadedConfig, code: string): Promise<Inspe
       symbol: site?.symbol ?? entry.symbol,
     },
     sourceVerified: site !== undefined,
+  };
+}
+
+export interface ReleaseInspectResult {
+  code: string;
+  /** The manifest that was read. `path` is project-relative when inside the project. */
+  manifest: { path: string; release: string; commit: string | null; namespace: string };
+  /** Where the error was in that release. */
+  released: { file: string; line: number; symbol: string | null; kind: string | null; message: string | null };
+  /** Where the code is today, or null when it is not in the current registry. */
+  current: InspectResult | null;
+}
+
+/**
+ * Look up a code in a release manifest, so an error reported from an older
+ * release maps to the file and line it had in that release. Also reports where
+ * the code is today. Returns null when the manifest does not contain the code.
+ */
+export async function inspectRelease(
+  loaded: LoadedConfig,
+  code: string,
+  manifestRef: string,
+): Promise<{ result: ReleaseInspectResult | null; manifest: ReleaseInspectResult["manifest"] }> {
+  const path = locateManifest(loaded.root, manifestRef);
+  const m = readManifest(path);
+  const rel = relative(loaded.root, path).split(sep).join("/");
+  const shownPath = rel.startsWith("..") || isAbsolute(rel) ? path : rel;
+  const info = { path: shownPath, release: m.release, commit: m.commit, namespace: m.namespace };
+  const released = m.errors[code];
+  if (!released) return { result: null, manifest: info };
+  const current = await inspect(loaded, code);
+  return {
+    manifest: info,
+    result: {
+      code,
+      manifest: info,
+      released: { file: released.file, line: released.line, symbol: released.symbol, kind: released.kind, message: released.message },
+      current,
+    },
   };
 }
 

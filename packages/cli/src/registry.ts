@@ -115,8 +115,10 @@ export interface RegistryChange {
  * Compute the registry that matches the identified sites in source.
  * - Codes found in source become/stay active with their current location.
  * - Codes no longer in source are retired, never deleted or reused.
- * - For duplicated codes, the first occurrence (by path, then position) wins;
- *   duplicates are reported separately and must be fixed by a human.
+ * - A duplicated code that is already registered keeps its registered entry,
+ *   so a copy can never take over the original's record. A duplicated code
+ *   that is not registered yet is recorded at its first occurrence (by path,
+ *   then position). Duplicates are reported separately (see duplicates.ts).
  */
 export function reconcile(
   namespace: string,
@@ -127,9 +129,18 @@ export function reconcile(
   const next: Record<string, RegistryEntry> = {};
   const changes: RegistryChange[] = [];
 
+  const counts = new Map<string, number>();
+  for (const site of sites) if (site.code) counts.set(site.code, (counts.get(site.code) ?? 0) + 1);
+
   const ordered = [...sites].sort((a, b) => (a.file === b.file ? a.start - b.start : a.file < b.file ? -1 : 1));
   for (const site of ordered) {
     if (!site.code || next[site.code]) continue;
+    const registered = prev[site.code];
+    if (registered && counts.get(site.code)! > 1) {
+      next[site.code] = { ...registered, status: "active" };
+      if (registered.status === "retired") changes.push({ code: site.code, change: "reactivated" });
+      continue;
+    }
     const entry: RegistryEntry = {
       status: "active",
       file: site.file,

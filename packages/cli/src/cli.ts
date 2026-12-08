@@ -1,10 +1,11 @@
-import { writeFileSync } from "node:fs";
-import { resolve as resolvePath } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, resolve as resolvePath } from "node:path";
 import { Command, CommanderError } from "commander";
 import { BoundaryError, resolveInside } from "./boundary.js";
 import { ConfigError, loadConfig } from "./config.js";
 import { isValidCode } from "./ids.js";
-import { ManifestError, check, generate, init, inspect, list, manifest, scanSummary, type SiteView } from "./project.js";
+import { ManifestError, check, generate, init, inspect, inspectRelease, list, manifest, scanSummary, type ReleaseInspectResult, type SiteView } from "./project.js";
+import { ManifestFileError } from "./manifests.js";
 import { RegistryError } from "./registry.js";
 import type { AmbiguousSite } from "./scan.js";
 
@@ -66,7 +67,9 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
               ? "registry-invalid"
               : err instanceof BoundaryError
                 ? "outside-project"
-                : "internal";
+                : err instanceof ManifestFileError
+                  ? err.type
+                  : "internal";
         const details = (err as { details?: string[] }).details ?? [];
         if (opts?.json) {
           emitJson(io, command, false, { error: { type, message: (err as Error).message, details } });
@@ -120,10 +123,11 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .command("generate")
     .description("Assign identifiers to unidentified errors and update the registry")
     .option("--dry-run", "show what would change without writing files")
+    .option("--fix-duplicates", "give copies of a duplicated identifier new identifiers when the original is clear")
     .option("--json", "machine-readable output")
     .action(
-      guard("generate", async (opts: { dryRun?: boolean; json?: boolean }) => {
-        const r = await generate(loadConfig(root()), { dryRun: opts.dryRun });
+      guard("generate", async (opts: { dryRun?: boolean; fixDuplicates?: boolean; json?: boolean }) => {
+        const r = await generate(loadConfig(root()), { dryRun: opts.dryRun, fixDuplicates: opts.fixDuplicates });
         const ok = r.problems.length === 0 && r.duplicates.length === 0 && r.skipped.length === 0 && r.invalid.length === 0;
         if (opts.json) emitJson(io, "generate", ok, r);
         else printGenerate(io, r);
@@ -163,6 +167,9 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
             io.out(`  Fix: ${i.fix.instructions}`);
           }
           if (r.autoFixable) io.out("\nRun `callsign generate` to fix all of these.");
+          if (r.issues.some((i) => i.type === "duplicate-identifier")) {
+            io.out("Duplicate identifiers: run `callsign generate --fix-duplicates --dry-run` to see which copies can get new identifiers.");
+          }
         }
         return r.ok ? EXIT.ok : EXIT.failed;
       }),
@@ -172,9 +179,10 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .command("inspect")
     .description("Show the registered definition and current source location of an identifier")
     .argument("<code>", "error identifier, e.g. APP-8F29C2A1")
+    .option("--manifest <file|release>", "show where the error was in an older release, from its manifest")
     .option("--json", "machine-readable output")
     .action(
-      guard("inspect", async (rawCode: string, opts: { json?: boolean }) => {
+      guard("inspect", async (rawCode: string, opts: { manifest?: string; json?: boolean }) => {
         const code = rawCode.trim().toUpperCase();
         const loaded = loadConfig(root());
         if (!isValidCode(code)) {
@@ -182,6 +190,18 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           if (opts.json) emitJson(io, "inspect", false, { error: { type: "invalid-identifier", message } });
           else io.err(message);
           return EXIT.failed;
+        }
+        if (opts.manifest !== undefined) {
+          const { result: rr, manifest: m } = await inspectRelease(loaded, code, opts.manifest);
+          if (!rr) {
+            const message = `${code} is not in the manifest for release ${m.release} (${m.path})`;
+            if (opts.json) emitJson(io, "inspect", false, { error: { type: "not-in-manifest", message }, manifest: m });
+            else io.err(message);
+            return EXIT.failed;
+          }
+          if (opts.json) emitJson(io, "inspect", true, rr);
+          else printReleaseInspect(io, rr);
+          return EXIT.ok;
         }
         const r = await inspect(loaded, code);
         if (!r) {
@@ -251,7 +271,9 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         }
         const body = JSON.stringify(m, null, 2) + "\n";
         if (opts.out) {
-          writeFileSync(resolveInside(root(), opts.out, "--out"), body);
+          const outPath = resolveInside(root(), opts.out, "--out");
+          mkdirSync(dirname(outPath), { recursive: true });
+          writeFileSync(outPath, body);
           if (opts.json) emitJson(io, "manifest", true, { path: opts.out, errors: Object.keys(m.errors).length });
           else io.out(`Wrote ${opts.out} (${Object.keys(m.errors).length} errors, release ${m.release})`);
         } else {
@@ -308,6 +330,7 @@ function printGenerate(io: Io, r: Awaited<ReturnType<typeof generate>>): void {
   for (const a of r.assigned) io.out(`  + ${a.code}  ${describe(a)}`);
   io.out(`${r.assigned.length} error identifiers ${r.dryRun ? "would be generated" : "generated"}`);
   io.out(`${r.preserved} existing identifiers preserved`);
+  if (r.recoded.length) io.out(`${r.recoded.length} duplicated copies ${r.dryRun ? "would get" : "given"} new identifiers`);
   const retired = r.registry.changes.filter((c) => c.change === "retired").length;
   if (retired) io.out(`${retired} identifiers ${r.dryRun ? "would be retired" : "retired"}`);
   io.out(
@@ -318,9 +341,22 @@ function printGenerate(io: Io, r: Awaited<ReturnType<typeof generate>>): void {
   for (const s of r.skipped) io.out(`Skipped ${s.file}:${s.line}: ${s.reason}`);
   printAmbiguous(io, r.ambiguous);
   for (const s of r.invalid) io.out(`Invalid identifier ${s.code} at ${describe(s)}: fix by hand`);
+  for (const c of r.recoded) {
+    io.out(`  ~ ${c.code}  ${describe(c)} (copy of ${c.from}, ${r.dryRun ? "would get" : "given"} a new identifier)`);
+  }
   for (const d of r.duplicates) {
     io.out(`Duplicate identifier ${d.code}:`);
-    for (const s of d.sites) io.out(`  ${describe(s)}`);
+    for (const s of d.sites) {
+      const o = d.original;
+      const role = o && s.file === o.file && s.line === o.line && s.column === o.column ? "original" : "copy";
+      io.out(`  ${describe(s)}${d.original ? `  [${role}]` : ""}`);
+    }
+    io.out(`  ${d.reason}`);
+    io.out(
+      d.fixable
+        ? "  Run `callsign generate --fix-duplicates` to give the copies new identifiers."
+        : "  Fix by hand: remove the identify() wrapper from each copy (check `git log` to find the newer one), then run generate.",
+    );
   }
   if (r.duplicates.length === 0 && r.skipped.length === 0 && r.invalid.length === 0) io.out("No duplicate identifiers detected");
 }
@@ -329,4 +365,25 @@ function printAmbiguous(io: Io, ambiguous: AmbiguousSite[]): void {
   if (ambiguous.length === 0) return;
   io.out(`\nAmbiguous (not transformed; wrap with identify() by hand if they should have identifiers):`);
   for (const a of ambiguous) io.out(`  ${a.file}:${a.line}:${a.column}  ${a.expression}\n      ${a.reason}`);
+}
+
+function printReleaseInspect(io: Io, r: ReleaseInspectResult): void {
+  const was = r.released;
+  io.out(`Error: ${r.code}\n`);
+  io.out(`In release ${r.manifest.release}${r.manifest.commit ? ` (commit ${r.manifest.commit.slice(0, 12)})` : ""}:`);
+  io.out(`  File:     ${was.file}:${was.line}`);
+  io.out(`  Function: ${was.symbol ?? "(unknown)"}`);
+  io.out(`  Type:     ${was.kind ?? "(unknown)"}`);
+  if (was.message !== null) io.out(`  Message:  ${was.message}`);
+  if (r.manifest.commit) io.out(`  Source:   git show ${r.manifest.commit.slice(0, 12)}:${was.file}`);
+  io.out("\nNow:");
+  const now = r.current;
+  if (!now) io.out("  Not in the current registry.");
+  else if (now.status === "retired") io.out("  Retired: this error no longer exists in the current source.");
+  else if (!now.sourceVerified) io.out("  Registered as active but not found in source. Run `callsign check`.");
+  else {
+    const same = now.source.file === was.file && now.source.line === was.line;
+    io.out(`  File:     ${loc(now.source)}${same ? " (unchanged)" : ""}`);
+    io.out(`  Function: ${now.source.symbol ?? "(unknown)"}`);
+  }
 }

@@ -29,6 +29,9 @@ export interface ErrorSite {
   end: number;
   /** For unidentified sites: whether the file's identify binding is visible (not shadowed) here. */
   identifyUsable: boolean;
+  /** For identified sites: byte offsets of the code string literal (quotes included). */
+  codeStart: number | null;
+  codeEnd: number | null;
 }
 
 /**
@@ -351,6 +354,8 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
       start: e.start,
       end: e.end,
       identifyUsable: identifyLocal === null || local?.runtimeIdentify === true,
+      codeStart: null,
+      codeEnd: null,
     });
   };
 
@@ -384,6 +389,8 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
           start: inner.start,
           end: inner.end,
           identifyUsable: true,
+          codeStart: codeArg!.start,
+          codeEnd: codeArg!.end,
         });
       }
       return;

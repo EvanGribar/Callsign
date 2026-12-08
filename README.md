@@ -105,10 +105,10 @@ something different, and old codes are never cleaned up. Callsign takes care of 
 |---|---|
 | A developer adds a new error | Gives it a new, unique code and records it |
 | The code around it changes (files renamed, functions moved, messages reworded) | Keeps the same code |
-| Someone copies a code into a second place | Flags the duplicate instead of guessing which one is right |
+| Someone copies a code into a second place | Keeps the code on the original and gives the copy its own, or flags it when it can't tell which is which |
 | The error is deleted | Marks its code as retired, and never hands that code out again |
 | A team works on the code together | Checks on every change (in CI) that no error is missing a code |
-| A version ships | Writes a snapshot of every code and where it lived in that release |
+| A version ships | Writes a snapshot of every code and where it lived in that release, so errors from old versions still lead to the right line |
 
 Every step is deterministic: Callsign reads the structure of the code rather than guessing, so the
 same project always gives the same result.

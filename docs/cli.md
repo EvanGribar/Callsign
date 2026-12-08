@@ -140,7 +140,7 @@ Exit 1 if `problems` is not empty. Ambiguous locations are reported but never ca
 ## generate
 
 ```bash
-callsign generate [--dry-run] [--json]
+callsign generate [--dry-run] [--fix-duplicates] [--json]
 ```
 
 Wraps each [supported error](supported-patterns.md) that has no code in
@@ -153,7 +153,10 @@ Safety rules:
 
 - If **any** file fails to parse, `generate` changes nothing and lists the files under `problems`.
   A partial scan could otherwise retire codes that still exist in the unreadable file.
-- Duplicate and malformed codes are reported, never fixed automatically.
+- Malformed codes are reported, never fixed automatically.
+- Duplicate codes are reported. They are only changed with `--fix-duplicates`, and only when the
+  original is clear (see [Duplicate codes](#duplicate-codes)). A duplicate never moves the
+  original's registry entry to a copy.
 - A location where the name `identify` is shadowed by a local declaration is skipped with a reason
   rather than wrapped incorrectly.
 
@@ -172,7 +175,8 @@ JSON fields:
 | `preserved` | Number of locations that already had a code |
 | `filesChanged` | Source files rewritten (or that would be) |
 | `skipped` | Locations left alone: `{ file, line, reason }` |
-| `duplicates` | `{ code, sites }` for each code found in more than one place |
+| `duplicates` | Each code still found in more than one place: `{ code, sites, original, copies, fixable, reason }`. `original` is the location the registry identifies as the original (`null` when Callsign cannot tell), `copies` the others, `fixable` whether `--fix-duplicates` would fix it, and `reason` explains the decision |
+| `recoded` | Copies given a new code by `--fix-duplicates`: a [site](#error-locations) with its new `code`, plus `from`, the duplicated code |
 | `invalid` | Locations with a malformed code or another namespace's code |
 | `ambiguous` | Locations left unchanged because Callsign could not prove they create an error, as in [`scan`](#scan) |
 | `registry` | `{ path, changed, changes }`; each change is `{ code, change, fields? }` where `change` is `added`, `updated`, `retired` or `reactivated` and `fields` lists what was updated |
@@ -180,6 +184,29 @@ JSON fields:
 
 Exit 1 if there are `problems`, `duplicates`, `skipped` or `invalid` entries (the rest of the work
 is still done, except when there are `problems`). `ambiguous` entries never cause a failure.
+
+### Duplicate codes
+
+When code is copied, its `identify(..., "CODE")` comes along and the same code ends up in two
+places. Callsign works out which one is the original from the registry, which still records the
+file and function where the code was registered:
+
+1. If exactly one location matches the registered file, function, error type and message, it is
+   the original.
+2. Otherwise, if exactly one location matches the registered file and function, it is the original.
+3. Otherwise Callsign cannot tell, and says why: the code was never registered, several locations
+   match (for example two identical copies in one function), or none does (the original was moved
+   or renamed in the same change).
+
+```bash
+callsign generate --fix-duplicates --dry-run   # preview
+callsign generate --fix-duplicates             # apply
+```
+
+With `--fix-duplicates`, the original keeps its code and each copy gets a new one; only the text
+inside the code's string literal changes. Duplicates Callsign cannot settle stay in `duplicates`
+with `fixable: false`, and nothing is changed for them: remove the `identify(...)` from the copy
+by hand (`git log` usually shows which is newer), then run `generate`.
 
 ## check
 
@@ -219,7 +246,7 @@ consistent, 1 otherwise.
 |---|---|---|---|
 | `missing-identifier` | An error has no code | `generate` | Run `callsign generate` |
 | `invalid-identifier` | A code is malformed or uses another namespace | `replace-invalid-identifier` | Remove the `identify()` by hand, then `generate` |
-| `duplicate-identifier` | The same code appears in more than one place (one issue per place) | `remove-duplicate-identifier` | Remove the `identify()` wrapper from the copy, then `generate` |
+| `duplicate-identifier` | The same code appears in more than one place (one issue per place) | `remove-duplicate-identifier` | Run `callsign generate --fix-duplicates`; if it reports the duplicate as not fixable, remove the `identify()` wrapper from the copy, then `generate` |
 | `registry-missing` | Codes exist in source but the registry file does not | `generate` | Run `callsign generate` |
 | `registry-invalid` | The registry cannot be read or fails validation | `restore-registry` | Restore the file from git and run `generate` |
 | `registry-invalid` | The registry's namespace differs from the config | `fix-registry-namespace` | Make the two namespaces agree, then `generate` |
@@ -280,10 +307,12 @@ exist or shares no history with `HEAD`, or `callsign.config.json` itself changed
 ## inspect
 
 ```bash
-callsign inspect <code> [--json]
+callsign inspect <code> [--manifest <file|release>] [--json]
 ```
 
 Looks up one code and resolves its **current** line from source. The code is case-insensitive.
+With `--manifest`, it also shows where the code was in an older release (see
+[below](#errors-from-older-releases)).
 
 ```json
 {
@@ -306,6 +335,51 @@ Looks up one code and resolves its **current** line from source. The code is cas
   source; `line` and `column` are then `null`. The registry is stale: run `callsign check`.
 
 Exit 1 if the code is malformed (`invalid-identifier`) or not registered (`not-found`).
+
+### Errors from older releases
+
+A user on version 1.4.0 reports `SHOP-140FC1D9`, but the code has moved since. Look it up in that
+release's [manifest](#manifest):
+
+```bash
+callsign inspect SHOP-140FC1D9 --manifest 1.4.0
+```
+
+```
+Error: SHOP-140FC1D9
+
+In release 1.4.0 (commit accc8452c0e2):
+  File:     lib/payments.ts:20
+  Function: processPayment
+  Type:     Error
+  Message:  Payment provider unavailable
+  Source:   git show accc8452c0e2:lib/payments.ts
+
+Now:
+  File:     lib/billing/charge.ts:41
+  Function: processPayment
+```
+
+`--manifest` takes a path to a manifest file, or a release version. For a version, Callsign looks in
+the project for `callsign-manifest-<version>.json`, `.callsign/manifests/<version>.json` and
+`.callsign/manifests/callsign-manifest-<version>.json`, with and without a leading `v`.
+
+```json
+{
+  "schemaVersion": 1,
+  "command": "inspect",
+  "ok": true,
+  "code": "SHOP-140FC1D9",
+  "manifest": { "path": "callsign-manifest-1.4.0.json", "release": "1.4.0", "commit": "accc8452c0e2e49c3cf2b46782807a67fafb52ee", "namespace": "SHOP" },
+  "released": { "file": "lib/payments.ts", "line": 20, "symbol": "processPayment", "kind": "Error", "message": "Payment provider unavailable" },
+  "current": { "code": "SHOP-140FC1D9", "status": "active", "kind": "Error", "message": "Payment provider unavailable", "source": { "file": "lib/billing/charge.ts", "line": 41, "column": 11, "symbol": "processPayment" }, "sourceVerified": true }
+}
+```
+
+`released` is the location in that release. `current` is the normal `inspect` result for today, or
+`null` if the code is not in the current registry; a code removed since the release shows
+`status: "retired"`. Exit 1 when the code is not in that manifest (`not-in-manifest`); exit 2 when
+the manifest cannot be found (`manifest-not-found`) or read (`manifest-invalid`).
 
 ## list
 
@@ -337,4 +411,6 @@ A typical release step:
 callsign manifest --release "$VERSION" --out "callsign-manifest-$VERSION.json"
 ```
 
-Keep manifests with your release artifacts (or commit them) so they are available later.
+Keep manifests with your release artifacts, or commit them (for example under
+`.callsign/manifests/`), so [`inspect --manifest`](#errors-from-older-releases) can find them later.
+Parent folders of `--out` are created if needed.
