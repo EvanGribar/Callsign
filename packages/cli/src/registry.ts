@@ -1,11 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { resolveInside } from "./boundary.js";
 import { z } from "zod";
+import { resolveInside } from "./boundary.js";
+import { compareSites, formatIssues, groupBy } from "./util.js";
 import { CODE_PATTERN } from "./ids.js";
 import type { ErrorSite } from "./scan.js";
 
-export const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 1;
 
 const entrySchema = z
   .object({
@@ -59,7 +60,7 @@ function parseRegistry(text: string, label = ""): Registry {
   if (!parsed.success) {
     throw new RegistryError(
       `Registry${label} failed validation`,
-      parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`),
+      formatIssues(parsed.error.issues),
     );
   }
   return parsed.data;
@@ -161,13 +162,10 @@ export interface Duplicate {
 }
 
 export function findDuplicates(sites: ErrorSite[]): Duplicate[] {
-  const byCode = new Map<string, ErrorSite[]>();
-  for (const site of sites) {
-    if (!site.code) continue;
-    const list = byCode.get(site.code) ?? [];
-    list.push(site);
-    byCode.set(site.code, list);
-  }
+  const byCode = groupBy(
+    sites.filter((s) => s.code),
+    (s) => s.code!,
+  );
   return [...byCode.entries()]
     .filter(([, list]) => list.length > 1)
     .map(([code, list]) => ({ code, sites: list }))
@@ -201,7 +199,7 @@ export function reconcile(
   const counts = new Map<string, number>();
   for (const site of sites) if (site.code) counts.set(site.code, (counts.get(site.code) ?? 0) + 1);
 
-  const ordered = [...sites].sort((a, b) => (a.file === b.file ? a.start - b.start : a.file < b.file ? -1 : 1));
+  const ordered = [...sites].sort(compareSites);
   for (const site of ordered) {
     if (!site.code || next[site.code]) continue;
     const registered = prev[site.code];

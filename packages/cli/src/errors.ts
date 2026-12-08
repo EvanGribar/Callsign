@@ -21,7 +21,8 @@
  * access, reassigned names, path aliases, cycles) is reported as ambiguous instead.
  */
 import { posix } from "node:path";
-import { type Node, type ScopeIndex } from "./scope.js";
+import { forEachChild, patternNames, unwrapTs, type Node } from "./ast.js";
+import type { ScopeIndex } from "./scope.js";
 
 /** Built-in constructors recognized as errors. */
 export const SUPPORTED_CONSTRUCTORS = new Set([
@@ -77,7 +78,7 @@ export interface FileFacts {
   memberWritten: Set<number>;
 }
 
-export function refOf(id: Node, scope: ScopeIndex, file: string): Ref {
+function refOf(id: Node, scope: ScopeIndex, file: string): Ref {
   const b = scope.resolve(id.name, id.start);
   if (!b) return { t: "global", name: id.name };
   // Checked before following imports: `let { f } = require("./x"); f = other;` must not resolve to x's f.
@@ -95,6 +96,15 @@ function keyOf(key: Node): string | null {
   if (key.type === "NumericLiteral") return String(key.value);
   return null;
 }
+
+/** A computed key that is a string literal (`["a"]`), or null. */
+function staticKey(key: Node): string | null {
+  const k = unwrapTs(key);
+  return k.type === "StringLiteral" ? (k.value as string) : null;
+}
+
+/** Function nodes that can be error factories. */
+const FUNCTION_NODES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression", "ObjectMethod", "ClassMethod"]);
 
 /** Static name of a member access (`a.b`, `a["b"]`), or null when computed. */
 function propName(node: Node): string | null {
@@ -133,8 +143,27 @@ function calleeName(node: Node): string {
   return "…";
 }
 
-const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression", "ObjectMethod", "ClassMethod", "ClassPrivateMethod"]);
-const SKIP_KEYS = new Set(["loc", "extra", "leadingComments", "trailingComments", "innerComments", "tokens"]);
+/** Nodes with their own `return` statements. */
+const OWN_RETURNS = new Set([
+  "FunctionDeclaration",
+  "FunctionExpression",
+  "ArrowFunctionExpression",
+  "ObjectMethod",
+  "ClassMethod",
+  "ClassPrivateMethod",
+  "ClassDeclaration",
+  "ClassExpression",
+]);
+
+/** `Object.<method>` where `Object` is the global. */
+function isGlobalObjectMethod(callee: Node | undefined, scope: ScopeIndex): boolean {
+  return (
+    callee?.type === "MemberExpression" &&
+    callee.object?.type === "Identifier" &&
+    callee.object.name === "Object" &&
+    scope.resolve("Object", callee.object.start) === null
+  );
+}
 
 /** `return` arguments of a function body, not descending into nested functions or classes. */
 function returnsOf(fn: Node): (Node | null)[] {
@@ -142,15 +171,9 @@ function returnsOf(fn: Node): (Node | null)[] {
   const out: (Node | null)[] = [];
   const visit = (node: Node) => {
     if (node.type === "ReturnStatement") out.push(node.argument ?? null);
-    for (const key of Object.keys(node)) {
-      if (SKIP_KEYS.has(key)) continue;
-      const v = node[key];
-      for (const child of Array.isArray(v) ? v : [v]) {
-        if (!child || typeof child.type !== "string") continue;
-        if (FUNCTIONS.has(child.type) || child.type === "ClassDeclaration" || child.type === "ClassExpression") continue;
-        visit(child);
-      }
-    }
+    forEachChild(node, (child) => {
+      if (!OWN_RETURNS.has(child.type)) visit(child);
+    });
   };
   visit(fn.body);
   return out;
@@ -177,41 +200,17 @@ function terminates(s: Node | null | undefined): boolean {
   }
 }
 
-/** Identifiers written by an assignment target (`x = ...`, `[x, y] = ...`, `x++`, `for (x of ...)`). */
-function assignedIds(target: Node | null | undefined, out: Node[] = []): Node[] {
-  if (!target) return out;
-  const t = unwrapTs(target);
-  switch (t.type) {
-    case "Identifier":
-      out.push(t);
-      break;
-    case "ObjectPattern":
-      for (const p of t.properties as Node[]) assignedIds(p.type === "RestElement" ? p.argument : p.value, out);
-      break;
-    case "ArrayPattern":
-      for (const el of t.elements as (Node | null)[]) assignedIds(el, out);
-      break;
-    case "AssignmentPattern":
-      assignedIds(t.left, out);
-      break;
-    case "RestElement":
-      assignedIds(t.argument, out);
-      break;
-  }
-  return out;
-}
-
 /** Record every binding that is written after its declaration, or declared more than once. */
 function markMutable(program: Node, scope: ScopeIndex): void {
   for (const d of scope.redeclared()) scope.mutable.add(d);
   const visit = (node: Node) => {
     const written =
       node.type === "AssignmentExpression"
-        ? assignedIds(node.left)
+        ? patternNames(node.left)
         : node.type === "UpdateExpression"
-          ? assignedIds(node.argument)
+          ? patternNames(node.argument)
           : (node.type === "ForInStatement" || node.type === "ForOfStatement") && node.left.type !== "VariableDeclaration"
-            ? assignedIds(node.left)
+            ? patternNames(node.left)
             : [];
     for (const id of written) {
       const b = scope.resolve(id.name, id.start);
@@ -223,11 +222,7 @@ function markMutable(program: Node, scope: ScopeIndex): void {
         ? node.left
         : node.type === "UpdateExpression" || (node.type === "UnaryExpression" && node.operator === "delete")
           ? node.argument
-          : node.type === "CallExpression" &&
-              node.callee?.type === "MemberExpression" &&
-              node.callee.object?.type === "Identifier" &&
-              node.callee.object.name === "Object" &&
-              scope.resolve("Object", node.callee.object.start) === null
+          : node.type === "CallExpression" && isGlobalObjectMethod(node.callee, scope)
             ? node.arguments[0]
             : null;
     let root = target ? unwrapTs(target) : null;
@@ -237,29 +232,73 @@ function markMutable(program: Node, scope: ScopeIndex): void {
       const b = scope.resolve(root.name, root.start);
       if (b) scope.memberWritten.add(b.declStart);
     }
-    for (const key of Object.keys(node)) {
-      if (SKIP_KEYS.has(key)) continue;
-      const v = node[key];
-      for (const child of Array.isArray(v) ? v : [v]) if (child && typeof child.type === "string") visit(child);
-    }
+    forEachChild(node, visit);
   };
   visit(program);
 }
 
-/** Strip TypeScript-only wrappers that do not change the runtime value. */
-export function unwrapTs(node: Node): Node {
-  let n = node;
-  while (
-    n &&
-    (n.type === "TSAsExpression" ||
-      n.type === "TSSatisfiesExpression" ||
-      n.type === "TSNonNullExpression" ||
-      n.type === "TSTypeAssertion" ||
-      n.type === "ParenthesizedExpression")
-  ) {
-    n = n.expression;
+type Declare = (decl: number, node: Node, name: string) => void;
+
+/** ES module exports and CommonJS `module.exports` / `exports.x` assignments at the top level. */
+function collectExports(program: Node, scope: ScopeIndex, facts: FileFacts, declare: Declare): void {
+  const { file, exports } = facts;
+  for (const stmt of program.body as Node[]) {
+    if (stmt.type === "ExportNamedDeclaration" && stmt.exportKind !== "type") {
+      const source = stmt.source?.value as string | undefined;
+      for (const spec of (stmt.specifiers ?? []) as Node[]) {
+        if (spec.type !== "ExportSpecifier" || spec.exportKind === "type") continue;
+        const exported = (spec.exported.name ?? spec.exported.value) as string;
+        const local = (spec.local.name ?? spec.local.value) as string;
+        exports.set(exported, source !== undefined ? { t: "import", file, source, imported: local } : refOf(spec.local, scope, file));
+      }
+    } else if (stmt.type === "ExportAllDeclaration" && stmt.exportKind !== "type" && !stmt.exported) {
+      facts.starExports.push(stmt.source.value as string);
+    } else if (stmt.type === "ExportDefaultDeclaration") {
+      const d = unwrapTs(stmt.declaration);
+      if (d.type === "Identifier") exports.set("default", refOf(d, scope, file));
+      else if (d.id) exports.set("default", { t: "local", file, decl: d.id.start });
+      else {
+        declare(d.start, d, "default");
+        exports.set("default", { t: "local", file, decl: d.start });
+      }
+    } else if (stmt.type === "ExpressionStatement") {
+      collectCommonJsExport(stmt.expression, scope, facts, declare);
+    }
   }
-  return n;
+}
+
+/** CommonJS: `module.exports = { A, B: C }`, `exports.A = A`, `module.exports.A = A`. */
+function collectCommonJsExport(e: Node, scope: ScopeIndex, facts: FileFacts, declare: Declare): void {
+  const { file, exports } = facts;
+  if (e.type !== "AssignmentExpression" || e.operator !== "=") return;
+  const isModuleExports = (n: Node) =>
+    n.type === "MemberExpression" && !n.computed && n.object.type === "Identifier" && n.object.name === "module" &&
+    n.property.name === "exports" && scope.resolve("module", n.object.start) === null;
+  const isExports = (n: Node) => n.type === "Identifier" && n.name === "exports" && scope.resolve("exports", n.start) === null;
+  const right = unwrapTs(e.right);
+  if (isModuleExports(e.left) && right.type === "ObjectExpression") {
+    for (const p of right.properties as Node[]) {
+      if (p.type !== "ObjectProperty" || p.computed || p.key.type !== "Identifier" || p.value.type !== "Identifier") continue;
+      exports.set(p.key.name, refOf(p.value, scope, file));
+    }
+    return;
+  }
+  const left = e.left;
+  if (
+    left.type !== "MemberExpression" || left.computed || left.property.type !== "Identifier" ||
+    !(isExports(left.object) || isModuleExports(left.object))
+  ) {
+    return;
+  }
+  const name = left.property.name as string;
+  if (exports.has(name)) {
+    exports.set(name, { t: "unknown", reason: `export "${name}" is assigned more than once` });
+  } else if (right.type === "Identifier") {
+    exports.set(name, refOf(right, scope, file));
+  } else if (right.type === "ClassExpression" || right.type === "FunctionExpression" || right.type === "ArrowFunctionExpression") {
+    declare(right.start, right, name);
+    exports.set(name, { t: "local", file, decl: right.start });
+  }
 }
 
 export function collectFacts(
@@ -316,11 +355,7 @@ export function collectFacts(
   const objectLiteral = (node: Node): Node | null => {
     const n = unwrapTs(node);
     if (n.type === "ObjectExpression") return n;
-    if (
-      n.type === "CallExpression" && n.arguments.length === 1 && n.callee.type === "MemberExpression" &&
-      n.callee.object.type === "Identifier" && n.callee.object.name === "Object" && propName(n.callee) === "freeze" &&
-      scope.resolve("Object", n.callee.object.start) === null
-    ) {
+    if (n.type === "CallExpression" && n.arguments.length === 1 && isGlobalObjectMethod(n.callee, scope) && propName(n.callee) === "freeze") {
       return objectLiteral(n.arguments[0]);
     }
     return null;
@@ -334,47 +369,52 @@ export function collectFacts(
     return { t: "local", file, decl: v.start };
   };
 
-  const declare = (decl: number, node: Node, name: string) => {
+  /** A method declared in place: recorded as a possible factory. */
+  const method = (m: Node, key: string): Ref => {
+    declare(m.start, m, key);
+    return { t: "local", file, decl: m.start };
+  };
+
+  /** Static members of a class: `Errors.notFound()`. */
+  const classMembers = (cls: Node, name: string): Map<string, Ref> => {
+    const table = new Map<string, Ref>();
+    for (const m of cls.body.body as Node[]) {
+      if (!m.static || m.computed) continue;
+      const key = keyOf(m.key);
+      if (key === null) continue;
+      if (m.type === "ClassMethod" && m.kind === "method") table.set(key, method(m, key));
+      else if (m.type === "ClassProperty" && m.value) table.set(key, memberValue(m.value, key));
+      else table.set(key, { t: "unknown", reason: `\`${name}.${key}\` is not a plain method or value` });
+    }
+    return table;
+  };
+
+  /** Properties of an object literal, or null when a spread or computed key makes them unknowable. */
+  const objectMembers = (obj: Node): Map<string, Ref> | null => {
+    const table = new Map<string, Ref>();
+    for (const p of obj.properties as Node[]) {
+      // A spread can add or replace any property, so nothing in this object can be trusted.
+      if (p.type === "SpreadElement") return null;
+      const key = p.computed ? staticKey(p.key) : keyOf(p.key);
+      if (key === null) return null;
+      if (p.type === "ObjectMethod" && p.kind === "method") table.set(key, method(p, key));
+      else if (p.type === "ObjectProperty") table.set(key, memberValue(p.value, key));
+      else table.set(key, { t: "unknown", reason: `\`${key}\` is a getter or setter` });
+    }
+    return table;
+  };
+
+  const declare: Declare = (decl, node, name) => {
     if (node.type === "ClassDeclaration" || node.type === "ClassExpression") {
       facts.classes.set(decl, classFact(node, name));
-      // Static members: `Errors.notFound()`.
-      const table = new Map<string, Ref>();
-      for (const m of node.body.body as Node[]) {
-        if (!m.static || m.computed) continue;
-        const key = keyOf(m.key);
-        if (key === null) continue;
-        if (m.type === "ClassMethod" && m.kind === "method") {
-          declare(m.start, m, key);
-          table.set(key, { t: "local", file, decl: m.start });
-        } else if (m.type === "ClassProperty" && m.value) table.set(key, memberValue(m.value, key));
-        else table.set(key, { t: "unknown", reason: `\`${name}.${key}\` is not a plain method or value` });
-      }
-      facts.members.set(decl, table);
-      return;
-    }
-    if (
-      node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression" ||
-      node.type === "ObjectMethod" || node.type === "ClassMethod"
-    ) {
+      facts.members.set(decl, classMembers(node, name));
+    } else if (FUNCTION_NODES.has(node.type)) {
       const f = factoryFact(node, name);
       if (f) facts.factories.set(decl, f);
-      return;
-    }
-    const obj = objectLiteral(node);
-    if (obj) {
-      const table = new Map<string, Ref>();
-      for (const p of obj.properties as Node[]) {
-        // A spread can add or replace any property, so nothing in this object can be trusted.
-        if (p.type === "SpreadElement") return;
-        const key = p.computed ? (unwrapTs(p.key).type === "StringLiteral" ? unwrapTs(p.key).value : null) : keyOf(p.key);
-        if (key === null) return;
-        if (p.type === "ObjectMethod" && p.kind === "method") {
-          declare(p.start, p, key);
-          table.set(key, { t: "local", file, decl: p.start });
-        } else if (p.type === "ObjectProperty") table.set(key, memberValue(p.value, key));
-        else table.set(key, { t: "unknown", reason: `\`${key}\` is a getter or setter` });
-      }
-      facts.members.set(decl, table);
+    } else {
+      const obj = objectLiteral(node);
+      const table = obj && objectMembers(obj);
+      if (table) facts.members.set(decl, table);
     }
   };
 
@@ -401,62 +441,11 @@ export function collectFacts(
       visitDecl(node, parent?.type === "ExportNamedDeclaration");
     }
     if (node.type === "ClassExpression" && node.id && parent?.type !== "VariableDeclarator") declare(node.id.start, node, node.id.name);
-    for (const key of Object.keys(node)) {
-      if (SKIP_KEYS.has(key)) continue;
-      const v = node[key];
-      for (const child of Array.isArray(v) ? v : [v]) if (child && typeof child.type === "string") walkAll(child, node);
-    }
+    forEachChild(node, (child) => walkAll(child, node));
   };
   walkAll(program, null);
 
-  // Module exports.
-  for (const stmt of program.body as Node[]) {
-    if (stmt.type === "ExportNamedDeclaration" && stmt.exportKind !== "type") {
-      const source = stmt.source?.value as string | undefined;
-      for (const spec of (stmt.specifiers ?? []) as Node[]) {
-        if (spec.type !== "ExportSpecifier" || spec.exportKind === "type") continue;
-        const exported = (spec.exported.name ?? spec.exported.value) as string;
-        const local = (spec.local.name ?? spec.local.value) as string;
-        facts.exports.set(exported, source !== undefined ? { t: "import", file, source, imported: local } : refOf(spec.local, scope, file));
-      }
-    } else if (stmt.type === "ExportAllDeclaration" && stmt.exportKind !== "type" && !stmt.exported) {
-      facts.starExports.push(stmt.source.value as string);
-    } else if (stmt.type === "ExportDefaultDeclaration") {
-      const d = unwrapTs(stmt.declaration);
-      if (d.type === "Identifier") facts.exports.set("default", refOf(d, scope, file));
-      else if (d.id) facts.exports.set("default", { t: "local", file, decl: d.id.start });
-      else {
-        declare(d.start, d, "default");
-        facts.exports.set("default", { t: "local", file, decl: d.start });
-      }
-    } else if (stmt.type === "ExpressionStatement") {
-      // CommonJS: module.exports = { A, B: C }, exports.A = A, module.exports.A = A.
-      const e = stmt.expression;
-      if (e.type !== "AssignmentExpression" || e.operator !== "=") continue;
-      const isModuleExports = (n: Node) =>
-        n.type === "MemberExpression" && !n.computed && n.object.type === "Identifier" && n.object.name === "module" &&
-        n.property.name === "exports" && scope.resolve("module", n.object.start) === null;
-      const isExports = (n: Node) => n.type === "Identifier" && n.name === "exports" && scope.resolve("exports", n.start) === null;
-      const right = unwrapTs(e.right);
-      if (isModuleExports(e.left) && right.type === "ObjectExpression") {
-        for (const p of right.properties as Node[]) {
-          if (p.type !== "ObjectProperty" || p.computed || p.key.type !== "Identifier" || p.value.type !== "Identifier") continue;
-          facts.exports.set(p.key.name, refOf(p.value, scope, file));
-        }
-      } else if (
-        e.left.type === "MemberExpression" && !e.left.computed && e.left.property.type === "Identifier" &&
-        (isExports(e.left.object) || isModuleExports(e.left.object))
-      ) {
-        if (facts.exports.has(e.left.property.name)) {
-          facts.exports.set(e.left.property.name, { t: "unknown", reason: `export "${e.left.property.name}" is assigned more than once` });
-        } else if (right.type === "Identifier") facts.exports.set(e.left.property.name, refOf(right, scope, file));
-        else if (right.type === "ClassExpression" || right.type === "FunctionExpression" || right.type === "ArrowFunctionExpression") {
-          declare(right.start, right, e.left.property.name);
-          facts.exports.set(e.left.property.name, { t: "local", file, decl: right.start });
-        }
-      }
-    }
-  }
+  collectExports(program, scope, facts, declare);
   return facts;
 }
 
@@ -537,24 +526,40 @@ export class ErrorIndex {
     return this.deref(value, seen);
   }
 
-  /** Whether `new <ref>()` creates an error; kind is the class name. */
-  constructs(ref: Ref, seen = new Set<string>()): Resolution {
+  /**
+   * Follow `ref` to a built-in (`ok` with its name as kind) or to a declaration in
+   * a scanned file. `missing` is the reason when a global is not a known error;
+   * `cycle` when the declaration was already visited.
+   */
+  private lookup(
+    ref: Ref,
+    seen: Set<string>,
+    reasons: { missing: (name: string) => string; cycle: string },
+  ): Resolution | { facts: FileFacts | undefined; decl: number } {
     const r = this.deref(ref);
     if (r.t === "unknown") return { ok: false, reason: r.reason };
     if (r.t === "global") {
-      return SUPPORTED_CONSTRUCTORS.has(r.name)
-        ? { ok: true, kind: r.name }
-        : { ok: false, reason: `\`${r.name}\` is not a known error class` };
+      return SUPPORTED_CONSTRUCTORS.has(r.name) ? { ok: true, kind: r.name } : { ok: false, reason: reasons.missing(r.name) };
     }
     const key = `${r.file}\0${r.decl}`;
-    if (seen.has(key)) return { ok: false, reason: "its class hierarchy is circular" };
+    if (seen.has(key)) return { ok: false, reason: reasons.cycle };
     seen.add(key);
-    const facts = this.files.get(r.file);
-    const cls = facts?.classes.get(r.decl);
-    if (cls && facts!.mutable.has(r.decl)) {
+    return { facts: this.files.get(r.file), decl: r.decl };
+  }
+
+  /** Whether `new <ref>()` creates an error; kind is the class name. */
+  constructs(ref: Ref, seen = new Set<string>()): Resolution {
+    const found = this.lookup(ref, seen, {
+      missing: (name) => `\`${name}\` is not a known error class`,
+      cycle: "its class hierarchy is circular",
+    });
+    if ("ok" in found) return found;
+    const { facts, decl } = found;
+    const cls = facts?.classes.get(decl);
+    if (!cls) return { ok: false, reason: "it is not a class declaration Callsign can follow" };
+    if (facts!.mutable.has(decl)) {
       return { ok: false, reason: `\`${cls.name}\` is reassigned or declared more than once, so its value here is not known` };
     }
-    if (!cls) return { ok: false, reason: "it is not a class declaration Callsign can follow" };
     if (!cls.superRef) return { ok: false, reason: `class \`${cls.name}\` does not extend Error` };
     if (cls.constructorReturns) {
       return { ok: false, reason: `the constructor of \`${cls.name}\` returns a value, which may replace the new error` };
@@ -566,26 +571,21 @@ export class ErrorIndex {
 
   /** Whether `<ref>(...)` returns a new error: a built-in called without `new`, or an error factory. */
   creates(ref: Ref, seen = new Set<string>()): Resolution {
-    const r = this.deref(ref);
-    if (r.t === "unknown") return { ok: false, reason: r.reason };
-    if (r.t === "global") {
-      return SUPPORTED_CONSTRUCTORS.has(r.name)
-        ? { ok: true, kind: r.name }
-        : { ok: false, reason: `\`${r.name}\` is not a known error factory` };
-    }
-    const key = `${r.file}\0${r.decl}`;
-    if (seen.has(key)) return { ok: false, reason: "the factory is recursive" };
-    seen.add(key);
-    const facts = this.files.get(r.file);
-    const fact = facts?.factories.get(r.decl);
+    const found = this.lookup(ref, seen, {
+      missing: (name) => `\`${name}\` is not a known error factory`,
+      cycle: "the factory is recursive",
+    });
+    if ("ok" in found) return found;
+    const { facts, decl } = found;
+    const fact = facts?.factories.get(decl);
     if (!fact) return { ok: false, reason: "it is not a function Callsign recognizes as an error factory" };
-    if (facts!.mutable.has(r.decl)) {
+    if (facts!.mutable.has(decl)) {
       return { ok: false, reason: `\`${fact.name}\` is reassigned or declared more than once, so the function called here is not known` };
     }
-    if (fact.returns.every((p) => p.how === "identify") && !fact.fallsThrough) return { ok: false, identified: true };
     if (fact.fallsThrough) {
       return { ok: false, reason: `\`${fact.name}\` can finish without a \`return\`, so it may return undefined` };
     }
+    if (fact.returns.every((p) => p.how === "identify")) return { ok: false, identified: true };
     const kinds = new Set<string | null>();
     for (const p of fact.returns) {
       if (p.how !== "new" && p.how !== "call") {
