@@ -231,4 +231,61 @@ console.log(JSON.stringify(out));
     });
     expect(new Set([result.a, result.b, result.f, result.g]).size).toBe(4);
   });
+
+  it("CommonJS: mutable require bindings and replacing constructors get no code; safe sites keep their own", async () => {
+    fx = fixture({
+      "src/errors.cjs": [
+        `function makeError() { return new Error("fresh"); }`,
+        `const shared = new Error("shared");`,
+        `class Replaces extends Error { constructor() { super("replaced"); return shared; } }`,
+        `class Plain extends Error {}`,
+        `module.exports = { makeError, Replaces, Plain };`,
+        ``,
+      ].join("\n"),
+      "src/use.cjs": [
+        `let { makeError } = require("./errors.cjs");`,
+        `const { makeError: stable, Replaces, Plain } = require("./errors.cjs");`,
+        `const shared = new Error("shared");`,
+        `makeError = () => shared;`,
+        `function a() { throw makeError(); }`,
+        `function b() { throw makeError(); }`,
+        `function c() { throw new Replaces(); }`,
+        `function d() { throw new Replaces(); }`,
+        `function e() { throw stable(); }`,
+        `function f() { throw new Plain("p"); }`,
+        `module.exports = { a, b, c, d, e, f };`,
+        ``,
+      ].join("\n"),
+    });
+    const r = await fx.cli("generate", "--json");
+    expect(r.code).toBe(0);
+    expect(r.json.assigned.map((s: any) => [s.file, s.line])).toEqual([
+      ["src/use.cjs", 9],
+      ["src/use.cjs", 10],
+    ]);
+    expect(r.json.ambiguous.map((s: any) => [s.line, s.reason])).toEqual([
+      [5, expect.stringMatching(/`makeError` is reassigned/)],
+      [6, expect.stringMatching(/`makeError` is reassigned/)],
+      [7, expect.stringMatching(/constructor of `Replaces` returns a value/)],
+      [8, expect.stringMatching(/constructor of `Replaces` returns a value/)],
+    ]);
+
+    mkdirSync(join(fx.root, "node_modules/@callsign"), { recursive: true });
+    symlinkSync(runtimeDir, join(fx.root, "node_modules/@callsign/runtime"), "junction");
+    fx.write(
+      "run.cjs",
+      `const { getErrorCode } = require("@callsign/runtime");
+const m = require("./src/use.cjs");
+const out = {};
+for (const name of ["a", "b", "c", "d", "e", "f"]) {
+  try { m[name](); } catch (err) { out[name] = getErrorCode(err) ?? null; }
+}
+console.log(JSON.stringify(out));
+`,
+    );
+    const result = JSON.parse(execFileSync(process.execPath, [join(fx.root, "run.cjs")], { cwd: fx.root }).toString());
+    const codeOn = (line: number) => r.json.assigned.find((s: any) => s.line === line)?.code;
+    // Shared objects are never tagged, so no site reports another site's identity.
+    expect(result).toEqual({ a: null, b: null, c: null, d: null, e: codeOn(9), f: codeOn(10) });
+  });
 });

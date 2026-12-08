@@ -239,9 +239,22 @@ locations do not make `generate` or `check` fail. Typical reasons:
 - the class or function binding is reassigned (`makeError = ...`) or declared more than once,
   so the value called at the site is not known;
 - a destructured `require(...)` uses a local `require` function rather than the CommonJS global.
+- a class in the `extends` chain has a constructor that returns a value (`return shared;`), which
+  can replace the new error with another object.
 
 Wrap an ambiguous location by hand with `identify()` if it should have an identifier;
 `generate` then registers it like any other.
+
+### Limits of static analysis
+
+Callsign reads source; it does not run it or type-check it. Its rule is that one source location
+should own one identifier, so it only wraps expressions it can show create a fresh error each
+time. It does not model dynamic behavior: monkey-patching (`exports.makeError = ...` from another
+module, `Object.defineProperty`, `Reflect.construct`), mutation of objects shared between
+modules, `eval`, or values that cross package boundaries. CommonJS support is limited to
+`module.exports = { A, B }`, `exports.A = ...` / `module.exports.A = ...` assigned once at the top
+level, and a destructured `require("./relative")` whose binding is never reassigned. If code
+relies on those dynamic patterns, wrap the location with `identify()` by hand.
 
 Not detected (no report): rethrows and other values (`throw err`, `reject(err)`), errors created
 and thrown separately (`const e = new Error(); throw e`), and framework-specific handlers. Callsign

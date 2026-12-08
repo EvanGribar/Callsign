@@ -268,4 +268,17 @@ throw both();`;
     expect(ambiguous(src).map(([line]) => line)).toEqual([4, 5, 8, 11, 14]);
     expect(ambiguous(src)[0]![1]).toMatch(/`makeError` is reassigned or declared more than once/);
   });
+
+  it("treats classes whose constructor (anywhere in the chain) returns a value as ambiguous", () => {
+    const src = `const shared = new Error("shared");
+class Replaces extends Error { constructor() { super(); return shared; } }
+class Child extends Replaces {}
+class Fine extends Error { constructor(m: string) { super(m); if (!m) return; const f = () => { return 1; }; } }
+throw new Replaces();
+throw new Child();
+throw new Fine("ok");`;
+    expect(sites(src)).toEqual([[7, "Fine"]]);
+    expect(ambiguous(src).map(([line]) => line)).toEqual([5, 6]);
+    expect(ambiguous(src)[0]![1]).toMatch(/constructor of `Replaces` returns a value/);
+  });
 });

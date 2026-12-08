@@ -43,6 +43,8 @@ interface ClassFact {
   name: string;
   /** null when the class has no `extends` clause. */
   superRef: Ref | null;
+  /** True when its constructor has `return <value>`, which can replace the constructed object. */
+  constructorReturns: boolean;
 }
 
 interface FactoryFact {
@@ -67,6 +69,10 @@ export interface FileFacts {
 export function refOf(id: Node, scope: ScopeIndex, file: string): Ref {
   const b = scope.resolve(id.name, id.start);
   if (!b) return { t: "global", name: id.name };
+  // Checked before following imports: `let { f } = require("./x"); f = other;` must not resolve to x's f.
+  if (scope.mutable.has(b.declStart)) {
+    return { t: "unknown", reason: `\`${id.name}\` is reassigned or declared more than once, so its value here is not known` };
+  }
   if (b.import) return { t: "import", file, ...b.import };
   return { t: "local", file, decl: b.declStart };
 }
@@ -139,6 +145,31 @@ function assignedIds(target: Node | null | undefined, out: Node[] = []): Node[] 
   return out;
 }
 
+/** Record every binding that is written after its declaration, or declared more than once. */
+function markMutable(program: Node, scope: ScopeIndex): void {
+  for (const d of scope.redeclared()) scope.mutable.add(d);
+  const visit = (node: Node) => {
+    const written =
+      node.type === "AssignmentExpression"
+        ? assignedIds(node.left)
+        : node.type === "UpdateExpression"
+          ? assignedIds(node.argument)
+          : (node.type === "ForInStatement" || node.type === "ForOfStatement") && node.left.type !== "VariableDeclaration"
+            ? assignedIds(node.left)
+            : [];
+    for (const id of written) {
+      const b = scope.resolve(id.name, id.start);
+      if (b) scope.mutable.add(b.declStart);
+    }
+    for (const key of Object.keys(node)) {
+      if (SKIP_KEYS.has(key)) continue;
+      const v = node[key];
+      for (const child of Array.isArray(v) ? v : [v]) if (child && typeof child.type === "string") visit(child);
+    }
+  };
+  visit(program);
+}
+
 /** Strip TypeScript-only wrappers that do not change the runtime value. */
 export function unwrapTs(node: Node): Node {
   let n = node;
@@ -167,8 +198,9 @@ export function collectFacts(
     factories: new Map(),
     exports: new Map(),
     starExports: [],
-    mutable: scope.redeclared(),
+    mutable: scope.mutable,
   };
+  markMutable(program, scope);
 
   const classFact = (cls: Node, name: string): ClassFact => {
     const sup = cls.superClass ? unwrapTs(cls.superClass) : null;
@@ -179,7 +211,9 @@ export function collectFacts(
           ? refOf(sup, scope, file)
           : { t: "unknown", reason: "its superclass is not a plain name" };
     }
-    return { name, superRef };
+    const ctor = (cls.body.body as Node[]).find((m) => m.type === "ClassMethod" && m.kind === "constructor");
+    const constructorReturns = ctor ? returnsOf(ctor).some((arg) => arg !== null) : false;
+    return { name, superRef, constructorReturns };
   };
 
   const factoryFact = (fn: Node, name: string): FactoryFact | null => {
@@ -228,19 +262,6 @@ export function collectFacts(
       visitDecl(node, parent?.type === "ExportNamedDeclaration");
     }
     if (node.type === "ClassExpression" && node.id && parent?.type !== "VariableDeclarator") declare(node.id.start, node, node.id.name);
-    // Any write to a binding makes its value at a call site unknown.
-    const written =
-      node.type === "AssignmentExpression"
-        ? assignedIds(node.left)
-        : node.type === "UpdateExpression"
-          ? assignedIds(node.argument)
-          : (node.type === "ForInStatement" || node.type === "ForOfStatement") && node.left.type !== "VariableDeclaration"
-            ? assignedIds(node.left)
-            : [];
-    for (const id of written) {
-      const b = scope.resolve(id.name, id.start);
-      if (b) facts.mutable.add(b.declStart);
-    }
     for (const key of Object.keys(node)) {
       if (SKIP_KEYS.has(key)) continue;
       const v = node[key];
@@ -376,6 +397,9 @@ export class ErrorIndex {
     }
     if (!cls) return { ok: false, reason: "it is not a class declaration Callsign can follow" };
     if (!cls.superRef) return { ok: false, reason: `class \`${cls.name}\` does not extend Error` };
+    if (cls.constructorReturns) {
+      return { ok: false, reason: `the constructor of \`${cls.name}\` returns a value, which may replace the new error` };
+    }
     const sup = this.constructs(cls.superRef, seen);
     if (sup.ok) return { ok: true, kind: cls.name };
     return { ok: false, reason: `class \`${cls.name}\` is not known to extend Error: ${"reason" in sup ? sup.reason : ""}` };
