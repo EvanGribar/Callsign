@@ -1,0 +1,146 @@
+#!/usr/bin/env node
+// Proves that Callsign installs cleanly from release tarball URLs, without the npm registry
+// publishing anything of ours and without the pnpm workspace.
+//
+// It copies examples/nextjs-app to a temporary directory outside the repository, points its
+// @callsign/* dependencies at tarball URLs, then:
+//   1. installs and writes a lockfile, and checks the lockfile pins each URL with an integrity hash;
+//   2. deletes node_modules and reinstalls from the lockfile alone (npm ci / pnpm --frozen-lockfile);
+//   3. runs `callsign check`, a Next.js production build and the demo's end-to-end test.
+//
+// Usage:
+//   node scripts/verify-tarball-install.mjs --base-url <url> [--pm npm|pnpm] [--keep]
+//     Uses <url>/callsign-cli-<version>.tgz and <url>/callsign-runtime-<version>.tgz, for example
+//     https://github.com/EvanGribar/Callsign/releases/download/v0.1.0
+//   node scripts/verify-tarball-install.mjs --serve <dir> [--pm npm|pnpm] [--keep]
+//     Serves the tarballs in <dir> (from `pnpm pack:release`) over local HTTP, so the same
+//     URL-based install can be tested before a release exists.
+import { spawn } from "node:child_process";
+import { cpSync, createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const { values: args } = parseArgs({
+  options: {
+    "base-url": { type: "string" },
+    serve: { type: "string" },
+    pm: { type: "string", default: "npm" },
+    keep: { type: "boolean", default: false },
+  },
+});
+if (!args["base-url"] === !args.serve) fail("Pass exactly one of --base-url <url> or --serve <dir>.");
+if (!["npm", "pnpm"].includes(args.pm)) fail(`--pm must be npm or pnpm, got ${args.pm}`);
+
+const version = JSON.parse(readFileSync(join(repoRoot, "packages/runtime/package.json"), "utf8")).version;
+const tarballs = { cli: `callsign-cli-${version}.tgz`, runtime: `callsign-runtime-${version}.tgz` };
+
+let server;
+let baseUrl = args["base-url"]?.replace(/\/+$/, "");
+if (args.serve) {
+  const dir = resolve(args.serve);
+  for (const file of Object.values(tarballs)) {
+    if (!existsSync(join(dir, file))) fail(`${join(dir, file)} not found. Run \`pnpm pack:release\` first.`);
+  }
+  server = createServer((req, res) => {
+    const file = join(dir, basename(decodeURIComponent(new URL(req.url, "http://x").pathname)));
+    if (!file.endsWith(".tgz") || !existsSync(file)) return res.writeHead(404).end();
+    res.writeHead(200, { "content-type": "application/octet-stream", "content-length": statSync(file).size });
+    createReadStream(file).pipe(res);
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  baseUrl = `http://127.0.0.1:${server.address().port}`;
+}
+const urls = { cli: `${baseUrl}/${tarballs.cli}`, runtime: `${baseUrl}/${tarballs.runtime}` };
+
+const work = mkdtempSync(join(tmpdir(), "callsign-tarball-"));
+const app = join(work, "app");
+let ok = false;
+try {
+  log(`Copying the demo app to ${app}`);
+  cpSync(join(repoRoot, "examples/nextjs-app"), app, {
+    recursive: true,
+    filter: (src) => !/[\\/](node_modules|\.next)([\\/]|$)/.test(src.slice(repoRoot.length)),
+  });
+
+  const pkgPath = join(app, "package.json");
+  const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+  pkg.name = "callsign-tarball-install-check";
+  pkg.dependencies["@callsign/runtime"] = urls.runtime;
+  pkg.devDependencies["@callsign/cli"] = urls.cli;
+  pkg.scripts.callsign = "callsign";
+  writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
+  log(`@callsign/runtime -> ${urls.runtime}`);
+  log(`@callsign/cli     -> ${urls.cli}`);
+
+  const pm = args.pm;
+  log(`1. ${pm} install (writes the lockfile)`);
+  await run(pm, ["install"]);
+  checkLockfile(pm);
+
+  log(`2. Clean reinstall from the lockfile only`);
+  rmSync(join(app, "node_modules"), { recursive: true, force: true });
+  if (pm === "npm") await run("npm", ["ci"]);
+  else await run("pnpm", ["install", "--frozen-lockfile"]);
+  const installed = JSON.parse(readFileSync(join(app, "node_modules/@callsign/runtime/package.json"), "utf8"));
+  if (installed.version !== version) fail(`Installed @callsign/runtime ${installed.version}, expected ${version}`);
+
+  log("3. callsign check, production build, end-to-end test");
+  await run(pm, ["exec", "callsign", "check"]);
+  await run(pm, ["run", "build"], { NODE_ENV: "production" });
+  await run(process.execPath, ["--test", "scripts/e2e.test.mjs"]);
+
+  ok = true;
+  log(`OK: Callsign ${version} installs from tarball URLs with ${pm}, and the demo builds and passes e2e.`);
+} finally {
+  server?.close();
+  if (args.keep || !ok) console.error(`[verify] Work directory kept at ${work}`);
+  else rmSync(work, { recursive: true, force: true });
+}
+
+function checkLockfile(pm) {
+  if (pm === "npm") {
+    const lock = JSON.parse(readFileSync(join(app, "package-lock.json"), "utf8"));
+    for (const [name, key] of [["@callsign/runtime", "runtime"], ["@callsign/cli", "cli"]]) {
+      const entry = lock.packages[`node_modules/${name}`];
+      if (!entry) fail(`package-lock.json has no entry for ${name}`);
+      if (entry.resolved !== urls[key]) fail(`${name} resolved to ${entry.resolved}, expected ${urls[key]}`);
+      if (!/^sha512-/.test(entry.integrity ?? "")) fail(`${name} has no sha512 integrity in package-lock.json`);
+      if (entry.version !== version) fail(`${name} locked at ${entry.version}, expected ${version}`);
+    }
+  } else {
+    const lock = readFileSync(join(app, "pnpm-lock.yaml"), "utf8");
+    for (const key of ["runtime", "cli"]) {
+      const start = lock.indexOf(`resolution: {integrity: sha512-`, lock.indexOf(`'@callsign/${key}@${urls[key]}'`));
+      if (!lock.includes(urls[key]) || start === -1) fail(`pnpm-lock.yaml does not pin ${urls[key]} with an integrity hash`);
+    }
+  }
+  log("   lockfile pins both tarball URLs with sha512 integrity");
+}
+
+// Async on purpose: with --serve, the tarball server runs in this process and must keep answering.
+function run(cmd, argv, env = {}) {
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn(cmd, argv, {
+      cwd: app,
+      stdio: "inherit",
+      shell: process.platform === "win32",
+      env: { ...process.env, ...env, npm_config_audit: "false", npm_config_fund: "false" },
+    });
+    child.on("error", reject);
+    child.on("exit", (code) =>
+      code === 0 ? resolvePromise() : reject(new Error(`[verify] FAIL: ${cmd} ${argv.join(" ")} exited with ${code}`)),
+    );
+  });
+}
+
+function log(msg) {
+  console.log(`[verify] ${msg}`);
+}
+
+function fail(msg) {
+  throw new Error(`[verify] FAIL: ${msg}`);
+}

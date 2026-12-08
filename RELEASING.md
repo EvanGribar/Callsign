@@ -1,29 +1,60 @@
 # Releasing
 
-Both packages (`@callsign/cli` and `@callsign/runtime`) share one version and are
-released together. Nothing is published yet.
+Callsign is distributed through GitHub Releases and coding agent plugins. Nothing is published to
+the npm registry. Both packages (`@callsign/cli` and `@callsign/runtime`) share one version and are
+released together, and the agent plugin carries the same version.
 
-## Before the first release
+| Channel | What ships | Where it's defined |
+|---|---|---|
+| GitHub Releases | `callsign-cli-X.Y.Z.tgz`, `callsign-runtime-X.Y.Z.tgz`, `SHA256SUMS` | [`.github/workflows/release.yml`](.github/workflows/release.yml) |
+| Claude Code plugin | The `callsign` plugin (skills `callsign` and `callsign-setup`) | [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json), [`plugins/callsign`](plugins/callsign) |
+| Codex plugin | The same plugin directory | [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json), [`plugins/callsign/plugin.json`](plugins/callsign/plugin.json) |
+| skills.sh | The two skills | [`skills/`](skills) |
 
-1. Create the free `callsign` organization on npmjs.com (Add Organization, Unlimited public
-   packages plan) so you can publish under the `@callsign` scope.
-2. Publish 0.1.0 once by hand, from a clean checkout of `main`:
+The plugin and skills are read straight from the default branch, so they update when changes merge.
+The packages only change when a release is cut.
+
+## Cutting a release
+
+1. Bump `version` to `X.Y.Z` in all four places:
+   `packages/cli/package.json`, `packages/runtime/package.json`,
+   `plugins/callsign/.claude-plugin/plugin.json` and `plugins/callsign/plugin.json`.
+   Claude Code keeps users on a plugin version until it changes, so the plugin bump is what delivers
+   skill updates to them.
+2. If a skill changed, run `pnpm plugins:sync`. `pnpm plugins:check` (also run in CI) fails when
+   the plugin's copy of a skill or any version is out of step.
+3. Move the `Unreleased` notes in `CHANGELOG.md` under `## [X.Y.Z] - YYYY-MM-DD` and update the
+   links at the bottom. The release notes are built from that section.
+4. Optional dry run: run the **Release** workflow by hand from the Actions tab. It builds and
+   verifies the tarballs and uploads them as a workflow artifact without creating a release.
+5. Merge to `main`, then tag the merge commit and push the tag:
 
    ```bash
-   pnpm install --frozen-lockfile && pnpm typecheck && pnpm test
-   cd packages/runtime && npm publish --access public && cd ../..
-   cd packages/cli && npm publish --access public
+   git checkout main && git pull
+   git tag vX.Y.Z && git push origin vX.Y.Z
    ```
 
-3. On npmjs.com, add this repository as a trusted publisher for each package
-   (workflow `publish.yml`, environment `npm`).
-4. Remove the `if: false` line from `.github/workflows/publish.yml`.
+The Release workflow then:
 
-## Every release after that
+1. runs the typecheck and tests, and fails if the tag doesn't match both package versions;
+2. builds both tarballs with `pnpm pack` (which rewrites any `workspace:` ranges) and writes
+   `SHA256SUMS`;
+3. installs the Next.js demo from those tarballs by URL with npm and with pnpm, checks that the
+   lockfile pins each URL with an integrity hash, reinstalls from the lockfile alone, then runs
+   `callsign check`, a production build and the end-to-end test;
+4. creates the GitHub release `vX.Y.Z` with the tarballs and `SHA256SUMS` attached;
+5. downloads the published assets, checks them against `SHA256SUMS`, and repeats the demo install
+   from the real release URLs.
 
-1. Bump `version` in `packages/cli/package.json` and `packages/runtime/package.json`.
-2. Move the `Unreleased` notes in `CHANGELOG.md` under the new version and date.
-3. Merge to `main`, then publish a GitHub release tagged `vX.Y.Z`. The Publish workflow checks the
-   tag against both versions, runs the tests and publishes with provenance.
+A release's assets are its install URLs, so don't delete or replace them after publishing. If a
+release is broken, publish a new patch version.
 
-Check what will be published at any time with `npm pack --dry-run` in a package directory.
+## Checking locally
+
+```bash
+pnpm pack:release                       # release/callsign-*.tgz and release/SHA256SUMS
+pnpm verify:tarball --serve release     # npm; add --pm pnpm for pnpm, --keep to keep the temp app
+pnpm verify:tarball --base-url https://github.com/EvanGribar/Callsign/releases/download/vX.Y.Z
+```
+
+`claude plugin validate .` checks the Claude Code marketplace and plugin manifests.
