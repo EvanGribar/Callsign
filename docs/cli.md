@@ -1,0 +1,274 @@
+# CLI reference
+
+**In short:** you mostly need four commands. `generate` adds codes to new errors, `check` (in CI)
+makes sure nothing is missing, `inspect <code>` tells you where an error lives, and `manifest`
+records every code's location when you ship a release. Every command can print JSON for scripts
+and coding agents.
+
+| Command | Purpose | Changes files? |
+|---|---|---|
+| [`callsign init`](#init) | Create `callsign.config.json` and report what Callsign would identify | Creates the config if missing |
+| [`callsign scan`](#scan) | List every supported error location | No |
+| [`callsign generate`](#generate) | Assign codes to new errors and update the registry | Yes (not with `--dry-run`) |
+| [`callsign check`](#check) | Validate codes and registry; exit 1 on problems | No |
+| [`callsign inspect <code>`](#inspect) | Look up one code | No |
+| [`callsign list`](#list) | List registered codes | No |
+| [`callsign manifest`](#manifest) | Snapshot codes and their lines for a release | Only with `--out` |
+
+Run the CLI that is installed in your project: `npx --no -- callsign <command>` or
+`pnpm exec callsign <command>` (see [why](install.md#why-npx---no)).
+
+## Global options
+
+| Option | Meaning |
+|---|---|
+| `--cwd <dir>` | Project root (default: the current directory). Callsign reads `callsign.config.json` from here and never touches files outside it. |
+| `--json` | Print one machine-readable JSON document to stdout instead of text. Accepted by every command. |
+| `--version`, `-V` | Print the version |
+| `--help`, `-h` | Print help for the CLI or a command |
+
+## Exit codes
+
+Exit codes are part of the public contract.
+
+| Code | Meaning |
+|---|---|
+| `0` | Success |
+| `1` | The command ran and found a problem: validation failed, a code was not found or is malformed, or `generate` could not finish cleanly |
+| `2` | Callsign could not run: invalid configuration, unreadable or invalid registry, a path outside the project, a usage error, or an internal error |
+
+## JSON output
+
+Every `--json` result is one object with a shared envelope:
+
+```json
+{ "schemaVersion": 1, "command": "check", "ok": true, "...": "command-specific fields" }
+```
+
+- `schemaVersion` changes only on a breaking change to the output.
+- `ok` matches the exit code: `true` for 0, `false` otherwise.
+- Paths are relative to the project root and always use `/`.
+- Lines and columns are 1-based.
+
+When a command cannot run (exit code 2), the result carries an `error` instead:
+
+```json
+{
+  "schemaVersion": 1,
+  "command": "generate",
+  "ok": false,
+  "error": {
+    "type": "config-invalid",
+    "message": "callsign.config.json is invalid",
+    "details": ["namespace: namespace must be 2-10 uppercase letters or digits, starting with a letter (e.g. APP)"]
+  }
+}
+```
+
+| `error.type` | Meaning |
+|---|---|
+| `config-invalid` | `callsign.config.json` is not valid JSON or fails validation |
+| `registry-invalid` | The registry is not valid JSON or fails validation |
+| `outside-project` | A configured or given path resolves outside the project root |
+| `internal` | Anything else; please report it |
+| `invalid-identifier` | (`inspect`, exit 1) The argument is not a well-formed code |
+| `not-found` | (`inspect`, exit 1) The code is not in the registry |
+| `registry-inconsistent` | (`manifest`, exit 1) `check` does not pass; the `issues` field lists why |
+
+### Error locations
+
+Commands that report places in the source use this shape (a *site*):
+
+```json
+{
+  "file": "lib/payments.ts",
+  "line": 20,
+  "column": 11,
+  "symbol": "processPayment",
+  "kind": "Error",
+  "message": "Payment provider unavailable",
+  "code": "SHOP-140FC1D9"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `symbol` | The name of the enclosing function or method (`Class.method` for class methods, `default` for an anonymous default export), or `null` when there is none |
+| `kind` | The error's constructor, such as `Error` or `TypeError`, or `null` when unknown |
+| `message` | The message when it is a plain string literal, otherwise `null` |
+| `code` | The code at this location, or `null` if it has none yet |
+
+---
+
+## init
+
+```bash
+callsign init [--namespace <NS>] [--json]
+```
+
+Creates `callsign.config.json` if it does not exist (namespace defaults to `APP`, test and spec
+files excluded), then scans the project and reports what it found. An existing config is never
+overwritten, and `--namespace` is ignored when one exists. Changes no source files.
+
+Exit 1 if any file fails to parse. JSON fields: `configPath`, `configCreated`, `namespace`, and
+`summary` (the [`scan`](#scan) counts, without `sites`).
+
+## scan
+
+```bash
+callsign scan [--json]
+```
+
+Lists every supported error location and its code, if any. Changes nothing.
+
+JSON fields:
+
+| Field | Meaning |
+|---|---|
+| `filesAnalyzed` | Number of source files scanned |
+| `errorLocations` | Number of supported error locations |
+| `unidentified` | Locations without a code |
+| `identified` | Locations with a code in the project's namespace |
+| `invalidIdentifiers` | Locations whose code is malformed or uses another namespace |
+| `duplicates` | Number of codes that appear in more than one location |
+| `sites` | Every location, as [sites](#error-locations) |
+| `problems` | Files that could not be read or parsed: `{ file, message }` |
+
+Exit 1 if `problems` is not empty.
+
+## generate
+
+```bash
+callsign generate [--dry-run] [--json]
+```
+
+Wraps each error that has no code in `identify(<error>, "<NS>-XXXXXXXX")`, adds the runtime import
+where needed, and rewrites the registry to match the source: new codes are added, changed entries
+updated, codes no longer in source retired, and retired codes found again reactivated. Existing
+codes are never changed. `--dry-run` reports the same result without writing anything.
+
+Safety rules:
+
+- If **any** file fails to parse, `generate` changes nothing and lists the files under `problems`.
+  A partial scan could otherwise retire codes that still exist in the unreadable file.
+- Duplicate and malformed codes are reported, never fixed automatically.
+- A location where the name `identify` is shadowed by a local declaration is skipped with a reason
+  rather than wrapped incorrectly.
+
+When it adds the runtime import, `generate` uses `import` in ES modules (files with
+`import`/`export`, `import.meta`, top-level `await`, `.mjs`/`.mts`, or TypeScript) and `require` in
+CommonJS (files that call the global `require`, `.cjs`/`.cts`). Otherwise it follows the `type`
+field of the nearest `package.json`. If `identify` is already taken, it imports it under
+`callsignIdentify` or `__callsignIdentify`.
+
+JSON fields:
+
+| Field | Meaning |
+|---|---|
+| `dryRun` | Whether this was a dry run |
+| `assigned` | Newly identified locations, as [sites](#error-locations) with their new `code` |
+| `preserved` | Number of locations that already had a code |
+| `filesChanged` | Source files rewritten (or that would be) |
+| `skipped` | Locations left alone: `{ file, line, reason }` |
+| `duplicates` | `{ code, sites }` for each code found in more than one place |
+| `invalid` | Locations with a malformed code or another namespace's code |
+| `registry` | `{ path, changed, changes }`; each change is `{ code, change, fields? }` where `change` is `added`, `updated`, `retired` or `reactivated` and `fields` lists what was updated |
+| `problems` | Files that could not be read or parsed |
+
+Exit 1 if there are `problems`, `duplicates`, `skipped` or `invalid` entries (the rest of the work
+is still done, except when there are `problems`).
+
+## check
+
+```bash
+callsign check [--json]
+```
+
+Validates the project without modifying anything. Run it in CI. Exit 0 when everything is
+consistent, 1 otherwise.
+
+```json
+{
+  "schemaVersion": 1,
+  "command": "check",
+  "ok": false,
+  "issues": [
+    { "type": "missing-identifier", "file": "src/cart.ts", "line": 42, "message": "Missing error identifier" }
+  ],
+  "summary": { "filesAnalyzed": 128, "errorLocations": 35, "identified": 34 }
+}
+```
+
+| Issue `type` | Meaning | Fix |
+|---|---|---|
+| `missing-identifier` | An error has no code | Run `callsign generate` |
+| `invalid-identifier` | A code is malformed or uses another namespace | Fix or remove the `identify()` by hand, then `generate` |
+| `duplicate-identifier` | The same code appears in more than one place (one issue per place) | Remove the `identify()` wrapper from the copy, then `generate` |
+| `registry-missing` | Codes exist in source but the registry file does not | Run `callsign generate` |
+| `registry-invalid` | The registry cannot be read, fails validation, or its namespace differs from the config | Fix the file, or restore it from git and run `generate` |
+| `registry-out-of-date` | The registry does not match the source (a code was added, moved, retired or reactivated) | Run `callsign generate` |
+| `parse-error` | A file could not be read or parsed | Fix the syntax error, or exclude the file |
+
+Issues carry `file` and `line` when they point at source, and `code` when they concern one code.
+
+## inspect
+
+```bash
+callsign inspect <code> [--json]
+```
+
+Looks up one code and resolves its **current** line from source. The code is case-insensitive.
+
+```json
+{
+  "schemaVersion": 1,
+  "command": "inspect",
+  "ok": true,
+  "code": "SHOP-140FC1D9",
+  "status": "active",
+  "kind": "Error",
+  "message": "Payment provider unavailable",
+  "source": { "file": "lib/payments.ts", "line": 20, "column": 11, "symbol": "processPayment" },
+  "sourceVerified": true
+}
+```
+
+- `status` is `active` or `retired`. A retired code no longer exists in the current source: look
+  it up in the [release manifest](configuration.md#release-manifest) of the version where it was
+  seen, or in git history.
+- `sourceVerified` is `false` when the registry says the code is active but it was not found in
+  source; `line` and `column` are then `null`. The registry is stale: run `callsign check`.
+
+Exit 1 if the code is malformed (`invalid-identifier`) or not registered (`not-found`).
+
+## list
+
+```bash
+callsign list [--status active|retired] [--file <prefix>] [--json]
+```
+
+Lists registered codes, sorted. `--file` keeps entries whose file starts with the given path
+(`--file src/payments`). JSON fields: `count`, and `errors`, an array of registry entries with
+their `code`. Always exits 0 when the registry is readable.
+
+## manifest
+
+```bash
+callsign manifest --release <version> [--out <file>] [--json]
+```
+
+Writes a snapshot of every active code with its file and **line** for one release, so an error
+reported from that version can still be found after the code has moved on. Without `--out` it
+prints the manifest to stdout. With `--out` it writes the file (inside the project) and prints a
+short confirmation, `{ path, errors }` with `--json`.
+
+It refuses to run unless `check` passes (exit 1, `registry-inconsistent`), so a manifest never
+records missing, duplicated or stale codes. See the [manifest format](configuration.md#release-manifest).
+
+A typical release step:
+
+```bash
+callsign manifest --release "$VERSION" --out "callsign-manifest-$VERSION.json"
+```
+
+Keep manifests with your release artifacts (or commit them) so they are available later.

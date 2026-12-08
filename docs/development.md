@@ -1,0 +1,47 @@
+# Development
+
+**In short:** this page is for people working on Callsign itself. You need Node.js 22.12 or newer
+and pnpm.
+
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| [`packages/cli`](../packages/cli) | `@callsign/cli`: scanner (Babel parser plus lexical scope analysis), registry and the `callsign` command |
+| [`packages/runtime`](../packages/runtime) | `@callsign/runtime`: the dependency-free runtime, with `/http` and `/next` entry points |
+| [`examples/nextjs-app`](../examples/nextjs-app) | Next.js demo app and its end-to-end test |
+| [`skills`](../skills) | Agent skills, the source of truth for skills.sh and the plugin |
+| [`plugins/callsign`](../plugins/callsign) | The Claude Code and Codex plugin (skills copied from `skills/`) |
+| [`benchmark`](../benchmark) | Agent effectiveness benchmark (not part of either package) |
+| [`scripts`](../scripts) | Release packing, tarball verification and plugin sync scripts |
+
+## Commands
+
+```bash
+pnpm install
+pnpm test           # builds the packages, then runs vitest
+pnpm typecheck
+pnpm example:build  # Next.js production build of the demo
+pnpm example:e2e    # end-to-end workflow test against that build
+pnpm pack:release   # build the release tarballs and SHA256SUMS into release/
+pnpm verify:tarball --serve release  # install the demo from those tarballs by URL, build, e2e
+pnpm plugins:sync   # copy skills/ into the agent plugin after editing a skill
+pnpm plugins:check  # fail if the plugin's skills or versions are out of step (runs in CI)
+```
+
+Inside the demo app, run the CLI with `pnpm callsign <command>`.
+
+## Changing documentation
+
+- The [README](../README.md) is for everyone: keep it in plain language and link to `docs/` for
+  detail.
+- Each page in `docs/` opens with a plain-language summary, then goes into full detail.
+- When you change behavior, update the matching reference page ([CLI](cli.md),
+  [configuration](configuration.md), [supported patterns](supported-patterns.md) or
+  [runtime](runtime.md)) and the [changelog](../CHANGELOG.md).
+- If you edit a skill in `skills/`, run `pnpm plugins:sync`.
+
+## Releasing
+
+See [RELEASING.md](../RELEASING.md). Releases are GitHub Releases with package tarballs; nothing
+is published to the npm registry.

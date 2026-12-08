@@ -1,0 +1,28 @@
+# Callsign documentation
+
+New to Callsign? Start with the [README](../README.md), which explains what it does and why in
+plain language. Each page below opens with a short summary, then goes into full detail.
+
+**Understand it**
+
+- [How Callsign works](how-it-works.md): codes, the registry, the lifecycle and the design
+  principles.
+
+**Use it**
+
+- [Install and upgrade](install.md): with a coding agent or by hand, CI setup, upgrades.
+- [Runtime and frameworks](runtime.md): show codes to users, return them from APIs, Next.js.
+- [Agents](agents.md): plugins, skills and how agents use Callsign.
+
+**Reference**
+
+- [Supported patterns](supported-patterns.md): exactly which errors Callsign finds, and the
+  limits of static analysis.
+- [CLI reference](cli.md): commands, flags, exit codes and `--json` output.
+- [Configuration and registry](configuration.md): `callsign.config.json`, the registry and
+  release manifest formats.
+
+**Contribute**
+
+- [Development](development.md): repository layout and commands.
+- [RELEASING.md](../RELEASING.md) and [CHANGELOG.md](../CHANGELOG.md).

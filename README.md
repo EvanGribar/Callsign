@@ -3,116 +3,126 @@
 [![CI](https://github.com/EvanGribar/Callsign/actions/workflows/ci.yml/badge.svg)](https://github.com/EvanGribar/Callsign/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Automate the lifecycle of your error codes.**
+**Callsign automates the lifecycle of software error codes. Persistent by design. Built for humans
+and agents.**
 
-Callsign makes every supported error in your JavaScript and TypeScript code persistently
-identifiable. It assigns identifiers, keeps a local registry of them, keeps both in sync as the
-code changes, and lets humans and coding agents look any identifier up from the command line.
-No account, hosted service or AI model is involved.
+When something breaks in an app, the person who sees it gets a short code like `APP-8F29C2A1`.
+Anyone on the team, or a coding agent, can turn that code into the exact place in the code where
+the failure happened. Callsign creates those codes, keeps track of them, and keeps them correct as
+the software changes, so nobody has to maintain them by hand.
 
-> Status: v0.1, not released yet. Callsign is distributed through GitHub Releases and coding agent
-> plugins, not the npm registry. See [Install](#install).
+It works on JavaScript and TypeScript projects. Everything runs on your own machine and lives in
+your own repository: no account, hosted service or AI model is involved.
+
+> **Status:** v0.1, not released yet. Callsign is distributed through GitHub Releases and coding
+> agent plugins, not the npm registry. See [Install](docs/install.md).
+
+## Why it matters
+
+Picture a customer trying to pay for an order.
+
+**Without Callsign**, they see this:
 
 ```text
-$ callsign init
-  128 source files analyzed
-  34 supported error locations discovered
-  29 errors without identifiers
-  5 existing identifiers preserved
-
-$ callsign generate
-  + APP-8F29C2A1  src/payments/checkout.ts:84 (processPayment)
-  ...
-
-$ callsign inspect APP-8F29C2A1 --json
-{ "code": "APP-8F29C2A1", "status": "active",
-  "source": { "file": "src/payments/checkout.ts", "line": 84, "symbol": "processPayment" }, ... }
+Something went wrong. Please try again later.
 ```
 
-## Install
+They contact support. Support forwards a screenshot to engineering. An engineer searches the logs
+for the message, finds several errors that look alike, and then searches the code. The wording was
+changed last month and the file was moved, so the search finds nothing. An hour later someone finds
+the right line.
 
-Callsign is distributed through [GitHub Releases](https://github.com/EvanGribar/Callsign/releases)
-and coding agent plugins. It is **not** published to the npm registry, so don't install
-`@callsign/*` by name.
+**With Callsign**, they see this:
 
-### With a coding agent (recommended)
+```text
+Something went wrong. Please try again later.
+Error code: APP-8F29C2A1 (incident 01M98Y1JXQXC2Y72EZ8C)
+```
 
-Install the Callsign plugin or skill, then ask your agent:
+Support pastes the code into the ticket. An engineer, or a coding agent, runs one command:
+
+```text
+$ callsign inspect APP-8F29C2A1
+
+Error: APP-8F29C2A1
+
+Status:   active
+File:     src/payments/checkout.ts:84
+Function: processPayment
+Type:     Error
+Message:  Payment processing failed
+```
+
+The code points to one place, and it keeps pointing there after the file is renamed, the function
+is moved or the message is reworded. The incident id finds this exact occurrence in the logs. With
+Callsign's response helpers, the customer never sees the internal message or any other detail of
+how the app is built.
+
+## What "the lifecycle of error codes" means
+
+Plenty of teams already use error codes. The hard part is keeping them right over months of changes:
+new errors ship without a code, someone copies a code into a second place, a code gets reused for
+something different, and old codes are never cleaned up. Callsign takes care of every step:
+
+| Over the life of an error | What Callsign does |
+|---|---|
+| A developer adds a new error | Gives it a new, unique code and records it |
+| The code around it changes (files renamed, functions moved, messages reworded) | Keeps the same code |
+| Someone copies a code into a second place | Flags the duplicate instead of guessing which one is right |
+| The error is deleted | Marks its code as retired, and never hands that code out again |
+| A team works on the code together | Checks on every change (in CI) that no error is missing a code |
+| A version ships | Writes a snapshot of every code and where it lived in that release |
+
+Every step is deterministic: Callsign reads the structure of the code rather than guessing, so the
+same project always gives the same result.
+
+## Built for humans and agents
+
+The same code serves everyone who has to deal with a failure:
+
+- **Customers and support** get a short, safe reference to quote, instead of "something went
+  wrong".
+- **Developers** go straight from a code to the line, in one command.
+- **Coding agents** (Claude Code, Codex and others) get the same answer as structured JSON, plus a
+  skill that teaches them to look codes up, keep them intact while editing, and register new errors
+  before they finish a task.
+
+Callsign does not depend on agents, and it does not diagnose why something failed. It tells you
+precisely *where* a known failure comes from, which is where every investigation starts.
+
+## Get started
+
+The easiest way is to let a coding agent do it. Install the Callsign plugin, then ask:
 
 > Set up Callsign and maintain error codes throughout this project.
-
-The agent finds the latest release, installs both packages from it, runs `callsign init` and
-`generate`, and adds `callsign check` to CI.
 
 | Agent | Install |
 |---|---|
 | Claude Code | `/plugin marketplace add EvanGribar/Callsign`, then `/plugin install callsign@callsign` |
-| Codex | `codex plugin marketplace add EvanGribar/Callsign`, then `codex plugin add callsign@callsign` (or install it from the Plugins Directory) |
+| Codex | `codex plugin marketplace add EvanGribar/Callsign`, then `codex plugin add callsign@callsign` |
 | Other agents ([skills.sh](https://skills.sh)) | `npx skills add EvanGribar/Callsign` |
 
-The plugin and the skills provide two skills: `callsign-setup` (install, configure, upgrade) and
-`callsign` (investigate codes, preserve them, register new errors). Their source is in
-[`skills/`](skills).
-
-### By hand
-
-Install both packages from the same release, using versioned URLs (shown for v0.1.0):
+To set it up yourself, install both packages from a GitHub release (Callsign is not on the npm
+registry), then run four commands:
 
 ```bash
 npm install https://github.com/EvanGribar/Callsign/releases/download/v0.1.0/callsign-runtime-0.1.0.tgz
 npm install --save-dev https://github.com/EvanGribar/Callsign/releases/download/v0.1.0/callsign-cli-0.1.0.tgz
-```
 
-`pnpm add` takes the same URLs. Your `package.json` records the URL and your lockfile pins it with
-an integrity hash, so installs are reproducible. Each release also has a `SHA256SUMS` file. To
-upgrade, install the new release's URLs.
-
-Then:
-
-```bash
-npx --no -- callsign init --namespace APP   # create callsign.config.json, report what it found
-npx --no -- callsign generate --dry-run     # preview
-npx --no -- callsign generate               # add identifiers and write the registry
+npx --no -- callsign init --namespace APP   # look at the project and report what it found
+npx --no -- callsign generate --dry-run     # preview the changes
+npx --no -- callsign generate               # add the codes and write the registry
 npx --no -- callsign check                  # add this to CI
 ```
 
-`--no` keeps npx on the locally installed CLI. A different package named `callsign` exists on the
-npm registry, and a bare `npx callsign` would download it if the local install were missing.
-With pnpm, use `pnpm exec callsign`.
+Then commit `callsign.config.json`, `.callsign/errors.json` and the source changes. The
+[install guide](docs/install.md) covers pnpm, upgrades and why the commands use `npx --no`.
 
-Commit `callsign.config.json`, `.callsign/errors.json` and the source changes.
+## How it works, in short
 
-## The error code lifecycle
-
-Hand-maintained error codes drift: new errors ship without one, copied code duplicates them,
-and nobody retires the old ones. Callsign handles each step deterministically:
-
-| When this happens | Callsign |
-|---|---|
-| New errors are introduced | `generate` identifies and registers them |
-| Code is copied | `check` reports the duplicated identifier |
-| Files are renamed or functions moved | Existing identifiers are preserved |
-| Error messages change | The identifier stays the same |
-| Errors are removed | Their identifiers are retired and never reused |
-| Several people contribute | `check` in CI enforces identification on every change |
-| A release ships | `manifest` writes a version-specific snapshot of every identifier |
-
-## Design principles
-
-- **Agent-first.** Every command has stable `--json` output and documented exit codes, and an
-  [agent skill](skills/callsign/SKILL.md) teaches coding agents the workflow. Callsign does not
-  depend on agents, though: the same codes serve people reading logs and support tickets.
-- **Local-first.** Your source and a JSON registry in your repo are the whole system.
-- **Deterministic.** Parsing, not text matching or AI inference. The same input gives the same
-  result.
-- **Invisible at runtime.** `identify()` returns the same error object and has no dependencies.
-
-## How it works
-
-1. **Scan.** Callsign parses your source files (it does not text-match) and finds supported error
-   expressions.
-2. **Generate.** `callsign generate` wraps each unidentified error with the runtime helper and a new
-   identifier, and records it in `.callsign/errors.json`:
+1. **Find.** Callsign reads your source files and finds the places that raise errors.
+2. **Label.** `callsign generate` gives each unlabeled error a code, right next to it in the source,
+   and records it in a small JSON file in your repository (the *registry*):
 
    ```ts
    // before
@@ -121,170 +131,42 @@ and nobody retires the old ones. Callsign handles each step deterministically:
    throw identify(new Error("Payment processing failed"), "APP-8F29C2A1");
    ```
 
-   `identify()` returns the same error object. Type, message, stack, cause and control flow are
-   unchanged; the identifier is attached under a non-enumerable symbol.
-3. **Check.** `callsign check` fails (exit 1) when an error has no identifier, an identifier is
-   duplicated or malformed, or the registry is out of date. Run it in CI. It never modifies files.
-4. **Inspect.** `callsign inspect <code>` returns the error's current file, line, function and type.
+   `identify()` hands back the very same error, so the app behaves exactly as before. The code is
+   attached to the error invisibly, ready to be shown to a user or written to a log.
+3. **Guard.** `callsign check` runs in CI and fails when an error is missing a code, a code is
+   duplicated, or the registry is out of date. It never changes files.
+4. **Look up.** `callsign inspect <code>` tells you where that error lives today.
 
-The identifier in source is the source of truth. It survives file renames, moved functions, edited
-messages and shifting line numbers. Removed errors are marked `retired` and their identifiers are
-never reused. Copied identifiers are reported as duplicates rather than silently reassigned.
+Because the code is written in the source next to the error it names, it moves with the code. Line
+numbers, file names and messages can all change without breaking the link. [How Callsign
+works](docs/how-it-works.md) explains this in depth.
 
-## Packages
+## Documentation
 
-| Package | What it is |
+Start with what you need. Each page begins with a plain summary and then goes into full detail.
+
+| Page | Read it if you want to |
 |---|---|
-| [`@callsign/cli`](packages/cli) | Scanner, registry and the `callsign` command. Install as a dev dependency. |
-| [`@callsign/runtime`](packages/runtime) | `identify()`, `getErrorCode()`, `findErrorCode()`, `createIncidentId()`, plus `/http` (RFC 9457) and `/next` (Next.js) entry points. Zero dependencies; ships with your app. |
+| [How Callsign works](docs/how-it-works.md) | Understand codes, the registry and the lifecycle, and the design choices behind them |
+| [Install and upgrade](docs/install.md) | Set Callsign up with an agent or by hand, and keep it up to date |
+| [Supported patterns](docs/supported-patterns.md) | Know exactly which errors Callsign finds, and the limits of static analysis |
+| [CLI reference](docs/cli.md) | Look up every command, flag, exit code and `--json` field |
+| [Configuration and registry](docs/configuration.md) | Configure Callsign and read the registry and release manifest formats |
+| [Runtime and frameworks](docs/runtime.md) | Show codes to users, return them from APIs, and use them in Next.js |
+| [Agents](docs/agents.md) | Use Callsign with Claude Code, Codex and other coding agents |
+| [Development](docs/development.md) | Work on Callsign itself |
 
-## Commands
+There is also a working [Next.js demo app](examples/nextjs-app) that shows the full story, from a
+failed request to the exact line, with an automated test that proves it.
 
-Every command accepts `--json` for stable, machine-readable output and `--cwd <dir>`.
+## What Callsign is not
 
-| Command | Purpose |
-|---|---|
-| `callsign init [--namespace APP]` | Create `callsign.config.json` and report what would be identified |
-| `callsign scan` | List supported error locations; changes nothing |
-| `callsign generate [--dry-run]` | Assign identifiers and update the registry |
-| `callsign check` | Validate identifiers and registry; exit 1 on problems |
-| `callsign inspect <code>` | Look up one identifier |
-| `callsign list [--status active\|retired] [--file <prefix>]` | List registered identifiers |
-| `callsign manifest --release <version> [--out file]` | Snapshot identifiers with file and line for a release. Refuses to run unless `check` passes |
-
-Exit codes: `0` success, `1` validation failure or not found, `2` invalid configuration, invalid
-registry, usage error or internal error.
-
-## Using the identifier at runtime
-
-```ts
-import { findErrorCode, getErrorCode, createIncidentId } from "@callsign/runtime";
-
-findErrorCode(err); // "APP-8F29C2A1", following `cause`; undefined if unregistered (never invented)
-```
-
-The runtime never throws, even for proxies, frozen objects or throwing getters, and only
-reads identifiers stored directly on the error (not inherited through a prototype).
-
-### Any framework: RFC 9457 problem details
-
-```ts
-import { problemResponse, toProblemDetails } from "@callsign/runtime/http";
-
-return problemResponse(toProblemDetails(err));
-// 500 application/problem+json
-// { "type": "about:blank", "title": "Internal Server Error", "status": 500,
-//   "code": "APP-8F29C2A1", "incidentId": "01M98Y1JXQXC2Y72EZ8C" }
-```
-
-Messages, stacks and source locations are never included unless you pass a `detail` yourself.
-
-### Next.js (App Router)
-
-```ts
-// app/api/checkout/route.ts
-import { withCallsign } from "@callsign/runtime/next";
-export const POST = withCallsign(async (request) => { ... });
-```
-
-```ts
-// instrumentation.ts
-import { createOnRequestError } from "@callsign/runtime/next";
-export const onRequestError = createOnRequestError();
-```
-
-- `withCallsign` turns thrown errors into problem+json responses with the code and an incident id,
-  re-throws Next.js control errors (`redirect()`, `notFound()`), and accepts `problem` to map known
-  errors to 4xx statuses and `rethrow: unstable_rethrow` for exact parity with your Next.js version.
-- `withExposedErrorCode(() => loadData())` in a Server Component puts the code into the `digest`
-  that `error.tsx` receives; `parseErrorDigest(error.digest)` reads it back on the client.
-- `createOnRequestError()` logs every server error with its code and Next.js digest.
-
-The adapter does not import `next`. See the [demo app](examples/nextjs-app), which proves the full
-workflow against a production build.
-
-## Configuration
-
-`callsign.config.json` (all fields optional):
-
-```json
-{
-  "namespace": "APP",
-  "include": ["src/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
-  "exclude": ["**/*.test.*"],
-  "registry": ".callsign/errors.json",
-  "gitignore": true
-}
-```
-
-Files ignored by `.gitignore` (root and nested, including negations) and `.git/info/exclude`
-are skipped unless `gitignore` is `false`.
-
-Callsign never reads or writes outside the project root. Absolute or `..` paths in `registry`
-and `include` are rejected as invalid configuration. Symbolic links are not followed or rewritten,
-and a registry or `--out` path that resolves outside the root (for example through a symlinked
-directory) fails with exit code 2. `node_modules`, `dist`, `build`, `out`, `coverage`, `.next`, `.turbo`, `.vercel`, `*.d.ts` and
-`*.min.js` are always excluded.
-
-## Supported patterns (v0.1)
-
-Callsign detects only:
-
-- `throw new X(...)` where `X` is `Error`, `TypeError`, `RangeError`, `ReferenceError`,
-  `SyntaxError`, `EvalError` or `URIError`.
-- `identify(<expr>, "CODE")` calls, where `identify` is imported or required from
-  `@callsign/runtime` (aliases are supported).
-
-Names are resolved through lexical scope: a locally declared `Error` (an import, class,
-parameter, variable or catch binding) is not treated as the built-in, and a local `identify`
-that shadows the runtime import is not treated as the helper. Where the runtime import is
-shadowed at an error site, `generate` skips that site and says why instead of wrapping it.
-
-Not yet supported: custom error classes, errors created and thrown separately
-(`const e = new Error(); throw e`), `Promise.reject(...)`, error factories, and framework-specific
-handlers. Callsign does not identify every possible failure and does not diagnose root causes.
-
-If any file fails to parse, `generate` changes nothing and reports the file.
-
-When `generate` adds the runtime import, it uses `import` for ES modules (import/export,
-`import.meta`, top-level await, `.mjs`/`.mts`, TypeScript) and `require` for CommonJS (a call to
-the global `require`, `.cjs`/`.cts`). Otherwise it follows the nearest `package.json` `type`.
-
-## Agent skill
-
-[`skills/callsign/SKILL.md`](skills/callsign/SKILL.md) tells coding agents how to inspect identifiers,
-preserve them, and register new errors before finishing a task.
-[`skills/callsign-setup/SKILL.md`](skills/callsign-setup/SKILL.md) tells them how to install Callsign
-from GitHub Releases, configure it and upgrade it. Both ship in the Claude Code and Codex plugin
-([`plugins/callsign`](plugins/callsign)) and through skills.sh. See [Install](#install).
-
-## Does it help agents?
-
-[`benchmark/`](benchmark) holds a reproducible agent effectiveness benchmark: 30 seeded bugs in a
-small API, each investigated from a production error report by an agent that gets a generic error
-(A), a conventional error code plus normal search (B), or a Callsign code with the CLI and skill
-(C). It measures location accuracy, fix rate, time, tool calls and tokens. The tasks are
-validated in CI without a model. An 8-run pilot found no difference between the groups: every
-run succeeded. It confirmed that the harness works, but it is not evidence either way. See the
-benchmark README for the methodology, the limitations and the planned deterministic maintenance
-benchmark.
-
-## Development
-
-```bash
-pnpm install
-pnpm test           # builds the packages, then runs vitest
-pnpm typecheck
-pnpm example:build  # Next.js production build of the demo
-pnpm example:e2e    # end-to-end workflow test against that build
-pnpm pack:release   # build the release tarballs and SHA256SUMS into release/
-pnpm verify:tarball --serve release  # install the demo from those tarballs by URL, build, e2e
-pnpm plugins:sync   # copy skills/ into the agent plugin after editing a skill
-```
-
-See [RELEASING.md](RELEASING.md) for the release process and [CHANGELOG.md](CHANGELOG.md) for changes.
-
-Requires Node.js 22.12 or newer.
+- **Not a monitoring service.** There is no dashboard, account or data leaving your machine. Use
+  it alongside the logging and error tracking you already have.
+- **Not AI.** Codes are assigned by reading the code's structure, not by a model.
+- **Not magic.** Callsign only labels errors it can prove are errors. It does not catch every
+  possible failure and does not explain root causes. See [Supported
+  patterns](docs/supported-patterns.md) for exactly what it covers today.
 
 ## License
 
