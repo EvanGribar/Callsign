@@ -66,16 +66,16 @@ always use a versioned URL (never a `latest` URL), so the lockfile pins exactly 
 
 ## 3. Install
 
-Use the project's package manager (examples for `v0.1.0`):
+Use the project's package manager (examples for `v0.2.0`):
 
 ```bash
 # npm
-npm install https://github.com/EvanGribar/Callsign/releases/download/v0.1.0/callsign-runtime-0.1.0.tgz
-npm install --save-dev https://github.com/EvanGribar/Callsign/releases/download/v0.1.0/callsign-cli-0.1.0.tgz
+npm install https://github.com/EvanGribar/Callsign/releases/download/v0.2.0/callsign-runtime-0.2.0.tgz
+npm install --save-dev https://github.com/EvanGribar/Callsign/releases/download/v0.2.0/callsign-cli-0.2.0.tgz
 
 # pnpm
-pnpm add https://github.com/EvanGribar/Callsign/releases/download/v0.1.0/callsign-runtime-0.1.0.tgz
-pnpm add -D https://github.com/EvanGribar/Callsign/releases/download/v0.1.0/callsign-cli-0.1.0.tgz
+pnpm add https://github.com/EvanGribar/Callsign/releases/download/v0.2.0/callsign-runtime-0.2.0.tgz
+pnpm add -D https://github.com/EvanGribar/Callsign/releases/download/v0.2.0/callsign-cli-0.2.0.tgz
 ```
 
 `package.json` records the URLs, and the lockfile pins each one with an integrity hash. Commit
