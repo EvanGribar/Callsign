@@ -12,7 +12,9 @@ in a local registry (`.callsign/errors.json` by default).
 ## 1. Check that Callsign is installed
 
 Callsign is in use if `callsign.config.json` exists at the project root. Run commands with the
-project's package runner, for example `npx callsign <command>` or `pnpm exec callsign <command>`.
+project's locally installed CLI, for example `npx --no -- callsign <command>` or
+`pnpm exec callsign <command>`. Never a bare `npx callsign`, which can download an unrelated package
+of the same name from the npm registry when the local install is missing.
 
 ## 2. Investigate an error code
 
