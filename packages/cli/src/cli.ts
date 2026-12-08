@@ -134,22 +134,35 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
   program
     .command("check")
     .description("Validate identifiers and registry (never modifies files); exits 1 on failure")
+    .option("--changed [base]", "only report issues in files changed since a git revision (default: HEAD)")
     .option("--json", "machine-readable output")
     .action(
-      guard("check", async (opts: { json?: boolean }) => {
-        const r = await check(loadConfig(root()));
-        if (opts.json) emitJson(io, "check", r.ok, r);
-        else if (r.ok) {
-          io.out(`Callsign check passed. ${r.summary.identified} identified error locations in ${r.summary.filesAnalyzed} files.`);
+      guard("check", async (opts: { changed?: string | true; json?: boolean }) => {
+        const r = await check(loadConfig(root()), { changed: opts.changed });
+        if (opts.json) {
+          emitJson(io, "check", r.ok, r);
+          return r.ok ? EXIT.ok : EXIT.failed;
+        }
+        if (r.scope.mode === "full" && r.scope.fallbackReason) {
+          io.err(`Callsign: checking the whole project because ${r.scope.fallbackReason}.`);
+        }
+        const scopeNote =
+          r.scope.mode === "changed"
+            ? ` (${r.scope.changedFiles.length} changed files since ${r.scope.base}${
+                r.scope.hiddenIssues ? `; ${r.scope.hiddenIssues} issues in unchanged files not shown` : ""
+              })`
+            : "";
+        if (r.ok) {
+          io.out(
+            `Callsign check passed${scopeNote}. ${r.summary.identified} identified error locations in ${r.summary.filesAnalyzed} files.`,
+          );
         } else {
-          io.out("Callsign check failed.\n");
+          io.out(`Callsign check failed${scopeNote}.\n`);
           for (const i of r.issues) {
             io.out(i.file ? `${i.line ? `${i.file}:${i.line}` : i.file}\n  ${i.message}` : `  ${i.message}`);
+            io.out(`  Fix: ${i.fix.instructions}`);
           }
-          io.out("\nRun `callsign generate` to register new errors and update the registry.");
-          if (r.issues.some((i) => i.type === "duplicate-identifier")) {
-            io.out("Duplicate identifiers must be fixed by hand: remove the identify() wrapper from the copy, then run generate.");
-          }
+          if (r.autoFixable) io.out("\nRun `callsign generate` to fix all of these.");
         }
         return r.ok ? EXIT.ok : EXIT.failed;
       }),

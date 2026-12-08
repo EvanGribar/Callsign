@@ -3,6 +3,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { isInsideRoot, isSymlink, resolveInside } from "./boundary.js";
 import { CONFIG_FILE, RUNTIME_MODULE, loadConfig, writeDefaultConfig, type LoadedConfig } from "./config.js";
+import { changedFiles } from "./changed.js";
+import { fixHint, type FixHint } from "./hints.js";
 import { isValidCode, mintCode, randomHex, type IdSource } from "./ids.js";
 import {
   emptyRegistry,
@@ -287,17 +289,37 @@ export interface CheckIssue {
   file?: string;
   line?: number;
   code?: string;
+  /** How to fix this issue, for agents. */
+  fix: FixHint;
 }
+
+/**
+ * Which part of the project `check` reported on. `full` covers everything;
+ * `changed` keeps only issues in files changed since `base`. When git cannot
+ * list changes, `check --changed` falls back to `full` and says why in
+ * `fallbackReason`, so a problem is never hidden.
+ */
+export type CheckScope =
+  | { mode: "full"; base: string | null; fallbackReason: string | null }
+  | { mode: "changed"; base: string; changedFiles: string[]; hiddenIssues: number };
 
 export interface CheckResult {
   ok: boolean;
+  /** True when every issue can be fixed by running `callsign generate` alone. */
+  autoFixable: boolean;
   issues: CheckIssue[];
   summary: { filesAnalyzed: number; errorLocations: number; identified: number };
+  scope: CheckScope;
 }
 
-export async function check(loaded: LoadedConfig): Promise<CheckResult> {
+export interface CheckOptions {
+  /** Only report issues in files changed since this git revision (`true` = since HEAD). */
+  changed?: string | true;
+}
+
+export async function check(loaded: LoadedConfig, options: CheckOptions = {}): Promise<CheckResult> {
   const { namespace } = loaded.config;
-  const issues: CheckIssue[] = [];
+  const issues: Omit<CheckIssue, "fix">[] = [];
   const scan = await scanProject(loaded);
   for (const p of scan.problems) issues.push({ type: "parse-error", file: p.file, message: p.message });
 
@@ -353,6 +375,10 @@ export async function check(loaded: LoadedConfig): Promise<CheckResult> {
         });
       }
       const { changes } = reconcile(namespace, valid, previous ?? emptyRegistry(namespace));
+      const firstSite = new Map<string, ErrorSite>();
+      for (const s of [...valid].sort((a, b) => (a.file === b.file ? a.start - b.start : a.file < b.file ? -1 : 1))) {
+        if (!firstSite.has(s.code!)) firstSite.set(s.code!, s);
+      }
       for (const c of changes) {
         const detail =
           c.change === "added"
@@ -362,15 +388,48 @@ export async function check(loaded: LoadedConfig): Promise<CheckResult> {
               : c.change === "reactivated"
                 ? "is registered as retired but is in source"
                 : `has changed (${c.fields?.join(", ")})`;
-        issues.push({ type: "registry-out-of-date", code: c.code, message: `${c.code} ${detail}` });
+        // Point at the source location, or for a retired code, at the file the registry last named.
+        const site = firstSite.get(c.code);
+        const where = site ? { file: site.file, line: site.line } : { file: previous?.errors[c.code]?.file };
+        issues.push({ type: "registry-out-of-date", ...where, code: c.code, message: `${c.code} ${detail}` });
       }
     }
   }
 
+  const registryFile = loaded.config.registry.replace(/\\/g, "/").replace(/^\.\//, "");
+  let reported = issues;
+  let scope: CheckScope = { mode: "full", base: null, fallbackReason: null };
+  if (options.changed !== undefined) {
+    const changed = changedFiles(loaded.root, options.changed === true ? undefined : options.changed);
+    if (!changed.ok) {
+      scope = { mode: "full", base: changed.base, fallbackReason: changed.reason };
+    } else if (changed.files.includes(CONFIG_FILE)) {
+      // Changing include/exclude or the namespace can affect any file.
+      scope = { mode: "full", base: changed.base, fallbackReason: `${CONFIG_FILE} changed` };
+    } else {
+      const files = new Set(changed.files);
+      const registryChanged = files.has(registryFile);
+      reported = issues.filter(
+        (i) =>
+          // Problems that make the whole result unreliable are always reported.
+          i.type === "parse-error" ||
+          i.type === "registry-invalid" ||
+          i.type === "registry-missing" ||
+          (registryChanged && i.type === "registry-out-of-date") ||
+          i.file === undefined ||
+          files.has(i.file),
+      );
+      scope = { mode: "changed", base: changed.base, changedFiles: changed.files, hiddenIssues: issues.length - reported.length };
+    }
+  }
+
+  const withFixes = reported.map((i) => ({ ...i, fix: fixHint(i, registryFile) }));
   return {
-    ok: issues.length === 0,
-    issues,
+    ok: withFixes.length === 0,
+    autoFixable: withFixes.length > 0 && withFixes.every((i) => i.fix.autoFixable),
+    issues: withFixes,
     summary: { filesAnalyzed: scan.files.length, errorLocations: scan.sites.length, identified: identified.length },
+    scope,
   };
 }
 
