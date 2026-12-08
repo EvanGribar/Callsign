@@ -169,7 +169,10 @@ error code, or a Callsign code with the CLI and skill. It measures location accu
 time, tool calls and tokens.
 
 An 8-run pilot found no difference between the groups: every run succeeded. It shows that the
-harness works, but it is not evidence either way. The next planned benchmark is deterministic and
-needs no model: it tests the maintenance work that Callsign automates (new, copied, renamed, edited
-and removed errors, CI enforcement and release manifests). See the [benchmark
+harness works, but it is not evidence either way. See the [benchmark
 README](../benchmark/README.md) for the method and its limitations.
+
+A second, deterministic benchmark needs no model. It replays a scripted development history (new,
+copied, renamed, moved, reworded, removed and reverted errors, parallel branches, releases) and
+compares Callsign with hand-written codes: see the [maintenance benchmark](../benchmark/maintenance/README.md)
+for the results, including where Callsign does worse.

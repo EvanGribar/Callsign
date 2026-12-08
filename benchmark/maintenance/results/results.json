@@ -1,0 +1,1717 @@
+{
+  "schemaVersion": 1,
+  "events": [
+    {
+      "id": "R1",
+      "kind": "release",
+      "title": "Release 1.0.0",
+      "detail": null,
+      "version": "1.0.0"
+    },
+    {
+      "id": "E01",
+      "kind": "new-error",
+      "title": "Add a new error",
+      "detail": "applyCoupon gains `throw new Error(\"Coupon code too long\")`.",
+      "version": null
+    },
+    {
+      "id": "E02",
+      "kind": "copy",
+      "title": "Copy and paste a function",
+      "detail": "getUser is copied to a new getUserByEmail, code and all; only the lookup changes.",
+      "version": null
+    },
+    {
+      "id": "E03",
+      "kind": "rename-file",
+      "title": "Rename a file",
+      "detail": "src/payments.ts becomes src/billing.ts (4 errors); imports are updated.",
+      "version": null
+    },
+    {
+      "id": "E04",
+      "kind": "move-function",
+      "title": "Move a function to another file",
+      "detail": "refundCharge moves from src/billing.ts to src/orders.ts, its only caller.",
+      "version": null
+    },
+    {
+      "id": "E05",
+      "kind": "rename-function",
+      "title": "Rename a function",
+      "detail": "requireRole becomes assertRole everywhere.",
+      "version": null
+    },
+    {
+      "id": "E06",
+      "kind": "edit-message",
+      "title": "Reword two error messages",
+      "detail": "\"Card expired\" becomes \"Card has expired\"; \"Insufficient stock\" becomes \"Not enough stock\".",
+      "version": null
+    },
+    {
+      "id": "E07",
+      "kind": "remove-error",
+      "title": "Remove an error",
+      "detail": "The \"Order total mismatch\" check in checkout is deleted.",
+      "version": null
+    },
+    {
+      "id": "R2",
+      "kind": "release",
+      "title": "Release 1.1.0",
+      "detail": null,
+      "version": "1.1.0"
+    },
+    {
+      "id": "E08",
+      "kind": "branches",
+      "title": "Two contributors add errors in parallel",
+      "detail": "Alice (priceCart) and Bob (reserveStock) each add `throw new Error(\"Unknown SKU\")` on their own branch from the same commit. Alice merges first; Bob's branch is then merged into main.",
+      "version": null
+    },
+    {
+      "id": "E09",
+      "kind": "new-error-same-name",
+      "title": "Add a new error whose natural name was used before",
+      "detail": "refundOrder gains a different check with the message \"Order total mismatch\" (captured amount vs order total), the same wording as the error removed in E07.",
+      "version": null
+    },
+    {
+      "id": "E10",
+      "kind": "unsupported-pattern",
+      "title": "Throw through an object of error helpers",
+      "detail": "A new src/problems.ts exports `problems = { notShippable }`; quoteShipping throws `problems.notShippable(region)`. Callsign does not resolve member expressions, so it reports this site as ambiguous.",
+      "version": null
+    },
+    {
+      "id": "E11",
+      "kind": "revert",
+      "title": "Revert the removal",
+      "detail": "The \"Order total mismatch\" check deleted in E07 is restored from history, exactly as it was.",
+      "version": null
+    },
+    {
+      "id": "R3",
+      "kind": "release",
+      "title": "Release 1.2.0",
+      "detail": null,
+      "version": "1.2.0"
+    }
+  ],
+  "profiles": {
+    "callsign-ci": {
+      "form": "callsign",
+      "label": "Callsign, CI-driven",
+      "description": "Runs `callsign generate` after each change (as the agent skill says), then fixes only what `callsign check` reports in CI, following its fix hints."
+    },
+    "callsign-careful": {
+      "form": "callsign",
+      "label": "Callsign, careful",
+      "description": "As above, and also acts on the `ambiguous` list that `generate` prints (check does not fail on it)."
+    },
+    "manual-careful": {
+      "form": "manual",
+      "label": "Hand-written, careful",
+      "description": "Hand-written unique codes and a hand-kept catalog, maintained perfectly: every code, catalog entry, rename, move, message edit and removal is updated by hand, retired codes are kept and never reused. Measures the work, not the drift."
+    },
+    "manual-lint": {
+      "form": "manual",
+      "label": "Hand-written + homemade lint, CI-driven",
+      "description": "Codes every new throw they write (name derived from the message) and adds it to the catalog, then fixes only what baseline/check-error-codes.mjs reports in CI."
+    },
+    "manual-none": {
+      "form": "manual",
+      "label": "Hand-written, no checks",
+      "description": "Codes every new throw they write and adds it to the catalog, out of habit. Nothing checks the rest."
+    }
+  },
+  "runs": {
+    "callsign-ci": {
+      "profile": "callsign-ci",
+      "steps": [
+        {
+          "event": "E01",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 2,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": 0,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E02",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 4,
+          "ciFirst": [
+            "duplicate-identifier"
+          ],
+          "ciPassed": true,
+          "ambiguous": 0,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E03",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 2,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": 0,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E04",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 2,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": 0,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E05",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 2,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": 0,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E06",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 2,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": 0,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E07",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 2,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": 0,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E08",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 6,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": 0,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          },
+          "conflicts": [],
+          "branchCiPassed": {
+            "alice": true,
+            "bob": true
+          }
+        },
+        {
+          "event": "E09",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 2,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": 0,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E10",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 2,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": 1,
+          "drift": {
+            "uncoded": 1,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 1
+          }
+        },
+        {
+          "event": "E11",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 2,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": 1,
+          "drift": {
+            "uncoded": 1,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 1
+          }
+        }
+      ],
+      "releases": [
+        {
+          "version": "1.0.0",
+          "blocked": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "version": "1.1.0",
+          "blocked": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "version": "1.2.0",
+          "blocked": null,
+          "drift": {
+            "uncoded": 1,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 1
+          }
+        }
+      ],
+      "codeChanges": [],
+      "reusedCodes": [],
+      "lookups": [
+        {
+          "version": "1.0.0",
+          "codes": 32,
+          "inRelease": {
+            "correct": 32,
+            "ambiguous": 0,
+            "wrong": 0,
+            "unavailable": 0
+          },
+          "atHead": {
+            "correct": 32,
+            "retired": 0,
+            "wrong": 0,
+            "ambiguous": 0,
+            "notFound": 0
+          }
+        },
+        {
+          "version": "1.1.0",
+          "codes": 33,
+          "inRelease": {
+            "correct": 33,
+            "ambiguous": 0,
+            "wrong": 0,
+            "unavailable": 0
+          },
+          "atHead": {
+            "correct": 33,
+            "retired": 0,
+            "wrong": 0,
+            "ambiguous": 0,
+            "notFound": 0
+          }
+        },
+        {
+          "version": "1.2.0",
+          "codes": 37,
+          "inRelease": {
+            "correct": 37,
+            "ambiguous": 0,
+            "wrong": 0,
+            "unavailable": 0
+          },
+          "atHead": {
+            "correct": 37,
+            "retired": 0,
+            "wrong": 0,
+            "ambiguous": 0,
+            "notFound": 0
+          }
+        }
+      ]
+    },
+    "callsign-careful": {
+      "profile": "callsign-careful",
+      "steps": [
+        {
+          "event": "E01",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 2,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": 0,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E02",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 4,
+          "ciFirst": [
+            "duplicate-identifier"
+          ],
+          "ciPassed": true,
+          "ambiguous": 0,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E03",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 2,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": 0,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E04",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 2,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": 0,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E05",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 2,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": 0,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E06",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 2,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": 0,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E07",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 2,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": 0,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E08",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 6,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": 0,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          },
+          "conflicts": [],
+          "branchCiPassed": {
+            "alice": true,
+            "bob": true
+          }
+        },
+        {
+          "event": "E09",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 2,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": 0,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E10",
+          "manualEdits": 1,
+          "editKinds": [
+            "restructure an ambiguous throw so Callsign can identify it"
+          ],
+          "toolRuns": 3,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": 0,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E11",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 2,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": 0,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        }
+      ],
+      "releases": [
+        {
+          "version": "1.0.0",
+          "blocked": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "version": "1.1.0",
+          "blocked": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "version": "1.2.0",
+          "blocked": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        }
+      ],
+      "codeChanges": [],
+      "reusedCodes": [],
+      "lookups": [
+        {
+          "version": "1.0.0",
+          "codes": 32,
+          "inRelease": {
+            "correct": 32,
+            "ambiguous": 0,
+            "wrong": 0,
+            "unavailable": 0
+          },
+          "atHead": {
+            "correct": 32,
+            "retired": 0,
+            "wrong": 0,
+            "ambiguous": 0,
+            "notFound": 0
+          }
+        },
+        {
+          "version": "1.1.0",
+          "codes": 33,
+          "inRelease": {
+            "correct": 33,
+            "ambiguous": 0,
+            "wrong": 0,
+            "unavailable": 0
+          },
+          "atHead": {
+            "correct": 33,
+            "retired": 0,
+            "wrong": 0,
+            "ambiguous": 0,
+            "notFound": 0
+          }
+        },
+        {
+          "version": "1.2.0",
+          "codes": 38,
+          "inRelease": {
+            "correct": 38,
+            "ambiguous": 0,
+            "wrong": 0,
+            "unavailable": 0
+          },
+          "atHead": {
+            "correct": 38,
+            "retired": 0,
+            "wrong": 0,
+            "ambiguous": 0,
+            "notFound": 0
+          }
+        }
+      ]
+    },
+    "manual-careful": {
+      "profile": "manual-careful",
+      "steps": [
+        {
+          "event": "E01",
+          "manualEdits": 2,
+          "editKinds": [
+            "write a code for a new error",
+            "add a catalog entry"
+          ],
+          "toolRuns": 0,
+          "ciFirst": null,
+          "ciPassed": null,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E02",
+          "manualEdits": 2,
+          "editKinds": [
+            "rename a duplicated code",
+            "add a catalog entry"
+          ],
+          "toolRuns": 0,
+          "ciFirst": null,
+          "ciPassed": null,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E03",
+          "manualEdits": 4,
+          "editKinds": [
+            "update a catalog entry",
+            "update a catalog entry",
+            "update a catalog entry",
+            "update a catalog entry"
+          ],
+          "toolRuns": 0,
+          "ciFirst": null,
+          "ciPassed": null,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E04",
+          "manualEdits": 1,
+          "editKinds": [
+            "update a catalog entry"
+          ],
+          "toolRuns": 0,
+          "ciFirst": null,
+          "ciPassed": null,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E05",
+          "manualEdits": 1,
+          "editKinds": [
+            "update a catalog entry"
+          ],
+          "toolRuns": 0,
+          "ciFirst": null,
+          "ciPassed": null,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E06",
+          "manualEdits": 2,
+          "editKinds": [
+            "update a catalog entry",
+            "update a catalog entry"
+          ],
+          "toolRuns": 0,
+          "ciFirst": null,
+          "ciPassed": null,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E07",
+          "manualEdits": 1,
+          "editKinds": [
+            "mark a catalog entry retired"
+          ],
+          "toolRuns": 0,
+          "ciFirst": null,
+          "ciPassed": null,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E08",
+          "manualEdits": 7,
+          "editKinds": [
+            "write a code for a new error",
+            "add a catalog entry",
+            "write a code for a new error",
+            "add a catalog entry",
+            "resolve the catalog merge conflict",
+            "rename a duplicated code",
+            "add a catalog entry"
+          ],
+          "toolRuns": 0,
+          "ciFirst": null,
+          "ciPassed": null,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          },
+          "conflicts": [
+            "error-codes.json"
+          ],
+          "branchCiPassed": {
+            "alice": null,
+            "bob": null
+          }
+        },
+        {
+          "event": "E09",
+          "manualEdits": 2,
+          "editKinds": [
+            "write a code for a new error",
+            "add a catalog entry"
+          ],
+          "toolRuns": 0,
+          "ciFirst": null,
+          "ciPassed": null,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E10",
+          "manualEdits": 2,
+          "editKinds": [
+            "write a code for a new error",
+            "add a catalog entry"
+          ],
+          "toolRuns": 0,
+          "ciFirst": null,
+          "ciPassed": null,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E11",
+          "manualEdits": 1,
+          "editKinds": [
+            "update a catalog entry"
+          ],
+          "toolRuns": 0,
+          "ciFirst": null,
+          "ciPassed": null,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        }
+      ],
+      "releases": [
+        {
+          "version": "1.0.0",
+          "blocked": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "version": "1.1.0",
+          "blocked": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "version": "1.2.0",
+          "blocked": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        }
+      ],
+      "codeChanges": [],
+      "reusedCodes": [],
+      "lookups": [
+        {
+          "version": "1.0.0",
+          "codes": 32,
+          "inRelease": {
+            "correct": 32,
+            "ambiguous": 0,
+            "wrong": 0,
+            "unavailable": 0
+          },
+          "atHead": {
+            "correct": 32,
+            "retired": 0,
+            "wrong": 0,
+            "ambiguous": 0,
+            "notFound": 0
+          }
+        },
+        {
+          "version": "1.1.0",
+          "codes": 33,
+          "inRelease": {
+            "correct": 33,
+            "ambiguous": 0,
+            "wrong": 0,
+            "unavailable": 0
+          },
+          "atHead": {
+            "correct": 33,
+            "retired": 0,
+            "wrong": 0,
+            "ambiguous": 0,
+            "notFound": 0
+          }
+        },
+        {
+          "version": "1.2.0",
+          "codes": 38,
+          "inRelease": {
+            "correct": 38,
+            "ambiguous": 0,
+            "wrong": 0,
+            "unavailable": 0
+          },
+          "atHead": {
+            "correct": 38,
+            "retired": 0,
+            "wrong": 0,
+            "ambiguous": 0,
+            "notFound": 0
+          }
+        }
+      ]
+    },
+    "manual-lint": {
+      "profile": "manual-lint",
+      "steps": [
+        {
+          "event": "E01",
+          "manualEdits": 2,
+          "editKinds": [
+            "write a code for a new error",
+            "add a catalog entry"
+          ],
+          "toolRuns": 1,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E02",
+          "manualEdits": 2,
+          "editKinds": [
+            "rename a duplicated code",
+            "add a catalog entry"
+          ],
+          "toolRuns": 3,
+          "ciFirst": [
+            "duplicate-code"
+          ],
+          "ciPassed": true,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E03",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 1,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 4,
+            "orphaned": 0,
+            "total": 4
+          }
+        },
+        {
+          "event": "E04",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 1,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 4,
+            "orphaned": 0,
+            "total": 4
+          }
+        },
+        {
+          "event": "E05",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 1,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 5,
+            "orphaned": 0,
+            "total": 5
+          }
+        },
+        {
+          "event": "E06",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 1,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 6,
+            "orphaned": 0,
+            "total": 6
+          }
+        },
+        {
+          "event": "E07",
+          "manualEdits": 1,
+          "editKinds": [
+            "delete an unused catalog entry"
+          ],
+          "toolRuns": 2,
+          "ciFirst": [
+            "unused-catalog-entry"
+          ],
+          "ciPassed": true,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 6,
+            "orphaned": 0,
+            "total": 6
+          }
+        },
+        {
+          "event": "E08",
+          "manualEdits": 7,
+          "editKinds": [
+            "write a code for a new error",
+            "add a catalog entry",
+            "write a code for a new error",
+            "add a catalog entry",
+            "resolve the catalog merge conflict",
+            "rename a duplicated code",
+            "add a catalog entry"
+          ],
+          "toolRuns": 5,
+          "ciFirst": [
+            "duplicate-code"
+          ],
+          "ciPassed": true,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 7,
+            "orphaned": 0,
+            "total": 7
+          },
+          "conflicts": [
+            "error-codes.json"
+          ],
+          "branchCiPassed": {
+            "alice": true,
+            "bob": true
+          }
+        },
+        {
+          "event": "E09",
+          "manualEdits": 2,
+          "editKinds": [
+            "write a code for a new error",
+            "add a catalog entry"
+          ],
+          "toolRuns": 1,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 7,
+            "orphaned": 0,
+            "total": 7
+          }
+        },
+        {
+          "event": "E10",
+          "manualEdits": 2,
+          "editKinds": [
+            "write a code for a new error",
+            "add a catalog entry"
+          ],
+          "toolRuns": 1,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 7,
+            "orphaned": 0,
+            "total": 7
+          }
+        },
+        {
+          "event": "E11",
+          "manualEdits": 2,
+          "editKinds": [
+            "rename a duplicated code",
+            "add a catalog entry"
+          ],
+          "toolRuns": 3,
+          "ciFirst": [
+            "duplicate-code"
+          ],
+          "ciPassed": true,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 7,
+            "orphaned": 0,
+            "total": 7
+          }
+        }
+      ],
+      "releases": [
+        {
+          "version": "1.0.0",
+          "blocked": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "version": "1.1.0",
+          "blocked": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 6,
+            "orphaned": 0,
+            "total": 6
+          }
+        },
+        {
+          "version": "1.2.0",
+          "blocked": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 7,
+            "orphaned": 0,
+            "total": 7
+          }
+        }
+      ],
+      "codeChanges": [
+        {
+          "event": "E11",
+          "location": "L20"
+        }
+      ],
+      "reusedCodes": [
+        {
+          "event": "E09",
+          "code": "ORDER_TOTAL_MISMATCH",
+          "from": "L20",
+          "to": "N05"
+        }
+      ],
+      "lookups": [
+        {
+          "version": "1.0.0",
+          "codes": 32,
+          "inRelease": {
+            "correct": 32,
+            "ambiguous": 0,
+            "wrong": 0,
+            "unavailable": 0
+          },
+          "atHead": {
+            "correct": 31,
+            "retired": 0,
+            "wrong": 1,
+            "ambiguous": 0,
+            "notFound": 0
+          }
+        },
+        {
+          "version": "1.1.0",
+          "codes": 33,
+          "inRelease": {
+            "correct": 33,
+            "ambiguous": 0,
+            "wrong": 0,
+            "unavailable": 0
+          },
+          "atHead": {
+            "correct": 33,
+            "retired": 0,
+            "wrong": 0,
+            "ambiguous": 0,
+            "notFound": 0
+          }
+        },
+        {
+          "version": "1.2.0",
+          "codes": 38,
+          "inRelease": {
+            "correct": 38,
+            "ambiguous": 0,
+            "wrong": 0,
+            "unavailable": 0
+          },
+          "atHead": {
+            "correct": 38,
+            "retired": 0,
+            "wrong": 0,
+            "ambiguous": 0,
+            "notFound": 0
+          }
+        }
+      ]
+    },
+    "manual-none": {
+      "profile": "manual-none",
+      "steps": [
+        {
+          "event": "E01",
+          "manualEdits": 2,
+          "editKinds": [
+            "write a code for a new error",
+            "add a catalog entry"
+          ],
+          "toolRuns": 0,
+          "ciFirst": null,
+          "ciPassed": null,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E02",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 0,
+          "ciFirst": null,
+          "ciPassed": null,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 1,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 1
+          }
+        },
+        {
+          "event": "E03",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 0,
+          "ciFirst": null,
+          "ciPassed": null,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 1,
+            "missing": 0,
+            "stale": 4,
+            "orphaned": 0,
+            "total": 5
+          }
+        },
+        {
+          "event": "E04",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 0,
+          "ciFirst": null,
+          "ciPassed": null,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 1,
+            "missing": 0,
+            "stale": 4,
+            "orphaned": 0,
+            "total": 5
+          }
+        },
+        {
+          "event": "E05",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 0,
+          "ciFirst": null,
+          "ciPassed": null,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 1,
+            "missing": 0,
+            "stale": 5,
+            "orphaned": 0,
+            "total": 6
+          }
+        },
+        {
+          "event": "E06",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 0,
+          "ciFirst": null,
+          "ciPassed": null,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 1,
+            "missing": 0,
+            "stale": 6,
+            "orphaned": 0,
+            "total": 7
+          }
+        },
+        {
+          "event": "E07",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 0,
+          "ciFirst": null,
+          "ciPassed": null,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 1,
+            "missing": 0,
+            "stale": 6,
+            "orphaned": 1,
+            "total": 8
+          }
+        },
+        {
+          "event": "E08",
+          "manualEdits": 5,
+          "editKinds": [
+            "write a code for a new error",
+            "add a catalog entry",
+            "write a code for a new error",
+            "add a catalog entry",
+            "resolve the catalog merge conflict"
+          ],
+          "toolRuns": 0,
+          "ciFirst": null,
+          "ciPassed": null,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 2,
+            "missing": 0,
+            "stale": 7,
+            "orphaned": 1,
+            "total": 10
+          },
+          "conflicts": [
+            "error-codes.json"
+          ],
+          "branchCiPassed": {
+            "alice": null,
+            "bob": null
+          }
+        },
+        {
+          "event": "E09",
+          "manualEdits": 2,
+          "editKinds": [
+            "write a code for a new error",
+            "add a catalog entry"
+          ],
+          "toolRuns": 0,
+          "ciFirst": null,
+          "ciPassed": null,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 2,
+            "missing": 0,
+            "stale": 7,
+            "orphaned": 0,
+            "total": 9
+          }
+        },
+        {
+          "event": "E10",
+          "manualEdits": 2,
+          "editKinds": [
+            "write a code for a new error",
+            "add a catalog entry"
+          ],
+          "toolRuns": 0,
+          "ciFirst": null,
+          "ciPassed": null,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 2,
+            "missing": 0,
+            "stale": 7,
+            "orphaned": 0,
+            "total": 9
+          }
+        },
+        {
+          "event": "E11",
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 0,
+          "ciFirst": null,
+          "ciPassed": null,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 3,
+            "missing": 0,
+            "stale": 8,
+            "orphaned": 0,
+            "total": 11
+          }
+        }
+      ],
+      "releases": [
+        {
+          "version": "1.0.0",
+          "blocked": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "version": "1.1.0",
+          "blocked": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 1,
+            "missing": 0,
+            "stale": 6,
+            "orphaned": 1,
+            "total": 8
+          }
+        },
+        {
+          "version": "1.2.0",
+          "blocked": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 3,
+            "missing": 0,
+            "stale": 8,
+            "orphaned": 0,
+            "total": 11
+          }
+        }
+      ],
+      "codeChanges": [],
+      "reusedCodes": [
+        {
+          "event": "E09",
+          "code": "ORDER_TOTAL_MISMATCH",
+          "from": "L20",
+          "to": "N05"
+        }
+      ],
+      "lookups": [
+        {
+          "version": "1.0.0",
+          "codes": 32,
+          "inRelease": {
+            "correct": 32,
+            "ambiguous": 0,
+            "wrong": 0,
+            "unavailable": 0
+          },
+          "atHead": {
+            "correct": 30,
+            "retired": 0,
+            "wrong": 0,
+            "ambiguous": 2,
+            "notFound": 0
+          }
+        },
+        {
+          "version": "1.1.0",
+          "codes": 33,
+          "inRelease": {
+            "correct": 31,
+            "ambiguous": 2,
+            "wrong": 0,
+            "unavailable": 0
+          },
+          "atHead": {
+            "correct": 31,
+            "retired": 0,
+            "wrong": 0,
+            "ambiguous": 2,
+            "notFound": 0
+          }
+        },
+        {
+          "version": "1.2.0",
+          "codes": 38,
+          "inRelease": {
+            "correct": 32,
+            "ambiguous": 6,
+            "wrong": 0,
+            "unavailable": 0
+          },
+          "atHead": {
+            "correct": 32,
+            "retired": 0,
+            "wrong": 0,
+            "ambiguous": 6,
+            "notFound": 0
+          }
+        }
+      ]
+    }
+  },
+  "registryMergeConflicts": [
+    {
+      "entries": 32,
+      "trials": 300,
+      "conflicts": 15,
+      "rate": 0.05
+    },
+    {
+      "entries": 100,
+      "trials": 300,
+      "conflicts": 2,
+      "rate": 0.007
+    },
+    {
+      "entries": 500,
+      "trials": 300,
+      "conflicts": 1,
+      "rate": 0.003
+    }
+  ]
+}

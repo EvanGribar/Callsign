@@ -18,7 +18,9 @@
     "plugins:sync": "node scripts/check-plugins.mjs --write",
     "plugins:check": "node scripts/check-plugins.mjs",
     "bench": "node benchmark/bench.mjs",
-    "bench:validate": "pnpm build && node --test \"benchmark/test/*.test.mjs\" && node benchmark/bench.mjs validate --groups A,B,B2,C"
+    "bench:validate": "pnpm build && node --test \"benchmark/test/*.test.mjs\" && node benchmark/bench.mjs validate --groups A,B,B2,C",
+    "bench:maintenance": "pnpm build && node benchmark/maintenance/run.mjs",
+    "bench:maintenance:check": "pnpm build && node --test \"benchmark/maintenance/test/*.test.mjs\" && node benchmark/maintenance/run.mjs --check"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
