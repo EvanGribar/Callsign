@@ -14,13 +14,52 @@ released together, and the agent plugin carries the same version.
 The plugin and skills are read straight from the default branch, so they update when changes merge.
 The packages only change when a release is cut.
 
+## How releases work
+
+Releases are automated with [release-please](https://github.com/googleapis/release-please):
+
+1. **Write Conventional Commit titles.** PRs are squash-merged, so the PR title becomes the commit on
+   `main`. `fix: ...` makes a patch release, `feat: ...` a minor one, and `feat!: ...` or a
+   `BREAKING CHANGE:` footer a breaking one (a minor bump while Callsign is below 1.0). `docs:`,
+   `chore:`, `ci:`, `test:` and `refactor:` don't trigger a release.
+2. **release-please keeps a release PR open** (`chore(main): release X.Y.Z`) and updates it on every
+   push to `main`. It bumps the version in the root `package.json`, both packages, both plugin
+   manifests and `.release-please-manifest.json`, and writes the `CHANGELOG.md` entry. A follow-up
+   job in the same workflow updates the versioned install URLs in `README.md`, `docs/install.md`
+   and the setup skill, and re-syncs the plugin's copy of the skills.
+3. **Merging the release PR is the release.** release-please creates the tag `vX.Y.Z` and the GitHub
+   release, then calls the Release workflow, which builds, verifies and attaches the tarballs and
+   `SHA256SUMS`, adds install instructions to the release notes, and re-verifies from the public
+   URLs.
+
+Claude Code keeps users on a plugin version until it changes, so the plugin version bump in the
+release PR is what delivers skill updates to them.
+
+### One-time setup
+
+- Settings, Actions, General: turn on **Allow GitHub Actions to create and approve pull requests**,
+  so release-please can open its PR.
+- Optional: add a fine-grained personal access token for this repository (Contents and Pull
+  requests: read and write) as the secret `RELEASE_PLEASE_TOKEN`. Without it, release-please uses
+  the default `GITHUB_TOKEN`, and GitHub doesn't run CI on PRs that token opens. The release PR
+  then shows no checks; the Release workflow still runs the full verification before publishing.
+
 ## First release (v0.1.0)
 
-Versions are already `0.1.0` everywhere and the changelog has a single `0.1.0` section. To ship it:
+v0.1.0 is cut by hand. release-please starts from it (the manifest says `0.1.0` and
+`bootstrap-sha` in `release-please-config.json` is the commit before release-please was added), so
+its first release PR will be for the version after 0.1.0.
 
-1. In one small PR: change `## [0.1.0] - Unreleased` in `CHANGELOG.md` to the release date, and
-   remove "not released yet" from the status line at the top of `README.md`. Merge it.
-2. Tag that merge commit `v0.1.0` and push the tag (step 5 below).
+1. In one small PR titled `chore: prepare v0.1.0`: change `## [0.1.0] - Unreleased` in
+   `CHANGELOG.md` to the release date, and remove "not released yet" from the status line at the top
+   of `README.md`. Merge it.
+2. Tag that merge commit and push the tag:
+
+   ```bash
+   git checkout main && git pull
+   git tag v0.1.0 && git push origin v0.1.0
+   ```
+
 3. Watch the **Release** workflow. When it is green, check the release page lists
    `callsign-cli-0.1.0.tgz`, `callsign-runtime-0.1.0.tgz` and `SHA256SUMS`, then try the agent path
    once: install the plugin and ask the agent to set Callsign up in a scratch project.
@@ -28,27 +67,15 @@ Versions are already `0.1.0` everywhere and the changelog has a single `0.1.0` s
 Until the first release exists, the `callsign-setup` skill (which looks up the latest release)
 has nothing to install.
 
-## Cutting a release
+## Dry run and manual releases
 
-1. Bump `version` to `X.Y.Z` in all four places:
-   `packages/cli/package.json`, `packages/runtime/package.json`,
-   `plugins/callsign/.claude-plugin/plugin.json` and `plugins/callsign/plugin.json`.
-   Claude Code keeps users on a plugin version until it changes, so the plugin bump is what delivers
-   skill updates to them.
-2. If a skill changed, run `pnpm plugins:sync`. `pnpm plugins:check` (also run in CI) fails when
-   the plugin's copy of a skill or any version is out of step.
-3. Move the `Unreleased` notes in `CHANGELOG.md` under `## [X.Y.Z] - YYYY-MM-DD` and update the
-   links at the bottom. The release notes are built from that section.
-4. Optional dry run: run the **Release** workflow by hand from the Actions tab. It builds and
-   verifies the tarballs and uploads them as a workflow artifact without creating a release.
-5. Merge to `main`, then tag the merge commit and push the tag:
+- **Dry run:** run the **Release** workflow by hand from the Actions tab. It builds and verifies the
+  tarballs and uploads them as a workflow artifact without touching any release.
+- **Manual release:** pushing a `vX.Y.Z` tag still runs the Release workflow and creates the release.
+  The version must already be `X.Y.Z` in all four manifests (`pnpm plugins:check` verifies them and
+  the docs). Prefer the release PR.
 
-   ```bash
-   git checkout main && git pull
-   git tag vX.Y.Z && git push origin vX.Y.Z
-   ```
-
-The Release workflow then:
+For any release, the Release workflow:
 
 1. runs the typecheck and tests, and fails if the tag doesn't match both package versions;
 2. builds both tarballs with `pnpm pack` (which rewrites any `workspace:` ranges) and writes
@@ -56,12 +83,13 @@ The Release workflow then:
 3. installs the Next.js demo from those tarballs by URL with npm and with pnpm, checks that the
    lockfile pins each URL with an integrity hash, reinstalls from the lockfile alone, then runs
    `callsign check`, a production build and the end-to-end test;
-4. creates the GitHub release `vX.Y.Z` with the tarballs and `SHA256SUMS` attached;
+4. attaches the tarballs and `SHA256SUMS` to the GitHub release `vX.Y.Z`, creating it if
+   release-please hasn't, and puts install instructions above the changelog entry in its notes;
 5. downloads the published assets, checks them against `SHA256SUMS`, and repeats the demo install
    from the real release URLs.
 
 A release's assets are its install URLs, so don't delete or replace them after publishing. If a
-release is broken, publish a new patch version.
+release is broken, merge a `fix:` and release a new patch version.
 
 ## Checking locally
 
