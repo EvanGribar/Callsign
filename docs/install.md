@@ -30,8 +30,9 @@ Then ask:
 > Set up Callsign and maintain error codes throughout this project.
 
 The agent finds the latest release, installs both packages from it, runs `callsign init` and
-`callsign generate`, and adds `callsign check` to CI. See [Agents](agents.md) for what the skills
-teach.
+`callsign generate`, adds `callsign check` to CI, and adds a short "Error codes" section to your
+`AGENTS.md` or `CLAUDE.md`. See [Using Callsign with coding agents](agents.md) for when and why the
+agent uses Callsign after that.
 
 ## Option 2: by hand
 
@@ -87,6 +88,13 @@ files. For example, in GitHub Actions:
 ```
 
 When it fails, the fix is almost always to run `callsign generate` locally and commit the result.
+
+### 4. Tell your coding agents
+
+If anyone on the team uses a coding agent, paste the [agent instructions
+block](agents.md#add-callsign-to-your-agent-instructions) into the `AGENTS.md` (or `CLAUDE.md`) at
+the root of your project. It tells any agent, with or without the Callsign plugin, to look codes up,
+leave them intact while editing, and run `callsign check` before it finishes a task.
 
 ### Why `npx --no`
 

@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "callsign",
   "version": "0.1.0",
-  "description": "Set up Callsign and maintain persistent error codes in JavaScript and TypeScript projects: install from GitHub Releases, assign and register identifiers, and inspect codes from error reports.",
+  "description": "Lets your coding agent use and maintain Callsign error codes in JavaScript and TypeScript projects: set Callsign up from GitHub Releases, look up codes from bug reports and logs, keep codes correct while editing, and run the check before finishing a task.",
   "author": {
     "name": "Evan Gribar",
     "url": "https://github.com/EvanGribar"
@@ -16,14 +16,15 @@
       "interface": {
         "displayName": "Callsign",
         "shortDescription": "Persistent error codes for JavaScript and TypeScript",
-        "longDescription": "Installs Callsign from GitHub Releases, gives every supported error a persistent identifier, keeps the registry in sync as code changes, and looks codes from error reports up to the exact source line.",
+        "longDescription": "Teaches your agent when and why to use Callsign: it installs Callsign from GitHub Releases, gives every supported error a persistent code, looks codes from bug reports and logs up to the exact source line, keeps codes correct while it edits, and runs the check before it finishes a task or when CI fails.",
         "developerName": "Evan Gribar",
         "category": "Productivity",
         "capabilities": ["Read", "Write"],
         "websiteURL": "https://github.com/EvanGribar/Callsign",
         "defaultPrompt": [
           "Set up Callsign in this project and maintain error codes from now on.",
-          "A user reported error code APP-8F29C2A1. Find where it comes from."
+          "A user reported error code APP-8F29C2A1. Find out why and fix it.",
+          "CI is failing on the callsign check. Fix it."
         ]
       }
     }

@@ -11,11 +11,46 @@ Anyone on the team, or a coding agent, can turn that code into the exact place i
 the failure happened. Callsign creates those codes, keeps track of them, and keeps them correct as
 the software changes, so nobody has to maintain them by hand.
 
+**You don't run Callsign yourself. Your coding agent does.** Install the plugin once, ask your
+agent to set it up, and from then on Claude Code, Codex or any other coding agent uses Callsign on
+its own while it works.
+
 It works on JavaScript and TypeScript projects. Everything runs on your own machine and lives in
 your own repository: no account, hosted service or AI model is involved.
 
 > **Status:** v0.1, not released yet. Callsign is distributed through GitHub Releases and coding
 > agent plugins, not the npm registry. See [Install](docs/install.md).
+
+## Get started with your coding agent
+
+**1. Install the plugin.**
+
+| Agent | Install |
+|---|---|
+| Claude Code | `/plugin marketplace add EvanGribar/Callsign`, then `/plugin install callsign@callsign` |
+| Codex | `codex plugin marketplace add EvanGribar/Callsign`, then `codex plugin add callsign@callsign` |
+| Other agents ([skills.sh](https://skills.sh)) | `npx skills add EvanGribar/Callsign` |
+
+**2. Ask your agent:**
+
+> Set up Callsign and maintain error codes throughout this project.
+
+It installs Callsign, gives every error in your project a code, adds a check to your CI, and adds a
+short "Error codes" section to your `AGENTS.md` (or `CLAUDE.md`) so every agent in the repository
+follows the same rules.
+
+**3. Keep working as usual.** You don't need to learn any commands. Your agent reaches for Callsign
+at four moments:
+
+| When your agent... | It... | So that... |
+|---|---|---|
+| sees an error code in a bug report, log or error page | looks the code up and goes straight to the file and line | it starts in the right place instead of searching |
+| adds or changes code that can fail | writes plain errors and leaves existing codes alone | every code keeps pointing to exactly one place |
+| is about to finish a task | checks the codes and gives new errors their own | nothing ships without a code |
+| sees the Callsign check fail in CI | reads what is wrong and fixes it properly | a red build is fixed, not worked around |
+
+[Using Callsign with coding agents](docs/agents.md) explains each of these, and has the block to
+paste into `AGENTS.md` if you set Callsign up by hand.
 
 ## Why it matters
 
@@ -39,7 +74,8 @@ Something went wrong. Please try again later.
 Error code: APP-8F29C2A1 (incident 01M98Y1JXQXC2Y72EZ8C)
 ```
 
-Support pastes the code into the ticket. An engineer, or a coding agent, runs one command:
+Support pastes the code into the ticket. You hand the ticket to your coding agent, and its first
+step is one command:
 
 ```text
 $ callsign inspect APP-8F29C2A1
@@ -53,10 +89,10 @@ Type:     Error
 Message:  Payment processing failed
 ```
 
-The code points to one place, and it keeps pointing there after the file is renamed, the function
-is moved or the message is reworded. The incident id finds this exact occurrence in the logs. With
-Callsign's response helpers, the customer never sees the internal message or any other detail of
-how the app is built.
+The agent opens that line, works out why it failed and fixes it. The code points to one place, and
+it keeps pointing there after the file is renamed, the function is moved or the message is
+reworded. The incident id finds this exact occurrence in the logs. With Callsign's response
+helpers, the customer never sees the internal message or any other detail of how the app is built.
 
 ## What "the lifecycle of error codes" means
 
@@ -75,48 +111,6 @@ something different, and old codes are never cleaned up. Callsign takes care of 
 
 Every step is deterministic: Callsign reads the structure of the code rather than guessing, so the
 same project always gives the same result.
-
-## Built for humans and agents
-
-The same code serves everyone who has to deal with a failure:
-
-- **Customers and support** get a short, safe reference to quote, instead of "something went
-  wrong".
-- **Developers** go straight from a code to the line, in one command.
-- **Coding agents** (Claude Code, Codex and others) get the same answer as structured JSON, plus a
-  skill that teaches them to look codes up, keep them intact while editing, and register new errors
-  before they finish a task.
-
-Callsign does not depend on agents, and it does not diagnose why something failed. It tells you
-precisely *where* a known failure comes from, which is where every investigation starts.
-
-## Get started
-
-The easiest way is to let a coding agent do it. Install the Callsign plugin, then ask:
-
-> Set up Callsign and maintain error codes throughout this project.
-
-| Agent | Install |
-|---|---|
-| Claude Code | `/plugin marketplace add EvanGribar/Callsign`, then `/plugin install callsign@callsign` |
-| Codex | `codex plugin marketplace add EvanGribar/Callsign`, then `codex plugin add callsign@callsign` |
-| Other agents ([skills.sh](https://skills.sh)) | `npx skills add EvanGribar/Callsign` |
-
-To set it up yourself, install both packages from a GitHub release (Callsign is not on the npm
-registry), then run four commands:
-
-```bash
-npm install https://github.com/EvanGribar/Callsign/releases/download/v0.1.0/callsign-runtime-0.1.0.tgz
-npm install --save-dev https://github.com/EvanGribar/Callsign/releases/download/v0.1.0/callsign-cli-0.1.0.tgz
-
-npx --no -- callsign init --namespace APP   # look at the project and report what it found
-npx --no -- callsign generate --dry-run     # preview the changes
-npx --no -- callsign generate               # add the codes and write the registry
-npx --no -- callsign check                  # add this to CI
-```
-
-Then commit `callsign.config.json`, `.callsign/errors.json` and the source changes. The
-[install guide](docs/install.md) covers pnpm, upgrades and why the commands use `npx --no`.
 
 ## How it works, in short
 
@@ -141,19 +135,40 @@ Because the code is written in the source next to the error it names, it moves w
 numbers, file names and messages can all change without breaking the link. [How Callsign
 works](docs/how-it-works.md) explains this in depth.
 
+## Running it yourself
+
+Callsign does not need an agent: every command works the same for a person, a script or CI. To
+set it up by hand, install both packages from a GitHub release (Callsign is not on the npm
+registry), then run four commands:
+
+```bash
+npm install https://github.com/EvanGribar/Callsign/releases/download/v0.1.0/callsign-runtime-0.1.0.tgz
+npm install --save-dev https://github.com/EvanGribar/Callsign/releases/download/v0.1.0/callsign-cli-0.1.0.tgz
+
+npx --no -- callsign init --namespace APP   # look at the project and report what it found
+npx --no -- callsign generate --dry-run     # preview the changes
+npx --no -- callsign generate               # add the codes and write the registry
+npx --no -- callsign check                  # add this to CI
+```
+
+Then commit `callsign.config.json`, `.callsign/errors.json` and the source changes. If anyone on
+the team uses a coding agent, also paste the [agent instructions
+block](docs/agents.md#add-callsign-to-your-agent-instructions) into your `AGENTS.md`. The
+[install guide](docs/install.md) covers pnpm, upgrades and why the commands use `npx --no`.
+
 ## Documentation
 
 Start with what you need. Each page begins with a plain summary and then goes into full detail.
 
 | Page | Read it if you want to |
 |---|---|
+| [Agents](docs/agents.md) | Know when and why your coding agent uses Callsign, and add it to `AGENTS.md` |
 | [How Callsign works](docs/how-it-works.md) | Understand codes, the registry and the lifecycle, and the design choices behind them |
 | [Install and upgrade](docs/install.md) | Set Callsign up with an agent or by hand, and keep it up to date |
 | [Supported patterns](docs/supported-patterns.md) | Know exactly which errors Callsign finds, and the limits of static analysis |
 | [CLI reference](docs/cli.md) | Look up every command, flag, exit code and `--json` field |
 | [Configuration and registry](docs/configuration.md) | Configure Callsign and read the registry and release manifest formats |
 | [Runtime and frameworks](docs/runtime.md) | Show codes to users, return them from APIs, and use them in Next.js |
-| [Agents](docs/agents.md) | Use Callsign with Claude Code, Codex and other coding agents |
 | [Development](docs/development.md) | Work on Callsign itself |
 
 There is also a working [Next.js demo app](examples/nextjs-app) that shows the full story, from a
