@@ -55,6 +55,21 @@ jobs:
       - name: Pipeline smoke test (oracle agent)
         run: node benchmark/bench.mjs run --agent oracle --reps 1 --tasks T01,T15,T27 --out "$RUNNER_TEMP/bench-oracle"
 
+  maintenance-benchmark:
+    name: Maintenance benchmark (deterministic, no model)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Re-runs the scripted history against the current CLI and fails if the committed results
+      # changed. If a CLI change moves the numbers, run `pnpm bench:maintenance --write` and commit.
+      - run: pnpm bench:maintenance:check
+
   tarball-install:
     name: Install from release tarballs (${{ matrix.pm }})
     runs-on: ubuntu-latest

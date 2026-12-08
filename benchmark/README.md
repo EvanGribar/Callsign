@@ -9,8 +9,9 @@ not part of either package, adds no dependency to them, and is never published.
 > and fixed the bug, in every group. The pilot shows that the harness works with a real model.
 > These two tasks don't separate the groups, so the pilot is not evidence for or against Callsign.
 > The pilot ran as subagents rather than through `bench.mjs run`; the write-up lists the
-> differences. The next planned benchmark is deterministic and needs no model: it tests error-code
-> maintenance (new, copied, renamed, edited and removed errors, CI enforcement, and release manifests).
+> differences. A separate, deterministic benchmark that needs no model measures error-code
+> maintenance (new, copied, renamed, edited and removed errors, CI enforcement, parallel branches and
+> release manifests): see [`maintenance/`](maintenance/README.md).
 
 ## The question
 
