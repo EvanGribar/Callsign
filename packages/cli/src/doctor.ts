@@ -1,11 +1,12 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { updateBaseline } from "./baseline.js";
 import { checkProject, type CheckResult } from "./check.js";
 import { CONFIG_FILE, ConfigError, RUNTIME_MODULE, loadConfig, type LoadedConfig } from "./config.js";
 import { generate } from "./generate.js";
 import type { ScanResult } from "./scan.js";
 import { toPosix } from "./util.js";
+import { findWorkspace, listProjects, type Workspace } from "./workspaces.js";
 
 /**
  * `callsign doctor`: a health report on a project's whole Callsign setup, so an
@@ -21,11 +22,12 @@ import { toPosix } from "./util.js";
 
 export type DoctorStatus = "pass" | "warn" | "fail" | "skip";
 
-export type DoctorCheckId = "config" | "cli" | "runtime" | "check" | "ambiguous" | "ci" | "agents" | "monitoring";
+export type DoctorCheckId = "config" | "workspace" | "cli" | "runtime" | "check" | "ambiguous" | "ci" | "agents" | "monitoring";
 
 export interface DoctorFix {
   action:
     | "create-config"
+    | "choose-namespace"
     | "fix-config"
     | "install-cli"
     | "install-runtime"
@@ -125,11 +127,14 @@ async function diagnose(root: string, version: string): Promise<{ loaded: Loaded
   const configCheck = checkConfig(root);
   checks.push(configCheck.check);
   loaded = configCheck.loaded;
+  const ws = findWorkspace(root);
+  checks.push(checkWorkspace(root, ws, loaded));
+  const rootPkg = ws && ws.root !== resolve(root) ? readPackageJson(ws.root) : null;
 
   let checked: { result: CheckResult; scan: ScanResult } | null = null;
   if (loaded) checked = await checkProject(loaded);
 
-  checks.push(checkCli(root, pkg, version));
+  checks.push(checkCli(root, pkg, version, rootPkg));
   checks.push(checkRuntime(root, pkg, version, checked ? checked.result.summary.identified : 0));
   if (loaded && checked) {
     checks.push(checkSource(checked.result));
@@ -191,6 +196,46 @@ function checkConfig(root: string): { check: DoctorCheck; loaded: LoadedConfig |
   };
 }
 
+// ---------------------------------------------------------------- workspace
+
+function checkWorkspace(root: string, ws: Workspace | null, loaded: LoadedConfig | null): DoctorCheck {
+  if (!ws) return { id: "workspace", status: "skip", message: "Not in a package manager workspace", details: [], fix: null };
+  const here = toPosix(relative(ws.root, resolve(root))) || ".";
+  const projects = listProjects(ws.root) ?? (existsSync(join(ws.root, CONFIG_FILE)) ? [{ root: ws.root, dir: ".", name: null }] : []);
+  const namespaces = projects.map((p) => {
+    try {
+      return { dir: p.dir, namespace: loadConfig(p.root).config.namespace as string | null };
+    } catch {
+      return { dir: p.dir, namespace: null };
+    }
+  });
+  const details = namespaces.map((n) => `${n.dir === "." ? "workspace root" : n.dir}: ${n.namespace ?? "invalid config"}${n.dir === here ? " (this project)" : ""}`);
+  const mine = loaded?.config.namespace;
+  const clash = mine ? namespaces.filter((n) => n.dir !== here && n.namespace === mine).map((n) => n.dir) : [];
+  if (clash.length) {
+    return {
+      id: "workspace",
+      status: "fail",
+      message: `Namespace ${mine} is also used by ${clash.join(", ")}, so their error codes cannot be told apart`,
+      details,
+      fix: {
+        action: "choose-namespace",
+        command: null,
+        autoFixable: false,
+        instructions: `Give each project in the workspace its own namespace in its ${CONFIG_FILE}. Only change a namespace before its codes ship; otherwise ask the owner.`,
+      },
+    };
+  }
+  const where = here === "." ? "the workspace root" : `workspace package ${here}`;
+  return {
+    id: "workspace",
+    status: "pass",
+    message: `${where[0]!.toUpperCase()}${where.slice(1)} (${ws.source}, ${projects.length} Callsign ${projects.length === 1 ? "project" : "projects"})`,
+    details,
+    fix: null,
+  };
+}
+
 // ---------------------------------------------------------------- packages
 
 function readPackageJson(root: string): PackageJson | null {
@@ -231,8 +276,11 @@ function installedVersion(root: string, name: string): string | null {
 
 const INSTALL_DOCS = "Install it from the same GitHub release as the other Callsign package (never `npm install` it by name), as the callsign-setup skill or docs/install.md describes";
 
-function checkCli(root: string, pkg: PackageJson | null, version: string): DoctorCheck {
-  const field = declaredIn(pkg, CLI_PACKAGE);
+function checkCli(root: string, pkg: PackageJson | null, version: string, workspacePkg: PackageJson | null): DoctorCheck {
+  // In a workspace, the CLI is often a dev dependency of the workspace root only.
+  const own = declaredIn(pkg, CLI_PACKAGE);
+  const atRoot = own ? null : declaredIn(workspacePkg, CLI_PACKAGE);
+  const field = own ?? (atRoot ? (`${atRoot} of the workspace root` as const) : null);
   const installed = installedVersion(root, CLI_PACKAGE);
   if (!field) {
     return {

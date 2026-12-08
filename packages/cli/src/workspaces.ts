@@ -1,0 +1,300 @@
+/**
+ * Monorepo support: package manager workspaces (pnpm, npm, Yarn, Bun).
+ *
+ * A Callsign project is a directory with its own callsign.config.json: its own
+ * namespace, registry and baseline. In a monorepo, each app or package that
+ * should get its own codes has its own config, and running Callsign at the
+ * workspace root runs every one of them (see `listProjects`). A single config at
+ * the root (one namespace and registry for the whole repository) still works as
+ * a plain project.
+ *
+ * Workspace packages import each other by package name (`@acme/errors`). Those
+ * imports are followed like relative ones: to a file of the same project when
+ * the package is inside it, or else into the other package's source, read but
+ * never written (see `WorkspaceModules`).
+ */
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, posix, relative, resolve } from "node:path";
+import { globSync } from "tinyglobby";
+import { isInsideRoot, isSymlink } from "./boundary.js";
+import { CONFIG_FILE } from "./config.js";
+import { toPosix } from "./util.js";
+
+export interface WorkspacePackage {
+  /** Directory relative to the workspace root, with forward slashes ("." for the root). */
+  dir: string;
+  /** `name` from its package.json, or null. */
+  name: string | null;
+  /** Whether it has its own callsign.config.json. */
+  hasConfig: boolean;
+}
+
+export interface Workspace {
+  /** Absolute path of the workspace root. */
+  root: string;
+  /** Where the workspace patterns came from. */
+  source: "pnpm-workspace.yaml" | "package.json";
+  packages: WorkspacePackage[];
+}
+
+interface PackageJson {
+  name?: unknown;
+  workspaces?: unknown;
+  exports?: unknown;
+  source?: unknown;
+  module?: unknown;
+  main?: unknown;
+  types?: unknown;
+  typings?: unknown;
+}
+
+function readJson(path: string): PackageJson | null {
+  try {
+    const v = JSON.parse(readFileSync(path, "utf8")) as unknown;
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as PackageJson) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The `packages:` list of a pnpm-workspace.yaml (a small subset of YAML: a block list or a flow list). */
+export function parsePnpmWorkspace(text: string): string[] {
+  const lines = text.split(/\r?\n/);
+  const start = lines.findIndex((l) => /^packages\s*:/.test(l));
+  if (start < 0) return [];
+  const unquote = (s: string) => s.trim().replace(/\s+#.*$/, "").replace(/^(['"])(.*)\1$/, "$2").trim();
+  const inline = lines[start]!.replace(/^packages\s*:/, "").trim();
+  if (inline.startsWith("[")) {
+    return inline.replace(/^\[|\].*$/g, "").split(",").map(unquote).filter(Boolean);
+  }
+  const out: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^\S/.test(line)) break; // the next top-level key
+    const m = /^\s*-\s*(.+)$/.exec(line);
+    if (m) out.push(unquote(m[1]!));
+  }
+  return out.filter(Boolean);
+}
+
+/** Workspace patterns declared in `dir`, or null when it is not a workspace root. */
+function patternsIn(dir: string): { patterns: string[]; source: Workspace["source"] } | null {
+  const pnpm = join(dir, "pnpm-workspace.yaml");
+  if (existsSync(pnpm)) {
+    try {
+      return { patterns: parsePnpmWorkspace(readFileSync(pnpm, "utf8")), source: "pnpm-workspace.yaml" };
+    } catch {
+      return null;
+    }
+  }
+  const pkg = readJson(join(dir, "package.json"));
+  const ws = pkg?.workspaces;
+  const list = Array.isArray(ws) ? ws : ws && typeof ws === "object" ? (ws as { packages?: unknown }).packages : undefined;
+  if (!Array.isArray(list)) return null;
+  return { patterns: list.filter((p): p is string => typeof p === "string" && p.length > 0), source: "package.json" };
+}
+
+const cache = new Map<string, Workspace | null>();
+
+/** Forget cached workspaces (tests change files between runs). */
+export function clearWorkspaceCache(): void {
+  cache.clear();
+}
+
+/** Read the workspace rooted at `root` (absolute), or null when `root` declares no workspaces. */
+export function readWorkspace(root: string): Workspace | null {
+  const key = resolve(root);
+  if (cache.has(key)) return cache.get(key)!;
+  const declared = patternsIn(key);
+  let ws: Workspace | null = null;
+  if (declared) {
+    const positive = declared.patterns.filter((p) => !p.startsWith("!")).map((p) => p.replace(/^\.\//, "").replace(/\/+$/, ""));
+    const negative = declared.patterns.filter((p) => p.startsWith("!")).map((p) => p.slice(1).replace(/^\.\//, "").replace(/\/+$/, ""));
+    const found = positive.length
+      ? globSync(positive.map((p) => `${p}/package.json`), {
+          cwd: key,
+          ignore: ["**/node_modules/**", "**/.git/**", ...negative.map((n) => `${n}/package.json`)],
+          onlyFiles: true,
+          dot: false,
+          expandDirectories: false,
+          followSymbolicLinks: false,
+        })
+      : [];
+    const packages: WorkspacePackage[] = [];
+    for (const f of found.map(toPosix).sort()) {
+      const abs = join(key, f);
+      if (isSymlink(abs) || !isInsideRoot(key, abs)) continue;
+      const dir = posix.dirname(f);
+      if (dir === ".") continue;
+      const name = readJson(abs)?.name;
+      packages.push({ dir, name: typeof name === "string" ? name : null, hasConfig: existsSync(join(key, dir, CONFIG_FILE)) });
+    }
+    ws = { root: key, source: declared.source, packages };
+  }
+  cache.set(key, ws);
+  return ws;
+}
+
+/**
+ * The workspace that `dir` belongs to: the nearest directory at or above it that
+ * declares workspaces and lists `dir` (or is `dir`). Stops at the git repository root.
+ */
+export function findWorkspace(dir: string): Workspace | null {
+  const start = resolve(dir);
+  for (let current = start; ; ) {
+    const ws = readWorkspace(current);
+    if (ws) {
+      const rel = toPosix(relative(ws.root, start)) || ".";
+      if (rel === "." || ws.packages.some((p) => rel === p.dir || rel.startsWith(`${p.dir}/`))) return ws;
+    }
+    if (existsSync(join(current, ".git"))) return null;
+    const parent = dirname(current);
+    if (parent === current) return null;
+    current = parent;
+  }
+}
+
+/** A Callsign project in a workspace. */
+export interface WorkspaceProject {
+  /** Absolute path. */
+  root: string;
+  /** Relative to the workspace root ("." for the root itself). */
+  dir: string;
+  /** Package name, or null (e.g. for the root). */
+  name: string | null;
+}
+
+/**
+ * The Callsign projects to run when a command starts in `cwd`, or null for a
+ * plain single project (the behavior without workspaces). It is a list only when
+ * `cwd` is a workspace root and at least one workspace package has its own
+ * callsign.config.json; the root is included when it has a config too.
+ */
+export function listProjects(cwd: string): WorkspaceProject[] | null {
+  const ws = readWorkspace(cwd);
+  if (!ws) return null;
+  const withConfig = ws.packages.filter((p) => p.hasConfig);
+  if (withConfig.length === 0) return null;
+  const projects: WorkspaceProject[] = withConfig.map((p) => ({ root: join(ws.root, p.dir), dir: p.dir, name: p.name }));
+  if (existsSync(join(ws.root, CONFIG_FILE))) {
+    const name = readJson(join(ws.root, "package.json"))?.name;
+    projects.unshift({ root: ws.root, dir: ".", name: typeof name === "string" ? name : null });
+  }
+  return projects;
+}
+
+// ---------------------------------------------------------------- package imports
+
+/** `@scope/name/sub/path` -> name `@scope/name`, subpath `./sub/path`. */
+export function splitSpecifier(spec: string): { name: string; subpath: string } | null {
+  if (spec.startsWith(".") || spec.startsWith("/") || spec.startsWith("#") || /^[a-z]+:/i.test(spec)) return null;
+  const parts = spec.split("/");
+  const n = spec.startsWith("@") ? 2 : 1;
+  if (parts.length < n || parts.slice(0, n).some((p) => !p)) return null;
+  const rest = parts.slice(n).join("/");
+  return { name: parts.slice(0, n).join("/"), subpath: rest ? `./${rest}` : "." };
+}
+
+/** Conditions tried in `exports`, most source-like first. */
+const CONDITIONS = ["source", "development", "types", "import", "module", "require", "node", "default"];
+
+/** Targets of one `exports` value, most source-like first. */
+function conditionTargets(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.flatMap(conditionTargets);
+  if (value && typeof value === "object") {
+    const obj = value as Record<string, unknown>;
+    const keys = [...CONDITIONS.filter((c) => c in obj), ...Object.keys(obj).filter((k) => !CONDITIONS.includes(k))];
+    return keys.flatMap((k) => conditionTargets(obj[k]));
+  }
+  return [];
+}
+
+/** Targets that `exports` gives for `subpath` (`.` or `./x`), with one `*` pattern supported. */
+function exportTargets(exportsField: unknown, subpath: string): string[] | null {
+  if (exportsField === undefined || exportsField === null) return null;
+  const isMap = typeof exportsField === "object" && !Array.isArray(exportsField) && Object.keys(exportsField).some((k) => k.startsWith("."));
+  if (!isMap) return subpath === "." ? conditionTargets(exportsField) : [];
+  const map = exportsField as Record<string, unknown>;
+  if (subpath in map) return conditionTargets(map[subpath]);
+  for (const [key, value] of Object.entries(map)) {
+    const star = key.indexOf("*");
+    if (star < 0) continue;
+    const head = key.slice(0, star);
+    const tail = key.slice(star + 1);
+    if (subpath.startsWith(head) && subpath.endsWith(tail) && subpath.length >= head.length + tail.length) {
+      const middle = subpath.slice(head.length, subpath.length - tail.length);
+      return conditionTargets(value).map((t) => t.replaceAll("*", middle));
+    }
+  }
+  return [];
+}
+
+/**
+ * Package-relative paths (without required extensions) where the source of
+ * `subpath` may be. Build output (`dist/index.js`, `dist/index.d.ts`) is mapped
+ * back to `src/`, since Callsign reads source, not compiled files.
+ */
+export function entryCandidates(pkg: PackageJson, subpath: string): string[] {
+  const targets: string[] = [];
+  const fromExports = exportTargets(pkg.exports, subpath);
+  if (fromExports) targets.push(...fromExports);
+  else if (subpath === ".") {
+    for (const f of [pkg.source, pkg.module, pkg.main, pkg.types, pkg.typings]) if (typeof f === "string") targets.push(f);
+  } else targets.push(subpath);
+  if (subpath === ".") targets.push("./src/index", "./index");
+  else targets.push(`./src/${subpath.slice(2)}`);
+  const out: string[] = [];
+  for (const t of targets) {
+    const clean = posix.normalize(t.replace(/^\.\//, "")).replace(/\.d\.(m|c)?ts$/, "");
+    if (clean.startsWith("..") || posix.isAbsolute(clean)) continue;
+    out.push(clean);
+    const mapped = clean.replace(/^(dist|build|lib|out|esm|cjs)\//, "src/");
+    if (mapped !== clean) out.push(mapped.replace(/\.(m|c)?jsx?$/, ""));
+  }
+  return [...new Set(out)];
+}
+
+/** A workspace package that a project imports by name. */
+export interface ImportedPackage {
+  /** Absolute directory of the package. */
+  root: string;
+  /** Package directory relative to the importing project's root, or null when it is outside the project. */
+  inProject: string | null;
+  /** Package-relative candidate paths of the imported entry. */
+  candidates: string[];
+}
+
+/** Resolves bare imports of workspace packages, as seen from one project. */
+export class WorkspaceModules {
+  private readonly byName = new Map<string, { dir: string; pkg: PackageJson }>();
+
+  constructor(
+    readonly workspace: Workspace,
+    /** Absolute root of the importing project. */
+    readonly projectRoot: string,
+  ) {
+    for (const p of workspace.packages) {
+      if (!p.name || this.byName.has(p.name)) continue;
+      const pkg = readJson(join(workspace.root, p.dir, "package.json"));
+      if (pkg) this.byName.set(p.name, { dir: p.dir, pkg });
+    }
+  }
+
+  /** The workspace package that a bare specifier names, or null. */
+  find(spec: string): ImportedPackage | null {
+    const parts = splitSpecifier(spec);
+    if (!parts) return null;
+    const hit = this.byName.get(parts.name);
+    if (!hit) return null;
+    const root = join(this.workspace.root, hit.dir);
+    const rel = toPosix(relative(this.projectRoot, root));
+    const inProject = rel === "" ? "." : rel.startsWith("..") || posix.isAbsolute(rel) ? null : rel;
+    return { root, inProject, candidates: entryCandidates(hit.pkg, parts.subpath) };
+  }
+}
+
+/** Workspace import resolution for a project root, or null when it is not in a workspace. */
+export function workspaceModules(projectRoot: string): WorkspaceModules | null {
+  const ws = findWorkspace(projectRoot);
+  return ws && ws.packages.length ? new WorkspaceModules(ws, resolve(projectRoot)) : null;
+}

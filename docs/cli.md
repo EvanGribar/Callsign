@@ -22,6 +22,9 @@ print JSON for scripts and coding agents.
 Run the CLI that is installed in your project: `npx --no -- callsign <command>` or
 `pnpm exec callsign <command>` (see [why](install.md#why-npx---no)).
 
+In a monorepo where packages have their own `callsign.config.json`, running at the workspace root
+runs every package's project and groups the results by project; see [Monorepos](monorepos.md#running-at-the-root).
+
 ## Global options
 
 | Option | Meaning |
@@ -399,7 +402,8 @@ Callsign doctor (0.2.0)
 | Check `id` | Passes when | Otherwise |
 |---|---|---|
 | `config` | `callsign.config.json` exists and is valid | `warn` when it is missing (defaults are used), `fail` when it is invalid (then `check` and `ambiguous` are skipped) |
-| `cli` | `@callsign/cli` is in `package.json` and installed | `warn`: CI and teammates may not have the same CLI |
+| `workspace` | In a pnpm, npm, Yarn or Bun workspace: no other Callsign project uses the same namespace | `fail` on a shared namespace; `skip` outside a workspace. Details list every project and its namespace ([Monorepos](monorepos.md)) |
+| `cli` | `@callsign/cli` is in `package.json` (the package's or the workspace root's) and installed | `warn`: CI and teammates may not have the same CLI |
 | `runtime` | `@callsign/runtime` is a regular dependency, installed, at the CLI's version | `fail` when source calls `identify()` but the runtime is missing; otherwise `warn` (missing, a dev dependency, or a different version) |
 | `check` | `callsign check` passes, at the configured enforcement level | `fail`, with the issue counts by type |
 | `ambiguous` | There are no ambiguous locations, or `strict`/`baseline` enforcement covers them | `warn` under default enforcement |

@@ -10,10 +10,12 @@ import { generate, type GenerateResult } from "./generate.js";
 import { doctor, type DoctorCheck, type DoctorResult } from "./doctor.js";
 import { CURRENT, DiffSourceError, diff, formatMarkdown, formatText } from "./diff.js";
 import { ManifestError, ManifestFileError, manifest } from "./manifests.js";
-import { init, inspect, inspectRelease, list, scanSummary, type InspectResult, type ReleaseInspectResult, type ScanSummary } from "./project.js";
+import { init, inspect, inspectRelease, list, scanSummary, type InspectResult, type ListEntry, type ReleaseInspectResult, type ScanSummary } from "./project.js";
 import { RegistryError } from "./registry.js";
 import type { AmbiguousSite } from "./scan.js";
 import { describeSite as describe } from "./util.js";
+import { checkWorkspace, describeProject, fromRoot, loadProjects, WorkspaceRootError, type LoadedProject, type WorkspaceCheckResult } from "./workspace-run.js";
+import { clearWorkspaceCache, listProjects } from "./workspaces.js";
 
 /** The CLI version, from its package.json (release-please bumps it there). */
 export const VERSION: string = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
@@ -47,11 +49,13 @@ function errorType(err: unknown): string {
   if (err instanceof BaselineError) return "baseline-invalid";
   if (err instanceof ManifestFileError) return err.type;
   if (err instanceof DiffSourceError) return err.type;
+  if (err instanceof WorkspaceRootError) return "workspace-root";
   return "internal";
 }
 
 export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
   let exitCode: number = EXIT.ok;
+  clearWorkspaceCache();
   const program = new Command();
   program
     .name("callsign")
@@ -63,6 +67,17 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .configureOutput({ writeOut: (t) => io.out(t), writeErr: (t) => io.err(t) });
 
   const root = () => resolvePath(program.opts<{ cwd: string }>().cwd);
+  /**
+   * At a workspace root where packages have their own callsign.config.json, the
+   * projects to run (each with its own namespace and registry); null otherwise,
+   * for the plain single-project behavior.
+   */
+  const workspace = (): LoadedProject[] | null => {
+    const projects = listProjects(root());
+    return projects ? loadProjects(projects) : null;
+  };
+  const heading = (p: LoadedProject, first: boolean) =>
+    io.out(`${first ? "" : "\n"}── ${p.dir === "." ? "workspace root" : p.dir} (${p.loaded.config.namespace})`);
 
   // Shared error handling: config/registry problems are exit code 2.
   const guard =
@@ -114,6 +129,22 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .option("--json", "machine-readable output")
     .action(
       guard("scan", async (opts: { json?: boolean }) => {
+        const ws = workspace();
+        if (ws) {
+          const results = await inOrder(ws, async (p) => ({ ...describeProject(p), ...(await scanSummary(p.loaded)) }));
+          const ok = results.every((r) => r.problems.length === 0);
+          if (opts.json) emitJson(io, "scan", ok, { workspaces: results });
+          else {
+            ws.forEach((p, i) => {
+              const s = results[i]!;
+              heading(p, i === 0);
+              printSummary(io, s);
+              for (const site of s.sites) io.out(`  ${site.code ?? "(none)".padEnd(12)}  ${describe({ ...site, file: fromRoot(p.dir, site.file) })}`);
+              printAmbiguous(io, s.ambiguous);
+            });
+          }
+          return ok ? EXIT.ok : EXIT.failed;
+        }
         const s = await scanSummary(loadConfig(root()));
         if (opts.json) emitJson(io, "scan", s.problems.length === 0, s);
         else {
@@ -133,8 +164,25 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .option("--json", "machine-readable output")
     .action(
       guard("generate", async (opts: { dryRun?: boolean; fixDuplicates?: boolean; json?: boolean }) => {
+        const generated = (r: GenerateResult) =>
+          r.problems.length === 0 && r.duplicates.length === 0 && r.skipped.length === 0 && r.invalid.length === 0;
+        const ws = workspace();
+        if (ws) {
+          const results = await inOrder(ws, async (p) => {
+            const r = await generate(p.loaded, { dryRun: opts.dryRun, fixDuplicates: opts.fixDuplicates });
+            return { ...describeProject(p), ok: generated(r), ...r };
+          });
+          const ok = results.every((r) => r.ok);
+          if (opts.json) emitJson(io, "generate", ok, { workspaces: results });
+          else
+            ws.forEach((p, i) => {
+              heading(p, i === 0);
+              printGenerate(io, results[i]!);
+            });
+          return ok ? EXIT.ok : EXIT.failed;
+        }
         const r = await generate(loadConfig(root()), { dryRun: opts.dryRun, fixDuplicates: opts.fixDuplicates });
-        const ok = r.problems.length === 0 && r.duplicates.length === 0 && r.skipped.length === 0 && r.invalid.length === 0;
+        const ok = generated(r);
         if (opts.json) emitJson(io, "generate", ok, r);
         else printGenerate(io, r);
         return ok ? EXIT.ok : EXIT.failed;
@@ -152,6 +200,13 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       guard("check", async (opts: { changed?: string | true; strict?: boolean; baseline?: boolean; json?: boolean }) => {
         if (opts.strict && opts.baseline) throw new ConfigError("--strict and --baseline cannot be used together");
         const enforcement = opts.strict ? "strict" : opts.baseline ? "baseline" : undefined;
+        const ws = workspace();
+        if (ws) {
+          const r = await checkWorkspace(ws, { changed: opts.changed, enforcement });
+          if (opts.json) emitJson(io, "check", r.ok, r);
+          else printWorkspaceCheck(io, r);
+          return r.ok ? EXIT.ok : EXIT.failed;
+        }
         const r = await check(loadConfig(root()), { changed: opts.changed, enforcement });
         if (opts.json) emitJson(io, "check", r.ok, r);
         else printCheck(io, r);
@@ -167,6 +222,17 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .option("--json", "machine-readable output")
     .action(
       guard("baseline", async (opts: { prune?: boolean; dryRun?: boolean; json?: boolean }) => {
+        const ws = workspace();
+        if (ws) {
+          const results = await inOrder(ws, async (p) => ({ ...describeProject(p), ...(await updateBaseline(p.loaded, { prune: opts.prune, dryRun: opts.dryRun })) }));
+          if (opts.json) emitJson(io, "baseline", true, { workspaces: results });
+          else
+            ws.forEach((p, i) => {
+              heading(p, i === 0);
+              printBaseline(io, results[i]!);
+            });
+          return EXIT.ok;
+        }
         const r = await updateBaseline(loadConfig(root()), { prune: opts.prune, dryRun: opts.dryRun });
         if (opts.json) emitJson(io, "baseline", true, r);
         else printBaseline(io, r);
@@ -183,7 +249,11 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .action(
       guard("inspect", async (rawCode: string, opts: { manifest?: string; json?: boolean }) => {
         const code = rawCode.trim().toUpperCase();
-        const loaded = loadConfig(root());
+        const ws = workspace();
+        // In a workspace, the namespace says which project the code belongs to.
+        const owner = ws?.find((p) => code.startsWith(`${p.loaded.config.namespace}-`));
+        const loaded = owner?.loaded ?? loadConfig(root());
+        const project = owner ? { workspace: owner.dir } : {};
         const fail = (type: string, message: string, extra: object = {}) => {
           if (opts.json) emitJson(io, "inspect", false, { error: { type, message }, ...extra });
           else io.err(message);
@@ -192,17 +262,24 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         if (!isValidCode(code)) {
           return fail("invalid-identifier", `${rawCode} is not a valid identifier (expected ${loaded.config.namespace}-XXXXXXXX)`);
         }
+        if (ws && !owner) {
+          const known = ws.map((p) => `${p.loaded.config.namespace} (${p.dir})`).join(", ");
+          return fail("not-found", `No project in this workspace uses the namespace of ${code}. Namespaces: ${known}`);
+        }
         if (opts.manifest !== undefined) {
           const { result: rr, manifest: m } = await inspectRelease(loaded, code, opts.manifest);
           if (!rr) return fail("not-in-manifest", `${code} is not in the manifest for release ${m.release} (${m.path})`, { manifest: m });
-          if (opts.json) emitJson(io, "inspect", true, rr);
+          if (opts.json) emitJson(io, "inspect", true, { ...project, ...rr });
           else printReleaseInspect(io, rr);
           return EXIT.ok;
         }
         const r = await inspect(loaded, code);
-        if (!r) return fail("not-found", `${code} is not in the registry`);
-        if (opts.json) emitJson(io, "inspect", true, r);
-        else printInspect(io, r);
+        if (!r) return fail("not-found", `${code} is not in the registry${owner ? ` of ${owner.dir}` : ""}`, project);
+        if (opts.json) emitJson(io, "inspect", true, { ...project, ...r });
+        else {
+          if (owner) io.out(`Project: ${owner.dir === "." ? "workspace root" : owner.dir}`);
+          printInspect(io, r);
+        }
         return EXIT.ok;
       }),
     );
@@ -218,13 +295,24 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         if (opts.status && opts.status !== "active" && opts.status !== "retired") {
           throw new ConfigError(`--status must be "active" or "retired"`);
         }
-        const entries = list(loadConfig(root()), {
-          status: opts.status as "active" | "retired" | undefined,
-          file: opts.file,
-        });
+        const filter = { status: opts.status as "active" | "retired" | undefined, file: opts.file };
+        const ws = workspace();
+        // In a workspace, `file` stays relative to its project and `workspace` names the project.
+        const entries: (ListEntry & { workspace?: string })[] = ws
+          ? ws.flatMap((p) => {
+              const prefix = filter.file === undefined ? undefined : filter.file.replace(/\\/g, "/").replace(/^\.\//, "");
+              return list(p.loaded, { status: filter.status })
+                .filter((e) => prefix === undefined || fromRoot(p.dir, e.file).startsWith(prefix))
+                .map((e) => ({ ...e, workspace: p.dir }));
+            })
+          : list(loadConfig(root()), filter);
         if (opts.json) emitJson(io, "list", true, { count: entries.length, errors: entries });
         else if (entries.length === 0) io.out("No registered errors.");
-        else for (const e of entries) io.out(`${e.code}  ${e.status.padEnd(7)}  ${e.file}${e.symbol ? ` (${e.symbol})` : ""}`);
+        else
+          for (const e of entries) {
+            const file = e.workspace === undefined ? e.file : fromRoot(e.workspace, e.file);
+            io.out(`${e.code}  ${e.status.padEnd(7)}  ${file}${e.symbol ? ` (${e.symbol})` : ""}`);
+          }
         return EXIT.ok;
       }),
     );
@@ -237,6 +325,12 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .option("--json", "machine-readable output (default when no --out)")
     .action(
       guard("manifest", async (opts: { release: string; out?: string; json?: boolean }) => {
+        if (listProjects(root())) {
+          throw new WorkspaceRootError(
+            "manifest describes one project's release; run it in the package being released",
+            [`callsign --cwd <package dir> manifest --release ${opts.release} --out callsign-manifest-${opts.release}.json`],
+          );
+        }
         let m;
         try {
           m = await manifest(loadConfig(root()), opts.release);
@@ -273,6 +367,21 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .option("--json", "machine-readable output")
     .action(
       guard("diff", async (from: string, to: string, opts: { markdown?: boolean; json?: boolean }) => {
+        const ws = workspace();
+        if (ws) {
+          const results = ws.map((p) => ({ ...describeProject(p), ...diff(p.loaded, from, to) }));
+          if (opts.json) emitJson(io, "diff", true, { workspaces: results });
+          else
+            ws.forEach((p, i) => {
+              const r = results[i]!;
+              if (opts.markdown) io.out(`${i === 0 ? "" : "\n"}### ${p.dir === "." ? "Workspace root" : p.dir} (${p.loaded.config.namespace})\n\n${formatMarkdown(r)}`);
+              else {
+                heading(p, i === 0);
+                io.out(formatText(r));
+              }
+            });
+          return EXIT.ok;
+        }
         const r = diff(loadConfig(root()), from, to);
         if (opts.json) emitJson(io, "diff", true, r);
         else io.out(opts.markdown ? formatMarkdown(r) : formatText(r));
@@ -287,6 +396,18 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .option("--json", "machine-readable output")
     .action(
       guard("doctor", async (opts: { fix?: boolean; json?: boolean }) => {
+        const projects = listProjects(root());
+        if (projects) {
+          const results = await inOrder(projects, async (p) => ({ dir: p.dir, name: p.name, ...(await doctor(p.root, VERSION, { fix: opts.fix })) }));
+          const ok = results.every((r) => r.ok);
+          if (opts.json) emitJson(io, "doctor", ok, { version: VERSION, workspaces: results });
+          else
+            results.forEach((r, i) => {
+              io.out(`${i === 0 ? "" : "\n"}── ${r.dir === "." ? "workspace root" : r.dir}`);
+              printDoctor(io, r);
+            });
+          return ok ? EXIT.ok : EXIT.failed;
+        }
         const r = await doctor(root(), VERSION, { fix: opts.fix });
         if (opts.json) emitJson(io, "doctor", r.ok, r);
         else printDoctor(io, r);
@@ -347,6 +468,33 @@ function printCheck(io: Io, r: CheckResult): void {
   if (r.issues.some((i) => i.type === "duplicate-identifier")) {
     io.out("Duplicate identifiers: run `callsign generate --fix-duplicates --dry-run` to see which copies can get new identifiers.");
   }
+}
+
+/** Run `fn` on each item, one after another (projects can share files, so never in parallel). */
+async function inOrder<T, R>(items: T[], fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
+  for (const item of items) out.push(await fn(item));
+  return out;
+}
+
+function printWorkspaceCheck(io: Io, r: WorkspaceCheckResult): void {
+  for (const w of r.workspaces) {
+    if (w.scope.mode === "full" && w.scope.fallbackReason) {
+      io.err(`Callsign: checking all of ${w.dir} because ${w.scope.fallbackReason}.`);
+    }
+  }
+  const projects = `${r.summary.projects} projects`;
+  if (r.ok) {
+    io.out(`Callsign check passed (${projects}). ${r.summary.identified} identified error locations in ${r.summary.filesAnalyzed} files.`);
+    for (const w of r.workspaces) io.out(`  ${w.dir === "." ? "workspace root" : w.dir} (${w.namespace}): ${w.summary.identified} identified`);
+    return;
+  }
+  io.out(`Callsign check failed (${projects}).\n`);
+  for (const i of r.issues) {
+    io.out(i.file ? `${i.line ? `${i.file}:${i.line}` : i.file}\n  ${i.message}` : `  ${i.workspace}: ${i.message}`);
+    io.out(`  Fix: ${i.fix.instructions}`);
+  }
+  if (r.autoFixable) io.out("\nRun `callsign generate` here to fix all of these.");
 }
 
 const DOCTOR_MARK: Record<DoctorCheck["status"], string> = { pass: "✓", warn: "!", fail: "✗", skip: "-" };

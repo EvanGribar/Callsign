@@ -1,0 +1,109 @@
+/**
+ * Running a command over every Callsign project in a workspace, from its root.
+ * Each project keeps its own namespace, registry and baseline; results are
+ * reported per project, and `check` also lists every issue with a path from the
+ * workspace root, so an agent can act on it without changing directory.
+ */
+import { join } from "node:path";
+import { check, type CheckIssue, type CheckOptions, type CheckResult } from "./check.js";
+import { CONFIG_FILE, ConfigError, loadConfig, type LoadedConfig } from "./config.js";
+import type { FixHint } from "./hints.js";
+import type { WorkspaceProject } from "./workspaces.js";
+
+export interface LoadedProject extends WorkspaceProject {
+  loaded: LoadedConfig;
+}
+
+/** Load each project's config; an invalid one stops the command, naming the project. */
+export function loadProjects(projects: WorkspaceProject[]): LoadedProject[] {
+  return projects.map((p) => {
+    try {
+      return { ...p, loaded: loadConfig(p.root) };
+    } catch (err) {
+      if (err instanceof ConfigError) throw new ConfigError(`${join(p.dir, CONFIG_FILE).replace(/\\/g, "/")}: ${err.message}`, err.details);
+      throw err;
+    }
+  });
+}
+
+/** `{ dir, name, namespace }`: how a project is shown in results. */
+export function describeProject(p: LoadedProject): { dir: string; name: string | null; namespace: string } {
+  return { dir: p.dir, name: p.name, namespace: p.loaded.config.namespace };
+}
+
+/** A path from the workspace root. */
+export function fromRoot(dir: string, file: string): string {
+  return dir === "." ? file : `${dir}/${file}`;
+}
+
+/** Namespaces used by more than one project: their codes could not be told apart in logs. */
+export function namespaceConflicts(projects: LoadedProject[]): { namespace: string; dirs: string[] }[] {
+  const by = new Map<string, string[]>();
+  for (const p of projects) {
+    const ns = p.loaded.config.namespace;
+    by.set(ns, [...(by.get(ns) ?? []), p.dir]);
+  }
+  return [...by].filter(([, dirs]) => dirs.length > 1).map(([namespace, dirs]) => ({ namespace, dirs }));
+}
+
+export type WorkspaceIssue = Omit<CheckIssue, "type" | "fix"> & {
+  type: CheckIssue["type"] | "namespace-conflict";
+  /** The project directory the issue belongs to, from the workspace root. */
+  workspace: string;
+  fix: FixHint | { action: "choose-namespace"; command: null; autoFixable: false; instructions: string };
+};
+
+export interface WorkspaceCheckResult {
+  ok: boolean;
+  /** True when every issue can be fixed by running `callsign generate` at the workspace root. */
+  autoFixable: boolean;
+  /** Every issue, with `file` relative to the workspace root and `workspace` naming its project. */
+  issues: WorkspaceIssue[];
+  summary: { projects: number; filesAnalyzed: number; errorLocations: number; identified: number; ambiguous: number };
+  workspaces: ({ dir: string; name: string | null; namespace: string } & CheckResult)[];
+}
+
+export async function checkWorkspace(projects: LoadedProject[], options: CheckOptions): Promise<WorkspaceCheckResult> {
+  const workspaces: WorkspaceCheckResult["workspaces"] = [];
+  for (const p of projects) workspaces.push({ ...describeProject(p), ...(await check(p.loaded, options)) });
+  const issues: WorkspaceIssue[] = namespaceConflicts(projects).map((c) => ({
+    type: "namespace-conflict",
+    workspace: c.dirs[1]!,
+    file: fromRoot(c.dirs[1]!, CONFIG_FILE),
+    message: `Namespace ${c.namespace} is used by ${c.dirs.join(", ")}, so their error codes cannot be told apart`,
+    fix: {
+      action: "choose-namespace",
+      command: null,
+      autoFixable: false,
+      instructions: `Give each project its own namespace in its ${CONFIG_FILE}. Only change a namespace before its codes ship; otherwise ask the owner, because existing codes keep the old one.`,
+    },
+  }));
+  for (const w of workspaces) {
+    for (const i of w.issues) issues.push({ ...i, workspace: w.dir, ...(i.file !== undefined ? { file: fromRoot(w.dir, i.file) } : {}) });
+  }
+  const sum = (k: keyof CheckResult["summary"]) => workspaces.reduce((n, w) => n + w.summary[k], 0);
+  return {
+    ok: issues.length === 0,
+    autoFixable: issues.length > 0 && issues.every((i) => i.fix.autoFixable && i.fix.action === "generate"),
+    issues,
+    summary: {
+      projects: workspaces.length,
+      filesAnalyzed: sum("filesAnalyzed"),
+      errorLocations: sum("errorLocations"),
+      identified: sum("identified"),
+      ambiguous: sum("ambiguous"),
+    },
+    workspaces,
+  };
+}
+
+/** A command that needs one project was run at a workspace root with several. */
+export class WorkspaceRootError extends Error {
+  constructor(
+    message: string,
+    readonly details: string[] = [],
+  ) {
+    super(message);
+    this.name = "WorkspaceRootError";
+  }
+}
