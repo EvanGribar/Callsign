@@ -128,6 +128,10 @@ Then review what `generate` did and include it in your work:
   relative path or a tsconfig path alias), or wrap it by hand with `identify()` and run `generate`
   again. Leave ambiguous locations you did not touch alone.
 - Commit `.callsign/errors.json` together with the source changes, never separately.
+- To summarize error changes for the user or a pull request description, run
+  `callsign diff main --json` (or the branch you started from). It lists codes `added`, `retired`
+  (errors removed), `relocated` (moved file or function) and `modified` (type or message changed).
+  Call out retired and modified codes: alerts, docs or support notes that use them may need updating.
 
 ## 4. `callsign check` failed
 

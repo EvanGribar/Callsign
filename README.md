@@ -131,6 +131,8 @@ same project always gives the same result.
 3. **Guard.** `callsign check` runs in CI and fails when an error is missing a code, a code is
    duplicated, or the registry is out of date. It never changes files.
 4. **Look up.** `callsign inspect <code>` tells you where that error lives today.
+5. **Review.** `callsign diff` shows which codes were added, retired, moved or changed between two
+   releases or branches, as text, JSON, or Markdown for a pull request.
 
 Because the code is written in the source next to the error it names, it moves with the code. Line
 numbers, file names and messages can all change without breaking the link. [How Callsign
