@@ -88,10 +88,13 @@ Things to know:
   manifest](#release-manifest) records lines for a specific release.
 - **Stable output.** Codes are sorted and fields are written in a fixed order with a trailing
   newline, so the diff of a change shows only what actually changed.
-- **Merge conflicts.** If two branches both add codes, git may report a conflict in the registry.
-  Resolve it either way, then run `callsign generate`, which rebuilds the registry from the source.
-  Codes are random, so two branches will not assign the same one in practice, and `check` catches
-  it if they ever do.
+- **Merge conflicts.** If two branches both add codes, git may report a conflict in the registry
+  (about 5% of the time with 30 or so codes, under 1% with 100 or more). Don't edit it by hand: run
+  `callsign generate`. It reads both sides of the conflict, keeps every code from either side (so a
+  retired code can never be reused), rebuilds the registry from the merged source, and writes it
+  without the markers. Then `git add` it and finish the merge. Until then, `check` fails with
+  `registry-conflict`. Codes are random, so two branches will not assign the same one in practice,
+  and `check` catches it if they ever do.
 - **Validated on read.** A registry that is not valid JSON or does not match the format above
   stops every command with exit code 2 (`registry-invalid`) rather than being silently
   overwritten.

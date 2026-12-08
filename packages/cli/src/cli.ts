@@ -333,6 +333,9 @@ function printGenerate(io: Io, r: Awaited<ReturnType<typeof generate>>): void {
   if (r.recoded.length) io.out(`${r.recoded.length} duplicated copies ${r.dryRun ? "would get" : "given"} new identifiers`);
   const retired = r.registry.changes.filter((c) => c.change === "retired").length;
   if (retired) io.out(`${retired} identifiers ${r.dryRun ? "would be retired" : "retired"}`);
+  if (r.registry.resolvedConflict) {
+    io.out(`Merge conflict in ${r.registry.path} ${r.dryRun ? "would be resolved" : "resolved"} (kept the codes from both sides)`);
+  }
   io.out(
     r.registry.changed
       ? `Error registry ${r.dryRun ? "would be updated" : "updated"} (${r.registry.path})`

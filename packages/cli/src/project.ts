@@ -12,6 +12,7 @@ import {
   emptyRegistry,
   findDuplicates,
   loadRegistry,
+  readRegistry,
   reconcile,
   registryPath,
   serializeRegistry,
@@ -138,7 +139,8 @@ export interface GenerateResult {
   /** Copies given a new code by --fix-duplicates: `from` is the duplicated code, the site holds the new one. */
   recoded: (SiteView & { from: string })[];
   invalid: SiteView[];
-  registry: { path: string; changed: boolean; changes: RegistryChange[] };
+  /** `resolvedConflict`: the registry had git merge conflict markers, and both sides were combined. */
+  registry: { path: string; changed: boolean; changes: RegistryChange[]; resolvedConflict: boolean };
   problems: ScanProblem[];
 }
 
@@ -176,7 +178,7 @@ export async function generate(loaded: LoadedConfig, options: GenerateOptions = 
   const dryRun = options.dryRun ?? false;
   const { namespace } = loaded.config;
   const regPath = registryPath(loaded.root, loaded.config.registry);
-  const previous = loadRegistry(regPath);
+  const { registry: previous, conflicted } = readRegistry(regPath);
   const scan = await scanProject(loaded);
 
   const result: GenerateResult = {
@@ -189,7 +191,7 @@ export async function generate(loaded: LoadedConfig, options: GenerateOptions = 
     duplicates: [],
     recoded: [],
     invalid: [],
-    registry: { path: loaded.config.registry, changed: false, changes: [] },
+    registry: { path: loaded.config.registry, changed: false, changes: [], resolvedConflict: conflicted },
     problems: scan.problems,
   };
 
@@ -378,6 +380,7 @@ export type CheckIssueType =
   | "invalid-identifier"
   | "registry-missing"
   | "registry-invalid"
+  | "registry-conflict"
   | "registry-out-of-date";
 
 export interface CheckIssue {
@@ -449,7 +452,15 @@ export async function check(loaded: LoadedConfig, options: CheckOptions = {}): P
   let previous: Registry | null = null;
   let registryOk = true;
   try {
-    previous = loadRegistry(regPath);
+    const read = readRegistry(regPath);
+    previous = read.registry;
+    if (read.conflicted) {
+      issues.push({
+        type: "registry-conflict",
+        file: loaded.config.registry,
+        message: "Registry has git merge conflict markers",
+      });
+    }
   } catch (err) {
     registryOk = false;
     const details = (err as { details?: string[] }).details ?? [];
@@ -511,6 +522,7 @@ export async function check(loaded: LoadedConfig, options: CheckOptions = {}): P
           // Problems that make the whole result unreliable are always reported.
           i.type === "parse-error" ||
           i.type === "registry-invalid" ||
+          i.type === "registry-conflict" ||
           i.type === "registry-missing" ||
           (registryChanged && i.type === "registry-out-of-date") ||
           i.file === undefined ||

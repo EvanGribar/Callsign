@@ -47,23 +47,92 @@ export function registryPath(root: string, relative: string): string {
   return resolveInside(root, relative, "registry");
 }
 
-/** Load the registry. Returns null when it does not exist; throws RegistryError when corrupt. */
-export function loadRegistry(path: string): Registry | null {
-  if (!existsSync(path)) return null;
+/** Parse and validate one registry document. */
+function parseRegistry(text: string, label = ""): Registry {
   let raw: unknown;
   try {
-    raw = JSON.parse(readFileSync(path, "utf8"));
+    raw = JSON.parse(text);
   } catch (err) {
-    throw new RegistryError("Registry is not valid JSON", [(err as Error).message]);
+    throw new RegistryError(`Registry${label} is not valid JSON`, [(err as Error).message]);
   }
   const parsed = registrySchema.safeParse(raw);
   if (!parsed.success) {
     throw new RegistryError(
-      "Registry failed validation",
+      `Registry${label} failed validation`,
       parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`),
     );
   }
   return parsed.data;
+}
+
+/**
+ * The two sides of a file that git left with conflict markers, or null when it
+ * has none. Handles the default, diff3 and zdiff3 styles (the base section is dropped).
+ */
+export function conflictSides(text: string): [ours: string, theirs: string] | null {
+  if (!/^<{7}(?: |$)/m.test(text)) return null;
+  const ours: string[] = [];
+  const theirs: string[] = [];
+  let state: "both" | "ours" | "base" | "theirs" = "both";
+  for (const line of text.split(/(?<=\n)/)) {
+    const bare = line.replace(/\r?\n$/, "");
+    if (/^<{7}(?: |$)/.test(bare) && state === "both") state = "ours";
+    else if (/^\|{7}(?: |$)/.test(bare) && state === "ours") state = "base";
+    else if (bare === "=======" && (state === "ours" || state === "base")) state = "theirs";
+    else if (/^>{7}(?: |$)/.test(bare) && state === "theirs") state = "both";
+    else {
+      if (state !== "theirs" && state !== "base") ours.push(line);
+      if (state !== "ours" && state !== "base") theirs.push(line);
+    }
+  }
+  if (state !== "both") throw new RegistryError("Registry has unbalanced merge conflict markers");
+  return [ours.join(""), theirs.join("")];
+}
+
+/**
+ * Combine both sides of a registry merge conflict. Every code from either side
+ * is kept, so no code can be reused; when both sides have a code, an active
+ * entry wins over a retired one. `generate` then brings the entries in step
+ * with the merged source.
+ */
+function mergeSides(ours: Registry, theirs: Registry): Registry {
+  if (ours.namespace !== theirs.namespace) {
+    throw new RegistryError("Registry merge conflict changes the namespace", [
+      `one side has ${ours.namespace}, the other ${theirs.namespace}; restore the intended one and run generate`,
+    ]);
+  }
+  const errors: Record<string, RegistryEntry> = { ...theirs.errors };
+  for (const [code, entry] of Object.entries(ours.errors)) {
+    const other = errors[code];
+    if (!other || entry.status === "active" || other.status === "retired") errors[code] = entry;
+  }
+  return { schemaVersion: SCHEMA_VERSION, namespace: ours.namespace, errors };
+}
+
+export interface ReadRegistry {
+  registry: Registry | null;
+  /** True when the file had git merge conflict markers; `registry` is then both sides combined. */
+  conflicted: boolean;
+}
+
+/** Read the registry, combining both sides if git left merge conflict markers in it. */
+export function readRegistry(path: string): ReadRegistry {
+  if (!existsSync(path)) return { registry: null, conflicted: false };
+  const text = readFileSync(path, "utf8");
+  const sides = conflictSides(text);
+  if (!sides) return { registry: parseRegistry(text), conflicted: false };
+  return {
+    registry: mergeSides(parseRegistry(sides[0], " (our side of the merge conflict)"), parseRegistry(sides[1], " (their side of the merge conflict)")),
+    conflicted: true,
+  };
+}
+
+/**
+ * Load the registry. Returns null when it does not exist; throws RegistryError when corrupt.
+ * A registry with git merge conflict markers loads as both sides combined.
+ */
+export function loadRegistry(path: string): Registry | null {
+  return readRegistry(path).registry;
 }
 
 /** Deterministic serialization: sorted codes, fixed field order, trailing newline. */

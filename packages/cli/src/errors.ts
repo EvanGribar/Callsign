@@ -11,9 +11,14 @@
  * - `f(...)` where `f` is an error factory: a non-async, non-generator function
  *   declared with `function` or `const`, every `return` of which returns one of
  *   the above.
+ * - `obj.f(...)` and `new obj.X(...)`, where `obj` is a namespace import of a
+ *   scanned file, a `const` object literal, or a class with static members, and
+ *   the property resolves to one of the above. The object must not be written to
+ *   (`obj.f = ...`, `delete obj.f`, `Object.assign(obj, ...)`) in the file that
+ *   declares it or the file that uses it.
  *
- * Anything that cannot be proven (package imports, member expressions,
- * reassigned names, path aliases, cycles) is reported as ambiguous instead.
+ * Anything that cannot be proven (package imports, computed or dynamic member
+ * access, reassigned names, path aliases, cycles) is reported as ambiguous instead.
  */
 import { posix } from "node:path";
 import { type Node, type ScopeIndex } from "./scope.js";
@@ -34,6 +39,8 @@ export type Ref =
   | { t: "global"; name: string }
   | { t: "local"; file: string; decl: number }
   | { t: "import"; file: string; source: string; imported: string }
+  /** A property of another value: `base.prop`. */
+  | { t: "member"; base: Ref; prop: string }
   | { t: "unknown"; reason: string };
 
 /** How a factory produces its return value. */
@@ -64,6 +71,10 @@ export interface FileFacts {
   starExports: string[];
   /** Declarations whose binding is assigned to, or declared more than once, somewhere in the file. */
   mutable: Set<number>;
+  /** Objects (const object literals, classes) whose properties Callsign can follow: declaration -> property -> value. */
+  members: Map<number, Map<string, Ref>>;
+  /** Declarations whose properties are written somewhere in the file (`x.a = ...`, `delete x.a`, `Object.assign(x, ...)`). */
+  memberWritten: Set<number>;
 }
 
 export function refOf(id: Node, scope: ScopeIndex, file: string): Ref {
@@ -75,6 +86,51 @@ export function refOf(id: Node, scope: ScopeIndex, file: string): Ref {
   }
   if (b.import) return { t: "import", file, ...b.import };
   return { t: "local", file, decl: b.declStart };
+}
+
+/** Static name of an object or class key (`a`, `"a"`, `1`). */
+function keyOf(key: Node): string | null {
+  if (key.type === "Identifier") return key.name;
+  if (key.type === "StringLiteral") return key.value as string;
+  if (key.type === "NumericLiteral") return String(key.value);
+  return null;
+}
+
+/** Static name of a member access (`a.b`, `a["b"]`), or null when computed. */
+function propName(node: Node): string | null {
+  if (!node.computed) return node.property.type === "Identifier" ? node.property.name : null;
+  const p = unwrapTs(node.property);
+  return p.type === "StringLiteral" ? (p.value as string) : null;
+}
+
+/**
+ * What the callee of a `new` or call expression refers to: a plain name, or a
+ * property of one (`errors.notFound`, `api.errors.notFound`). Null when it is
+ * neither (`this.x`, `a[i]`, `make().x`, optional chains).
+ */
+export function calleeRef(callee: Node, scope: ScopeIndex, file: string): Ref | null {
+  const c = unwrapTs(callee);
+  if (c.type === "Identifier") return refOf(c, scope, file);
+  if (c.type !== "MemberExpression") return null;
+  const prop = propName(c);
+  if (prop === null) return null;
+  const obj = unwrapTs(c.object);
+  if (obj.type === "Identifier") {
+    const b = scope.resolve(obj.name, obj.start);
+    if (b && scope.memberWritten.has(b.declStart)) {
+      return { t: "unknown", reason: `properties of \`${obj.name}\` are assigned in this file, so \`${obj.name}.${prop}\` is not known` };
+    }
+  }
+  const base = calleeRef(obj, scope, file);
+  return base ? { t: "member", base, prop } : null;
+}
+
+/** `a`, `a.b.c`: the callee as written, for messages. */
+function calleeName(node: Node): string {
+  const n = unwrapTs(node);
+  if (n.type === "Identifier") return n.name;
+  if (n.type === "MemberExpression") return `${calleeName(n.object)}.${propName(n) ?? "[…]"}`;
+  return "…";
 }
 
 const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression", "ObjectMethod", "ClassMethod", "ClassPrivateMethod"]);
@@ -161,6 +217,26 @@ function markMutable(program: Node, scope: ScopeIndex): void {
       const b = scope.resolve(id.name, id.start);
       if (b) scope.mutable.add(b.declStart);
     }
+    // Writes to a property: `x.a = ...`, `x.a.b++`, `delete x.a`, `Object.assign(x, ...)`, `Object.defineProperty(x, ...)`.
+    const target =
+      node.type === "AssignmentExpression"
+        ? node.left
+        : node.type === "UpdateExpression" || (node.type === "UnaryExpression" && node.operator === "delete")
+          ? node.argument
+          : node.type === "CallExpression" &&
+              node.callee?.type === "MemberExpression" &&
+              node.callee.object?.type === "Identifier" &&
+              node.callee.object.name === "Object" &&
+              scope.resolve("Object", node.callee.object.start) === null
+            ? node.arguments[0]
+            : null;
+    let root = target ? unwrapTs(target) : null;
+    const isMember = root?.type === "MemberExpression";
+    while (root?.type === "MemberExpression") root = unwrapTs(root.object);
+    if (root?.type === "Identifier" && (isMember || node.type === "CallExpression")) {
+      const b = scope.resolve(root.name, root.start);
+      if (b) scope.memberWritten.add(b.declStart);
+    }
     for (const key of Object.keys(node)) {
       if (SKIP_KEYS.has(key)) continue;
       const v = node[key];
@@ -199,6 +275,8 @@ export function collectFacts(
     exports: new Map(),
     starExports: [],
     mutable: scope.mutable,
+    members: new Map(),
+    memberWritten: scope.memberWritten,
   };
   markMutable(program, scope);
 
@@ -221,9 +299,12 @@ export function collectFacts(
     const returns: Produced[] = returnsOf(fn).map((arg) => {
       const e = arg ? unwrapTs(arg) : null;
       if (!e) return { how: "other" };
-      if ((e.type === "NewExpression" || e.type === "CallExpression") && e.callee?.type === "Identifier") {
+      if (e.type === "NewExpression" || e.type === "CallExpression") {
         if (e.type === "CallExpression" && isRuntimeIdentify(e.callee)) return { how: "identify" };
-        return { how: e.type === "NewExpression" ? "new" : "call", ref: refOf(e.callee, scope, file), name: e.callee.name };
+        const ref = calleeRef(e.callee, scope, file);
+        if (!ref) return { how: "other" };
+        const how = e.type === "NewExpression" ? "new" : "call";
+        return { how, ref, name: calleeName(e.callee) };
       }
       return { how: "other" };
     });
@@ -231,11 +312,69 @@ export function collectFacts(
     return returns.length > 0 ? { name, returns, fallsThrough } : null;
   };
 
+  /** `Object.freeze({...})` and `{...} as const` are read as the object literal itself. */
+  const objectLiteral = (node: Node): Node | null => {
+    const n = unwrapTs(node);
+    if (n.type === "ObjectExpression") return n;
+    if (
+      n.type === "CallExpression" && n.arguments.length === 1 && n.callee.type === "MemberExpression" &&
+      n.callee.object.type === "Identifier" && n.callee.object.name === "Object" && propName(n.callee) === "freeze" &&
+      scope.resolve("Object", n.callee.object.start) === null
+    ) {
+      return objectLiteral(n.arguments[0]);
+    }
+    return null;
+  };
+
+  /** A property value: a name, or an inline function, class or nested object declared in place. */
+  const memberValue = (value: Node, key: string): Ref => {
+    const v = unwrapTs(value);
+    if (v.type === "Identifier") return refOf(v, scope, file);
+    declare(v.start, v, key);
+    return { t: "local", file, decl: v.start };
+  };
+
   const declare = (decl: number, node: Node, name: string) => {
-    if (node.type === "ClassDeclaration" || node.type === "ClassExpression") facts.classes.set(decl, classFact(node, name));
-    else if (node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression") {
+    if (node.type === "ClassDeclaration" || node.type === "ClassExpression") {
+      facts.classes.set(decl, classFact(node, name));
+      // Static members: `Errors.notFound()`.
+      const table = new Map<string, Ref>();
+      for (const m of node.body.body as Node[]) {
+        if (!m.static || m.computed) continue;
+        const key = keyOf(m.key);
+        if (key === null) continue;
+        if (m.type === "ClassMethod" && m.kind === "method") {
+          declare(m.start, m, key);
+          table.set(key, { t: "local", file, decl: m.start });
+        } else if (m.type === "ClassProperty" && m.value) table.set(key, memberValue(m.value, key));
+        else table.set(key, { t: "unknown", reason: `\`${name}.${key}\` is not a plain method or value` });
+      }
+      facts.members.set(decl, table);
+      return;
+    }
+    if (
+      node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression" ||
+      node.type === "ObjectMethod" || node.type === "ClassMethod"
+    ) {
       const f = factoryFact(node, name);
       if (f) facts.factories.set(decl, f);
+      return;
+    }
+    const obj = objectLiteral(node);
+    if (obj) {
+      const table = new Map<string, Ref>();
+      for (const p of obj.properties as Node[]) {
+        // A spread can add or replace any property, so nothing in this object can be trusted.
+        if (p.type === "SpreadElement") return;
+        const key = p.computed ? (unwrapTs(p.key).type === "StringLiteral" ? unwrapTs(p.key).value : null) : keyOf(p.key);
+        if (key === null) return;
+        if (p.type === "ObjectMethod" && p.kind === "method") {
+          declare(p.start, p, key);
+          table.set(key, { t: "local", file, decl: p.start });
+        } else if (p.type === "ObjectProperty") table.set(key, memberValue(p.value, key));
+        else table.set(key, { t: "unknown", reason: `\`${key}\` is a getter or setter` });
+      }
+      facts.members.set(decl, table);
     }
   };
 
@@ -349,8 +488,9 @@ export class ErrorIndex {
     return candidates.find((c) => this.files.has(c)) ?? null;
   }
 
-  /** Follow imports and re-exports to a declaration or a global. */
-  private deref(ref: Ref, seen = new Set<string>()): Exclude<Ref, { t: "import" }> {
+  /** Follow imports, re-exports and object properties to a declaration or a global. */
+  private deref(ref: Ref, seen = new Set<string>()): Exclude<Ref, { t: "import" } | { t: "member" }> {
+    if (ref.t === "member") return this.derefMember(ref, seen);
     if (ref.t !== "import") return ref;
     if (ref.imported === "*") return { t: "unknown", reason: "it is accessed through a namespace import" };
     const key = `${ref.file}\0${ref.source}\0${ref.imported}`;
@@ -376,6 +516,25 @@ export class ErrorIndex {
       }
     }
     return { t: "unknown", reason: `"${ref.source}" has no export named "${ref.imported}" that Callsign can follow` };
+  }
+
+  private derefMember(ref: Extract<Ref, { t: "member" }>, seen: Set<string>): Exclude<Ref, { t: "import" } | { t: "member" }> {
+    // `import * as errors from "./errors"`: `errors.notFound` is that module's export.
+    if (ref.base.t === "import" && ref.base.imported === "*") {
+      return this.deref({ ...ref.base, imported: ref.prop }, seen);
+    }
+    const base = this.deref(ref.base, seen);
+    if (base.t === "unknown") return base;
+    if (base.t === "global") return { t: "unknown", reason: `\`${base.name}\` is not declared in scanned source` };
+    const facts = this.files.get(base.file);
+    const table = facts?.members.get(base.decl);
+    if (!facts || !table) return { t: "unknown", reason: `\`.${ref.prop}\` is read from a value that is not an object literal or class Callsign can follow` };
+    if (facts.mutable.has(base.decl) || facts.memberWritten.has(base.decl)) {
+      return { t: "unknown", reason: `the object holding \`${ref.prop}\` is modified in ${base.file}, so its value here is not known` };
+    }
+    const value = table.get(ref.prop);
+    if (!value) return { t: "unknown", reason: `the object has no property \`${ref.prop}\` that Callsign can follow` };
+    return this.deref(value, seen);
   }
 
   /** Whether `new <ref>()` creates an error; kind is the class name. */

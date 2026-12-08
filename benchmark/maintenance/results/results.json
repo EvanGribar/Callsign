@@ -82,7 +82,7 @@
       "id": "E10",
       "kind": "unsupported-pattern",
       "title": "Throw through an object of error helpers",
-      "detail": "A new src/problems.ts exports `problems = { notShippable }`; quoteShipping throws `problems.notShippable(region)`. Callsign does not resolve member expressions, so it reports this site as ambiguous.",
+      "detail": "A new src/problems.ts exports `problems = { notShippable }`; quoteShipping throws `problems.notShippable(region)`. Callsign follows the property to the factory (earlier versions reported this site as ambiguous).",
       "version": null
     },
     {
@@ -298,14 +298,14 @@
           "toolRuns": 2,
           "ciFirst": [],
           "ciPassed": true,
-          "ambiguous": 1,
+          "ambiguous": 0,
           "drift": {
-            "uncoded": 1,
+            "uncoded": 0,
             "duplicates": 0,
             "missing": 0,
             "stale": 0,
             "orphaned": 0,
-            "total": 1
+            "total": 0
           }
         },
         {
@@ -315,14 +315,14 @@
           "toolRuns": 2,
           "ciFirst": [],
           "ciPassed": true,
-          "ambiguous": 1,
+          "ambiguous": 0,
           "drift": {
-            "uncoded": 1,
+            "uncoded": 0,
             "duplicates": 0,
             "missing": 0,
             "stale": 0,
             "orphaned": 0,
-            "total": 1
+            "total": 0
           }
         }
       ],
@@ -355,12 +355,12 @@
           "version": "1.2.0",
           "blocked": null,
           "drift": {
-            "uncoded": 1,
+            "uncoded": 0,
             "duplicates": 0,
             "missing": 0,
             "stale": 0,
             "orphaned": 0,
-            "total": 1
+            "total": 0
           }
         }
       ],
@@ -403,15 +403,15 @@
         },
         {
           "version": "1.2.0",
-          "codes": 37,
+          "codes": 38,
           "inRelease": {
-            "correct": 37,
+            "correct": 38,
             "ambiguous": 0,
             "wrong": 0,
             "unavailable": 0
           },
           "atHead": {
-            "correct": 37,
+            "correct": 38,
             "retired": 0,
             "wrong": 0,
             "ambiguous": 0,
@@ -585,11 +585,9 @@
         },
         {
           "event": "E10",
-          "manualEdits": 1,
-          "editKinds": [
-            "restructure an ambiguous throw so Callsign can identify it"
-          ],
-          "toolRuns": 3,
+          "manualEdits": 0,
+          "editKinds": [],
+          "toolRuns": 2,
           "ciFirst": [],
           "ciPassed": true,
           "ambiguous": 0,
@@ -1699,18 +1697,21 @@
       "entries": 32,
       "trials": 300,
       "conflicts": 15,
+      "combined": 15,
       "rate": 0.05
     },
     {
       "entries": 100,
       "trials": 300,
       "conflicts": 2,
+      "combined": 2,
       "rate": 0.007
     },
     {
       "entries": 500,
       "trials": 300,
       "conflicts": 1,
+      "combined": 1,
       "rate": 0.003
     }
   ]

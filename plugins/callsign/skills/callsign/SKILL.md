@@ -102,7 +102,7 @@ callsign check --json
 
 If `ok` is `true`, you are done. Otherwise every issue has a `fix` with an `action`, a `command`
 and one-sentence `instructions`. If the top-level `autoFixable` is `true` (only
-`missing-identifier`, `registry-missing` or `registry-out-of-date`):
+`missing-identifier`, `registry-missing`, `registry-out-of-date` or `registry-conflict`):
 
 ```bash
 callsign generate --json   # assigns codes to new errors and updates the registry
@@ -138,6 +138,7 @@ below is the same by `type`:
 | `missing-identifier` | A new error has no code | `callsign generate`, then commit |
 | `registry-out-of-date` | Source and registry disagree (code added, moved, retired) | `callsign generate`, then commit |
 | `registry-missing` | Codes exist in source but there is no registry file | `callsign generate`, then commit |
+| `registry-conflict` | A git merge left conflict markers in the registry | `callsign generate` (it keeps both sides' codes), then `git add` the registry. Never resolve it by hand |
 | `duplicate-identifier` | One code appears in two places | `callsign generate --fix-duplicates --json`. It keeps the code on the original and gives copies new codes. If a duplicate stays with `fixable: false`, read its `reason`, remove the `identify()` wrapper from the copy (usually the newer one; check `git log`), then `generate` |
 | `invalid-identifier` | A code is malformed or uses another namespace | Remove that `identify()` wrapper by hand, then `generate` |
 | `registry-invalid` | The registry is unreadable or has the wrong namespace | Restore it from git (`git checkout -- .callsign/errors.json`) or fix the namespace, then `generate` |
