@@ -1,6 +1,6 @@
 ---
 name: callsign
-description: Look up and maintain Callsign error codes (like APP-8F29C2A1) in JavaScript and TypeScript projects that have a callsign.config.json. Use whenever you see an error code of that shape in a bug report, log line, error page, API response or test failure; when you add, change, move or delete a throw, error class, error factory or Promise.reject; before finishing any task that changed source code in such a project; and when `callsign check` fails in CI.
+description: Look up and maintain Callsign error codes (like APP-8F29C2A1) in JavaScript and TypeScript projects that have a callsign.config.json. Use whenever you see an error code of that shape in a bug report, Sentry or PostHog issue, trace, log line, error page, API response or test failure; when you add, change, move or delete a throw, error class, error factory or Promise.reject; before finishing any task that changed source code in such a project; and when `callsign check` fails in CI.
 ---
 
 # Working in a project that uses Callsign
@@ -53,7 +53,11 @@ In the examples below, `callsign` means the local command above.
 
 Codes reach you from a user report, an error page ("Error code: APP-8F29C2A1"), the `code` field of
 an `application/problem+json` response, a `[callsign] APP-8F29C2A1 ...` log line, or a test failure.
-Look the code up first, before searching for the message or guessing from file names:
+In monitoring tools the code is always under the name `callsign.code`: a tag on a Sentry issue or
+event, an attribute on an OpenTelemetry span, a field in a Pino JSON log line, or a property on a
+PostHog exception. When you are given a Sentry issue (or a trace, log or PostHog event), read
+`callsign.code` from it before reading the stack trace. Look the code up first, before searching
+for the message or guessing from file names:
 
 ```bash
 callsign inspect APP-8F29C2A1 --json

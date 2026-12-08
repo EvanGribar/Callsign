@@ -6,13 +6,14 @@ API or write it to your logs. It never exposes internal details such as messages
 to users, and it never makes up a code for an error Callsign does not know.
 
 The package has no dependencies, works in Node.js, browsers and edge runtimes, and ships both ES
-module and CommonJS builds. It has three entry points:
+module and CommonJS builds. It has four entry points:
 
 | Import from | For |
 |---|---|
 | `@callsign/runtime` | Attaching and reading codes, and making incident ids |
 | `@callsign/runtime/http` | Safe error responses for any HTTP framework ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details) |
 | `@callsign/runtime/next` | Next.js App Router helpers |
+| `@callsign/runtime/observability` | Putting codes into Sentry, OpenTelemetry, Pino and PostHog |
 
 ## Core API
 
@@ -184,3 +185,94 @@ digest a user sees to the code. Pass your own function to log elsewhere; it rece
 throws.
 
 `isNextControlError(error)` is also exported, if you need the same check elsewhere.
+
+## Monitoring tools: Sentry, OpenTelemetry, Pino and PostHog
+
+**In short:** add one line to the monitoring setup you already have, and every production error that
+has a code carries it as `callsign.code`. Whoever picks up the report (a person or a coding agent)
+copies the code and runs `callsign inspect <code>` to get the exact file and line.
+
+```ts
+import {
+  sentryIntegration,
+  recordSpanError,
+  pinoLogFormatter,
+  errorAttributes,
+} from "@callsign/runtime/observability";
+```
+
+None of these import a vendor SDK, so Callsign adds no dependencies and works with whichever SDK
+version you use. Each helper follows the `cause` chain like `findErrorCode`, adds nothing for errors
+without a code, and never throws or drops an event.
+
+| Tool | Setup | Where the code shows up |
+|---|---|---|
+| Sentry (JavaScript SDK v8+) | `Sentry.init({ dsn, integrations: [sentryIntegration()] })` | Tag `callsign.code` on the issue and every event, searchable as `callsign.code:APP-8F29C2A1` |
+| OpenTelemetry | `recordSpanError(span, err)` in place of `span.recordException(err)` | Span attribute `callsign.code`; the exception is recorded and the span status set to error |
+| Pino | `pino({ formatters: { log: pinoLogFormatter() } })` | Top-level `"callsign.code"` field on lines that log an error (`logger.error(err, "...")`) |
+| PostHog | `posthog.captureException(err, errorAttributes(err))` (browser), `client.captureException(err, { distinctId, properties: errorAttributes(err) })` (Node) | Property `callsign.code` on the `$exception` event |
+
+### Sentry
+
+```ts
+import * as Sentry from "@sentry/node"; // or @sentry/nextjs, @sentry/react, ...
+import { sentryIntegration } from "@callsign/runtime/observability";
+
+Sentry.init({ dsn: process.env.SENTRY_DSN, integrations: [sentryIntegration()] });
+```
+
+By default Sentry keeps grouping issues its own way. Pass `sentryIntegration({ groupByCode: true })`
+to make each code exactly one issue (fingerprint `["callsign", code]`). This changes how existing
+issues group, so turn it on deliberately. Events that already have a fingerprint keep it.
+
+### OpenTelemetry
+
+```ts
+import { trace } from "@opentelemetry/api";
+import { recordSpanError } from "@callsign/runtime/observability";
+
+await trace.getTracer("checkout").startActiveSpan("charge", async (span) => {
+  try {
+    return await charge(order);
+  } catch (err) {
+    recordSpanError(span, err); // returns the code, or undefined
+    throw err;
+  } finally {
+    span.end();
+  }
+});
+```
+
+Pass `{ setStatus: false }` to leave the span status alone. Use `errorAttributes(err)` anywhere else
+you set attributes, such as `span.setAttributes(errorAttributes(err))` or an OpenTelemetry log record.
+
+### Pino
+
+```ts
+import pino from "pino";
+import { pinoLogFormatter } from "@callsign/runtime/observability";
+
+const logger = pino({ formatters: { log: pinoLogFormatter() } });
+logger.error(err, "checkout failed");
+// {"level":50,...,"callsign.code":"APP-8F29C2A1","err":{"type":"Error",...},"msg":"checkout failed"}
+```
+
+It reads Pino's error key (`err`). If you set Pino's `errorKey` option, pass the same name:
+`pinoLogFormatter({ errorKey: "error" })`. If you already have a `formatters.log`, call both:
+`log: (o) => mine(callsignLog(o))`.
+
+### PostHog and anything else
+
+`errorAttributes(err)` returns `{ "callsign.code": "APP-8F29C2A1" }` for an error with a code and `{}`
+otherwise, so it can be spread into any properties object: PostHog, a custom logger, an analytics
+event. The constant `CODE_ATTRIBUTE` holds the name `"callsign.code"`.
+
+### From a monitoring alert back to the source
+
+1. Open the Sentry issue (or trace, log line or PostHog event) and read `callsign.code`.
+2. Run `callsign inspect APP-8F29C2A1 --json` in the repository. It gives the file, line, function
+   and error class.
+3. For an error from an older release, add `--manifest <version>`. See [CLI](cli.md).
+
+The `callsign` agent skill tells coding agents to do this whenever they are handed a Sentry issue or
+a log with a code in it.

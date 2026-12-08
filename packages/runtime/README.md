@@ -16,6 +16,9 @@ findErrorCode(err); // "APP-8F29C2A1", following `cause`
 - `@callsign/runtime/http`: RFC 9457 problem details (`toProblemDetails`, `problemResponse`).
 - `@callsign/runtime/next`: Next.js App Router helpers (`withCallsign`,
   `withExposedErrorCode`, `parseErrorDigest`, `createOnRequestError`). Does not import `next`.
+- `@callsign/runtime/observability`: puts the code into Sentry (`sentryIntegration`),
+  OpenTelemetry (`recordSpanError`), Pino (`pinoLogFormatter`) and PostHog (`errorAttributes`) as
+  `callsign.code`. Imports no vendor SDK.
 
 Works in ES modules and CommonJS. The runtime never throws. See the
 [runtime guide](https://github.com/EvanGribar/Callsign/blob/main/docs/runtime.md) for details.

@@ -1,14 +1,18 @@
 {
   "name": "@callsign/runtime",
   "version": "0.2.0",
-  "description": "Tiny, dependency-free runtime for Callsign error identifiers, with RFC 9457 and Next.js helpers.",
+  "description": "Tiny, dependency-free runtime for Callsign error identifiers, with RFC 9457, Next.js and observability helpers.",
   "keywords": [
     "errors",
     "error-codes",
     "rfc9457",
     "problem-details",
     "nextjs",
-    "typescript"
+    "typescript",
+    "sentry",
+    "opentelemetry",
+    "pino",
+    "posthog"
   ],
   "homepage": "https://github.com/EvanGribar/Callsign/tree/main/packages/runtime#readme",
   "bugs": {
@@ -53,6 +57,16 @@
         "types": "./dist/cjs/next.d.ts",
         "default": "./dist/cjs/next.js"
       }
+    },
+    "./observability": {
+      "import": {
+        "types": "./dist/esm/observability.d.ts",
+        "default": "./dist/esm/observability.js"
+      },
+      "require": {
+        "types": "./dist/cjs/observability.d.ts",
+        "default": "./dist/cjs/observability.js"
+      }
     }
   },
   "main": "./dist/cjs/index.js",
@@ -62,9 +76,14 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json && tsc -p tsconfig.cjs.json && node -e \"require('fs').writeFileSync('dist/cjs/package.json', JSON.stringify({type:'commonjs'}))\"",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json"
   },
   "publishConfig": {
     "access": "public"
+  },
+  "devDependencies": {
+    "@opentelemetry/api": "^1.10.0",
+    "@sentry/core": "^11.24.0",
+    "pino": "^10.4.0"
   }
 }

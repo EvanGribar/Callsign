@@ -113,8 +113,15 @@ dry-run summary first when the project has many errors.
 - **HTTP APIs:** `@callsign/runtime/http` turns errors into RFC 9457 problem responses that carry the
   code and an incident id, never the message or stack.
 - **Next.js App Router:** wrap route handlers with `withCallsign` from `@callsign/runtime/next`, and
-  export `onRequestError = createOnRequestError()` from `instrumentation.ts`. See
-  https://github.com/EvanGribar/Callsign/blob/main/docs/runtime.md.
+  export `onRequestError = createOnRequestError()` from `instrumentation.ts`.
+- **Monitoring (if the project already uses Sentry, OpenTelemetry, Pino or PostHog):** add the
+  matching helper from `@callsign/runtime/observability` so production errors carry
+  `callsign.code`: `sentryIntegration()` in `Sentry.init({ integrations })`,
+  `recordSpanError(span, err)` where spans record errors, `pinoLogFormatter()` as Pino's
+  `formatters.log`, or `errorAttributes(err)` as PostHog `captureException` properties. Do not add a
+  monitoring tool the project does not already use.
+
+See https://github.com/EvanGribar/Callsign/blob/main/docs/runtime.md for all runtime helpers.
 
 Commit `callsign.config.json`, `.callsign/errors.json`, the source changes, `package.json`, the
 lockfile and the agent instructions from step 6 together.
