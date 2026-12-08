@@ -6,7 +6,7 @@ import { glob } from "tinyglobby";
 import { isInsideRoot, isSymlink } from "./boundary.js";
 import { RUNTIME_MODULE, type LoadedConfig } from "./config.js";
 import { collectBindings, ScopeIndex, walk, type Node } from "./scope.js";
-import { collectFacts, ErrorIndex, refOf, SUPPORTED_CONSTRUCTORS, unwrapTs, type FileFacts, type Resolution } from "./errors.js";
+import { calleeRef, collectFacts, ErrorIndex, SUPPORTED_CONSTRUCTORS, unwrapTs, type FileFacts, type Resolution } from "./errors.js";
 
 export { SUPPORTED_CONSTRUCTORS };
 
@@ -296,18 +296,18 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
     if (!raw || raw.type === "SpreadElement") return { type: "ignore" };
     const e = unwrapTs(raw);
     if (e.type === "NewExpression") {
-      if (e.callee.type !== "Identifier") {
-        return { type: "ambiguous", reason: "the constructor is not a plain name (member expressions are not resolved)" };
-      }
-      return fromResolution(index.constructs(refOf(e.callee, scope, file)), staticString(e.arguments[0]));
+      const ref = calleeRef(e.callee, scope, file);
+      if (!ref) return { type: "ambiguous", reason: "the constructor is not a name or a property of a name" };
+      return fromResolution(index.constructs(ref), staticString(e.arguments[0]));
     }
     if (e.type === "CallExpression") {
       if (isRuntimeIdentify(e.callee)) return { type: "ignore" };
-      if (e.callee.type !== "Identifier") {
-        return { type: "ambiguous", reason: "the function is not a plain name (member expressions are not resolved)" };
-      }
-      const ref = refOf(e.callee, scope, file);
-      const message = ref.t === "global" && SUPPORTED_CONSTRUCTORS.has(e.callee.name) ? staticString(e.arguments[0]) : null;
+      const ref = calleeRef(e.callee, scope, file);
+      if (!ref) return { type: "ambiguous", reason: "the function is not a name or a property of a name" };
+      const message =
+        e.callee.type === "Identifier" && ref.t === "global" && SUPPORTED_CONSTRUCTORS.has(e.callee.name)
+          ? staticString(e.arguments[0])
+          : null;
       return fromResolution(index.creates(ref), message);
     }
     // Rethrows (`throw err`), awaits, conditionals and other values are not error sites.

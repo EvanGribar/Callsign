@@ -2,7 +2,8 @@
 
 **In short:** Callsign labels the common ways JavaScript and TypeScript code raises errors:
 `throw new Error(...)` and the other built-in errors, your own error classes, small helper functions
-that build errors, and rejected Promises. It reads your code's structure to be sure each match
+that build errors (called directly or through an object such as `errors.notFound()`), and rejected
+Promises. It reads your code's structure to be sure each match
 really creates an error. When it cannot be sure, it tells you (an *ambiguous* location) and leaves
 that code untouched rather than guessing.
 
@@ -12,13 +13,15 @@ that code untouched rather than guessing.
 throw new Error("Payment processing failed");      // built-in error
 throw new PaymentDeclined(card);                    // class PaymentDeclined extends Error
 throw notFound("order");                            // factory: function notFound(x) { return new NotFoundError(x); }
+throw errors.notFound("order");                     // the same factory, through an object of helpers
 throw Error("Called without new");                  // built-in called without new
 return Promise.reject(new TypeError("id is required"));
 new Promise((resolve, reject) => reject(new Error("timeout")));
 ```
 
 Each line above gets its own code. Errors from packages (`http-errors`), path aliases
-(`@/lib/errors`) and member expressions (`errors.notFound()`) are reported as ambiguous instead.
+(`@/lib/errors`) and objects Callsign can't trust (`this.errors.notFound()`, or an object that is
+modified somewhere) are reported as ambiguous instead.
 
 ## What Callsign detects
 
@@ -37,6 +40,19 @@ expression creates a new error object. An *error expression* is one of:
   with `function`, or assigned to a `const`) that is never reassigned, whose every `return` is an
   error expression, and that always ends in `return` or `throw` (no implicit `undefined`).
   Factories can be local or imported like classes.
+- `obj.f(...)` or `new obj.X(...)`, where the property leads to one of the above through
+  **an object of helpers**:
+  - a namespace import of a scanned file: `import * as errors from "./errors"`;
+  - a `const` object literal, optionally wrapped in `Object.freeze(...)` or `as const`, whose
+    property is a name (`{ notFound }`), an inline function or method
+    (`{ gone: () => new Error("gone") }`, `{ gone() { ... } }`), a class, or a nested object
+    (`errors.http.notFound()`);
+  - a class with a static method or property: `class Errors { static gone() { ... } }`.
+
+  The object can be local or imported like a class. Callsign only trusts it if nothing writes to it
+  (`errors.gone = ...`, `delete errors.gone`, `Object.assign(errors, ...)`) in the file that
+  declares it or the file that uses it, and if the object literal has no spread (`...base`), which
+  could replace any property.
 
 Callsign identifies an error expression in these positions:
 
@@ -69,11 +85,13 @@ locations do not make `generate` or `check` fail. Typical reasons:
 
 - the class or factory is imported from a package (`http-errors`, `@nestjs/common`) or through a
   path alias (`@/lib/errors`), which Callsign does not follow;
-- the constructor or function is a member expression (`new errors.NotFound()`, `Errors.gone()`);
+- the constructor or function is a property Callsign cannot follow: computed (`errors[name]()`),
+  on `this` or a parameter (`this.errors.gone()`), on an object with a spread, a getter, or a
+  property that is written somewhere (`errors.gone = ...`), or missing from the object;
 - the class does not extend a known error, or its superclass is computed (`extends mixin(Error)`);
 - the function is async, a generator, recursive, assigned with `let`/`var`, has a `return`
   that is not an error expression, or can finish without a `return` (it may return `undefined`);
-- the class or function binding is reassigned (`makeError = ...`) or declared more than once,
+- the class, function or object binding is reassigned (`makeError = ...`) or declared more than once,
   so the value called at the site is not known;
 - a destructured `require(...)` uses a local `require` function rather than the CommonJS global.
 - a class in the `extends` chain has a constructor that returns a value (`return shared;`), which
@@ -89,7 +107,7 @@ Callsign reads source; it does not run it or type-check it. Its rule is that one
 should own one identifier, so it only wraps expressions it can show create a fresh error each
 time. It does not model dynamic behavior: monkey-patching (`exports.makeError = ...` from another
 module, `Object.defineProperty`, `Reflect.construct`), mutation of objects shared between
-modules, `eval`, or values that cross package boundaries. CommonJS support is limited to
+modules (a helper object written to from a third file), `eval`, or values that cross package boundaries. CommonJS support is limited to
 `module.exports = { A, B }`, `exports.A = ...` / `module.exports.A = ...` assigned once at the top
 level, and a destructured `require("./relative")` whose binding is never reassigned. If code
 relies on those dynamic patterns, wrap the location with `identify()` by hand.
@@ -105,7 +123,7 @@ format (namespace, a dash, 8 uppercase hexadecimal characters) that is not used 
 
 ```ts
 import { identify } from "@callsign/runtime";
-throw identify(errors.gone(), "APP-5C0FFEE1");
+throw identify(this.errors.gone(), "APP-5C0FFEE1");
 ```
 
 One way to make a fresh random code:

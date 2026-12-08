@@ -197,7 +197,7 @@ export const EVENTS = [
     title: "Throw through an object of error helpers",
     detail:
       "A new src/problems.ts exports `problems = { notShippable }`; quoteShipping throws `problems.notShippable(region)`. " +
-      "Callsign does not resolve member expressions, so it reports this site as ambiguous.",
+      "Callsign follows the property to the factory (earlier versions reported this site as ambiguous).",
     apply(ws) {
       write(ws, "src/problems.ts",
         "/** Error builders shared by the shipping code. */\n" +

@@ -108,8 +108,8 @@ export function renderReport(results) {
   out.push("\nWith the fixed seed this scenario uses, Callsign's two new codes land in different parts of the registry and merge cleanly. ");
   out.push("Codes are random, so in general that is luck. Estimated rate of a registry conflict when two branches each add one code ");
   out.push("(real `git merge-file` on registries written by Callsign's serializer):\n\n");
-  out.push(table(["Registry entries", "Trials", "Conflicts", "Rate"], results.registryMergeConflicts.map((r) => [String(r.entries), String(r.trials), String(r.conflicts), `${(r.rate * 100).toFixed(1)}%`])));
-  out.push("\nA registry conflict is resolved by taking either side and running `callsign generate`, which rebuilds the registry from source (1 manual edit). ");
+  out.push(table(["Registry entries", "Trials", "Conflicts", "Rate", "Combined by generate"], results.registryMergeConflicts.map((r) => [String(r.entries), String(r.trials), String(r.conflicts), `${(r.rate * 100).toFixed(1)}%`, `${r.combined} of ${r.conflicts}`])));
+  out.push("\nA registry conflict needs no hand edit: `callsign check` reports it with the fix `callsign generate`, which keeps the codes from both sides and rebuilds the registry from the merged source. The last column checks that on every simulated conflict. ");
   out.push("A hand-kept catalog conflicts whenever both branches add entries next to each other in sort order, and always when they choose the same name, as here.\n");
 
   out.push("\n## Identity over time\n\n");

@@ -220,6 +220,8 @@ export class ScopeIndex {
   private readonly byName = new Map<string, Binding[]>();
   /** Declarations whose value may change: assigned to or declared more than once (filled by collectFacts). */
   readonly mutable = new Set<number>();
+  /** Declarations whose properties are written to (filled by collectFacts). */
+  readonly memberWritten = new Set<number>();
 
   constructor(bindings: Binding[]) {
     for (const b of bindings) {

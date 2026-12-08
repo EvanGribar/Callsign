@@ -42,6 +42,13 @@ export function fixHint(issue: Omit<CheckIssue, "fix">, registryFile: string): F
         autoFixable: true,
         instructions: `Run generate to bring ${registryFile} in step with the source, then commit it with the source.`,
       };
+    case "registry-conflict":
+      return {
+        action: "generate",
+        command: GENERATE,
+        autoFixable: true,
+        instructions: `Run generate: it combines both sides of the merge conflict in ${registryFile} (keeping every code) and rebuilds it from the merged source. Then git add it and finish the merge. Never resolve it by hand.`,
+      };
     case "duplicate-identifier":
       return {
         action: "remove-duplicate-identifier",

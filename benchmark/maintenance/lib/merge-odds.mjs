@@ -27,7 +27,7 @@ function entry(i) {
 }
 
 export async function estimateMergeConflictRate({ sizes = [32, 100, 500], trials = 300, seed = 7 } = {}) {
-  const { serializeRegistry } = await import(pathToFileURL(join(REPO_ROOT, "packages/cli/dist/registry.js")).href);
+  const { serializeRegistry, readRegistry } = await import(pathToFileURL(join(REPO_ROOT, "packages/cli/dist/registry.js")).href);
   const fixture = JSON.parse(readFileSync(join(FIXTURE_DIR, ".callsign/errors.json"), "utf8"));
   const dir = mkdtempSync(join(tmpdir(), "callsign-merge-odds-"));
   const next = rng(seed);
@@ -35,6 +35,7 @@ export async function estimateMergeConflictRate({ sizes = [32, 100, 500], trials
   try {
     for (const size of sizes) {
       let conflicts = 0;
+      let combined = 0;
       for (let t = 0; t < trials; t++) {
         let errors;
         if (size === Object.keys(fixture.errors).length) errors = { ...fixture.errors };
@@ -49,9 +50,16 @@ export async function estimateMergeConflictRate({ sizes = [32, 100, 500], trials
         writeFileSync(join(dir, "ours"), serializeRegistry(ours));
         writeFileSync(join(dir, "theirs"), serializeRegistry(theirs));
         const r = spawnSync("git", ["merge-file", "-p", "--quiet", join(dir, "ours"), join(dir, "base"), join(dir, "theirs")], { encoding: "utf8" });
-        if (r.status !== 0) conflicts++;
+        if (r.status === 0) continue;
+        conflicts++;
+        // What `callsign generate` reads from the conflicted file: both sides combined, every code kept.
+        writeFileSync(join(dir, "conflicted"), r.stdout);
+        const read = readRegistry(join(dir, "conflicted"));
+        const want = new Set([...Object.keys(ours.errors), ...Object.keys(theirs.errors)]);
+        const got = Object.keys(read.registry.errors);
+        if (read.conflicted && got.length === want.size && got.every((c) => want.has(c))) combined++;
       }
-      results.push({ entries: size, trials, conflicts, rate: Math.round((conflicts / trials) * 1000) / 1000 });
+      results.push({ entries: size, trials, conflicts, combined, rate: Math.round((conflicts / trials) * 1000) / 1000 });
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

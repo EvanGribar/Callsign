@@ -14,6 +14,10 @@ export function charge(amount: number) {
   if (amount === 42) throw Error("Called without new"); // site
   if (amount === 7) throw maybeError(true); // ambiguous
   if (amount === 8) throw createError(400); // ambiguous
-  if (amount === 9) throw errors.gone(); // ambiguous
+  if (amount === 9) throw errors.gone(); // site
+  if (amount === 10) throw patched.gone(); // ambiguous
   return amount;
 }
+
+const patched = { gone: () => new Error("gone") };
+patched.gone = () => new Error("replaced");

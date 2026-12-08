@@ -159,6 +159,10 @@ Safety rules:
   original's registry entry to a copy.
 - A location where the name `identify` is shadowed by a local declaration is skipped with a reason
   rather than wrapped incorrectly.
+- If git left merge conflict markers in the registry, `generate` combines both sides, keeping every
+  code from either side (an active entry wins over a retired one), then rebuilds it from the merged
+  source as usual. The JSON output says so with `registry.resolvedConflict: true`. See [Merge
+  conflicts](configuration.md#the-registry-callsignerrorsjson).
 
 When it adds the runtime import, `generate` uses `import` in ES modules (files with
 `import`/`export`, `import.meta`, top-level `await`, `.mjs`/`.mts`, or TypeScript) and `require` in
@@ -251,6 +255,7 @@ consistent, 1 otherwise.
 | `registry-invalid` | The registry cannot be read or fails validation | `restore-registry` | Restore the file from git and run `generate` |
 | `registry-invalid` | The registry's namespace differs from the config | `fix-registry-namespace` | Make the two namespaces agree, then `generate` |
 | `registry-out-of-date` | The registry does not match the source (a code was added, moved, retired or reactivated) | `generate` | Run `callsign generate` |
+| `registry-conflict` | The registry has git merge conflict markers | `generate` | Run `callsign generate`, then `git add` the registry and finish the merge |
 | `parse-error` | A file could not be read or parsed | `fix-syntax-or-exclude` | Fix the syntax error, or exclude the file |
 
 Issues carry `file` and `line` when they point at source, and `code` when they concern one code.
@@ -287,7 +292,7 @@ Callsign still analyzes the whole project (error classes in one file decide what
 error in another), then filters what it reports:
 
 - Kept: issues whose `file` changed. A deleted file counts, so a code you removed shows up.
-- Always kept: `parse-error`, `registry-invalid` and `registry-missing`, because they make the
+- Always kept: `parse-error`, `registry-invalid`, `registry-conflict` and `registry-missing`, because they make the
   result unreliable. If the registry file itself changed, every `registry-out-of-date` issue is
   kept too.
 - Not shown: everything else, counted in `scope.hiddenIssues`.

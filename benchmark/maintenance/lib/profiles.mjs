@@ -108,12 +108,15 @@ function respondCallsign(ctx, { fixAmbiguous }) {
   ctx.ciFinal(result.ok);
 }
 
-/** Merge conflict in the registry: take either side, then generate rebuilds it (docs/configuration.md). */
+/** Merge conflict in the registry: `check`'s fix hint is `generate`, which combines both sides (docs/configuration.md). */
 export function resolveCallsignConflict(ctx, files) {
   for (const file of files) {
     if (file !== REGISTRY) throw new Error(`unexpected conflict in ${file}`);
-    git(ctx.ws, ["checkout", "--theirs", "--", file]);
-    ctx.edit("resolve the registry merge conflict (take one side)");
+  }
+  ctx.toolRuns++;
+  const r = callsign(ctx.ws, ["generate"], ctx.seed("resolve-conflict"));
+  if (r.status !== 0 || !r.json.registry.resolvedConflict) {
+    throw new Error(`callsign generate did not resolve the registry conflict: ${JSON.stringify(r.json)}`);
   }
 }
 

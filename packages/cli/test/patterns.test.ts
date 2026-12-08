@@ -62,6 +62,7 @@ describe("supported patterns fixture", () => {
     expect(kinds["src/factories.ts:12"]).toEqual(["NotFoundError", null]);
     expect(kinds["src/factories.ts:13"]).toEqual(["Error", null]);
     expect(kinds["src/factories.ts:14"]).toEqual(["Error", "Called without new"]);
+    expect(kinds["src/factories.ts:17"]).toEqual(["Error", null]);
     expect(kinds["src/promises.ts:4"]).toEqual(["TypeError", "id is required"]);
     expect(kinds["src/promises.ts:6"]).toEqual(["NotFoundError", null]);
   });
@@ -74,7 +75,7 @@ describe("supported patterns fixture", () => {
     expect(reasons["src/classes.ts:15"]).toMatch(/`NotAnError` does not extend Error/);
     expect(reasons["src/factories.ts:15"]).toMatch(/does not return a new error from every `return`/);
     expect(reasons["src/factories.ts:16"]).toMatch(/"http-errors"/);
-    expect(reasons["src/factories.ts:17"]).toMatch(/member expressions are not resolved/);
+    expect(reasons["src/factories.ts:18"]).toMatch(/properties of `patched` are assigned in this file/);
   });
 
   it("generate wraps only proven sites, check passes, and a second run changes nothing", async () => {

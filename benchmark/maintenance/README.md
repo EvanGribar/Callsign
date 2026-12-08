@@ -8,20 +8,21 @@ mistakes that are left behind. It runs the real Callsign CLI, uses no AI model a
 gives the same numbers every time.
 
 **Result:** keeping every code correct by hand took 25 manual edits over the history. Callsign
-needed 1, and none for a developer who only does what CI asks. A team with hand-written codes and a reasonable homemade lint still did 18 edits and
-ended with 7 out-of-date catalog entries, one code that now points at a different error than it
-did in release 1.0.0, and one code that changed. Callsign's weak spots also show up: it silently skips errors it cannot
-analyze (an `errors.notFound()`-style helper object) unless someone reads its warnings, so one
-release shipped an uncoded error; copy-pasted code fails CI until someone runs a fix command; and its
-registry can produce merge conflicts.
+needed none, whether the developer reads its warnings or only does what CI asks. A team with
+hand-written codes and a reasonable homemade lint still did 18 edits and ended with 7 out-of-date
+catalog entries, one code that now points at a different error than it did in release 1.0.0, and
+one code that changed. Callsign's remaining weak spots: copy-pasted code fails CI until someone runs
+a fix command, errors it cannot analyze are still only reported as warnings, and its registry can
+still hit a merge conflict (about 5% of the time at 32 entries), which `callsign generate` now
+resolves with no hand edit.
 
 ## Results
 
 <!-- maintenance:summary:start -->
 | Approach | Manual edits | Drift at 1.2.0 | Uncoded errors shipped | Duplicate codes shipped | Codes that changed | Codes reused | Old codes that mislead today |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Callsign, CI-driven | 0 | **1** (1 uncoded error) | 1 | 0 | 0 | 0 | 0 of 102 |
-| Callsign, careful | 1 | 0 | 0 | 0 | 0 | 0 | 0 of 103 |
+| Callsign, CI-driven | 0 | 0 | 0 | 0 | 0 | 0 | 0 of 103 |
+| Callsign, careful | 0 | 0 | 0 | 0 | 0 | 0 | 0 of 103 |
 | Hand-written, careful | 25 | 0 | 0 | 0 | 0 | 0 | 0 of 103 |
 | Hand-written + homemade lint, CI-driven | 18 | **7** (7 stale entries) | 0 | 0 | 1 | 1 | 1 of 103 |
 | Hand-written, no checks | 11 | **11** (3 duplicate codes, 8 stale entries) | 0 | 4 | 0 | 1 | 10 of 103 |
@@ -151,15 +152,19 @@ At each release, the Callsign profiles run `callsign manifest --release <version
   (the location the registry already knew) and gave the copy a new one, with no hand edit. It only
   decides when the registry singles out the original; two identical copies in the same function
   still need a person to remove one `identify(...)`. This scenario doesn't exercise that case.
-- **Errors it can't analyze are skipped quietly.** In E10, `problems.notShippable()` is a member
-  expression, which Callsign does not resolve. `generate` lists it as ambiguous, but `check` passes,
-  so the CI-driven profile shipped release 1.2.0 with an uncoded error. The homemade lint, which
-  only looks for `throw`, would have flagged it. A developer who reads the warning can restructure
-  the call (1 edit, the careful profile).
+- **Errors it can't analyze are only warnings.** In E10, `quoteShipping` throws
+  `problems.notShippable(region)` through an object of helpers. Earlier versions could not follow
+  member expressions, so the CI-driven profile shipped release 1.2.0 with an uncoded error. Callsign
+  now follows `obj.fn()` and `new obj.X()` through `const` object literals, namespace imports and
+  static class methods, so E10 gets a code like any factory call. Anything it still cannot prove
+  (helpers from a package, objects that are modified, computed access) is listed as ambiguous and
+  does not fail `check`. The homemade lint, which only looks for `throw`, would flag those.
 - **Merge conflicts in the registry.** Two branches that each add a code conflict in
   `.callsign/errors.json` when the new codes sort next to each other: about 5% of the time with 32
-  entries, under 1% with 100 or more. With this benchmark's seed they did not. A conflict is resolved
-  by taking either side and running `generate` (1 edit).
+  entries, under 1% with 100 or more. With this benchmark's seed they did not. `callsign check`
+  reports the conflict with the fix `callsign generate`, which keeps the codes from both sides and
+  rebuilds the registry from the merged source, so it costs a command, not an edit. The simulation
+  checks this on every conflict it produces.
 - **Lookups in old releases are no better than git.** Every approach found every shipped code in the
   right place in its own release, except where a release shipped duplicates. `git grep` in a
   release tag works for hand-written unique codes too. The manifest's value is that it does not
