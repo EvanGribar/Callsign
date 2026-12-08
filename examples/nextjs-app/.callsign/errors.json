@@ -9,6 +9,13 @@
       "kind": "Error",
       "message": "Payment provider unavailable"
     },
+    "SHOP-33D3BBEB": {
+      "status": "active",
+      "file": "lib/payments.ts",
+      "symbol": "processPayment",
+      "kind": "PaymentDeclined",
+      "message": "Card declined by issuer"
+    },
     "SHOP-F208F4C2": {
       "status": "active",
       "file": "lib/orders.ts",

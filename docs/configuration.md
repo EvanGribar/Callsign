@@ -78,7 +78,7 @@ you should not need to edit it.
 | `status` | `active` (present in source) or `retired` (removed from source; kept forever and never reused) |
 | `file` | File where the code currently lives, or last lived if retired |
 | `symbol` | Enclosing function or method, or `null` |
-| `kind` | Error constructor, such as `Error` or `TypeError`, or `null` |
+| `kind` | Error class, such as `Error`, `TypeError` or a custom class name, or `null` |
 | `message` | The message when it is a plain string literal, otherwise `null` |
 
 Things to know:

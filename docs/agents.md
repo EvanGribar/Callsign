@@ -30,8 +30,10 @@ The `callsign` skill's core rules, which you can also give to any agent by hand:
    history. If `sourceVerified` is `false`, the registry is stale: run `callsign check`.
 3. Never remove, change or reuse an existing `identify(..., "CODE")`. Moving code and editing
    messages are fine: the code travels with the call.
-4. Never copy an `identify(...)` call to a new place. Write a plain `throw new Error(...)` and let
-   Callsign assign a new code.
+4. Never copy an `identify(...)` call to a new place. Write a plain `throw new Error(...)` (or a
+   custom error class, factory call or `Promise.reject(new Error(...))`) and let Callsign assign a
+   new code. If `generate` reports an `ambiguous` location you added, prefer a pattern Callsign can
+   prove, or wrap it by hand.
 5. Before finishing, run `callsign generate --json` and `callsign check --json`, and commit the
    source changes and `.callsign/errors.json` together.
 

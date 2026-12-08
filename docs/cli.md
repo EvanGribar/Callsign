@@ -94,7 +94,7 @@ Commands that report places in the source use this shape (a *site*):
 | Field | Meaning |
 |---|---|
 | `symbol` | The name of the enclosing function or method (`Class.method` for class methods, `default` for an anonymous default export), or `null` when there is none |
-| `kind` | The error's constructor, such as `Error` or `TypeError`, or `null` when unknown |
+| `kind` | The error's class, such as `Error`, `TypeError` or a custom class like `PaymentDeclined` (for a factory call, the class it creates), or `null` when unknown |
 | `message` | The message when it is a plain string literal, otherwise `null` |
 | `code` | The code at this location, or `null` if it has none yet |
 
@@ -132,9 +132,10 @@ JSON fields:
 | `invalidIdentifiers` | Locations whose code is malformed or uses another namespace |
 | `duplicates` | Number of codes that appear in more than one location |
 | `sites` | Every location, as [sites](#error-locations) |
+| `ambiguous` | Locations that look like errors but could not be proven, left unchanged: `{ file, line, column, symbol, expression, reason }`. See [ambiguous locations](supported-patterns.md#ambiguous-locations). |
 | `problems` | Files that could not be read or parsed: `{ file, message }` |
 
-Exit 1 if `problems` is not empty.
+Exit 1 if `problems` is not empty. Ambiguous locations are reported but never cause a failure.
 
 ## generate
 
@@ -142,10 +143,11 @@ Exit 1 if `problems` is not empty.
 callsign generate [--dry-run] [--json]
 ```
 
-Wraps each error that has no code in `identify(<error>, "<NS>-XXXXXXXX")`, adds the runtime import
-where needed, and rewrites the registry to match the source: new codes are added, changed entries
-updated, codes no longer in source retired, and retired codes found again reactivated. Existing
-codes are never changed. `--dry-run` reports the same result without writing anything.
+Wraps each [supported error](supported-patterns.md) that has no code in
+`identify(<error>, "<NS>-XXXXXXXX")`, adds the runtime import where needed, and rewrites the
+registry to match the source: new codes are added, changed entries updated, codes no longer in
+source retired, and retired codes found again reactivated. Existing codes are never changed.
+`--dry-run` reports the same result without writing anything.
 
 Safety rules:
 
@@ -172,11 +174,12 @@ JSON fields:
 | `skipped` | Locations left alone: `{ file, line, reason }` |
 | `duplicates` | `{ code, sites }` for each code found in more than one place |
 | `invalid` | Locations with a malformed code or another namespace's code |
+| `ambiguous` | Locations left unchanged because Callsign could not prove they create an error, as in [`scan`](#scan) |
 | `registry` | `{ path, changed, changes }`; each change is `{ code, change, fields? }` where `change` is `added`, `updated`, `retired` or `reactivated` and `fields` lists what was updated |
 | `problems` | Files that could not be read or parsed |
 
 Exit 1 if there are `problems`, `duplicates`, `skipped` or `invalid` entries (the rest of the work
-is still done, except when there are `problems`).
+is still done, except when there are `problems`). `ambiguous` entries never cause a failure.
 
 ## check
 

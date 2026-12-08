@@ -49,7 +49,8 @@ Make the smallest fix that addresses the cause, and add or update a test that re
 - Moving code, renaming files and editing the message are all fine: the identifier travels with
   the `identify(...)` call.
 - Never copy an `identify(..., "CODE")` call to a new place. Write a plain `throw new Error(...)`
-  and let Callsign assign a new identifier.
+  (or a custom error class, error factory call or `Promise.reject(new Error(...))`) and let
+  Callsign assign a new identifier.
 
 ## 5. Register new errors and validate
 
@@ -59,6 +60,10 @@ Before finishing a task that added or changed thrown errors:
 callsign generate --json   # assigns identifiers to new errors, updates the registry
 callsign check --json      # must exit 0
 ```
+
+If `generate` lists an `ambiguous` location that you added, prefer a pattern Callsign can prove
+(a class that extends `Error` in a project file, imported with a relative path), or wrap it by hand
+with `identify()` and run `generate` again. Do not wrap ambiguous locations you did not touch.
 
 Commit the source changes and `.callsign/errors.json` together.
 

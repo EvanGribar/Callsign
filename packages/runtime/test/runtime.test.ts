@@ -30,6 +30,8 @@ describe("identify", () => {
   it("is a no-op for primitives and frozen objects", () => {
     expect(identify("boom", "APP-00000001")).toBe("boom");
     expect(identify(null, "APP-00000001")).toBe(null);
+    // A factory that falls through returns undefined: identify() must pass it through untouched.
+    expect(identify(undefined, "APP-00000001")).toBe(undefined);
     const frozen = Object.freeze(new Error("x"));
     expect(() => identify(frozen, "APP-00000001")).not.toThrow();
     expect(getErrorCode(frozen)).toBeUndefined();

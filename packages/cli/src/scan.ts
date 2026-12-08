@@ -6,17 +6,9 @@ import { glob } from "tinyglobby";
 import { isInsideRoot, isSymlink } from "./boundary.js";
 import { RUNTIME_MODULE, type LoadedConfig } from "./config.js";
 import { collectBindings, ScopeIndex, walk, type Node } from "./scope.js";
+import { collectFacts, ErrorIndex, refOf, SUPPORTED_CONSTRUCTORS, unwrapTs, type FileFacts, type Resolution } from "./errors.js";
 
-/** Built-in constructors recognized in `throw new X(...)`. */
-export const SUPPORTED_CONSTRUCTORS = new Set([
-  "Error",
-  "TypeError",
-  "RangeError",
-  "ReferenceError",
-  "SyntaxError",
-  "EvalError",
-  "URIError",
-]);
+export { SUPPORTED_CONSTRUCTORS };
 
 export interface ErrorSite {
   /** Project-relative path with forward slashes. */
@@ -32,17 +24,33 @@ export interface ErrorSite {
   message: string | null;
   /** Identifier embedded in source, or null if the site is not yet identified. */
   code: string | null;
-  /** Byte offsets of the `new X(...)` expression (for instrumentation). */
+  /** Byte offsets of the error expression, e.g. `new X(...)` (for instrumentation). */
   start: number;
   end: number;
   /** For unidentified sites: whether the file's identify binding is visible (not shadowed) here. */
   identifyUsable: boolean;
 }
 
+/**
+ * A location that looks like it raises an error, but where Callsign cannot
+ * prove that the expression creates a new error object. Reported, never
+ * transformed.
+ */
+export interface AmbiguousSite {
+  file: string;
+  line: number;
+  column: number;
+  symbol: string | null;
+  /** Source text of the expression (truncated). */
+  expression: string;
+  reason: string;
+}
+
 export interface FileScan {
   file: string;
   source: string;
   sites: ErrorSite[];
+  ambiguous: AmbiguousSite[];
   /** Local name bound to identify() from the runtime package, if imported. */
   identifyLocal: string | null;
   /** Whether a name is neither declared nor referenced anywhere in this file. */
@@ -63,6 +71,9 @@ export interface ScanResult {
   files: FileScan[];
   problems: ScanProblem[];
   sites: ErrorSite[];
+  ambiguous: AmbiguousSite[];
+  /** Error classes and factories known across the scanned files. */
+  index: ErrorIndex;
 }
 
 export async function discoverFiles(loaded: LoadedConfig): Promise<string[]> {
@@ -137,7 +148,7 @@ async function applyGitignore(loaded: LoadedConfig, files: string[]): Promise<st
 
 export async function scanProject(loaded: LoadedConfig): Promise<ScanResult> {
   const fileNames = await discoverFiles(loaded);
-  const files: FileScan[] = [];
+  const parsed: ParsedFile[] = [];
   const problems: ScanProblem[] = [];
   for (const file of fileNames) {
     let source: string;
@@ -148,12 +159,14 @@ export async function scanProject(loaded: LoadedConfig): Promise<ScanResult> {
       continue;
     }
     try {
-      files.push(scanSource(file, source));
+      parsed.push(parseFile(file, source));
     } catch (err) {
       problems.push({ file, message: `Parse error: ${(err as Error).message}` });
     }
   }
-  return { files, problems, sites: files.flatMap((f) => f.sites) };
+  const index = new ErrorIndex(new Map(parsed.map((p) => [p.file, p.facts])));
+  const files = parsed.map((p) => classify(p, index));
+  return { files, problems, sites: files.flatMap((f) => f.sites), ambiguous: files.flatMap((f) => f.ambiguous), index };
 }
 
 function pluginsFor(file: string): ParserPlugin[] {
@@ -217,27 +230,130 @@ function enclosingSymbol(ancestors: Node[]): string | null {
   return null;
 }
 
-export function scanSource(file: string, source: string): FileScan {
+interface ParsedFile {
+  file: string;
+  source: string;
+  program: Node;
+  scope: ScopeIndex;
+  identifyLocal: string | null;
+  facts: FileFacts;
+}
+
+function parseFile(file: string, source: string): ParsedFile {
   const ast = parse(source, {
     sourceType: "unambiguous",
     plugins: pluginsFor(file),
     errorRecovery: false,
   }) as unknown as { program: Node };
   const program = ast.program;
-
-  // 1. Bindings: which names are declared where (including runtime identify imports).
   const scope = new ScopeIndex(collectBindings(program, RUNTIME_MODULE));
-  const runtimeTop = collectTopLevelIdentify(program, scope);
-  const identifyLocal = runtimeTop;
+  const isRuntimeIdentify = (callee: Node) =>
+    callee.type === "Identifier" && scope.resolve(callee.name, callee.start)?.runtimeIdentify === true;
+  return {
+    file,
+    source,
+    program,
+    scope,
+    identifyLocal: collectTopLevelIdentify(program, scope),
+    facts: collectFacts(program, scope, file, isRuntimeIdentify),
+  };
+}
+
+/**
+ * Scan one file. Pass the project's `index` so error classes and factories
+ * imported from other scanned files are recognized; without it, only
+ * declarations in this file are known.
+ */
+export function scanSource(file: string, source: string, index?: ErrorIndex): FileScan {
+  const parsed = parseFile(file, source);
+  const own = index ? index.with(parsed.facts) : new ErrorIndex(new Map([[file, parsed.facts]]));
+  return classify(parsed, own);
+}
+
+type Classified =
+  | { type: "site"; kind: string | null; message: string | null }
+  | { type: "ambiguous"; reason: string }
+  | { type: "ignore" };
+
+function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
+  const { file, source, program, scope, identifyLocal } = parsed;
+
+  const isRuntimeIdentify = (callee: Node) =>
+    callee?.type === "Identifier" && scope.resolve(callee.name, callee.start)?.runtimeIdentify === true;
+
+  const fromResolution = (res: Resolution, message: string | null): Classified =>
+    res.ok
+      ? { type: "site", kind: res.kind, message }
+      : "reason" in res
+        ? { type: "ambiguous", reason: res.reason }
+        : { type: "ignore" };
+
+  /** Does this expression create a new error object? */
+  const classifyExpr = (raw: Node | undefined): Classified => {
+    if (!raw || raw.type === "SpreadElement") return { type: "ignore" };
+    const e = unwrapTs(raw);
+    if (e.type === "NewExpression") {
+      if (e.callee.type !== "Identifier") {
+        return { type: "ambiguous", reason: "the constructor is not a plain name (member expressions are not resolved)" };
+      }
+      return fromResolution(index.constructs(refOf(e.callee, scope, file)), staticString(e.arguments[0]));
+    }
+    if (e.type === "CallExpression") {
+      if (isRuntimeIdentify(e.callee)) return { type: "ignore" };
+      if (e.callee.type !== "Identifier") {
+        return { type: "ambiguous", reason: "the function is not a plain name (member expressions are not resolved)" };
+      }
+      const ref = refOf(e.callee, scope, file);
+      const message = ref.t === "global" && SUPPORTED_CONSTRUCTORS.has(e.callee.name) ? staticString(e.arguments[0]) : null;
+      return fromResolution(index.creates(ref), message);
+    }
+    // Rethrows (`throw err`), awaits, conditionals and other values are not error sites.
+    return { type: "ignore" };
+  };
 
   // ES module signals: import/export declarations, import.meta, or top-level await
   // (Babel's "unambiguous" mode reports these as sourceType "module").
   let hasEsmSyntax = program.sourceType === "module";
 
-  // 2. Walk the tree for error sites, resolving names through scope.
+  // Positions of `reject` parameters of `new Promise((resolve, reject) => ...)` executors.
+  const rejectParams = new Set<number>();
+
   const sites: ErrorSite[] = [];
+  const ambiguous: AmbiguousSite[] = [];
   const namesUsed = new Set<string>();
   let hasRequire = false;
+
+  const consider = (raw: Node, ancestors: Node[]) => {
+    const c = classifyExpr(raw);
+    if (c.type === "ignore") return;
+    const e = unwrapTs(raw);
+    if (c.type === "ambiguous") {
+      const text = source.slice(e.start, e.end).replace(/\s+/g, " ");
+      ambiguous.push({
+        file,
+        line: e.loc.start.line,
+        column: e.loc.start.column + 1,
+        symbol: enclosingSymbol(ancestors),
+        expression: text.length > 80 ? `${text.slice(0, 77)}...` : text,
+        reason: c.reason,
+      });
+      return;
+    }
+    const local = identifyLocal ? scope.resolve(identifyLocal, e.start) : null;
+    sites.push({
+      file,
+      line: e.loc.start.line,
+      column: e.loc.start.column + 1,
+      kind: c.kind,
+      symbol: enclosingSymbol(ancestors),
+      message: c.message,
+      code: null,
+      start: e.start,
+      end: e.end,
+      identifyUsable: identifyLocal === null || local?.runtimeIdentify === true,
+    });
+  };
+
   walk(program, [], (node, ancestors) => {
     if (node.type === "Identifier") namesUsed.add(node.name);
     // Only the global CommonJS `require` counts; a local binding (e.g. from createRequire) does not.
@@ -252,56 +368,61 @@ export function scanSource(file: string, source: string): FileScan {
     if (node.type === "MetaProperty" && node.meta?.name === "import") hasEsmSyntax = true;
 
     // identify(<expr>, "CODE"), where identify resolves to the runtime binding.
-    if (node.type === "CallExpression" && node.callee?.type === "Identifier") {
-      const binding = scope.resolve(node.callee.name, node.callee.start);
-      if (binding?.runtimeIdentify) {
-        const [inner, codeArg] = node.arguments as Node[];
-        const code = staticString(codeArg);
-        if (inner && inner.type !== "SpreadElement" && code !== null) {
-          const isCtor =
-            inner.type === "NewExpression" &&
-            inner.callee?.type === "Identifier" &&
-            scope.resolve(inner.callee.name, inner.callee.start) === null;
-          sites.push({
-            file,
-            line: node.loc.start.line,
-            column: node.loc.start.column + 1,
-            kind: isCtor ? (inner.callee.name as string) : null,
-            symbol: enclosingSymbol(ancestors),
-            message: isCtor ? staticString(inner.arguments[0]) : null,
-            code,
-            start: inner.start,
-            end: inner.end,
-            identifyUsable: true,
-          });
-          return;
-        }
-      }
-    }
-
-    // throw new Error(...), where Error is the global built-in (not shadowed).
-    if (node.type === "ThrowStatement") {
-      const arg = node.argument as Node;
-      if (
-        arg?.type === "NewExpression" &&
-        arg.callee?.type === "Identifier" &&
-        SUPPORTED_CONSTRUCTORS.has(arg.callee.name) &&
-        scope.resolve(arg.callee.name, arg.callee.start) === null
-      ) {
-        const local = identifyLocal ? scope.resolve(identifyLocal, arg.start) : null;
+    if (node.type === "CallExpression" && isRuntimeIdentify(node.callee)) {
+      const [inner, codeArg] = node.arguments as Node[];
+      const code = staticString(codeArg);
+      if (inner && inner.type !== "SpreadElement" && code !== null) {
+        const c = classifyExpr(inner);
         sites.push({
           file,
-          line: arg.loc.start.line,
-          column: arg.loc.start.column + 1,
-          kind: arg.callee.name,
-          symbol: enclosingSymbol([...ancestors, node]),
-          message: staticString(arg.arguments[0]),
-          code: null,
-          start: arg.start,
-          end: arg.end,
-          identifyUsable: identifyLocal === null || local?.runtimeIdentify === true,
+          line: node.loc.start.line,
+          column: node.loc.start.column + 1,
+          kind: c.type === "site" ? c.kind : null,
+          symbol: enclosingSymbol(ancestors),
+          message: c.type === "site" ? c.message : null,
+          code,
+          start: inner.start,
+          end: inner.end,
+          identifyUsable: true,
         });
       }
+      return;
+    }
+
+    // throw <error>
+    if (node.type === "ThrowStatement") {
+      consider(node.argument, [...ancestors, node]);
+      return;
+    }
+
+    // new Promise((resolve, reject) => ...): remember the executor's reject parameter.
+    if (
+      node.type === "NewExpression" &&
+      node.callee?.type === "Identifier" &&
+      node.callee.name === "Promise" &&
+      scope.resolve("Promise", node.callee.start) === null
+    ) {
+      const executor = node.arguments[0] as Node | undefined;
+      const param = executor && (executor.type === "ArrowFunctionExpression" || executor.type === "FunctionExpression") ? executor.params[1] : null;
+      if (param?.type === "Identifier") rejectParams.add(param.start);
+      return;
+    }
+
+    if (node.type === "CallExpression" && node.arguments.length >= 1) {
+      const callee = node.callee as Node;
+      // Promise.reject(<error>), where Promise is the global.
+      const isPromiseReject =
+        callee.type === "MemberExpression" &&
+        !callee.computed &&
+        callee.object.type === "Identifier" &&
+        callee.object.name === "Promise" &&
+        scope.resolve("Promise", callee.object.start) === null &&
+        callee.property.type === "Identifier" &&
+        callee.property.name === "reject";
+      // reject(<error>), where reject is a Promise executor's parameter.
+      const isExecutorReject =
+        callee.type === "Identifier" && rejectParams.has(scope.resolve(callee.name, callee.start)?.declStart ?? -1);
+      if (isPromiseReject || isExecutorReject) consider(node.arguments[0], [...ancestors, node]);
     }
   });
 
@@ -333,10 +454,12 @@ export function scanSource(file: string, source: string): FileScan {
   else if (/\.(cjs|cts)$/.test(file) || hasRequire) moduleKind = "cjs";
 
   sites.sort((a, b) => a.start - b.start);
+  ambiguous.sort((a, b) => a.line - b.line || a.column - b.column);
   return {
     file,
     source,
     sites,
+    ambiguous,
     identifyLocal,
     isNameFree: (name: string) => !namesUsed.has(name) && !scope.declares(name),
     importInsertAt,
