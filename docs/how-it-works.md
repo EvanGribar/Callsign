@@ -60,10 +60,10 @@ and frozen only in a [release manifest](configuration.md#release-manifest).
 |---|---|---|
 | A new error is added | The scan finds an error with no `identify(...)` around it | `generate` assigns a fresh code and adds it to the registry as `active`. `check` fails until that happens. |
 | Code moves or is edited | The scan finds the same code at a new file, symbol or message | `generate` updates the registry entry. The code does not change. |
-| A code is copied | The scan finds the same code in two places | Both `generate` and `check` report a duplicate. Callsign does not guess which copy is the original: you remove the `identify(...)` from the copy and run `generate`, which gives the copy its own code. |
+| A code is copied | The scan finds the same code in two places | Both `generate` and `check` report a duplicate, and the registry entry stays on the original. `generate --fix-duplicates` keeps the code on the location that still matches the registry (same file and function) and gives every copy a new code. If that does not single out one location, for example two identical copies in the same function, Callsign changes nothing and explains why, so you fix it by hand. |
 | An error is deleted | A registered code is no longer in source | `generate` marks it `retired`. It stays in the registry forever and is never assigned again, so an old code in an old ticket can never point to the wrong error. |
 | A retired code comes back (for example, a revert) | A retired code appears in source again | `generate` marks it `active` again. |
-| A release ships | You run `callsign manifest --release 1.4.0` | Callsign writes a snapshot of every active code with its file and line in that release, so you can still find errors users report from older versions. It refuses to run unless `check` passes. |
+| A release ships | You run `callsign manifest --release 1.4.0` | Callsign writes a snapshot of every active code with its file and line in that release. Later, `callsign inspect <code> --manifest 1.4.0` shows where an error reported from that version was raised, and where it is now. It refuses to run unless `check` passes. |
 | Every change | `callsign check` in CI | Fails (exit code 1) if any error is missing a code, any code is duplicated or malformed, or the registry does not match the source. It never modifies files. |
 
 ## What happens at runtime

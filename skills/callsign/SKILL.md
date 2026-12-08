@@ -63,9 +63,11 @@ The result gives `status`, `source.file`, `source.line`, `source.symbol` (enclos
 `kind` (error class) and `message`. Then:
 
 1. Open that file and line, and read the code path that leads to it.
-2. If `status` is `retired`, the error no longer exists in current source. Ask which release the
-   user saw it in, and look for that release's manifest (often `callsign-manifest-<version>.json`
-   in the release artifacts) or the git history of `.callsign/errors.json`.
+2. If the error came from an older release, or `status` is `retired`, look it up in that
+   release's manifest: `callsign inspect APP-8F29C2A1 --manifest <version> --json`. `released`
+   gives the file and line in that release (read it with `git show <commit>:<file>` when the code
+   has changed since), and `current` says where it is now. Ask which release the user saw it in if
+   you do not know. If no manifest is found, use the git history of `.callsign/errors.json`.
 3. If `sourceVerified` is `false`, the registry is stale. Run `callsign check --json` and report it.
 4. If the result is `not-found`, the code is not from this project (check the namespace prefix) or
    was never registered. Say so; do not guess a location.
@@ -123,7 +125,7 @@ Run `callsign check --json` locally and fix each issue by `type`:
 | `missing-identifier` | A new error has no code | `callsign generate`, then commit |
 | `registry-out-of-date` | Source and registry disagree (code added, moved, retired) | `callsign generate`, then commit |
 | `registry-missing` | Codes exist in source but there is no registry file | `callsign generate`, then commit |
-| `duplicate-identifier` | One code appears in two places | Remove the `identify()` wrapper from the copy (usually the newer one; check `git log`), then `generate` |
+| `duplicate-identifier` | One code appears in two places | `callsign generate --fix-duplicates --json`. It keeps the code on the original and gives copies new codes. If a duplicate stays with `fixable: false`, read its `reason`, remove the `identify()` wrapper from the copy (usually the newer one; check `git log`), then `generate` |
 | `invalid-identifier` | A code is malformed or uses another namespace | Remove that `identify()` wrapper by hand, then `generate` |
 | `registry-invalid` | The registry is unreadable or has the wrong namespace | Restore it from git (`git checkout -- .callsign/errors.json`) or fix the namespace, then `generate` |
 | `parse-error` | A file has a syntax error | Fix the syntax error, or add the file to `exclude` in the config if it is not source |

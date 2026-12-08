@@ -127,4 +127,5 @@ traced to the code as it was then.
 | `errors` | Every **active** code, with `file`, `line`, `symbol`, `kind` and `message` |
 
 The command refuses to run unless `callsign check` passes. See [`manifest`](cli.md#manifest) for
-how to run it in a release step.
+how to run it in a release step, and [`inspect --manifest`](cli.md#errors-from-older-releases) to
+look a code up in it later.
