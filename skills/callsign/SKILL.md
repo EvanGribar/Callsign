@@ -57,6 +57,15 @@ project, so `callsign generate` at the root fixes them. `inspect <code>` at the 
 project by the code's namespace. To work on one package, add `--cwd <package dir>`. Never copy a
 code from one package to another. `manifest` must run in the package being released.
 
+## Check the CLI version first
+
+Run `callsign --version` once per task. These instructions describe the commands in
+[references/cli-versions.md](references/cli-versions.md): each row names the first release that has
+that command or option, and `unreleased` rows exist only on the main branch. If a command here fails
+with "unknown command" or "unknown option", or needs a newer version than the one installed, the
+installed CLI is older than these instructions. Do not improvise or report a broken setup: upgrade
+(see "Upgrade" in the `callsign-setup` skill), or tell the user the CLI is too old.
+
 ## 1. You see an error code
 
 Codes reach you from a user report, an error page ("Error code: APP-8F29C2A1"), the `code` field of

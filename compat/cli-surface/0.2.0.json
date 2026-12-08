@@ -1,0 +1,38 @@
+{
+  "version": "0.2.0",
+  "global": [
+    "--cwd"
+  ],
+  "commands": {
+    "check": [
+      "--changed",
+      "--json"
+    ],
+    "generate": [
+      "--dry-run",
+      "--fix-duplicates",
+      "--json"
+    ],
+    "init": [
+      "--json",
+      "--namespace"
+    ],
+    "inspect": [
+      "--json",
+      "--manifest"
+    ],
+    "list": [
+      "--file",
+      "--json",
+      "--status"
+    ],
+    "manifest": [
+      "--json",
+      "--out",
+      "--release"
+    ],
+    "scan": [
+      "--json"
+    ]
+  }
+}

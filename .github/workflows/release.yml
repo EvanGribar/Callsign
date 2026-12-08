@@ -60,6 +60,8 @@ jobs:
         run: node scripts/verify-tarball-install.mjs --serve release --pm npm
       - name: Install from tarball URLs with pnpm
         run: node scripts/verify-tarball-install.mjs --serve release --pm pnpm
+      - name: Packaged workflow in a clean TypeScript project (version, skills, setup commands)
+        run: node scripts/verify-packaged-workflow.mjs release
       - uses: actions/upload-artifact@v4
         with:
           name: release
