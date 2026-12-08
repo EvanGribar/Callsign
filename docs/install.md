@@ -1,0 +1,130 @@
+# Install and upgrade
+
+**In short:** the easiest way is to install the Callsign plugin in your coding agent and ask it to
+set Callsign up. You can also install the two packages yourself from a GitHub release. Callsign is
+**not** on the npm registry, so `npm install @callsign/cli` will not work.
+
+Requires Node.js 22.12 or newer.
+
+## What gets installed
+
+| Package | What it does | Install as |
+|---|---|---|
+| `@callsign/cli` | The `callsign` command: finds errors, assigns codes, checks and looks them up | Dev dependency (only used while developing and in CI) |
+| `@callsign/runtime` | `identify()` and the helpers that read codes at runtime. No dependencies. | Regular dependency (ships with your app) |
+
+Always install both from the **same release**.
+
+## Option 1: with a coding agent (recommended)
+
+Install the plugin (or skill) for your agent:
+
+| Agent | Install |
+|---|---|
+| Claude Code | `/plugin marketplace add EvanGribar/Callsign`, then `/plugin install callsign@callsign` |
+| Codex | `codex plugin marketplace add EvanGribar/Callsign`, then `codex plugin add callsign@callsign` (or install it from the Plugins Directory) |
+| Other agents ([skills.sh](https://skills.sh)) | `npx skills add EvanGribar/Callsign` |
+
+Then ask:
+
+> Set up Callsign and maintain error codes throughout this project.
+
+The agent finds the latest release, installs both packages from it, runs `callsign init` and
+`callsign generate`, and adds `callsign check` to CI. See [Agents](agents.md) for what the skills
+teach.
+
+## Option 2: by hand
+
+### 1. Install the packages
+
+Each [GitHub release](https://github.com/EvanGribar/Callsign/releases) has two package tarballs
+and a `SHA256SUMS` file. Install them by their versioned URLs (shown here for v0.1.0):
+
+```bash
+npm install https://github.com/EvanGribar/Callsign/releases/download/v0.1.0/callsign-runtime-0.1.0.tgz
+npm install --save-dev https://github.com/EvanGribar/Callsign/releases/download/v0.1.0/callsign-cli-0.1.0.tgz
+```
+
+With pnpm, use `pnpm add` (and `pnpm add -D`) with the same URLs. Your `package.json` records the
+URL and your lockfile pins it with an integrity hash, so installs are reproducible.
+
+### 2. Set up the project
+
+```bash
+npx --no -- callsign init --namespace APP   # writes callsign.config.json and reports what it found
+npx --no -- callsign generate --dry-run     # shows what would change, writes nothing
+npx --no -- callsign generate               # adds codes and writes .callsign/errors.json
+npx --no -- callsign check                  # should now pass
+```
+
+Pick a namespace that names your app or service: 2 to 10 characters, starting with a capital
+letter, then capitals or digits (`APP`, `SHOP`, `BILLING2`). It is the prefix of every code.
+
+`init` reports something like:
+
+```text
+Callsign
+
+Created callsign.config.json (namespace APP)
+
+  128 source files analyzed
+  34 supported error locations discovered
+  29 errors without identifiers
+  5 existing identifiers preserved
+```
+
+Review the diff, then commit `callsign.config.json`, `.callsign/errors.json` and the source
+changes together.
+
+### 3. Add the check to CI
+
+Add `callsign check` as a CI step after dependencies are installed. It exits with code 1 when an
+error is missing a code, a code is duplicated or the registry is out of date, and never modifies
+files. For example, in GitHub Actions:
+
+```yaml
+- run: npx --no -- callsign check
+```
+
+When it fails, the fix is almost always to run `callsign generate` locally and commit the result.
+
+### Why `npx --no`
+
+`--no` tells npx to use only the locally installed CLI. A different, unrelated package named
+`callsign` exists on the npm registry, and a bare `npx callsign` would download and run it if the
+local install were missing. With pnpm, use `pnpm exec callsign`. You can also add scripts to your
+`package.json`:
+
+```json
+{
+  "scripts": {
+    "errors:generate": "callsign generate",
+    "errors:check": "callsign check"
+  }
+}
+```
+
+## Upgrading
+
+Install the new release's two URLs the same way. Then run `callsign generate` once, since a newer
+version may recognize more errors or record more detail in the registry, and commit any changes.
+The [changelog](../CHANGELOG.md) lists what changed in each release.
+
+The agent plugin and skills update separately: they are read from this repository's default branch,
+and your agent picks up a new plugin version through its usual plugin update mechanism.
+
+## Verifying a download
+
+Each release includes `SHA256SUMS`. To check a tarball by hand:
+
+```bash
+curl -LO https://github.com/EvanGribar/Callsign/releases/download/v0.1.0/callsign-cli-0.1.0.tgz
+curl -LO https://github.com/EvanGribar/Callsign/releases/download/v0.1.0/SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+## Removing Callsign
+
+Uninstalling the packages leaves `identify(...)` calls in your source, which need the runtime. To
+remove Callsign completely, replace each `identify(<error>, "CODE")` with `<error>`, remove the
+`@callsign/runtime` imports, and delete `callsign.config.json` and `.callsign/`.

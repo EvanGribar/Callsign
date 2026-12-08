@@ -1,0 +1,130 @@
+# Configuration and registry
+
+**In short:** Callsign uses two small JSON files in your repository. `callsign.config.json` says
+which files to scan and which prefix to use for codes. `.callsign/errors.json`, the registry, lists
+every code Callsign has ever assigned and what it points to. You edit the first by hand if you need
+to; Callsign maintains the second. Commit both.
+
+## `callsign.config.json`
+
+Lives at the project root. Every field is optional. `callsign init` writes one like this:
+
+```json
+{
+  "namespace": "APP",
+  "include": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+  "exclude": ["**/*.test.*", "**/*.spec.*"],
+  "registry": ".callsign/errors.json"
+}
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `namespace` | `"APP"` | Prefix of every code: 2 to 10 characters, a capital letter followed by capitals or digits |
+| `include` | `["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]` | Glob patterns of files to scan, relative to the project root |
+| `exclude` | `[]` | Glob patterns to skip, added to the built-in exclusions below |
+| `registry` | `".callsign/errors.json"` | Where the registry lives, relative to the project root |
+| `gitignore` | `true` | Skip files ignored by git (see below) |
+| `$schema` | none | Allowed, for editor tooling; ignored by Callsign |
+
+Unknown fields are rejected, so typos fail loudly (exit code 2) instead of being ignored. Without a
+config file, Callsign uses the defaults.
+
+**Always excluded:** `node_modules`, `dist`, `build`, `out`, `coverage`, `.next`, `.turbo` and
+`.vercel` directories, `*.d.ts` and `*.min.js` files.
+
+**Git ignores:** with `gitignore: true`, files matched by the root `.gitignore`, nested
+`.gitignore` files (including `!` negations) and `.git/info/exclude` are skipped.
+
+**Staying inside the project:** Callsign never reads or writes outside the project root. Absolute
+paths and `..` in `registry` and `include` are rejected as invalid configuration. Symbolic links are
+not followed or rewritten, and a registry or `--out` path that resolves outside the root (for
+example through a symlinked directory) fails with exit code 2.
+
+## The registry: `.callsign/errors.json`
+
+The registry is Callsign's memory. It records every code ever assigned, so retired codes are never
+handed out again and anyone can look a code up without scanning. `callsign generate` writes it;
+you should not need to edit it.
+
+```json
+{
+  "schemaVersion": 1,
+  "namespace": "SHOP",
+  "errors": {
+    "SHOP-140FC1D9": {
+      "status": "active",
+      "file": "lib/payments.ts",
+      "symbol": "processPayment",
+      "kind": "Error",
+      "message": "Payment provider unavailable"
+    },
+    "SHOP-2B7E01A4": {
+      "status": "retired",
+      "file": "lib/legacy-cart.ts",
+      "symbol": "applyCoupon",
+      "kind": "RangeError",
+      "message": null
+    }
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `schemaVersion` | Format version, currently `1` |
+| `namespace` | Must match the config's `namespace`, or `check` reports `registry-invalid` |
+| `errors` | One entry per code, keyed by code |
+| `status` | `active` (present in source) or `retired` (removed from source; kept forever and never reused) |
+| `file` | File where the code currently lives, or last lived if retired |
+| `symbol` | Enclosing function or method, or `null` |
+| `kind` | Error class, such as `Error`, `TypeError` or a custom class name, or `null` |
+| `message` | The message when it is a plain string literal, otherwise `null` |
+
+Things to know:
+
+- **No line numbers.** Lines change with every unrelated edit, so storing them would make the
+  registry churn. `callsign inspect` finds the current line from source, and a [release
+  manifest](#release-manifest) records lines for a specific release.
+- **Stable output.** Codes are sorted and fields are written in a fixed order with a trailing
+  newline, so the diff of a change shows only what actually changed.
+- **Merge conflicts.** If two branches both add codes, git may report a conflict in the registry.
+  Resolve it either way, then run `callsign generate`, which rebuilds the registry from the source.
+  Codes are random, so two branches will not assign the same one in practice, and `check` catches
+  it if they ever do.
+- **Validated on read.** A registry that is not valid JSON or does not match the format above
+  stops every command with exit code 2 (`registry-invalid`) rather than being silently
+  overwritten.
+
+## Release manifest
+
+`callsign manifest --release <version>` writes a snapshot for one release. Unlike the registry, it
+records **line numbers** and the git commit, so an error reported from an old version can still be
+traced to the code as it was then.
+
+```json
+{
+  "schemaVersion": 1,
+  "namespace": "SHOP",
+  "release": "1.4.0",
+  "commit": "accc8452c0e2e49c3cf2b46782807a67fafb52ee",
+  "errors": {
+    "SHOP-140FC1D9": {
+      "file": "lib/payments.ts",
+      "line": 20,
+      "symbol": "processPayment",
+      "kind": "Error",
+      "message": "Payment provider unavailable"
+    }
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `release` | The version you passed with `--release` |
+| `commit` | Output of `git rev-parse HEAD`, or `null` outside a git repository |
+| `errors` | Every **active** code, with `file`, `line`, `symbol`, `kind` and `message` |
+
+The command refuses to run unless `callsign check` passes. See [`manifest`](cli.md#manifest) for
+how to run it in a release step.
