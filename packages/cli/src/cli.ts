@@ -7,6 +7,7 @@ import { isValidCode } from "./ids.js";
 import { BaselineError, updateBaseline, type BaselineEntry, type BaselineResult } from "./baseline.js";
 import { check, type CheckResult } from "./check.js";
 import { generate, type GenerateResult } from "./generate.js";
+import { CURRENT, DiffSourceError, diff, formatMarkdown, formatText } from "./diff.js";
 import { ManifestError, ManifestFileError, manifest } from "./manifests.js";
 import { init, inspect, inspectRelease, list, scanSummary, type InspectResult, type ReleaseInspectResult, type ScanSummary } from "./project.js";
 import { RegistryError } from "./registry.js";
@@ -43,6 +44,7 @@ function errorType(err: unknown): string {
   if (err instanceof BoundaryError) return "outside-project";
   if (err instanceof BaselineError) return "baseline-invalid";
   if (err instanceof ManifestFileError) return err.type;
+  if (err instanceof DiffSourceError) return err.type;
   return "internal";
 }
 
@@ -256,6 +258,22 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         } else {
           io.out(body);
         }
+        return EXIT.ok;
+      }),
+    );
+
+  program
+    .command("diff")
+    .description("Show error identifiers added, retired, relocated or modified between two releases, git revisions or the working tree")
+    .argument("<from>", "release manifest (file or version), git revision, or \"current\"")
+    .argument("[to]", "same choices as <from>", CURRENT)
+    .option("--markdown", "GitHub-flavored Markdown, e.g. for a pull request comment")
+    .option("--json", "machine-readable output")
+    .action(
+      guard("diff", async (from: string, to: string, opts: { markdown?: boolean; json?: boolean }) => {
+        const r = diff(loadConfig(root()), from, to);
+        if (opts.json) emitJson(io, "diff", true, r);
+        else io.out(opts.markdown ? formatMarkdown(r) : formatText(r));
         return EXIT.ok;
       }),
     );

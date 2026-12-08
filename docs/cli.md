@@ -2,7 +2,8 @@
 
 **In short:** you mostly need four commands. `generate` adds codes to new errors, `check` (in CI)
 makes sure nothing is missing, `inspect <code>` tells you where an error lives, and `manifest`
-records every code's location when you ship a release. Every command can print JSON for scripts
+records every code's location when you ship a release (`diff` then shows what changed between
+releases). Every command can print JSON for scripts
 and coding agents.
 
 | Command | Purpose | Changes files? |
@@ -15,6 +16,7 @@ and coding agents.
 | [`callsign inspect <code>`](#inspect) | Look up one code | No |
 | [`callsign list`](#list) | List registered codes | No |
 | [`callsign manifest`](#manifest) | Snapshot codes and their lines for a release | Only with `--out` |
+| [`callsign diff <from> [to]`](#diff) | Show codes added, retired, relocated or modified between releases or branches | No |
 
 Run the CLI that is installed in your project: `npx --no -- callsign <command>` or
 `pnpm exec callsign <command>` (see [why](install.md#why-npx---no)).
@@ -495,3 +497,64 @@ callsign manifest --release "$VERSION" --out "callsign-manifest-$VERSION.json"
 Keep manifests with your release artifacts, or commit them (for example under
 `.callsign/manifests/`), so [`inspect --manifest`](#errors-from-older-releases) can find them later.
 Parent folders of `--out` are created if needed.
+
+## diff
+
+```bash
+callsign diff <from> [to] [--markdown] [--json]
+```
+
+**In short:** shows how your error codes changed between two points in time: which codes are new,
+which errors were removed (retired), which moved to another file or function (relocated), and which
+kept their code but changed their type or message (modified). Use it in release notes, or in CI so
+reviewers see error changes on every pull request.
+
+`<from>` and `[to]` can each be:
+
+| Value | Reads |
+|---|---|
+| `current` (the default for `[to]`) | The registry in the working tree (`.callsign/errors.json`) |
+| A manifest path or a release version, like `1.2.0` | That [release manifest](#manifest), found the same way as [`inspect --manifest`](#errors-from-older-releases) |
+| A git branch, tag or commit, like `main` | The registry committed at that revision |
+
+A manifest wins over a git tag of the same name. When `<from>` is a git revision and `[to]` is
+`current`, Callsign compares with the point where your branch split off (`git merge-base`, like
+[`check --changed`](#checking-only-changed-files)), so work merged into `main` later is not shown
+as removed. A revision with no registry yet counts as having no codes.
+
+Only active codes are compared, by code. Line numbers are ignored (like the registry), so moving an
+error within its file is not a change. A code that changed `file` or `symbol` is **relocated**; one
+whose `kind` or `message` changed is **modified** (even if it also moved).
+
+```bash
+callsign diff 1.2.0 1.3.0       # between two releases
+callsign diff 1.3.0             # last release vs. the working tree
+callsign diff origin/main       # this branch vs. main, for a pull request
+```
+
+```text
+Callsign diff: release 1.0.0 → working tree
+1 added, 0 retired, 1 relocated, 1 modified, 0 unchanged
+  + APP-032B051D  src/c.ts (c)  "c"
+  → APP-41526B30  src/a.ts (a) → src/a.ts (aa)
+  ~ APP-922515EE  src/a.ts (b): message "b" → "bee"
+```
+
+`--markdown` prints GitHub-flavored Markdown with a summary table and one table per category, ready
+for a pull request comment or a job summary. For example, in GitHub Actions (fetch enough history
+for the base branch):
+
+```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0
+- run: npx --no -- callsign diff "origin/${{ github.base_ref }}" --markdown >> "$GITHUB_STEP_SUMMARY"
+```
+
+JSON fields: `from` and `to` (each `{ ref, type: "manifest" | "git" | "current", path, release,
+commit, namespace }`), `summary` (counts of `added`, `retired`, `relocated`, `modified`,
+`unchanged`), `added` and `retired` (arrays of `{ code, file, symbol, kind, message }`),
+`relocated` and `modified` (arrays of `{ code, changed, from, to }`, where `changed` lists the
+fields that differ), and `notes` (for example a namespace change). `diff` reports and never fails
+on changes: it exits 0, or 2 when a side cannot be found (`diff-source-not-found`) or read
+(`manifest-invalid`, `registry-invalid`).

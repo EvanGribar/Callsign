@@ -119,7 +119,11 @@ export interface ReadRegistry {
 /** Read the registry, combining both sides if git left merge conflict markers in it. */
 export function readRegistry(path: string): ReadRegistry {
   if (!existsSync(path)) return { registry: null, conflicted: false };
-  const text = readFileSync(path, "utf8");
+  return parseRegistryText(readFileSync(path, "utf8"));
+}
+
+/** Parse registry text (e.g. from `git show`), combining both sides of a merge conflict. */
+export function parseRegistryText(text: string): ReadRegistry & { registry: Registry } {
   const sides = conflictSides(text);
   if (!sides) return { registry: parseRegistry(text), conflicted: false };
   return {
