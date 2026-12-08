@@ -110,7 +110,8 @@ callsign check --json      # must now pass
 ```
 
 Otherwise fix the issues whose `fix.autoFixable` is `false` first (section 4), then run the
-same two commands.
+same two commands. For `baseline-stale` (auto-fixable by its own command), run its
+`fix.command`, `callsign baseline --prune --json`, and commit the baseline file.
 
 If the check fails on problems that were there before your task (files you did not touch), run
 `callsign check --changed --json` to see only the files you changed (staged, unstaged and
@@ -143,10 +144,13 @@ below is the same by `type`:
 | `invalid-identifier` | A code is malformed or uses another namespace | Remove that `identify()` wrapper by hand, then `generate` |
 | `registry-invalid` | The registry is unreadable or has the wrong namespace | Restore it from git (`git checkout -- .callsign/errors.json`) or fix the namespace, then `generate` |
 | `parse-error` | A file has a syntax error | Fix the syntax error, or add the file to `exclude` in the config if it is not source |
-| `unresolved-error` | Strict mode: Callsign cannot prove a location creates an error | Rewrite it to a pattern Callsign can prove, wrap it with `identify()` by hand, or, only if it should have no code, put `// callsign-ignore: <reason>` on the line above. Never turn strict mode off to pass |
+| `unresolved-error` | Strict or baseline enforcement: Callsign cannot prove a location creates an error | Rewrite it to a pattern Callsign can prove, wrap it with `identify()` by hand, or, only if it should have no code, put `// callsign-ignore: <reason>` on the line above. Never turn enforcement off or add the location to the baseline to pass |
+| `baseline-stale` | A location the baseline allowed is gone (fixed, moved or renamed) | `callsign baseline --prune --json`, then commit the baseline. It only removes entries |
+| `baseline-missing` | Baseline enforcement is on but `.callsign/baseline.json` does not exist | Ask the user before running `callsign baseline`: it allows every current ambiguous location |
+| `baseline-invalid` | The baseline file cannot be read | Restore it from git. Never regenerate it to pass |
 
-Never "fix" a failing check by deleting the registry, editing codes by hand to make them unique, or
-removing the CI step.
+Never "fix" a failing check by deleting the registry, editing codes by hand to make them unique,
+re-running `callsign baseline` (without `--prune`), or removing the CI step.
 
 ## Safety
 

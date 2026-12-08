@@ -11,6 +11,7 @@ and coding agents.
 | [`callsign scan`](#scan) | List every supported error location | No |
 | [`callsign generate`](#generate) | Assign codes to new errors and update the registry | Yes (not with `--dry-run`) |
 | [`callsign check`](#check) | Validate codes and registry, with a fix for each problem; exit 1 on problems | No |
+| [`callsign baseline`](#baseline) | Record existing ambiguous locations so only new ones fail ([baseline enforcement](#enforcement-levels)) | Yes (not with `--dry-run`) |
 | [`callsign inspect <code>`](#inspect) | Look up one code | No |
 | [`callsign list`](#list) | List registered codes | No |
 | [`callsign manifest`](#manifest) | Snapshot codes and their lines for a release | Only with `--out` |
@@ -215,12 +216,12 @@ by hand (`git log` usually shows which is newer), then run `generate`.
 ## check
 
 ```bash
-callsign check [--changed [base]] [--strict] [--json]
+callsign check [--changed [base]] [--strict | --baseline] [--json]
 ```
 
 Validates the project without modifying anything. Run it in CI. Exit 0 when everything is
-consistent, 1 otherwise. With `--strict` (or `"strict": true` in the config), ambiguous locations
-also fail the check; see [Strict mode](#strict-mode).
+consistent, 1 otherwise. `--strict` and `--baseline` choose how ambiguous locations are enforced
+(also `"enforcement"` in the config); see [Enforcement levels](#enforcement-levels).
 
 ```json
 {
@@ -244,7 +245,9 @@ also fail the check; see [Strict mode](#strict-mode).
   ],
   "summary": { "filesAnalyzed": 128, "errorLocations": 35, "identified": 34, "ambiguous": 2 },
   "scope": { "mode": "full", "base": null, "fallbackReason": null },
-  "strict": false
+  "enforcement": "default",
+  "strict": false,
+  "baseline": null
 }
 ```
 
@@ -259,9 +262,14 @@ also fail the check; see [Strict mode](#strict-mode).
 | `registry-out-of-date` | The registry does not match the source (a code was added, moved, retired or reactivated) | `generate` | Run `callsign generate` |
 | `registry-conflict` | The registry has git merge conflict markers | `generate` | Run `callsign generate`, then `git add` the registry and finish the merge |
 | `parse-error` | A file could not be read or parsed | `fix-syntax-or-exclude` | Fix the syntax error, or exclude the file |
-| `unresolved-error` | (strict mode only) A location may raise an error, but Callsign cannot prove it creates one | `resolve-unresolved-error` | Make it provable (import the class directly, or add the package to `packageErrors`), wrap it with `identify()` by hand, or mark it `// callsign-ignore` |
+| `unresolved-error` | (strict and baseline only) A location may raise an error, but Callsign cannot prove it creates one | `resolve-unresolved-error` | Make it provable (import the class directly, or add the package to `packageErrors`), wrap it with `identify()` by hand, or mark it `// callsign-ignore` |
+| `baseline-stale` | (baseline only) A recorded location is gone, because it was fixed, moved or renamed | `prune-baseline` | Run `callsign baseline --prune` and commit the baseline |
+| `baseline-missing` | (baseline only) The baseline file does not exist | `record-baseline` | Run `callsign baseline` once, when adopting baseline enforcement |
+| `baseline-invalid` | (baseline only) The baseline file cannot be read | `restore-baseline` | Restore it from git |
 
 Issues carry `file` and `line` when they point at source, and `code` when they concern one code.
+`unresolved-error` and `baseline-stale` also carry `symbol` and `expression`, the same fields a
+baseline entry stores.
 For `registry-out-of-date`, `file` and `line` point at the code's place in the source, or, for a
 code that is no longer in the source, `file` is the file the registry last named.
 
@@ -276,27 +284,47 @@ Every issue has a `fix` object, so an agent can act without parsing the message:
 | `autoFixable` | `true` when running `command` alone fixes the issue |
 | `instructions` | The same fix in one plain sentence |
 
-The top-level `autoFixable` is `true` when there is at least one issue and every issue is
-auto-fixable, which means `callsign generate` fixes the whole check. The human-readable output
+The top-level `autoFixable` is `true` when there is at least one issue and `callsign generate`
+alone fixes every one of them. (`baseline-stale` is auto-fixable too, but by its own command,
+`callsign baseline --prune`.) The human-readable output
 prints each issue's instructions on a `Fix:` line.
 
-### Strict mode
+### Enforcement levels
 
 `summary.ambiguous` counts the locations Callsign could not prove are errors (`callsign scan`
-lists them with reasons). Normally they never fail `check`, and the human output just mentions how
-many there are. In strict mode each one becomes an `unresolved-error` issue, `ok` is `false` and
-`strict` is `true`. It is opt-in, for projects that want every error location in CI to either have
-a code or be deliberately skipped:
+lists them with reasons). How `check` treats them is the enforcement level:
+
+| Level | Flag | Ambiguous locations |
+|---|---|---|
+| `default` | none | Never fail the check; the human output says how many there are |
+| `strict` | `--strict` | Each one is an `unresolved-error` issue |
+| `baseline` | `--baseline` | Only ones not recorded in the baseline file are `unresolved-error` issues |
+
+Set the level for every run with `"enforcement"` in `callsign.config.json`; a flag overrides it
+for one run. The JSON output says which level ran in `enforcement`. `strict` is `true` for both
+`strict` and `baseline` (ambiguous locations were reported), and `baseline` is
+`{ "file", "entries", "covered", "stale" }` in baseline mode, otherwise `null`.
+
+Every `unresolved-error` has the same three ways out: make the error provable, wrap it with
+`identify()` and a new code by hand, or put a `// callsign-ignore` comment on the line above it.
+See [Ambiguous locations](supported-patterns.md#ambiguous-locations). `--changed` filters these
+like any other issue, so `check --changed --strict` only fails on unresolved errors in files you
+touched.
+
+**Strict** is for projects that want every error location in CI to either have a code or be
+deliberately skipped. **Baseline** is for adopting that rule in an existing project without first
+resolving every old location: record what exists today, and only new ones fail.
 
 ```bash
-callsign check --strict
+callsign baseline        # writes .callsign/baseline.json; commit it
+callsign check --baseline
 ```
 
-or `"strict": true` in `callsign.config.json` (the flag can only turn strict mode on). Each issue
-has the same three ways out: make the error provable, wrap it with `identify()` and a new code by
-hand, or put a `// callsign-ignore` comment on the line above it. See [Ambiguous
-locations](supported-patterns.md#ambiguous-locations). `--changed` filters these like any other
-issue, so `check --changed --strict` only fails on unresolved errors in files you touched.
+Then shrink the baseline over time. When a recorded location is fixed (or its file or function is
+renamed), `check` reports a `baseline-stale` issue so the baseline never keeps allowing something
+that is gone; `callsign baseline --prune` removes those entries without adding any. A renamed
+location shows up as one `baseline-stale` and one `unresolved-error`: resolve it, or, if the
+rename should stay allowed, run `callsign baseline` again.
 
 ### Checking only changed files
 
@@ -329,6 +357,33 @@ When Callsign cannot tell what changed, it never guesses. It checks the whole pr
 This happens when the project is not in a git repository, git is not installed, the base does not
 exist or shares no history with `HEAD`, or `callsign.config.json` itself changed (a new
 `include` or namespace can affect every file).
+
+## baseline
+
+```bash
+callsign baseline [--prune] [--dry-run] [--json]
+```
+
+Writes the baseline file (`.callsign/baseline.json`, or `"baseline"` in the config) for
+[baseline enforcement](#enforcement-levels). Without `--prune`, it records every ambiguous location
+in the project, keeping existing entries and adding new ones; that is how a project adopts
+baseline mode, so run it deliberately, not to make a failing check pass. With `--prune`, it only
+removes entries that no longer match a location, so it is always safe to run. It refuses to run
+while a file fails to parse (exit code 2), because a partial scan would drop entries.
+
+Entries have no line numbers. Like the registry, a location is matched by file, enclosing
+function and expression text, so edits elsewhere in the file never invalidate it. Two identical
+expressions in the same function are two entries.
+
+```json
+{
+  "version": 1,
+  "entries": [{ "file": "src/payments.ts", "symbol": "charge", "expression": "stripe.toError(res)" }]
+}
+```
+
+`--json` prints `{ file, changed, dryRun, prune, entries, added, removed }`, where `added` and
+`removed` are lists of entries and `entries` is the new total.
 
 ## inspect
 

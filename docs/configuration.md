@@ -2,7 +2,7 @@
 
 **In short:** Callsign uses two small JSON files in your repository. `callsign.config.json` says
 which files to scan and which prefix to use for codes, and optionally which package errors to
-recognize and whether CI should be strict. `.callsign/errors.json`, the registry, lists
+recognize and how strictly CI should treat errors Callsign cannot prove. `.callsign/errors.json`, the registry, lists
 every code Callsign has ever assigned and what it points to. You edit the first by hand if you need
 to; Callsign maintains the second. Commit both.
 
@@ -28,7 +28,9 @@ Lives at the project root. Every field is optional. `callsign init` writes one l
 | `gitignore` | `true` | Skip files ignored by git (see below) |
 | `tsconfig` | nearest `tsconfig.json` | Where [path aliases](#path-aliases) come from, or `false` to not follow them |
 | `packageErrors` | `{}` | Extra [error classes and factories from packages](#package-errors) |
-| `strict` | `false` | Make `check` fail on ambiguous locations ([strict mode](supported-patterns.md#strict-mode)) |
+| `enforcement` | `"default"` | How `check` treats ambiguous locations: `"default"`, `"strict"` or `"baseline"` ([enforcement levels](cli.md#enforcement-levels)) |
+| `baseline` | `".callsign/baseline.json"` | Where `callsign baseline` records existing ambiguous locations for `"enforcement": "baseline"` |
+| `strict` | none | Older spelling of `"enforcement": "strict"`; cannot be combined with another level |
 | `$schema` | none | Allowed, for editor tooling; ignored by Callsign |
 
 Unknown fields are rejected, so typos fail loudly (exit code 2) instead of being ignored. Without a
