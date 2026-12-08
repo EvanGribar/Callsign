@@ -17,7 +17,7 @@ pnpm --filter callsign-example-nextjs start
 ```
 
 Inside this example, run the CLI with `pnpm callsign <command>` (the workspace build
-provides it; in your own app, `npx callsign <command>` works once the package is installed).
+provides it; in your own app, `npx --no -- callsign <command>` runs the installed CLI).
 
 ## 1. A route handler fails
 

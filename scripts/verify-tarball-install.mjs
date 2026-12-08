@@ -112,10 +112,21 @@ function checkLockfile(pm) {
       if (entry.version !== version) fail(`${name} locked at ${entry.version}, expected ${version}`);
     }
   } else {
-    const lock = readFileSync(join(app, "pnpm-lock.yaml"), "utf8");
+    // Each tarball dependency has its own entry under `packages:`, for example
+    //   '@callsign/cli@<url>':
+    //     resolution: {integrity: sha512-..., tarball: <url>}
+    // Check the integrity and tarball inside that entry, not just anywhere in the file.
+    const lock = readFileSync(join(app, "pnpm-lock.yaml"), "utf8").split(/\r?\n/);
     for (const key of ["runtime", "cli"]) {
-      const start = lock.indexOf(`resolution: {integrity: sha512-`, lock.indexOf(`'@callsign/${key}@${urls[key]}'`));
-      if (!lock.includes(urls[key]) || start === -1) fail(`pnpm-lock.yaml does not pin ${urls[key]} with an integrity hash`);
+      const header = `  '@callsign/${key}@${urls[key]}':`;
+      const at = lock.indexOf(header);
+      if (at === -1) fail(`pnpm-lock.yaml has no package entry ${header.trim()}`);
+      const entry = [];
+      for (let i = at + 1; i < lock.length && lock[i].startsWith("    "); i++) entry.push(lock[i].trim());
+      const resolution = entry.find((l) => l.startsWith("resolution:")) ?? "";
+      if (!/integrity: sha512-[A-Za-z0-9+/=]+/.test(resolution)) fail(`@callsign/${key} has no sha512 integrity in pnpm-lock.yaml`);
+      if (!resolution.includes(`tarball: ${urls[key]}`)) fail(`@callsign/${key} is not pinned to ${urls[key]} in pnpm-lock.yaml`);
+      if (!entry.includes(`version: ${version}`)) fail(`@callsign/${key} is not locked at ${version} in pnpm-lock.yaml`);
     }
   }
   log("   lockfile pins both tarball URLs with sha512 integrity");

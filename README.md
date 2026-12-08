@@ -70,11 +70,15 @@ upgrade, install the new release's URLs.
 Then:
 
 ```bash
-npx callsign init --namespace APP   # create callsign.config.json, report what it found
-npx callsign generate --dry-run     # preview
-npx callsign generate               # add identifiers and write the registry
-npx callsign check                  # add this to CI
+npx --no -- callsign init --namespace APP   # create callsign.config.json, report what it found
+npx --no -- callsign generate --dry-run     # preview
+npx --no -- callsign generate               # add identifiers and write the registry
+npx --no -- callsign check                  # add this to CI
 ```
+
+`--no` keeps npx on the locally installed CLI. A different package named `callsign` exists on the
+npm registry, and a bare `npx callsign` would download it if the local install were missing.
+With pnpm, use `pnpm exec callsign`.
 
 Commit `callsign.config.json`, `.callsign/errors.json` and the source changes.
 

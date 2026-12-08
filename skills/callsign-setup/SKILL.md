@@ -68,13 +68,16 @@ both. To check the downloads by hand, compare them with the release's `SHA256SUM
 Pick a short upper-case namespace for the project (ask the user if there is no obvious one), then:
 
 ```bash
-npx callsign init --namespace APP --json      # creates callsign.config.json, reports what it found
-npx callsign generate --dry-run --json        # preview: lists every error that will get an identifier
-npx callsign generate --json                  # wraps errors with identify(...) and writes the registry
-npx callsign check --json                     # must exit 0
+npx --no -- callsign init --namespace APP --json   # creates callsign.config.json, reports what it found
+npx --no -- callsign generate --dry-run --json     # preview: lists every error that will get an identifier
+npx --no -- callsign generate --json               # wraps errors with identify(...) and writes the registry
+npx --no -- callsign check --json                  # must exit 0
 ```
 
-Use `pnpm exec callsign` instead of `npx callsign` in pnpm projects. By default Callsign scans every
+Always run the locally installed CLI: `npx --no -- callsign` with npm, `pnpm exec callsign` with
+pnpm, or your package manager's equivalent for local binaries. Never a bare `npx callsign`: if the local install is
+missing, npx would download an unrelated `callsign` package from the npm registry. If the command
+is not found, go back to step 3. By default Callsign scans every
 JavaScript and TypeScript file in the project, skipping gitignored files, `node_modules` and build
 output. Before the real `generate`, add tests, fixtures or scripts that should not get identifiers to
 `exclude` in `callsign.config.json` (for example `"exclude": ["**/*.test.*"]`). Show the user the

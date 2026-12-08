@@ -6,24 +6,10 @@ All notable changes to Callsign are documented here. The format follows
 
 ## [Unreleased]
 
-### Changed
-
-- Distribution: Callsign ships through GitHub Releases (package tarballs with `SHA256SUMS`) and
-  coding agent plugins instead of the npm registry. The npm publish workflow is removed.
-
-### Added
-
-- Release workflow that builds, verifies and attaches the package tarballs to a GitHub release.
-- CI check that the Next.js demo installs from tarball URLs with npm and pnpm, including the
-  lockfile, a clean install from it and a production build.
-- Claude Code plugin marketplace (`.claude-plugin/marketplace.json`), Codex plugin marketplace
-  (`.agents/plugins/marketplace.json`) and the shared `callsign` plugin in `plugins/callsign`.
-- `callsign-setup` agent skill: install Callsign from GitHub Releases, configure and upgrade it.
-  Both skills install through skills.sh (`npx skills add EvanGribar/Callsign`).
-
 ## [0.1.0] - Unreleased
 
-First public release.
+First public release. Callsign is distributed through GitHub Releases (package tarballs with
+`SHA256SUMS`) and coding agent plugins. It is not published to the npm registry.
 
 ### Added
 
@@ -37,6 +23,13 @@ First public release.
   `withExposedErrorCode`, `parseErrorDigest`, `createOnRequestError`).
 - Agent skill (`skills/callsign/SKILL.md`) for investigating and registering errors.
 - Next.js demo app with an end-to-end test against a production build.
+- Release workflow that builds, verifies and attaches the package tarballs to a GitHub release.
+- CI check that the Next.js demo installs from tarball URLs with npm and pnpm, including the
+  lockfile, a clean install from it and a production build.
+- Claude Code plugin marketplace (`.claude-plugin/marketplace.json`), Codex plugin marketplace
+  (`.agents/plugins/marketplace.json`) and the shared `callsign` plugin in `plugins/callsign`.
+- `callsign-setup` agent skill: install Callsign from GitHub Releases, configure and upgrade it.
+  Both skills install through skills.sh (`npx skills add EvanGribar/Callsign`).
 
 [Unreleased]: https://github.com/EvanGribar/Callsign/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/EvanGribar/Callsign/releases/tag/v0.1.0
