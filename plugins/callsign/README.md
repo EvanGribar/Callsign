@@ -1,0 +1,47 @@
+# Callsign plugin
+
+Callsign automates the lifecycle of software error codes in JavaScript and TypeScript projects.
+Every error in the source gets a short, permanent code such as `APP-8F29C2A1`, and one command
+turns that code back into the exact file and line where the error lives, even after files are
+renamed or messages reworded.
+
+This plugin teaches your coding agent when and why to use Callsign. It works in Claude Code and
+Codex. Full documentation lives in the [Callsign repository](https://github.com/EvanGribar/Callsign).
+
+## What's inside
+
+Two skills, and nothing else: no hooks, no MCP servers, no commands and no bundled code.
+
+| Skill | Your agent uses it to |
+|---|---|
+| `callsign-setup` | Install Callsign in a project, give every existing error a code, add the check to CI, and add an "Error codes" section to `AGENTS.md` or `CLAUDE.md` |
+| `callsign` | Look up a code from a bug report or log, keep codes correct while editing, run the check before finishing a task, and fix a failing Callsign check in CI |
+
+## Try it
+
+After installing, ask your agent:
+
+> Set up Callsign and maintain error codes throughout this project.
+
+Later, paste an error code from a bug report and ask your agent to find out why it happened.
+
+## What it runs and where data goes
+
+The skills are instructions only. When you ask your agent to set Callsign up, the agent may:
+
+- read `https://api.github.com/repos/EvanGribar/Callsign/releases/latest` to find the newest
+  version;
+- install the `@callsign/cli` and `@callsign/runtime` packages with your package manager from that
+  release's tarballs on `github.com/EvanGribar/Callsign/releases` (Callsign is not on the npm
+  registry);
+- run the locally installed `callsign` command (`init`, `generate`, `check`, `inspect`) in your
+  project, which edits source files to add codes and writes `callsign.config.json` and
+  `.callsign/errors.json`;
+- edit `AGENTS.md` or `CLAUDE.md` and your CI workflow, as you asked.
+
+Callsign itself runs entirely on your machine. It has no account, no telemetry, no hosted service
+and no AI model, and it sends no data anywhere.
+
+## License
+
+MIT. See [LICENSE](https://github.com/EvanGribar/Callsign/blob/main/LICENSE).
