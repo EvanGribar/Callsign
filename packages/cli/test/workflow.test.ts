@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
-import { generate } from "../src/project.js";
+import { generate } from "../src/generate.js";
 import { codesIn, fixture, type Fixture } from "./helpers.js";
 
 const here = dirname(fileURLToPath(import.meta.url));

@@ -1,9 +1,13 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+/** Release manifests: writing them (`callsign manifest`) and reading them back (`inspect --manifest`). */
+import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve as resolvePath } from "node:path";
 import { z } from "zod";
+import { git } from "./changed.js";
+import { checkProject, type CheckIssue } from "./check.js";
+import type { LoadedConfig } from "./config.js";
 import { CODE_PATTERN } from "./ids.js";
-
-/** Reading release manifests written by `callsign manifest` (see project.ts). */
+import { emptyRegistry } from "./registry.js";
+import { formatIssues } from "./util.js";
 
 const manifestSchema = z.object({
   schemaVersion: z.literal(1),
@@ -24,6 +28,37 @@ const manifestSchema = z.object({
 
 export type ManifestFile = z.output<typeof manifestSchema>;
 
+export class ManifestError extends Error {
+  constructor(readonly issues: CheckIssue[]) {
+    super(`Cannot build a release manifest: the project has ${issues.length} consistency issue(s). Run \`callsign check\`.`);
+    this.name = "ManifestError";
+  }
+}
+
+/**
+ * Snapshot active identifiers with their source locations for a release.
+ * Refuses to run unless `check` passes, so a manifest never records
+ * unregistered, duplicated or stale identifiers.
+ */
+export async function manifest(loaded: LoadedConfig, release: string): Promise<ManifestFile> {
+  const { result, scan, registry: read } = await checkProject(loaded);
+  if (!result.ok) throw new ManifestError(result.issues);
+
+  const registry = read ?? emptyRegistry(loaded.config.namespace);
+  const errors: ManifestFile["errors"] = {};
+  for (const s of [...scan.sites].sort((a, b) => a.code!.localeCompare(b.code!))) {
+    const entry = registry.errors[s.code!]!;
+    errors[s.code!] = { file: s.file, line: s.line, symbol: entry.symbol, kind: entry.kind, message: entry.message };
+  }
+  let commit: string | null;
+  try {
+    commit = git(loaded.root, ["rev-parse", "HEAD"]).trim();
+  } catch {
+    commit = null;
+  }
+  return { schemaVersion: 1, namespace: loaded.config.namespace, release, commit, errors };
+}
+
 export class ManifestFileError extends Error {
   constructor(
     readonly type: "manifest-not-found" | "manifest-invalid",
@@ -36,7 +71,7 @@ export class ManifestFileError extends Error {
 }
 
 /** Where `callsign manifest --out` files are usually kept, relative to the project root. */
-export function manifestCandidates(release: string): string[] {
+function manifestCandidates(release: string): string[] {
   const versions = [...new Set([release, release.replace(/^v/, ""), release.startsWith("v") ? release : `v${release}`])];
   return versions.flatMap((v) => [`callsign-manifest-${v}.json`, `.callsign/manifests/${v}.json`, `.callsign/manifests/callsign-manifest-${v}.json`]);
 }
@@ -60,7 +95,7 @@ export function locateManifest(root: string, value: string): string {
   const tried = manifestCandidates(value);
   for (const rel of tried) {
     const path = join(root, rel);
-    if (existsSync(path) && isFile(path)) return path;
+    if (isFile(path)) return path;
   }
   throw new ManifestFileError("manifest-not-found", `No manifest found for "${value}"`, [
     `Not a file, and none of these exist: ${tried.join(", ")}`,
@@ -80,7 +115,7 @@ export function readManifest(path: string): ManifestFile {
     throw new ManifestFileError(
       "manifest-invalid",
       `Manifest ${path} failed validation`,
-      parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`),
+      formatIssues(parsed.error.issues),
     );
   }
   return parsed.data;

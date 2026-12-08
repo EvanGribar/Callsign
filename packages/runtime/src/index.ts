@@ -99,8 +99,6 @@ export function isIdentified(error: unknown): boolean {
   return readOwnCode(error) !== undefined;
 }
 
-
-
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 /**

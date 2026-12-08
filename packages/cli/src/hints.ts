@@ -1,4 +1,4 @@
-import type { CheckIssue } from "./project.js";
+import type { CheckIssue } from "./check.js";
 
 /**
  * A machine-readable fix for one `check` issue, so an agent can act on it

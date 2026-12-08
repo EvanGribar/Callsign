@@ -1,0 +1,309 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve as resolvePath } from "node:path";
+import { isInsideRoot, isSymlink } from "./boundary.js";
+import { RUNTIME_MODULE, type LoadedConfig } from "./config.js";
+import { resolveDuplicate, type DuplicateResolution } from "./duplicates.js";
+import type { ErrorIndex } from "./errors.js";
+import { mintCode, randomHex, type IdSource } from "./ids.js";
+import { findDuplicates, readRegistry, reconcile, registryPath, serializeRegistry, writeRegistry, type RegistryChange } from "./registry.js";
+import { scanProject, scanSource, type AmbiguousSite, type ErrorSite, type FileScan, type ScanProblem } from "./scan.js";
+import { splitSites, viewSite, type SiteView } from "./sites.js";
+import { groupBy } from "./util.js";
+
+export interface GenerateOptions {
+  dryRun?: boolean;
+  /** Give copies of a duplicated code new codes when the original is clear from the registry. */
+  fixDuplicates?: boolean;
+  idSource?: IdSource;
+}
+
+type Skipped = { file: string; line: number; reason: string };
+
+export interface GenerateResult {
+  dryRun: boolean;
+  assigned: SiteView[];
+  preserved: number;
+  filesChanged: string[];
+  skipped: Skipped[];
+  /** Reported for review, never transformed. Does not make generate fail. */
+  ambiguous: AmbiguousSite[];
+  /**
+   * Codes found in more than one place and not fixed by this run. `original`
+   * is the location the registry identifies as the original (null when
+   * ambiguous); `fixable` means `--fix-duplicates` would give the copies new codes.
+   */
+  duplicates: {
+    code: string;
+    sites: SiteView[];
+    original: SiteView | null;
+    copies: SiteView[];
+    fixable: boolean;
+    reason: string;
+  }[];
+  /** Copies given a new code by --fix-duplicates: `from` is the duplicated code, the site holds the new one. */
+  recoded: (SiteView & { from: string })[];
+  invalid: SiteView[];
+  /** `resolvedConflict`: the registry had git merge conflict markers, and both sides were combined. */
+  registry: { path: string; changed: boolean; changes: RegistryChange[]; resolvedConflict: boolean };
+  problems: ScanProblem[];
+}
+
+// ---------------------------------------------------------------- import style
+
+function findPackageType(root: string, file: string): "module" | "commonjs" {
+  let dir = dirname(join(root, file));
+  const top = resolvePath(root);
+  for (;;) {
+    const pkg = join(dir, "package.json");
+    if (existsSync(pkg)) {
+      try {
+        return JSON.parse(readFileSync(pkg, "utf8")).type === "module" ? "module" : "commonjs";
+      } catch {
+        return "commonjs";
+      }
+    }
+    if (resolvePath(dir) === top || dirname(dir) === dir) return "commonjs";
+    dir = dirname(dir);
+  }
+}
+
+function moduleStyle(root: string, fs: FileScan): "esm" | "cjs" {
+  if (fs.moduleKind !== "unknown") return fs.moduleKind;
+  if (/\.(ts|tsx)$/.test(fs.file)) return "esm";
+  return findPackageType(root, fs.file) === "module" ? "esm" : "cjs";
+}
+
+function importStatement(style: "esm" | "cjs", local: string): string {
+  const spec = local === "identify" ? "identify" : style === "esm" ? `identify as ${local}` : `identify: ${local}`;
+  return style === "esm"
+    ? `import { ${spec} } from "${RUNTIME_MODULE}";`
+    : `const { ${spec} } = require("${RUNTIME_MODULE}");`;
+}
+
+// ---------------------------------------------------------------- planning one file
+
+interface WrapPlan {
+  /** The name identify() has (or will have) in this file; null when none is free. */
+  local: string | null;
+  needsImport: boolean;
+  /** Unidentified sites that can be wrapped in identify(). */
+  wrappable: ErrorSite[];
+  skipped: Skipped[];
+}
+
+/** Which unidentified sites in a file can be wrapped, and under which identify() name. */
+function planWraps(fs: FileScan): WrapPlan {
+  const pending = fs.sites.filter((s) => s.code === null);
+  if (pending.length === 0) return { local: fs.identifyLocal, needsImport: false, wrappable: [], skipped: [] };
+  const local = fs.identifyLocal ?? ["identify", "callsignIdentify", "__callsignIdentify"].find((n) => fs.isNameFree(n)) ?? null;
+  if (!local) {
+    const reason = "No unused name is available for identify() in this file";
+    return { local, needsImport: false, wrappable: [], skipped: pending.map((s) => ({ file: s.file, line: s.line, reason })) };
+  }
+  // Sites where the file's identify binding is shadowed by a local declaration
+  // cannot be wrapped safely; report them instead.
+  const skipped = pending
+    .filter((s) => !s.identifyUsable)
+    .map((s) => ({
+      file: s.file,
+      line: s.line,
+      reason: `\`${local}\` is shadowed by a local declaration here; rename it or wrap this error by hand`,
+    }));
+  const wrappable = pending.filter((s) => s.identifyUsable);
+  return { local, needsImport: !fs.identifyLocal && wrappable.length > 0, wrappable, skipped };
+}
+
+/** Copies whose code is a plain string literal can be recoded in place; others are reported. */
+function splitCopies(fs: FileScan, copies: ErrorSite[]): { recodable: ErrorSite[]; failed: Map<ErrorSite, string> } {
+  const recodable: ErrorSite[] = [];
+  const failed = new Map<ErrorSite, string>();
+  for (const site of copies) {
+    const raw = site.codeStart !== null && site.codeEnd !== null ? fs.source.slice(site.codeStart, site.codeEnd) : "";
+    if (raw.length === site.code!.length + 2 && raw.slice(1, -1) === site.code) recodable.push(site);
+    else failed.set(site, "The code is not written as a plain string literal; change it by hand");
+  }
+  return { recodable, failed };
+}
+
+interface Rewrite {
+  text: string;
+  assigned: ErrorSite[];
+  recoded: { from: ErrorSite; to: ErrorSite }[];
+}
+
+/**
+ * Wrap `wrappable` sites in identify() with new codes, replace the code of
+ * `recodable` copies (keeping their quotes), and add the import if needed.
+ * Edits are applied from the end of the file backwards so offsets stay valid.
+ */
+function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () => string, root: string): Rewrite {
+  type Edit = { start: number; end: number; site: ErrorSite; text: (code: string) => string };
+  const edits: Edit[] = [
+    ...plan.wrappable.map((site) => ({
+      start: site.start,
+      end: site.end,
+      site,
+      text: (code: string) => `${plan.local}(${fs.source.slice(site.start, site.end)}, "${code}")`,
+    })),
+    ...recodable.map((site) => ({
+      start: site.codeStart!,
+      end: site.codeEnd!,
+      site,
+      text: (code: string) => {
+        const quote = fs.source[site.codeStart!]!;
+        return `${quote}${code}${quote}`;
+      },
+    })),
+  ].sort((x, y) => y.start - x.start);
+
+  let text = fs.source;
+  const assigned: ErrorSite[] = [];
+  const recoded: Rewrite["recoded"] = [];
+  for (const edit of edits) {
+    const code = mint();
+    text = `${text.slice(0, edit.start)}${edit.text(code)}${text.slice(edit.end)}`;
+    if (edit.site.code === null) assigned.unshift({ ...edit.site, code });
+    else recoded.unshift({ from: edit.site, to: { ...edit.site, code } });
+  }
+  if (plan.needsImport) {
+    const stmt = importStatement(moduleStyle(root, fs), plan.local!);
+    // Import goes before all sites (or after directives/imports, which precede them).
+    text = text.slice(0, fs.importInsertAt) + fs.importInsertPrefix + stmt + fs.importInsertSuffix + text.slice(fs.importInsertAt);
+  }
+  return { text, assigned, recoded };
+}
+
+/** Safety net: the rewritten file must still parse and contain exactly the codes we expect. Throws otherwise. */
+function verifyRewrite(fs: FileScan, out: Rewrite, recodable: ErrorSite[], index: ErrorIndex): void {
+  const after = scanSource(fs.file, out.text, index);
+  const codesAfter = after.sites.filter((s) => s.code !== null).map((s) => s.code!).sort();
+  const expected = [
+    ...fs.sites.filter((s) => s.code !== null && !recodable.includes(s)).map((s) => s.code!),
+    ...out.assigned.map((s) => s.code!),
+    ...out.recoded.map((r) => r.to.code!),
+  ].sort();
+  if (after.sites.length !== fs.sites.length || codesAfter.join() !== expected.join()) {
+    throw new Error("instrumented output did not round-trip");
+  }
+}
+
+// ---------------------------------------------------------------- generate
+
+export async function generate(loaded: LoadedConfig, options: GenerateOptions = {}): Promise<GenerateResult> {
+  const dryRun = options.dryRun ?? false;
+  const { namespace } = loaded.config;
+  const regPath = registryPath(loaded.root, loaded.config.registry);
+  const { registry: previous, conflicted } = readRegistry(regPath);
+  const scan = await scanProject(loaded);
+
+  const result: GenerateResult = {
+    dryRun,
+    assigned: [],
+    preserved: 0,
+    filesChanged: [],
+    skipped: [],
+    ambiguous: scan.ambiguous,
+    duplicates: [],
+    recoded: [],
+    invalid: [],
+    registry: { path: loaded.config.registry, changed: false, changes: [], resolvedConflict: conflicted },
+    problems: scan.problems,
+  };
+
+  // Refuse to modify anything if any file failed to parse: a partial scan could
+  // retire identifiers that still exist in the unparseable file.
+  if (scan.problems.length > 0) return result;
+
+  const { identified, valid, invalid } = splitSites(scan, namespace);
+  result.preserved = identified.length;
+  result.invalid = invalid.map(viewSite);
+
+  // Duplicates: decide which location is the original from the registry. With
+  // --fix-duplicates, copies of a clearly identified original get new codes;
+  // anything ambiguous is only reported.
+  const resolutions = findDuplicates(valid).map((d) => resolveDuplicate(d, previous?.errors[d.code]));
+  const copiesByFile = options.fixDuplicates
+    ? groupBy(
+        resolutions.flatMap((r) => r.copies),
+        (site) => site.file,
+      )
+    : new Map<string, ErrorSite[]>();
+
+  const taken = new Set<string>([...Object.keys(previous?.errors ?? {}), ...identified.map((s) => s.code!)]);
+  const idSource = options.idSource ?? randomHex;
+  const mint = () => mintCode(namespace, taken, idSource);
+  const newSites: ErrorSite[] = [];
+  /** Copies that were given a new code; their old (duplicated) site is dropped from `valid`. */
+  const recodedOld = new Set<ErrorSite>();
+  /** Copies that could not be rewritten; their duplicate stays unresolved. */
+  const failedCopies = new Map<ErrorSite, string>();
+
+  for (const fs of scan.files) {
+    const plan = planWraps(fs);
+    result.skipped.push(...plan.skipped);
+    const { recodable, failed } = splitCopies(fs, copiesByFile.get(fs.file) ?? []);
+    for (const [site, reason] of failed) failedCopies.set(site, reason);
+    if (plan.wrappable.length === 0 && recodable.length === 0) continue;
+
+    const out = rewrite(fs, plan, recodable, mint, loaded.root);
+    const undo = (reason: string) => {
+      for (const s of plan.wrappable) result.skipped.push({ file: s.file, line: s.line, reason });
+      for (const s of recodable) failedCopies.set(s, reason);
+      for (const s of out.assigned) taken.delete(s.code!);
+      for (const r of out.recoded) taken.delete(r.to.code!);
+    };
+    try {
+      verifyRewrite(fs, out, recodable, scan.index);
+    } catch (err) {
+      undo(`Unsafe transformation: ${(err as Error).message}`);
+      continue;
+    }
+    const target = join(loaded.root, fs.file);
+    if (isSymlink(target) || !isInsideRoot(loaded.root, target)) {
+      undo("File is a symlink or resolves outside the project root");
+      continue;
+    }
+
+    if (!dryRun) writeFileSync(target, out.text);
+    result.filesChanged.push(fs.file);
+    newSites.push(...out.assigned, ...out.recoded.map((r) => r.to));
+    result.assigned.push(...out.assigned.map(viewSite));
+    for (const r of out.recoded) {
+      recodedOld.add(r.from);
+      result.recoded.push({ from: r.from.code!, ...viewSite(r.to) });
+    }
+  }
+
+  result.duplicates = unfixedDuplicates(resolutions, recodedOld, failedCopies, options.fixDuplicates ?? false);
+
+  const { registry, changes } = reconcile(namespace, [...valid.filter((s) => !recodedOld.has(s)), ...newSites], previous);
+  result.registry.changes = changes;
+  const current = existsSync(regPath) ? readFileSync(regPath, "utf8") : null;
+  result.registry.changed = current !== serializeRegistry(registry);
+  if (!dryRun) writeRegistry(regPath, registry);
+  return result;
+}
+
+/** Every duplicate that is not fully fixed, with Callsign's reading of it. */
+function unfixedDuplicates(
+  resolutions: DuplicateResolution[],
+  recodedOld: Set<ErrorSite>,
+  failedCopies: Map<ErrorSite, string>,
+  fixDuplicates: boolean,
+): GenerateResult["duplicates"] {
+  const out: GenerateResult["duplicates"] = [];
+  for (const r of resolutions) {
+    const unfixed = r.copies.filter((s) => !recodedOld.has(s));
+    if (fixDuplicates && r.original && unfixed.length === 0) continue;
+    const failures = unfixed.map((s) => failedCopies.get(s)).filter((x): x is string => x !== undefined);
+    out.push({
+      code: r.code,
+      sites: r.sites.map(viewSite),
+      original: r.original ? viewSite(r.original) : null,
+      copies: r.copies.map(viewSite),
+      fixable: r.original !== null,
+      reason: failures.length ? `${r.reason}. Could not rewrite a copy: ${failures[0]}` : r.reason,
+    });
+  }
+  return out;
+}

@@ -5,8 +5,10 @@ import ignore, { type Ignore } from "ignore";
 import { glob } from "tinyglobby";
 import { isInsideRoot, isSymlink } from "./boundary.js";
 import { RUNTIME_MODULE, type LoadedConfig } from "./config.js";
-import { collectBindings, ScopeIndex, walk, type Node } from "./scope.js";
-import { calleeRef, collectFacts, ErrorIndex, SUPPORTED_CONSTRUCTORS, unwrapTs, type FileFacts, type Resolution } from "./errors.js";
+import { staticString, unwrapTs, walk, type Node } from "./ast.js";
+import { collectBindings, ScopeIndex } from "./scope.js";
+import { calleeRef, collectFacts, ErrorIndex, SUPPORTED_CONSTRUCTORS, type FileFacts, type Resolution } from "./errors.js";
+import { toPosix } from "./util.js";
 
 export { SUPPORTED_CONSTRUCTORS };
 
@@ -91,7 +93,7 @@ export async function discoverFiles(loaded: LoadedConfig): Promise<string[]> {
   // Never read or rewrite anything outside the project, or reached through a symlink
   // (a symlink can point outside the root, or alias a file that is already scanned).
   const normalized = files
-    .map((f) => f.split("\\").join("/"))
+    .map(toPosix)
     .filter((f) => {
       const abs = join(loaded.root, f);
       return !isSymlink(abs) && isInsideRoot(loaded.root, abs);
@@ -126,7 +128,7 @@ async function applyGitignore(loaded: LoadedConfig, files: string[]): Promise<st
   if (existsSync(excludeFile)) {
     scopes.push({ dir: "", matcher: ignore().add(readFileSync(excludeFile, "utf8")) });
   }
-  for (const f of ignoreFiles.map((x) => x.split("\\").join("/"))) {
+  for (const f of ignoreFiles.map(toPosix)) {
     const dir = f.slice(0, f.length - ".gitignore".length);
     try {
       scopes.push({ dir, matcher: ignore().add(readFileSync(join(loaded.root, f), "utf8")) });
@@ -178,15 +180,6 @@ function pluginsFor(file: string): ParserPlugin[] {
   return ["jsx"];
 }
 
-function staticString(node: Node | undefined): string | null {
-  if (!node) return null;
-  if (node.type === "StringLiteral") return node.value as string;
-  if (node.type === "TemplateLiteral" && node.expressions.length === 0) {
-    return (node.quasis[0]?.value?.cooked as string | undefined) ?? null;
-  }
-  return null;
-}
-
 function keyName(key: Node | undefined): string | null {
   if (!key) return null;
   if (key.type === "Identifier" || key.type === "PrivateName") {
@@ -217,19 +210,23 @@ function enclosingSymbol(ancestors: Node[]): string | null {
       }
       case "ArrowFunctionExpression":
       case "FunctionExpression": {
-        if (node.id) return node.id.name;
-        if (parent?.type === "VariableDeclarator" && parent.id?.type === "Identifier") return parent.id.name;
-        if ((parent?.type === "ObjectProperty" || parent?.type === "ClassProperty") && parent.value === node) {
-          return keyName(parent.key);
-        }
-        if (parent?.type === "AssignmentExpression" && parent.left?.type === "MemberExpression") {
-          return keyName(parent.left.property);
-        }
-        if (parent?.type === "ExportDefaultDeclaration") return "default";
+        const name = functionExpressionName(node, parent);
+        if (name) return name;
         break;
       }
     }
   }
+  return null;
+}
+
+/** The name a function expression is known by: its own, or the variable, property or export it is assigned to. */
+function functionExpressionName(node: Node, parent: Node | undefined): string | null {
+  if (node.id) return node.id.name;
+  if (!parent) return null;
+  if (parent.type === "VariableDeclarator" && parent.id?.type === "Identifier") return parent.id.name;
+  if ((parent.type === "ObjectProperty" || parent.type === "ClassProperty") && parent.value === node) return keyName(parent.key);
+  if (parent.type === "AssignmentExpression" && parent.left?.type === "MemberExpression") return keyName(parent.left.property);
+  if (parent.type === "ExportDefaultDeclaration") return "default";
   return null;
 }
 
@@ -239,6 +236,8 @@ interface ParsedFile {
   program: Node;
   scope: ScopeIndex;
   identifyLocal: string | null;
+  /** Whether a callee is the runtime's identify(), as imported in this file. */
+  isRuntimeIdentify: (callee: Node | undefined) => boolean;
   facts: FileFacts;
 }
 
@@ -250,14 +249,15 @@ function parseFile(file: string, source: string): ParsedFile {
   }) as unknown as { program: Node };
   const program = ast.program;
   const scope = new ScopeIndex(collectBindings(program, RUNTIME_MODULE));
-  const isRuntimeIdentify = (callee: Node) =>
-    callee.type === "Identifier" && scope.resolve(callee.name, callee.start)?.runtimeIdentify === true;
+  const isRuntimeIdentify = (callee: Node | undefined) =>
+    callee?.type === "Identifier" && scope.resolve(callee.name, callee.start)?.runtimeIdentify === true;
   return {
     file,
     source,
     program,
     scope,
     identifyLocal: collectTopLevelIdentify(program, scope),
+    isRuntimeIdentify,
     facts: collectFacts(program, scope, file, isRuntimeIdentify),
   };
 }
@@ -278,18 +278,53 @@ type Classified =
   | { type: "ambiguous"; reason: string }
   | { type: "ignore" };
 
+function fromResolution(res: Resolution, message: string | null): Classified {
+  if (res.ok) return { type: "site", kind: res.kind, message };
+  return "reason" in res ? { type: "ambiguous", reason: res.reason } : { type: "ignore" };
+}
+
+/** True when `node` is the identifier `name` and refers to the global, not a local declaration. */
+function isGlobal(node: Node | undefined, name: string, scope: ScopeIndex): boolean {
+  return node?.type === "Identifier" && node.name === name && scope.resolve(name, node.start) === null;
+}
+
+/** `Promise.reject`, where Promise is the global. */
+function isPromiseReject(callee: Node, scope: ScopeIndex): boolean {
+  return (
+    callee.type === "MemberExpression" &&
+    !callee.computed &&
+    isGlobal(callee.object, "Promise", scope) &&
+    callee.property.type === "Identifier" &&
+    callee.property.name === "reject"
+  );
+}
+
+/** Position of the `reject` parameter of a `new Promise((resolve, reject) => ...)` executor, or null. */
+function executorRejectParam(node: Node, scope: ScopeIndex): number | null {
+  if (node.type !== "NewExpression" || !isGlobal(node.callee, "Promise", scope)) return null;
+  const executor = node.arguments[0] as Node | undefined;
+  const isFunction = executor?.type === "ArrowFunctionExpression" || executor?.type === "FunctionExpression";
+  const param = isFunction ? executor.params[1] : null;
+  return param?.type === "Identifier" ? param.start : null;
+}
+
+/**
+ * Where an import/require would go: after the last top-level import,
+ * otherwise after directives ("use client", "use strict"), otherwise before
+ * the first statement (after any leading comments/shebang).
+ */
+function importInsertion(program: Node, source: string): { at: number; prefix: string; suffix: string } {
+  const body = program.body as Node[];
+  const directives = (program.directives ?? []) as Node[];
+  const lastImport = [...body].reverse().find((s) => s.type === "ImportDeclaration");
+  if (lastImport) return { at: lastImport.end, prefix: "\n", suffix: "" };
+  if (directives.length > 0) return { at: directives[directives.length - 1]!.end, prefix: "\n", suffix: "" };
+  if (body.length > 0) return { at: body[0]!.start, prefix: "", suffix: "\n\n" };
+  return { at: source.length, prefix: "\n", suffix: "" };
+}
+
 function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
-  const { file, source, program, scope, identifyLocal } = parsed;
-
-  const isRuntimeIdentify = (callee: Node) =>
-    callee?.type === "Identifier" && scope.resolve(callee.name, callee.start)?.runtimeIdentify === true;
-
-  const fromResolution = (res: Resolution, message: string | null): Classified =>
-    res.ok
-      ? { type: "site", kind: res.kind, message }
-      : "reason" in res
-        ? { type: "ambiguous", reason: res.reason }
-        : { type: "ignore" };
+  const { file, source, program, scope, identifyLocal, isRuntimeIdentify } = parsed;
 
   /** Does this expression create a new error object? */
   const classifyExpr = (raw: Node | undefined): Classified => {
@@ -317,36 +352,28 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
   // ES module signals: import/export declarations, import.meta, or top-level await
   // (Babel's "unambiguous" mode reports these as sourceType "module").
   let hasEsmSyntax = program.sourceType === "module";
-
+  let hasRequire = false;
   // Positions of `reject` parameters of `new Promise((resolve, reject) => ...)` executors.
   const rejectParams = new Set<number>();
-
   const sites: ErrorSite[] = [];
   const ambiguous: AmbiguousSite[] = [];
   const namesUsed = new Set<string>();
-  let hasRequire = false;
 
+  const position = (node: Node) => ({ file, line: node.loc.start.line, column: node.loc.start.column + 1 });
+
+  /** An expression that may raise an error: record it as a site to identify, or as ambiguous. */
   const consider = (raw: Node, ancestors: Node[]) => {
     const c = classifyExpr(raw);
     if (c.type === "ignore") return;
     const e = unwrapTs(raw);
     if (c.type === "ambiguous") {
       const text = source.slice(e.start, e.end).replace(/\s+/g, " ");
-      ambiguous.push({
-        file,
-        line: e.loc.start.line,
-        column: e.loc.start.column + 1,
-        symbol: enclosingSymbol(ancestors),
-        expression: text.length > 80 ? `${text.slice(0, 77)}...` : text,
-        reason: c.reason,
-      });
+      ambiguous.push({ ...position(e), symbol: enclosingSymbol(ancestors), expression: text.length > 80 ? `${text.slice(0, 77)}...` : text, reason: c.reason });
       return;
     }
     const local = identifyLocal ? scope.resolve(identifyLocal, e.start) : null;
     sites.push({
-      file,
-      line: e.loc.start.line,
-      column: e.loc.start.column + 1,
+      ...position(e),
       kind: c.kind,
       symbol: enclosingSymbol(ancestors),
       message: c.message,
@@ -359,107 +386,58 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
     });
   };
 
+  /** identify(<expr>, "CODE"): an identified site. */
+  const considerIdentified = (node: Node, ancestors: Node[]) => {
+    const [inner, codeArg] = node.arguments as Node[];
+    const code = staticString(codeArg);
+    if (!inner || inner.type === "SpreadElement" || code === null) return;
+    const c = classifyExpr(inner);
+    sites.push({
+      ...position(node),
+      kind: c.type === "site" ? c.kind : null,
+      symbol: enclosingSymbol(ancestors),
+      message: c.type === "site" ? c.message : null,
+      code,
+      start: inner.start,
+      end: inner.end,
+      identifyUsable: true,
+      codeStart: codeArg!.start,
+      codeEnd: codeArg!.end,
+    });
+  };
+
   walk(program, [], (node, ancestors) => {
     if (node.type === "Identifier") namesUsed.add(node.name);
     // Only the global CommonJS `require` counts; a local binding (e.g. from createRequire) does not.
-    if (
-      node.type === "CallExpression" &&
-      node.callee?.type === "Identifier" &&
-      node.callee.name === "require" &&
-      scope.resolve("require", node.callee.start) === null
-    ) {
-      hasRequire = true;
-    }
+    if (node.type === "CallExpression" && isGlobal(node.callee, "require", scope)) hasRequire = true;
     if (node.type === "MetaProperty" && node.meta?.name === "import") hasEsmSyntax = true;
 
-    // identify(<expr>, "CODE"), where identify resolves to the runtime binding.
     if (node.type === "CallExpression" && isRuntimeIdentify(node.callee)) {
-      const [inner, codeArg] = node.arguments as Node[];
-      const code = staticString(codeArg);
-      if (inner && inner.type !== "SpreadElement" && code !== null) {
-        const c = classifyExpr(inner);
-        sites.push({
-          file,
-          line: node.loc.start.line,
-          column: node.loc.start.column + 1,
-          kind: c.type === "site" ? c.kind : null,
-          symbol: enclosingSymbol(ancestors),
-          message: c.type === "site" ? c.message : null,
-          code,
-          start: inner.start,
-          end: inner.end,
-          identifyUsable: true,
-          codeStart: codeArg!.start,
-          codeEnd: codeArg!.end,
-        });
-      }
+      considerIdentified(node, ancestors);
       return;
     }
-
-    // throw <error>
     if (node.type === "ThrowStatement") {
       consider(node.argument, [...ancestors, node]);
       return;
     }
+    const rejectParam = executorRejectParam(node, scope);
+    if (rejectParam !== null) rejectParams.add(rejectParam);
+    if (node.type === "NewExpression") return;
 
-    // new Promise((resolve, reject) => ...): remember the executor's reject parameter.
-    if (
-      node.type === "NewExpression" &&
-      node.callee?.type === "Identifier" &&
-      node.callee.name === "Promise" &&
-      scope.resolve("Promise", node.callee.start) === null
-    ) {
-      const executor = node.arguments[0] as Node | undefined;
-      const param = executor && (executor.type === "ArrowFunctionExpression" || executor.type === "FunctionExpression") ? executor.params[1] : null;
-      if (param?.type === "Identifier") rejectParams.add(param.start);
-      return;
-    }
-
+    // Promise.reject(<error>), or reject(<error>) where reject is a Promise executor's parameter.
     if (node.type === "CallExpression" && node.arguments.length >= 1) {
       const callee = node.callee as Node;
-      // Promise.reject(<error>), where Promise is the global.
-      const isPromiseReject =
-        callee.type === "MemberExpression" &&
-        !callee.computed &&
-        callee.object.type === "Identifier" &&
-        callee.object.name === "Promise" &&
-        scope.resolve("Promise", callee.object.start) === null &&
-        callee.property.type === "Identifier" &&
-        callee.property.name === "reject";
-      // reject(<error>), where reject is a Promise executor's parameter.
       const isExecutorReject =
         callee.type === "Identifier" && rejectParams.has(scope.resolve(callee.name, callee.start)?.declStart ?? -1);
-      if (isPromiseReject || isExecutorReject) consider(node.arguments[0], [...ancestors, node]);
+      if (isPromiseReject(callee, scope) || isExecutorReject) consider(node.arguments[0], [...ancestors, node]);
     }
   });
-
-  // 3. Where an import/require would go: after the last top-level import,
-  //    otherwise after directives ("use client", "use strict"), otherwise
-  //    before the first statement (after any leading comments/shebang).
-  const body = program.body as Node[];
-  const directives = (program.directives ?? []) as Node[];
-  const lastImport = [...body].reverse().find((s) => s.type === "ImportDeclaration");
-  let importInsertAt: number;
-  let importInsertPrefix = "";
-  let importInsertSuffix = "";
-  if (lastImport) {
-    importInsertAt = lastImport.end;
-    importInsertPrefix = "\n";
-  } else if (directives.length > 0) {
-    importInsertAt = directives[directives.length - 1]!.end;
-    importInsertPrefix = "\n";
-  } else if (body.length > 0) {
-    importInsertAt = body[0]!.start;
-    importInsertSuffix = "\n\n";
-  } else {
-    importInsertAt = source.length;
-    importInsertPrefix = "\n";
-  }
 
   let moduleKind: FileScan["moduleKind"] = "unknown";
   if (/\.(mjs|mts)$/.test(file) || hasEsmSyntax) moduleKind = "esm";
   else if (/\.(cjs|cts)$/.test(file) || hasRequire) moduleKind = "cjs";
 
+  const insertion = importInsertion(program, source);
   sites.sort((a, b) => a.start - b.start);
   ambiguous.sort((a, b) => a.line - b.line || a.column - b.column);
   return {
@@ -469,9 +447,9 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
     ambiguous,
     identifyLocal,
     isNameFree: (name: string) => !namesUsed.has(name) && !scope.declares(name),
-    importInsertAt,
-    importInsertPrefix,
-    importInsertSuffix,
+    importInsertAt: insertion.at,
+    importInsertPrefix: insertion.prefix,
+    importInsertSuffix: insertion.suffix,
     moduleKind,
   };
 }

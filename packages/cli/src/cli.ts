@@ -4,10 +4,13 @@ import { Command, CommanderError } from "commander";
 import { BoundaryError, resolveInside } from "./boundary.js";
 import { ConfigError, loadConfig } from "./config.js";
 import { isValidCode } from "./ids.js";
-import { ManifestError, check, generate, init, inspect, inspectRelease, list, manifest, scanSummary, type ReleaseInspectResult, type SiteView } from "./project.js";
-import { ManifestFileError } from "./manifests.js";
+import { check, type CheckResult } from "./check.js";
+import { generate, type GenerateResult } from "./generate.js";
+import { ManifestError, ManifestFileError, manifest } from "./manifests.js";
+import { init, inspect, inspectRelease, list, scanSummary, type InspectResult, type ReleaseInspectResult, type ScanSummary } from "./project.js";
 import { RegistryError } from "./registry.js";
 import type { AmbiguousSite } from "./scan.js";
+import { describeSite as describe } from "./util.js";
 
 export const VERSION = "0.1.0";
 
@@ -32,8 +35,13 @@ function loc(s: { file: string; line: number | null }): string {
   return s.line === null ? s.file : `${s.file}:${s.line}`;
 }
 
-function describe(s: SiteView): string {
-  return `${loc(s)}${s.symbol ? ` (${s.symbol})` : ""}`;
+/** The `error.type` reported for a failure that stops a command (exit code 2). */
+function errorType(err: unknown): string {
+  if (err instanceof ConfigError) return "config-invalid";
+  if (err instanceof RegistryError) return "registry-invalid";
+  if (err instanceof BoundaryError) return "outside-project";
+  if (err instanceof ManifestFileError) return err.type;
+  return "internal";
 }
 
 export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
@@ -60,16 +68,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       try {
         exitCode = await fn(...args);
       } catch (err) {
-        const type =
-          err instanceof ConfigError
-            ? "config-invalid"
-            : err instanceof RegistryError
-              ? "registry-invalid"
-              : err instanceof BoundaryError
-                ? "outside-project"
-                : err instanceof ManifestFileError
-                  ? err.type
-                  : "internal";
+        const type = errorType(err);
         const details = (err as { details?: string[] }).details ?? [];
         if (opts?.json) {
           emitJson(io, command, false, { error: { type, message: (err as Error).message, details } });
@@ -90,7 +89,8 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       guard("init", async (opts: { namespace: string; json?: boolean }) => {
         const r = await init(root(), opts.namespace);
         if (opts.json) {
-          const { sites: _sites, ...summary } = r.summary;
+          const summary: Partial<ScanSummary> = { ...r.summary };
+          delete summary.sites;
           emitJson(io, "init", r.summary.problems.length === 0, { ...r, summary });
         } else {
           io.out("Callsign\n");
@@ -143,34 +143,8 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .action(
       guard("check", async (opts: { changed?: string | true; json?: boolean }) => {
         const r = await check(loadConfig(root()), { changed: opts.changed });
-        if (opts.json) {
-          emitJson(io, "check", r.ok, r);
-          return r.ok ? EXIT.ok : EXIT.failed;
-        }
-        if (r.scope.mode === "full" && r.scope.fallbackReason) {
-          io.err(`Callsign: checking the whole project because ${r.scope.fallbackReason}.`);
-        }
-        const scopeNote =
-          r.scope.mode === "changed"
-            ? ` (${r.scope.changedFiles.length} changed files since ${r.scope.base}${
-                r.scope.hiddenIssues ? `; ${r.scope.hiddenIssues} issues in unchanged files not shown` : ""
-              })`
-            : "";
-        if (r.ok) {
-          io.out(
-            `Callsign check passed${scopeNote}. ${r.summary.identified} identified error locations in ${r.summary.filesAnalyzed} files.`,
-          );
-        } else {
-          io.out(`Callsign check failed${scopeNote}.\n`);
-          for (const i of r.issues) {
-            io.out(i.file ? `${i.line ? `${i.file}:${i.line}` : i.file}\n  ${i.message}` : `  ${i.message}`);
-            io.out(`  Fix: ${i.fix.instructions}`);
-          }
-          if (r.autoFixable) io.out("\nRun `callsign generate` to fix all of these.");
-          if (r.issues.some((i) => i.type === "duplicate-identifier")) {
-            io.out("Duplicate identifiers: run `callsign generate --fix-duplicates --dry-run` to see which copies can get new identifiers.");
-          }
-        }
+        if (opts.json) emitJson(io, "check", r.ok, r);
+        else printCheck(io, r);
         return r.ok ? EXIT.ok : EXIT.failed;
       }),
     );
@@ -185,43 +159,25 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       guard("inspect", async (rawCode: string, opts: { manifest?: string; json?: boolean }) => {
         const code = rawCode.trim().toUpperCase();
         const loaded = loadConfig(root());
-        if (!isValidCode(code)) {
-          const message = `${rawCode} is not a valid identifier (expected ${loaded.config.namespace}-XXXXXXXX)`;
-          if (opts.json) emitJson(io, "inspect", false, { error: { type: "invalid-identifier", message } });
+        const fail = (type: string, message: string, extra: object = {}) => {
+          if (opts.json) emitJson(io, "inspect", false, { error: { type, message }, ...extra });
           else io.err(message);
           return EXIT.failed;
+        };
+        if (!isValidCode(code)) {
+          return fail("invalid-identifier", `${rawCode} is not a valid identifier (expected ${loaded.config.namespace}-XXXXXXXX)`);
         }
         if (opts.manifest !== undefined) {
           const { result: rr, manifest: m } = await inspectRelease(loaded, code, opts.manifest);
-          if (!rr) {
-            const message = `${code} is not in the manifest for release ${m.release} (${m.path})`;
-            if (opts.json) emitJson(io, "inspect", false, { error: { type: "not-in-manifest", message }, manifest: m });
-            else io.err(message);
-            return EXIT.failed;
-          }
+          if (!rr) return fail("not-in-manifest", `${code} is not in the manifest for release ${m.release} (${m.path})`, { manifest: m });
           if (opts.json) emitJson(io, "inspect", true, rr);
           else printReleaseInspect(io, rr);
           return EXIT.ok;
         }
         const r = await inspect(loaded, code);
-        if (!r) {
-          const message = `${code} is not in the registry`;
-          if (opts.json) emitJson(io, "inspect", false, { error: { type: "not-found", message } });
-          else io.err(message);
-          return EXIT.failed;
-        }
+        if (!r) return fail("not-found", `${code} is not in the registry`);
         if (opts.json) emitJson(io, "inspect", true, r);
-        else {
-          io.out(`Error: ${r.code}\n`);
-          io.out(`Status:   ${r.status}`);
-          io.out(`File:     ${loc(r.source)}`);
-          io.out(`Function: ${r.source.symbol ?? "(unknown)"}`);
-          io.out(`Type:     ${r.kind ?? "(unknown)"}`);
-          if (r.message !== null) io.out(`Message:  ${r.message}`);
-          if (r.status === "active" && !r.sourceVerified) {
-            io.out("\nWarning: registered as active but not found in source. Run `callsign check`.");
-          }
-        }
+        else printInspect(io, r);
         return EXIT.ok;
       }),
     );
@@ -296,19 +252,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
   return exitCode;
 }
 
-function printSummary(
-  io: Io,
-  s: {
-    filesAnalyzed: number;
-    errorLocations: number;
-    unidentified: number;
-    identified: number;
-    invalidIdentifiers: number;
-    duplicates: number;
-    ambiguous: unknown[];
-    problems: { file: string; message: string }[];
-  },
-): void {
+function printSummary(io: Io, s: ScanSummary): void {
   io.out("");
   io.out(`  ${s.filesAnalyzed} source files analyzed`);
   io.out(`  ${s.errorLocations} supported error locations discovered`);
@@ -320,7 +264,44 @@ function printSummary(
   for (const p of s.problems) io.out(`  ! ${p.file}: ${p.message}`);
 }
 
-function printGenerate(io: Io, r: Awaited<ReturnType<typeof generate>>): void {
+function printCheck(io: Io, r: CheckResult): void {
+  if (r.scope.mode === "full" && r.scope.fallbackReason) {
+    io.err(`Callsign: checking the whole project because ${r.scope.fallbackReason}.`);
+  }
+  const scopeNote =
+    r.scope.mode === "changed"
+      ? ` (${r.scope.changedFiles.length} changed files since ${r.scope.base}${
+          r.scope.hiddenIssues ? `; ${r.scope.hiddenIssues} issues in unchanged files not shown` : ""
+        })`
+      : "";
+  if (r.ok) {
+    io.out(`Callsign check passed${scopeNote}. ${r.summary.identified} identified error locations in ${r.summary.filesAnalyzed} files.`);
+    return;
+  }
+  io.out(`Callsign check failed${scopeNote}.\n`);
+  for (const i of r.issues) {
+    io.out(i.file ? `${i.line ? `${i.file}:${i.line}` : i.file}\n  ${i.message}` : `  ${i.message}`);
+    io.out(`  Fix: ${i.fix.instructions}`);
+  }
+  if (r.autoFixable) io.out("\nRun `callsign generate` to fix all of these.");
+  if (r.issues.some((i) => i.type === "duplicate-identifier")) {
+    io.out("Duplicate identifiers: run `callsign generate --fix-duplicates --dry-run` to see which copies can get new identifiers.");
+  }
+}
+
+function printInspect(io: Io, r: InspectResult): void {
+  io.out(`Error: ${r.code}\n`);
+  io.out(`Status:   ${r.status}`);
+  io.out(`File:     ${loc(r.source)}`);
+  io.out(`Function: ${r.source.symbol ?? "(unknown)"}`);
+  io.out(`Type:     ${r.kind ?? "(unknown)"}`);
+  if (r.message !== null) io.out(`Message:  ${r.message}`);
+  if (r.status === "active" && !r.sourceVerified) {
+    io.out("\nWarning: registered as active but not found in source. Run `callsign check`.");
+  }
+}
+
+function printGenerate(io: Io, r: GenerateResult): void {
   if (r.problems.length > 0) {
     io.out("Callsign did not change anything because some files could not be analyzed:");
     for (const p of r.problems) io.out(`  ${p.file}: ${p.message}`);
@@ -347,6 +328,11 @@ function printGenerate(io: Io, r: Awaited<ReturnType<typeof generate>>): void {
   for (const c of r.recoded) {
     io.out(`  ~ ${c.code}  ${describe(c)} (copy of ${c.from}, ${r.dryRun ? "would get" : "given"} a new identifier)`);
   }
+  printDuplicates(io, r);
+  if (r.duplicates.length === 0 && r.skipped.length === 0 && r.invalid.length === 0) io.out("No duplicate identifiers detected");
+}
+
+function printDuplicates(io: Io, r: GenerateResult): void {
   for (const d of r.duplicates) {
     io.out(`Duplicate identifier ${d.code}:`);
     for (const s of d.sites) {
@@ -361,7 +347,6 @@ function printGenerate(io: Io, r: Awaited<ReturnType<typeof generate>>): void {
         : "  Fix by hand: remove the identify() wrapper from each copy (check `git log` to find the newer one), then run generate.",
     );
   }
-  if (r.duplicates.length === 0 && r.skipped.length === 0 && r.invalid.length === 0) io.out("No duplicate identifiers detected");
 }
 
 function printAmbiguous(io: Io, ambiguous: AmbiguousSite[]): void {

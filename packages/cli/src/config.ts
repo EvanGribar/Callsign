@@ -1,11 +1,12 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
+import { formatIssues } from "./util.js";
 
 export const CONFIG_FILE = "callsign.config.json";
 export const RUNTIME_MODULE = "@callsign/runtime";
 
-export const DEFAULT_EXCLUDE = [
+const DEFAULT_EXCLUDE = [
   "**/node_modules/**",
   "**/dist/**",
   "**/build/**",
@@ -83,7 +84,7 @@ export function loadConfig(root: string): LoadedConfig {
   if (!parsed.success) {
     throw new ConfigError(
       `${CONFIG_FILE} is invalid`,
-      parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`),
+      formatIssues(parsed.error.issues),
     );
   }
   return {
@@ -94,14 +95,11 @@ export function loadConfig(root: string): LoadedConfig {
   };
 }
 
-export function writeDefaultConfig(root: string, namespace: string): string {
+export function writeDefaultConfig(root: string, namespace: string): void {
   const path = join(root, CONFIG_FILE);
   const parsed = configSchema.safeParse({ namespace });
   if (!parsed.success) {
-    throw new ConfigError(
-      "Invalid namespace",
-      parsed.error.issues.map((i) => i.message),
-    );
+    throw new ConfigError("Invalid namespace", parsed.error.issues.map((i) => i.message));
   }
   const body = {
     namespace: parsed.data.namespace,
@@ -110,5 +108,4 @@ export function writeDefaultConfig(root: string, namespace: string): string {
     registry: parsed.data.registry,
   };
   writeFileSync(path, JSON.stringify(body, null, 2) + "\n");
-  return path;
 }

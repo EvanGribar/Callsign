@@ -9,7 +9,8 @@ export type ChangedFiles =
   | { ok: true; base: string; files: string[] }
   | { ok: false; base: string; reason: string };
 
-function git(root: string, args: string[]): string {
+/** Run git in `root` and return its stdout. Throws when git fails or is missing. */
+export function git(root: string, args: string[]): string {
   return execFileSync("git", args, { cwd: root, stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 }).toString();
 }
 

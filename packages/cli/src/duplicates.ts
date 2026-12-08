@@ -1,5 +1,6 @@
 import type { Duplicate, RegistryEntry } from "./registry.js";
 import type { ErrorSite } from "./scan.js";
+import { describeSite } from "./util.js";
 
 /**
  * How Callsign would settle one duplicated code.
@@ -28,10 +29,6 @@ const TIERS: { fields: Field[]; label: string }[] = [
   { fields: ["file", "symbol"], label: "file and function" },
 ];
 
-function describe(site: ErrorSite): string {
-  return `${site.file}:${site.line}${site.symbol ? ` (${site.symbol})` : ""}`;
-}
-
 export function resolveDuplicate(duplicate: Duplicate, entry: RegistryEntry | undefined): DuplicateResolution {
   const { code, sites } = duplicate;
   if (!entry) {
@@ -53,7 +50,7 @@ export function resolveDuplicate(duplicate: Duplicate, entry: RegistryEntry | un
         sites,
         original,
         copies: sites.filter((s) => s !== original),
-        reason: `${describe(original)} matches the registered ${tier.label}; the other locations are copies`,
+        reason: `${describeSite(original)} matches the registered ${tier.label}; the other locations are copies`,
       };
     }
     if (matches.length > 1) {
