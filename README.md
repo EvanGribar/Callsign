@@ -158,6 +158,8 @@ Then commit `callsign.config.json`, `.callsign/errors.json` and the source chang
 the team uses a coding agent, also paste the [agent instructions
 block](docs/agents.md#add-callsign-to-your-agent-instructions) into your `AGENTS.md`. The
 [install guide](docs/install.md) covers pnpm, upgrades and why the commands use `npx --no`.
+Run `npx --no -- callsign doctor` at any time to check the whole setup (packages, registry, CI,
+agent instructions, monitoring) and see how to fix anything that is missing.
 
 ## Documentation
 

@@ -158,6 +158,9 @@ let anyone go from a bug report or log line straight to the code that failed, so
 
 ## 7. Report to the user
 
+Run `npx --no -- callsign doctor --json` first. Every check should be `pass` (or `skip`); fix any
+`fail` before reporting, and mention each remaining `warn` with its `fix.instructions`.
+
 Tell the user, in plain language: how many errors got codes, the namespace, which files to review
 and commit, that CI now checks the codes, and where you added the agent instructions. Mention any
 `ambiguous` locations from `generate` as errors Callsign could not label on its own.
@@ -165,8 +168,9 @@ and commit, that CI now checks the codes, and where you added the agent instruct
 ## 8. Upgrade
 
 Find the new tag (step 2) and install both packages again with the new versioned URLs. Then run
-`callsign generate --json` (a newer version may recognize more errors) and `callsign check --json`,
-and commit any changes. Read the release notes for changes to the registry or commands.
+`callsign generate --json` (a newer version may recognize more errors), `callsign check --json`
+and `callsign doctor --json` (it warns if the two packages ended up on different versions), and
+commit any changes. Read the release notes for changes to the registry or commands.
 
 ## Safety
 

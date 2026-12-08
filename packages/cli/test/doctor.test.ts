@@ -1,0 +1,158 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { VERSION } from "../src/cli.js";
+import { fixture, type Fixture } from "./helpers.js";
+
+let fx: Fixture;
+afterEach(() => fx?.cleanup());
+
+const RUNTIME = `import { identify } from "@callsign/runtime";\n`;
+
+/** A project with both packages declared and "installed" at the given versions. */
+function installed(files: Record<string, string>, pkg: object = {}, versions = { cli: VERSION, runtime: VERSION }): Fixture {
+  const f = fixture(files);
+  f.write(
+    "package.json",
+    JSON.stringify({
+      name: "app",
+      dependencies: { "@callsign/runtime": "x" },
+      devDependencies: { "@callsign/cli": "x" },
+      ...pkg,
+    }),
+  );
+  f.write("node_modules/@callsign/cli/package.json", JSON.stringify({ version: versions.cli }));
+  f.write("node_modules/@callsign/runtime/package.json", JSON.stringify({ version: versions.runtime }));
+  return f;
+}
+
+const byId = (json: any) => Object.fromEntries(json.checks.map((c: any) => [c.id, c]));
+
+describe("doctor", () => {
+  it("reports a healthy setup", async () => {
+    fx = installed(
+      { "src/a.ts": `export function a() {\n  throw new Error("a");\n}\n`, ".github/workflows/ci.yml": "steps:\n  - run: npm run errors:check\n" },
+      { scripts: { "errors:check": "callsign check" } },
+    );
+    fx.write("AGENTS.md", "# Agents\n\n## Error codes (Callsign)\n\nRules.\n");
+    await fx.cli("generate");
+    const r = await fx.cli("doctor", "--json");
+    expect(r.code).toBe(0);
+    expect(r.json).toMatchObject({ command: "doctor", ok: true, version: VERSION, fixed: [] });
+    const c = byId(r.json);
+    for (const id of ["config", "cli", "runtime", "check", "ambiguous", "ci", "agents"]) expect(c[id].status, id).toBe("pass");
+    expect(c.ci.details).toEqual([".github/workflows/ci.yml"]);
+    expect(c.monitoring.status).toBe("skip");
+    expect(r.json.summary).toEqual({ passed: 7, warnings: 0, failed: 0, skipped: 1 });
+  });
+
+  it("warns, without failing, on a project that has not set Callsign up", async () => {
+    fx = fixture({ "src/a.ts": `throw new Error("a");\n` }, null);
+    const r = await fx.cli("doctor", "--json");
+    const c = byId(r.json);
+    expect(c.config).toMatchObject({ status: "warn", fix: { action: "create-config", autoFixable: false } });
+    expect(c.cli.status).toBe("warn");
+    expect(c.runtime.status).toBe("warn");
+    expect(c.ci).toMatchObject({ status: "warn", message: "No CI configuration found", fix: { action: "add-ci-check" } });
+    expect(c.agents).toMatchObject({ status: "warn", fix: { action: "add-agent-instructions" } });
+    // The missing identifier still fails.
+    expect(c.check).toMatchObject({ status: "fail", fix: { action: "generate", autoFixable: true } });
+    expect(r.code).toBe(1);
+  });
+
+  it("fails on an invalid config and skips the checks that need it", async () => {
+    fx = fixture({}, { namespace: "lower" });
+    const r = await fx.cli("doctor", "--json");
+    expect(r.code).toBe(1);
+    const c = byId(r.json);
+    expect(c.config).toMatchObject({ status: "fail", fix: { action: "fix-config" } });
+    expect(c.config.details.join("\n")).toContain("namespace");
+    expect(c.check.status).toBe("skip");
+    expect(c.ambiguous.status).toBe("skip");
+  });
+
+  it("--fix runs generate when that alone fixes check, and reports it", async () => {
+    fx = installed({ "src/a.ts": `export function a() {\n  throw new Error("a");\n}\n` });
+    const before = await fx.cli("doctor", "--json");
+    expect(byId(before.json).check.fix).toMatchObject({ action: "generate", command: "callsign generate --json", autoFixable: true });
+
+    const r = await fx.cli("doctor", "--fix", "--json");
+    expect(r.code).toBe(0);
+    expect(r.json.fixed).toEqual([expect.objectContaining({ id: "check", action: "generate" })]);
+    expect(byId(r.json).check.status).toBe("pass");
+    expect(fx.read("src/a.ts")).toMatch(/identify\(new Error\("a"\), "APP-[0-9A-F]{8}"\)/);
+  });
+
+  it("--fix leaves problems that need a person alone", async () => {
+    fx = installed({
+      "src/a.ts": `${RUNTIME}export function a() {\n  throw identify(new Error("a"), "APP-11111111");\n}\nexport function b() {\n  throw identify(new Error("b"), "APP-11111111");\n}\n`,
+    });
+    const source = fx.read("src/a.ts");
+    const r = await fx.cli("doctor", "--fix", "--json");
+    expect(r.code).toBe(1);
+    expect(r.json.fixed).toEqual([]);
+    expect(byId(r.json).check).toMatchObject({ status: "fail", fix: { action: "fix-check-issues", autoFixable: false } });
+    expect(byId(r.json).check.details).toContain("2 duplicate-identifier");
+    expect(fx.read("src/a.ts")).toBe(source);
+  });
+
+  it("fails when code uses identify() but the runtime is not a dependency", async () => {
+    fx = fixture({ "src/a.ts": `${RUNTIME}throw identify(new Error("a"), "APP-11111111");\n` });
+    fx.write("package.json", JSON.stringify({ devDependencies: { "@callsign/cli": "x" } }));
+    const r = await fx.cli("doctor", "--json");
+    expect(byId(r.json).runtime).toMatchObject({ status: "fail", fix: { action: "install-runtime" } });
+    expect(r.code).toBe(1);
+  });
+
+  it("warns about a dev-dependency runtime and mismatched versions", async () => {
+    fx = installed({}, { dependencies: {}, devDependencies: { "@callsign/cli": "x", "@callsign/runtime": "x" } });
+    expect(byId((await fx.cli("doctor", "--json")).json).runtime.message).toContain("dev dependency");
+
+    fx.cleanup();
+    fx = installed({}, {}, { cli: VERSION, runtime: "0.0.1" });
+    expect(byId((await fx.cli("doctor", "--json")).json).runtime).toMatchObject({ status: "warn", fix: { action: "match-versions" } });
+  });
+
+  it("reports ambiguous locations by enforcement level", async () => {
+    const files = { "src/a.ts": `import { make } from "some-lib";\nexport function a() {\n  throw make();\n}\n` };
+    fx = installed(files);
+    await fx.cli("generate");
+    let c = byId((await fx.cli("doctor", "--json")).json);
+    expect(c.ambiguous).toMatchObject({ status: "warn", fix: { action: "choose-enforcement" } });
+
+    fx.write("callsign.config.json", JSON.stringify({ namespace: "APP", include: ["src/**/*.ts"], enforcement: "baseline" }));
+    await fx.cli("baseline");
+    c = byId((await fx.cli("doctor", "--json")).json);
+    expect(c.ambiguous.status).toBe("pass");
+    expect(c.check.status).toBe("pass");
+
+    // A fixed location leaves a stale baseline entry, which --fix prunes.
+    fx.write("src/a.ts", `export function a() {\n  return 1;\n}\n`);
+    c = byId((await fx.cli("doctor", "--json")).json);
+    expect(c.check.fix).toMatchObject({ action: "prune-baseline", autoFixable: true });
+    const r = await fx.cli("doctor", "--fix", "--json");
+    expect(r.json.fixed).toEqual([expect.objectContaining({ action: "prune-baseline" })]);
+    expect(byId(r.json).check.status).toBe("pass");
+  });
+
+  it("checks that monitoring SDKs send the code", async () => {
+    fx = installed({ "src/a.ts": `export const x = 1;\n` }, { dependencies: { "@callsign/runtime": "x", "@sentry/node": "x", pino: "x" } });
+    let c = byId((await fx.cli("doctor", "--json")).json);
+    expect(c.monitoring).toMatchObject({ status: "warn", message: "Sentry, Pino are not sending callsign.code", fix: { action: "add-monitoring-helper" } });
+
+    fx.write(
+      "src/monitoring.ts",
+      `import { sentryIntegration, pinoLogFormatter } from "@callsign/runtime/observability";\nexport const i = [sentryIntegration(), pinoLogFormatter()];\n`,
+    );
+    c = byId((await fx.cli("doctor", "--json")).json);
+    expect(c.monitoring).toMatchObject({ status: "pass", message: "Monitoring sends callsign.code (Sentry, Pino)" });
+  });
+
+  it("prints a readable report", async () => {
+    fx = installed({ "src/a.ts": `export function a() {\n  throw new Error("a");\n}\n` });
+    const r = await fx.cli("doctor");
+    expect(r.out).toContain("Callsign doctor");
+    expect(r.out).toContain("✓ Configuration valid");
+    expect(r.out).toContain("✗ callsign check fails with");
+    expect(r.out).toContain("Run `callsign doctor --fix`");
+    expect(r.out).toMatch(/\d+ checks passed · \d+ warnings · 1 failed/);
+  });
+});

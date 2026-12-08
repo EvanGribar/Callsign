@@ -29,6 +29,7 @@ working in). If it does not, this skill does not apply. If the user asks to add 
 | Adding, changing, moving or deleting code that raises errors | Follow the editing rules | [2](#2-you-are-editing-code-that-raises-errors) |
 | About to finish a task that changed source code | Register new errors and run the check | [3](#3-before-you-finish-a-task) |
 | Looking at a failed `callsign check` (in CI or locally) | Read the issues and fix them | [4](#4-callsign-check-failed) |
+| Asked whether Callsign is set up correctly, or something about it seems broken | Run `doctor` | [5](#5-checking-the-whole-setup) |
 
 ## Running the CLI
 
@@ -159,6 +160,20 @@ below is the same by `type`:
 
 Never "fix" a failing check by deleting the registry, editing codes by hand to make them unique,
 re-running `callsign baseline` (without `--prune`), or removing the CI step.
+
+## 5. Checking the whole setup
+
+`callsign check` covers the codes. `callsign doctor --json` covers everything around them: the
+config, both packages, CI, the agent instructions and monitoring helpers. Run it when the user asks
+whether Callsign is working, after an upgrade, or when a command behaves unexpectedly.
+
+- Each entry in `checks` has a `status` (`pass`, `warn`, `fail`, `skip`) and, when it is not
+  passing, a `fix` with `action`, `command`, `autoFixable` and `instructions`.
+- `callsign doctor --fix --json` applies only the fixes with `autoFixable: true` (`generate` or
+  `baseline --prune`) and lists them in `fixed`. Review and commit what it changed.
+- Everything else needs an edit. Do the ones that clearly belong to your task. Ask the user first
+  before changing CI, enforcement (`choose-enforcement`), dependencies or the namespace, and never
+  add a monitoring tool the project does not already use.
 
 ## Safety
 
