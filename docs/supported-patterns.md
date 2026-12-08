@@ -128,10 +128,11 @@ classes and factories of these popular packages, which create a new error on eve
 | `@fastify/error` | `FastifyError` | |
 
 They work through named, default and namespace imports and CommonJS `require`, and your own
-classes can extend them. Anything else imported from a package is reported as ambiguous, with a
-reason that names it. To teach Callsign about another package (including a shared errors package
-in your monorepo), list it under [`packageErrors`](configuration.md#package-errors) in
-`callsign.config.json`.
+classes can extend them. Packages of your own monorepo (pnpm, npm, Yarn or Bun workspaces) are
+followed into their source, like relative imports (see [Monorepos](monorepos.md#errors-shared-between-packages)).
+Anything else imported from a package is reported as ambiguous, with a reason that names it. To
+teach Callsign about another package, list it under
+[`packageErrors`](configuration.md#package-errors) in `callsign.config.json`.
 
 Some packages have a **class factory**: a function that returns a new error class, which your code
 then throws with `new`. Callsign knows these:

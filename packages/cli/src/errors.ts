@@ -573,9 +573,26 @@ export type Resolution =
   | { ok: false; identified: true }
   | { ok: false; identified?: false; reason: string };
 
+/**
+ * Imports of other packages in the same workspace (`@acme/errors`), followed like
+ * relative imports. Built in scan.ts from workspaces.ts.
+ */
+export interface WorkspaceHook {
+  /** Project-relative candidate paths when `source` names a workspace package inside this project, else null. */
+  paths(source: string): string[] | null;
+  /**
+   * Whether an export (`path`, like `NotFound` or `default.NotFound`) of a workspace
+   * package outside this project is an error class or factory, read from that
+   * package's source. Undefined when `module` is not such a package.
+   */
+  resolve(module: string, path: string, want: "class" | "factory" | "class-factory"): Resolution | undefined;
+}
+
 export interface IndexOptions {
   /** TypeScript path aliases (`@/lib/errors`); none when omitted. */
   aliases?: AliasResolver | null;
+  /** Workspace packages imported by name; none when omitted. */
+  workspace?: WorkspaceHook | null;
   /** Error classes and factories exported by packages; the built-in table when omitted. */
   packages?: PackageErrors;
 }
@@ -584,12 +601,14 @@ export interface IndexOptions {
 export class ErrorIndex {
   private readonly aliases: AliasResolver | null;
   private readonly packages: PackageErrors;
+  private readonly workspace: WorkspaceHook | null;
 
   constructor(
     private readonly files: Map<string, FileFacts>,
     private readonly options: IndexOptions = {},
   ) {
     this.aliases = options.aliases ?? null;
+    this.workspace = options.workspace ?? null;
     this.packages = options.packages ?? packageErrors();
   }
 
@@ -600,17 +619,24 @@ export class ErrorIndex {
     return new ErrorIndex(files, this.options);
   }
 
-  /** Resolve a relative or path-aliased module specifier to a scanned file, or null. */
+  /** Resolve a relative, path-aliased or in-project workspace module specifier to a scanned file, or null. */
   resolveModule(from: string, source: string): string | null {
     const relative = source.startsWith("./") || source.startsWith("../");
-    const bases = relative ? [posix.normalize(posix.join(posix.dirname(from), source))] : (this.aliases?.(from, source) ?? []);
+    const bases = relative
+      ? [posix.normalize(posix.join(posix.dirname(from), source))]
+      : [...(this.aliases?.(from, source) ?? []), ...(this.workspace?.paths(source) ?? [])];
     for (const base of bases) {
-      const stem = base.replace(/\.(m|c)?jsx?$/, "");
-      const candidates = [base, ...EXTENSIONS.map((e) => stem + e), ...EXTENSIONS.map((e) => `${base}/index${e}`)];
-      const found = candidates.find((c) => this.files.has(c));
+      const found = this.findFile(base);
       if (found) return found;
     }
     return null;
+  }
+
+  /** The scanned file a project-relative path (with or without extension, or a directory) names, or null. */
+  findFile(base: string): string | null {
+    const stem = base.replace(/\.(m|c)?jsx?$/, "");
+    const candidates = [base, ...EXTENSIONS.map((e) => stem + e), ...EXTENSIONS.map((e) => `${base}/index${e}`)];
+    return candidates.find((c) => this.files.has(c)) ?? null;
   }
 
   /** Whether a bare specifier matches a path alias (whether or not the target is scanned). */
@@ -631,6 +657,9 @@ export class ErrorIndex {
       if (relative) return { t: "unknown", reason: `it is imported from "${ref.source}", which is not a scanned file` };
       if (this.isAliased(ref.file, ref.source)) {
         return { t: "unknown", reason: `it is imported from "${ref.source}", a path alias that does not lead to a scanned file` };
+      }
+      if (this.workspace?.paths(ref.source)) {
+        return { t: "unknown", reason: `it is imported from "${ref.source}", a workspace package whose source file Callsign could not find among the scanned files` };
       }
       return { t: "external", module: ref.source, path: ref.imported };
     }
@@ -685,8 +714,11 @@ export class ErrorIndex {
     if (r.t === "external") {
       // A namespace import or require() of a CommonJS module that is itself a function (`createError(404)`).
       const path = r.path === "*" ? "default" : r.path;
+      // A name listed in packageErrors (or built in) wins; otherwise a workspace package's source is read.
       const entry = this.packages.get(r.module)?.get(path);
       if (entry?.type === want) return { ok: true, kind: entry.kind, callable: entry.callable };
+      const fromWorkspace = this.workspace?.resolve(r.module, path, want);
+      if (fromWorkspace) return fromWorkspace;
       const name = path === "default" ? "the default export" : `\`${path}\``;
       const what = want === "class-factory" ? "error class factory" : `error ${want}`;
       return {

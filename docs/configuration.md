@@ -64,8 +64,9 @@ turns aliases off. Configs from packages and files outside the project are never
 ## Package errors
 
 Callsign knows the error classes and factories of a few popular packages (see [Errors from
-packages](supported-patterns.md#errors-from-packages)). Add others, such as a shared errors package
-in a monorepo, with `packageErrors`:
+packages](supported-patterns.md#errors-from-packages)), and reads the source of packages in your
+own workspace (see [Monorepos](monorepos.md)). Add others with `packageErrors` (names listed here
+win over what Callsign reads from a workspace package's source):
 
 ```json
 {

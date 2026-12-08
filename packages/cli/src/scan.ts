@@ -1,10 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix, relative } from "node:path";
 import { parse, type ParserPlugin } from "@babel/parser";
 import ignore, { type Ignore } from "ignore";
-import { glob } from "tinyglobby";
+import { globSync } from "tinyglobby";
 import { isInsideRoot, isSymlink } from "./boundary.js";
-import { RUNTIME_MODULE, type LoadedConfig } from "./config.js";
+import { CONFIG_FILE, ConfigError, loadConfig, RUNTIME_MODULE, type LoadedConfig } from "./config.js";
 import { staticString, unwrapTs, walk, type Node } from "./ast.js";
 import { collectBindings, ScopeIndex } from "./scope.js";
 import { aliasResolver } from "./aliases.js";
@@ -18,10 +18,13 @@ import {
   messageArgument,
   SUPPORTED_CONSTRUCTORS,
   type FileFacts,
+  type Ref,
   type Resolution,
+  type WorkspaceHook,
 } from "./errors.js";
 import { packageErrors } from "./packages.js";
 import { toPosix } from "./util.js";
+import { workspaceModules } from "./workspaces.js";
 
 export { SUPPORTED_CONSTRUCTORS };
 
@@ -95,7 +98,31 @@ export interface ScanResult {
 }
 
 export async function discoverFiles(loaded: LoadedConfig): Promise<string[]> {
-  const files = await glob(loaded.config.include, {
+  return discoverFilesSync(loaded);
+}
+
+/**
+ * Directories below the root that have their own callsign.config.json: separate
+ * projects (e.g. workspace packages), whose files this project leaves alone.
+ */
+export function nestedProjects(loaded: LoadedConfig): string[] {
+  return globSync([`**/${CONFIG_FILE}`], {
+    cwd: loaded.root,
+    ignore: ["**/.git/**", "**/node_modules/**"],
+    onlyFiles: true,
+    dot: false,
+    expandDirectories: false,
+    followSymbolicLinks: false,
+  })
+    .map(toPosix)
+    .filter((f) => f !== CONFIG_FILE)
+    .map((f) => f.slice(0, -CONFIG_FILE.length - 1))
+    .sort();
+}
+
+function discoverFilesSync(loaded: LoadedConfig): string[] {
+  const nested = nestedProjects(loaded).map((d) => `${d}/`);
+  const files = globSync(loaded.config.include, {
     cwd: loaded.root,
     ignore: ["**/.git/**", ...loaded.exclude],
     onlyFiles: true,
@@ -109,9 +136,9 @@ export async function discoverFiles(loaded: LoadedConfig): Promise<string[]> {
     .map(toPosix)
     .filter((f) => {
       const abs = join(loaded.root, f);
-      return !isSymlink(abs) && isInsideRoot(loaded.root, abs);
+      return !isSymlink(abs) && isInsideRoot(loaded.root, abs) && !nested.some((d) => f.startsWith(d));
     });
-  const filtered = loaded.config.gitignore ? await applyGitignore(loaded, normalized) : normalized;
+  const filtered = loaded.config.gitignore ? applyGitignore(loaded, normalized) : normalized;
   return filtered.sort();
 }
 
@@ -127,8 +154,8 @@ interface IgnoreScope {
  * directory of the file that declares them, deeper files take precedence, and
  * negations (`!pattern`) re-include files.
  */
-async function applyGitignore(loaded: LoadedConfig, files: string[]): Promise<string[]> {
-  const ignoreFiles = await glob(["**/.gitignore"], {
+function applyGitignore(loaded: LoadedConfig, files: string[]): string[] {
+  const ignoreFiles = globSync(["**/.gitignore"], {
     cwd: loaded.root,
     ignore: ["**/.git/**", "**/node_modules/**"],
     dot: true,
@@ -165,7 +192,17 @@ async function applyGitignore(loaded: LoadedConfig, files: string[]): Promise<st
 }
 
 export async function scanProject(loaded: LoadedConfig): Promise<ScanResult> {
-  const fileNames = await discoverFiles(loaded);
+  const { parsed, problems, index } = indexProject(loaded, new Map());
+  const files = parsed.map((p) => classify(p, index));
+  return { files, problems, sites: files.flatMap((f) => f.sites), ambiguous: files.flatMap((f) => f.ambiguous), index };
+}
+
+/** Workspace package root -> its index (null while it is being built, to stop import cycles). */
+type IndexCache = Map<string, ErrorIndex | null>;
+
+/** Parse a project's files and build its error index. */
+function indexProject(loaded: LoadedConfig, cache: IndexCache): { parsed: ParsedFile[]; problems: ScanProblem[]; index: ErrorIndex } {
+  const fileNames = discoverFilesSync(loaded);
   const parsed: ParsedFile[] = [];
   const problems: ScanProblem[] = [];
   for (const file of fileNames) {
@@ -185,9 +222,49 @@ export async function scanProject(loaded: LoadedConfig): Promise<ScanResult> {
   const index = new ErrorIndex(new Map(parsed.map((p) => [p.file, p.facts])), {
     aliases: aliasResolver(loaded.root, loaded.config.tsconfig),
     packages: packageErrors(loaded.config.packageErrors),
+    workspace: workspaceHook(loaded.root, cache),
   });
-  const files = parsed.map((p) => classify(p, index));
-  return { files, problems, sites: files.flatMap((f) => f.sites), ambiguous: files.flatMap((f) => f.ambiguous), index };
+  return { parsed, problems, index };
+}
+
+/**
+ * Follow imports of other workspace packages by name. A package inside this
+ * project resolves to its scanned files; one outside it is indexed on demand
+ * (read only, with its own config when it has one) and asked about the export.
+ */
+function workspaceHook(projectRoot: string, cache: IndexCache): WorkspaceHook | null {
+  const modules = workspaceModules(projectRoot);
+  if (!modules) return null;
+  return {
+    paths(source) {
+      const pkg = modules.find(source);
+      if (!pkg || pkg.inProject === null) return null;
+      return pkg.candidates.map((c) => (pkg.inProject === "." ? c : `${pkg.inProject}/${c}`));
+    },
+    resolve(module, path, want): Resolution | undefined {
+      const pkg = modules.find(module);
+      if (!pkg || pkg.inProject !== null || want === "class-factory") return undefined;
+      const where = `"${module}" (${toPosix(relative(modules.workspace.root, pkg.root))})`;
+      if (!cache.has(pkg.root)) {
+        cache.set(pkg.root, null);
+        try {
+          cache.set(pkg.root, indexProject(loadConfig(pkg.root), cache).index);
+        } catch (err) {
+          if (!(err instanceof ConfigError)) throw err;
+          return { ok: false, reason: `${where} has an invalid ${CONFIG_FILE}` };
+        }
+      }
+      const index = cache.get(pkg.root);
+      if (!index) return { ok: false, reason: `${where} is part of a cycle of workspace packages importing each other` };
+      const entry = pkg.candidates.map((c) => index.findFile(c)).find((f) => f !== null);
+      if (!entry) return { ok: false, reason: `Callsign could not find the source file of ${where}` };
+      const [first, ...rest] = path.split(".");
+      let ref: Ref = { t: "import", file: entry, source: `./${posix.basename(entry)}`, imported: first! };
+      for (const prop of rest) ref = { t: "member", base: ref, prop };
+      const res = want === "class" ? index.constructs(ref) : index.creates(ref);
+      return res.ok || ("identified" in res && res.identified) ? res : { ok: false, reason: `in ${where}, ${"reason" in res ? res.reason : ""}` };
+    },
+  };
 }
 
 function pluginsFor(file: string): ParserPlugin[] {

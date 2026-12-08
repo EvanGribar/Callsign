@@ -41,8 +41,9 @@ else ever claims the name. Install from the tarballs attached to a GitHub releas
 - Node.js 22.12 or newer is required for the CLI.
 - If `callsign.config.json` already exists, Callsign is set up. Skip to step 5.
 - Find the package manager from the lockfile: `pnpm-lock.yaml` (pnpm), `package-lock.json` (npm),
-  `yarn.lock` (yarn), `bun.lock` or `bun.lockb` (bun). In a monorepo, install into the app or
-  package that throws the errors, not the workspace root, unless the user says otherwise.
+  `yarn.lock` (yarn), `bun.lock` or `bun.lockb` (bun). In a monorepo (`pnpm-workspace.yaml` or
+  `workspaces` in the root `package.json`), install the CLI as a dev dependency of the workspace
+  root and the runtime into each app or package that throws errors, unless the user says otherwise.
 
 ## 2. Pick the release
 
@@ -100,6 +101,12 @@ JavaScript and TypeScript file in the project, skipping gitignored files, `node_
 output. Before the real `generate`, add tests, fixtures or scripts that should not get identifiers to
 `exclude` in `callsign.config.json` (for example `"exclude": ["**/*.test.*"]`). Show the user the
 dry-run summary first when the project has many errors.
+
+In a monorepo, run `init` once in each app or package that throws errors, from the root with
+`--cwd <package dir>`, and give each its own namespace (for example `WEB`, `API`). Packages that
+only define shared error classes need no config: Callsign follows imports into their source. A
+single config at the root (one namespace for everything) also works; ask the user if it is unclear.
+Then run `generate` and `check` at the root, which run every project. See docs/monorepos.md.
 
 ## 5. Wire it into the project
 

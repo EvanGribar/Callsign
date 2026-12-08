@@ -41,7 +41,7 @@ describe("doctor", () => {
     for (const id of ["config", "cli", "runtime", "check", "ambiguous", "ci", "agents"]) expect(c[id].status, id).toBe("pass");
     expect(c.ci.details).toEqual([".github/workflows/ci.yml"]);
     expect(c.monitoring.status).toBe("skip");
-    expect(r.json.summary).toEqual({ passed: 7, warnings: 0, failed: 0, skipped: 1 });
+    expect(r.json.summary).toEqual({ passed: 7, warnings: 0, failed: 0, skipped: 2 });
   });
 
   it("warns, without failing, on a project that has not set Callsign up", async () => {
