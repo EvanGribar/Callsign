@@ -6,23 +6,6 @@ All notable changes to Callsign are documented here. The format follows
 
 ## [Unreleased]
 
-### Added
-
-- Custom error classes: `throw new X(...)` where `X` extends a built-in error, declared locally
-  or imported from scanned files (relative imports, aliases, re-exports, barrels, default
-  exports and CommonJS).
-- Error factories: `throw f(...)` where every `return` of `f` creates an error.
-- Promise rejections: `Promise.reject(<error>)` and `reject(<error>)` in Promise executors.
-- `Error(...)` called without `new`.
-- Ambiguous locations (package imports, path aliases, member expressions, unproven classes or
-  factories) are reported by `scan` and `generate` under `ambiguous` with a reason, and never
-  transformed.
-
-### Changed
-
-- The registry `kind` of an identified custom error is now its class name (it was `null`).
-  Run `callsign generate` after upgrading to refresh existing entries.
-
 ## [0.1.0] - Unreleased
 
 First public release. Callsign is distributed through GitHub Releases (package tarballs with
@@ -33,6 +16,15 @@ First public release. Callsign is distributed through GitHub Releases (package t
 - `@callsign/cli`: Babel-based scanner, line-independent registry (`.callsign/errors.json`)
   and the `callsign` command with `init`, `scan`, `generate`, `check`, `inspect`, `list`
   and `manifest`. Every command supports `--json`.
+- Detection of supported error sites: `throw new X(...)` and `Error(...)` without `new` for the
+  built-in error types; custom error classes whose `extends` chain ends at a built-in error,
+  declared locally or imported from scanned files (relative imports, aliases, re-exports,
+  barrels, default exports and CommonJS); error factories where every `return` creates an
+  error; and `Promise.reject(<error>)` and `reject(<error>)` in Promise executors. The registry
+  `kind` of a custom error is its class name.
+- Ambiguous locations (package imports, path aliases, member expressions, unproven classes or
+  factories) are reported by `scan` and `generate` under `ambiguous` with a reason, and never
+  transformed.
 - `@callsign/runtime`: dependency-free `identify()`, `getErrorCode()`, `findErrorCode()`,
   `isIdentified()` and `createIncidentId()`, for ES modules and CommonJS.
 - `@callsign/runtime/http`: RFC 9457 problem details responses.
