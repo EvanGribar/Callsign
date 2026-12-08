@@ -17,11 +17,16 @@
  *   (`obj.f = ...`, `delete obj.f`, `Object.assign(obj, ...)`) in the file that
  *   declares it or the file that uses it.
  *
- * Anything that cannot be proven (package imports, computed or dynamic member
- * access, reassigned names, path aliases, cycles) is reported as ambiguous instead.
+ * - imports from packages listed in packages.ts (or `packageErrors` in the config),
+ *   and imports through TypeScript path aliases, which are followed like relative ones.
+ *
+ * Anything that cannot be proven (unknown package imports, computed or dynamic
+ * member access, reassigned names, cycles) is reported as ambiguous instead.
  */
 import { posix } from "node:path";
+import type { AliasResolver } from "./aliases.js";
 import { forEachChild, patternNames, unwrapTs, type Node } from "./ast.js";
+import { packageErrors, type PackageErrors } from "./packages.js";
 import type { ScopeIndex } from "./scope.js";
 
 /** Built-in constructors recognized as errors. */
@@ -33,7 +38,17 @@ export const SUPPORTED_CONSTRUCTORS = new Set([
   "SyntaxError",
   "EvalError",
   "URIError",
+  "AggregateError",
+  "DOMException",
 ]);
+
+/** Built-ins that also create an error when called without `new` (`DOMException()` throws instead). */
+export const CALLABLE_CONSTRUCTORS = new Set([...SUPPORTED_CONSTRUCTORS].filter((n) => n !== "DOMException"));
+
+/** Which argument holds the message: `new AggregateError(errors, message)`. */
+export function messageArgument(kind: string): number {
+  return kind === "AggregateError" ? 1 : 0;
+}
 
 /** What a name at some position refers to. */
 export type Ref =
@@ -42,6 +57,8 @@ export type Ref =
   | { t: "import"; file: string; source: string; imported: string }
   /** A property of another value: `base.prop`. */
   | { t: "member"; base: Ref; prop: string }
+  /** An export of a package Callsign does not scan; `path` is like `default.NotFound`. */
+  | { t: "external"; module: string; path: string }
   | { t: "unknown"; reason: string };
 
 /** How a factory produces its return value. */
@@ -195,9 +212,50 @@ function terminates(s: Node | null | undefined): boolean {
       return terminates(s.consequent) && terminates(s.alternate);
     case "TryStatement":
       return terminates(s.finalizer) || (terminates(s.block) && (!s.handler || terminates(s.handler.body)));
+    case "SwitchStatement": {
+      // With a `default` and no `break`, every case runs on into the last one, so the switch ends
+      // the way the last case does. Any `break` (even one for an inner loop) is treated as an exit.
+      const cases = s.cases as Node[];
+      const last = cases[cases.length - 1];
+      return cases.some((c) => c.test === null) && !cases.some(containsBreak) && !!last && (last.consequent as Node[]).some(terminates);
+    }
     default:
       return false;
   }
+}
+
+/** Whether a `break` appears in the node, outside nested functions. */
+function containsBreak(node: Node): boolean {
+  if (node.type === "BreakStatement") return true;
+  let found = false;
+  forEachChild(node, (child) => {
+    if (!found && !OWN_RETURNS.has(child.type)) found = containsBreak(child);
+  });
+  return found;
+}
+
+/** `Object.assign(<target>, ...)`, which returns its first argument. */
+export function isObjectAssign(e: Node, scope: ScopeIndex): boolean {
+  return (
+    e.type === "CallExpression" &&
+    isGlobalObjectMethod(e.callee, scope) &&
+    propName(e.callee) === "assign" &&
+    e.arguments.length >= 1 &&
+    e.arguments[0].type !== "SpreadElement"
+  );
+}
+
+/** `const x = <init>` declarations whose binding is a plain name: declaration position -> initializer. */
+export function constInitializers(program: Node): Map<number, Node> {
+  const inits = new Map<number, Node>();
+  const visit = (node: Node) => {
+    if (node.type === "VariableDeclaration" && node.kind === "const") {
+      for (const d of node.declarations as Node[]) if (d.id?.type === "Identifier" && d.init) inits.set(d.id.start, d.init);
+    }
+    forEachChild(node, visit);
+  };
+  visit(program);
+  return inits;
 }
 
 /** Record every binding that is written after its declaration, or declared more than once. */
@@ -323,30 +381,47 @@ export function collectFacts(
     const sup = cls.superClass ? unwrapTs(cls.superClass) : null;
     let superRef: Ref | null = null;
     if (sup) {
-      superRef =
-        sup.type === "Identifier"
-          ? refOf(sup, scope, file)
-          : { t: "unknown", reason: "its superclass is not a plain name" };
+      // A name, or a property of one: `extends Error`, `extends createError.HttpError`.
+      superRef = calleeRef(sup, scope, file) ?? { t: "unknown", reason: "its superclass is not a name or a property of a name" };
     }
     const ctor = (cls.body.body as Node[]).find((m) => m.type === "ClassMethod" && m.kind === "constructor");
     const constructorReturns = ctor ? returnsOf(ctor).some((arg) => arg !== null) : false;
     return { name, superRef, constructorReturns };
   };
 
+  const constInits = constInitializers(program);
+
+  /**
+   * What a returned expression can be. Besides `new X()` and `f()`: each branch of
+   * `a ? b : c`, the target of `Object.assign(target, ...)`, and a `const` declared
+   * inside this function (`const err = new Error(); err.status = 404; return err;`),
+   * which holds a new object on every call. A `const` from outside the function could
+   * be the same object every time, so it is not followed.
+   */
+  const produced = (arg: Node | null, fn: Node, depth = 0): Produced[] => {
+    const e = arg ? unwrapTs(arg) : null;
+    if (!e || depth > 8) return [{ how: "other" }];
+    if (e.type === "ConditionalExpression") return [...produced(e.consequent, fn, depth + 1), ...produced(e.alternate, fn, depth + 1)];
+    if (isObjectAssign(e, scope)) return produced(e.arguments[0], fn, depth + 1);
+    if (e.type === "Identifier") {
+      const b = scope.resolve(e.name, e.start);
+      const local = b && !scope.mutable.has(b.declStart) && b.scopeStart >= fn.start && b.scopeEnd <= fn.end;
+      const init = local ? constInits.get(b.declStart) : undefined;
+      return init ? produced(init, fn, depth + 1) : [{ how: "other" }];
+    }
+    if (e.type === "NewExpression" || e.type === "CallExpression") {
+      if (e.type === "CallExpression" && isRuntimeIdentify(e.callee)) return [{ how: "identify" }];
+      const ref = calleeRef(e.callee, scope, file);
+      if (!ref) return [{ how: "other" }];
+      const how = e.type === "NewExpression" ? "new" : "call";
+      return [{ how, ref, name: calleeName(e.callee) }];
+    }
+    return [{ how: "other" }];
+  };
+
   const factoryFact = (fn: Node, name: string): FactoryFact | null => {
     if (fn.async || fn.generator) return null;
-    const returns: Produced[] = returnsOf(fn).map((arg) => {
-      const e = arg ? unwrapTs(arg) : null;
-      if (!e) return { how: "other" };
-      if (e.type === "NewExpression" || e.type === "CallExpression") {
-        if (e.type === "CallExpression" && isRuntimeIdentify(e.callee)) return { how: "identify" };
-        const ref = calleeRef(e.callee, scope, file);
-        if (!ref) return { how: "other" };
-        const how = e.type === "NewExpression" ? "new" : "call";
-        return { how, ref, name: calleeName(e.callee) };
-      }
-      return { how: "other" };
-    });
+    const returns: Produced[] = returnsOf(fn).flatMap((arg) => produced(arg, fn));
     const fallsThrough = fn.body.type === "BlockStatement" && !terminates(fn.body);
     return returns.length > 0 ? { name, returns, fallsThrough } : null;
   };
@@ -457,44 +532,68 @@ export type Resolution =
   | { ok: false; identified: true }
   | { ok: false; identified?: false; reason: string };
 
+export interface IndexOptions {
+  /** TypeScript path aliases (`@/lib/errors`); none when omitted. */
+  aliases?: AliasResolver | null;
+  /** Error classes and factories exported by packages; the built-in table when omitted. */
+  packages?: PackageErrors;
+}
+
 /** Resolves error classes and factories across the scanned files of a project. */
 export class ErrorIndex {
-  constructor(private readonly files: Map<string, FileFacts>) {}
+  private readonly aliases: AliasResolver | null;
+  private readonly packages: PackageErrors;
+
+  constructor(
+    private readonly files: Map<string, FileFacts>,
+    private readonly options: IndexOptions = {},
+  ) {
+    this.aliases = options.aliases ?? null;
+    this.packages = options.packages ?? packageErrors();
+  }
 
   /** A copy of this index with one file's facts replaced. */
   with(facts: FileFacts): ErrorIndex {
     const files = new Map(this.files);
     files.set(facts.file, facts);
-    return new ErrorIndex(files);
+    return new ErrorIndex(files, this.options);
   }
 
-  /** Resolve a relative module specifier to a scanned file, or null. */
+  /** Resolve a relative or path-aliased module specifier to a scanned file, or null. */
   resolveModule(from: string, source: string): string | null {
-    if (!source.startsWith("./") && !source.startsWith("../")) return null;
-    const base = posix.normalize(posix.join(posix.dirname(from), source));
-    const stem = base.replace(/\.(m|c)?jsx?$/, "");
-    const candidates = [base, ...EXTENSIONS.map((e) => stem + e), ...EXTENSIONS.map((e) => `${base}/index${e}`)];
-    return candidates.find((c) => this.files.has(c)) ?? null;
+    const relative = source.startsWith("./") || source.startsWith("../");
+    const bases = relative ? [posix.normalize(posix.join(posix.dirname(from), source))] : (this.aliases?.(from, source) ?? []);
+    for (const base of bases) {
+      const stem = base.replace(/\.(m|c)?jsx?$/, "");
+      const candidates = [base, ...EXTENSIONS.map((e) => stem + e), ...EXTENSIONS.map((e) => `${base}/index${e}`)];
+      const found = candidates.find((c) => this.files.has(c));
+      if (found) return found;
+    }
+    return null;
+  }
+
+  /** Whether a bare specifier matches a path alias (whether or not the target is scanned). */
+  private isAliased(from: string, source: string): boolean {
+    return this.aliases?.(from, source) != null;
   }
 
   /** Follow imports, re-exports and object properties to a declaration or a global. */
   private deref(ref: Ref, seen = new Set<string>()): Exclude<Ref, { t: "import" } | { t: "member" }> {
     if (ref.t === "member") return this.derefMember(ref, seen);
     if (ref.t !== "import") return ref;
-    if (ref.imported === "*") return { t: "unknown", reason: "it is accessed through a namespace import" };
     const key = `${ref.file}\0${ref.source}\0${ref.imported}`;
     if (seen.has(key)) return { t: "unknown", reason: "its imports form a cycle" };
     seen.add(key);
     const target = this.resolveModule(ref.file, ref.source);
     if (!target) {
       const relative = ref.source.startsWith("./") || ref.source.startsWith("../");
-      return {
-        t: "unknown",
-        reason: relative
-          ? `it is imported from "${ref.source}", which is not a scanned file`
-          : `it is imported from "${ref.source}", which Callsign does not analyze`,
-      };
+      if (relative) return { t: "unknown", reason: `it is imported from "${ref.source}", which is not a scanned file` };
+      if (this.isAliased(ref.file, ref.source)) {
+        return { t: "unknown", reason: `it is imported from "${ref.source}", a path alias that does not lead to a scanned file` };
+      }
+      return { t: "external", module: ref.source, path: ref.imported };
     }
+    if (ref.imported === "*") return { t: "unknown", reason: "it is accessed through a namespace import" };
     const facts = this.files.get(target)!;
     const exported = facts.exports.get(ref.imported);
     if (exported) return this.deref(exported, seen);
@@ -514,6 +613,7 @@ export class ErrorIndex {
     }
     const base = this.deref(ref.base, seen);
     if (base.t === "unknown") return base;
+    if (base.t === "external") return { ...base, path: base.path === "*" ? ref.prop : `${base.path}.${ref.prop}` };
     if (base.t === "global") return { t: "unknown", reason: `\`${base.name}\` is not declared in scanned source` };
     const facts = this.files.get(base.file);
     const table = facts?.members.get(base.decl);
@@ -535,11 +635,24 @@ export class ErrorIndex {
     ref: Ref,
     seen: Set<string>,
     reasons: { missing: (name: string) => string; cycle: string },
+    want: "class" | "factory",
   ): Resolution | { facts: FileFacts | undefined; decl: number } {
     const r = this.deref(ref);
     if (r.t === "unknown") return { ok: false, reason: r.reason };
+    if (r.t === "external") {
+      // A namespace import or require() of a CommonJS module that is itself a function (`createError(404)`).
+      const path = r.path === "*" ? "default" : r.path;
+      const entry = this.packages.get(r.module)?.get(path);
+      if (entry?.type === want) return { ok: true, kind: entry.kind };
+      const name = path === "default" ? "the default export" : `\`${path}\``;
+      return {
+        ok: false,
+        reason: `it is imported from "${r.module}", and ${name} is not a known error ${want} of that package (add it to packageErrors in callsign.config.json if it is one)`,
+      };
+    }
     if (r.t === "global") {
-      return SUPPORTED_CONSTRUCTORS.has(r.name) ? { ok: true, kind: r.name } : { ok: false, reason: reasons.missing(r.name) };
+      const known = want === "class" ? SUPPORTED_CONSTRUCTORS : CALLABLE_CONSTRUCTORS;
+      return known.has(r.name) ? { ok: true, kind: r.name } : { ok: false, reason: reasons.missing(r.name) };
     }
     const key = `${r.file}\0${r.decl}`;
     if (seen.has(key)) return { ok: false, reason: reasons.cycle };
@@ -552,7 +665,7 @@ export class ErrorIndex {
     const found = this.lookup(ref, seen, {
       missing: (name) => `\`${name}\` is not a known error class`,
       cycle: "its class hierarchy is circular",
-    });
+    }, "class");
     if ("ok" in found) return found;
     const { facts, decl } = found;
     const cls = facts?.classes.get(decl);
@@ -574,7 +687,7 @@ export class ErrorIndex {
     const found = this.lookup(ref, seen, {
       missing: (name) => `\`${name}\` is not a known error factory`,
       cycle: "the factory is recursive",
-    });
+    }, "factory");
     if ("ok" in found) return found;
     const { facts, decl } = found;
     const fact = facts?.factories.get(decl);

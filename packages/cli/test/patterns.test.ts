@@ -62,6 +62,7 @@ describe("supported patterns fixture", () => {
     expect(kinds["src/factories.ts:12"]).toEqual(["NotFoundError", null]);
     expect(kinds["src/factories.ts:13"]).toEqual(["Error", null]);
     expect(kinds["src/factories.ts:14"]).toEqual(["Error", "Called without new"]);
+    expect(kinds["src/factories.ts:16"]).toEqual(["HttpError", null]);
     expect(kinds["src/factories.ts:17"]).toEqual(["Error", null]);
     expect(kinds["src/promises.ts:4"]).toEqual(["TypeError", "id is required"]);
     expect(kinds["src/promises.ts:6"]).toEqual(["NotFoundError", null]);
@@ -71,10 +72,9 @@ describe("supported patterns fixture", () => {
     fx = fixture(files);
     const { json } = await fx.cli("scan", "--json");
     const reasons = Object.fromEntries(json.ambiguous.map((a: any) => [`${a.file}:${a.line}`, a.reason]));
-    expect(reasons["src/classes.ts:14"]).toMatch(/"some-package", which Callsign does not analyze/);
+    expect(reasons["src/classes.ts:14"]).toMatch(/"some-package", and `HttpError` is not a known error class of that package/);
     expect(reasons["src/classes.ts:15"]).toMatch(/`NotAnError` does not extend Error/);
     expect(reasons["src/factories.ts:15"]).toMatch(/does not return a new error from every `return`/);
-    expect(reasons["src/factories.ts:16"]).toMatch(/"http-errors"/);
     expect(reasons["src/factories.ts:18"]).toMatch(/properties of `patched` are assigned in this file/);
   });
 
@@ -153,8 +153,9 @@ describe("supported patterns fixture", () => {
       [4, "AppError"],
       [5, "AppError"],
       [6, "Teapot"],
+      [7, "AppError"],
     ]);
-    expect(r.json.ambiguous.map((s: any) => s.line)).toEqual([7]);
+    expect(r.json.ambiguous).toEqual([]);
     expect(fx.read("src/use.cjs")).toMatch(/^const \{ identify \} = require\("@callsign\/runtime"\);/);
     expect((await fx.cli("check", "--json")).json.ok).toBe(true);
   });

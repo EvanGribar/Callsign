@@ -2,10 +2,12 @@
 
 **In short:** Callsign labels the common ways JavaScript and TypeScript code raises errors:
 `throw new Error(...)` and the other built-in errors, your own error classes, small helper functions
-that build errors (called directly or through an object such as `errors.notFound()`), and rejected
-Promises. It reads your code's structure to be sure each match
-really creates an error. When it cannot be sure, it tells you (an *ambiguous* location) and leaves
-that code untouched rather than guessing.
+that build errors (called directly or through an object such as `errors.notFound()`), errors from
+popular libraries such as NestJS, tRPC, Hono and `http-errors`, errors built up in a variable
+before they are thrown, and rejected Promises. It follows imports, including TypeScript path
+aliases like `@/lib/errors`. It reads your code's structure to be sure each match really creates an
+error. When it cannot be sure, it tells you (an *ambiguous* location) and leaves that code
+untouched rather than guessing. Turn on [strict mode](#strict-mode) to make CI fail on those.
 
 ## At a glance
 
@@ -15,13 +17,17 @@ throw new PaymentDeclined(card);                    // class PaymentDeclined ext
 throw notFound("order");                            // factory: function notFound(x) { return new NotFoundError(x); }
 throw errors.notFound("order");                     // the same factory, through an object of helpers
 throw Error("Called without new");                  // built-in called without new
+throw new NotFoundException("order");               // from @nestjs/common (see "Errors from packages")
+throw new AppError("x");                            // import { AppError } from "@/lib/errors" (a path alias)
+const err = new Error("Card declined"); err.status = 402; throw err;   // built in a variable first
+throw retryable ? new TimeoutError() : new Error("fatal");            // each branch gets its own code
 return Promise.reject(new TypeError("id is required"));
 new Promise((resolve, reject) => reject(new Error("timeout")));
 ```
 
-Each line above gets its own code. Errors from packages (`http-errors`), path aliases
-(`@/lib/errors`) and objects Callsign can't trust (`this.errors.notFound()`, or an object that is
-modified somewhere) are reported as ambiguous instead.
+Each error above gets its own code. Errors from packages Callsign doesn't know, and objects it can't
+trust (`this.errors.notFound()`, or an object that is modified somewhere) are reported as ambiguous
+instead.
 
 ## What Callsign detects
 
@@ -29,17 +35,26 @@ Callsign transforms an error location only when it can prove, from source it sca
 expression creates a new error object. An *error expression* is one of:
 
 - `new X(...)`, where `X` is a built-in error (`Error`, `TypeError`, `RangeError`,
-  `ReferenceError`, `SyntaxError`, `EvalError`, `URIError`);
+  `ReferenceError`, `SyntaxError`, `EvalError`, `URIError`, `AggregateError`, `DOMException`);
 - `new X(...)`, where `X` is a **custom error class** whose `extends` chain ends at a built-in
   error. The class can be declared in the same file (`class X extends Error`, or
   `const X = class extends Error {}`) or imported from another scanned file through relative
-  imports, aliases, `export { A as B }`, `export * from` barrels, default exports, or CommonJS
-  (`module.exports = { X }`, `exports.X = X`, destructured `require("./errors")`);
-- `Error(...)` called without `new` (built-ins only);
+  imports, [TypeScript path aliases](#typescript-path-aliases), `export { A as B }`,
+  `export * from` barrels, default exports, or CommonJS (`module.exports = { X }`,
+  `exports.X = X`, `require("./errors")`). The chain can also end at a [package
+  error](#errors-from-packages): `class PaymentRequired extends HttpException {}`;
+- `new X(...)` or `f(...)` where `X` or `f` is a known [error from a package](#errors-from-packages);
+- `Error(...)` called without `new` (built-ins other than `DOMException`, which requires `new`);
+- `Object.assign(<error>, { ... })`, which returns the error it was given;
 - `f(...)`, where `f` is an **error factory**: a non-async, non-generator function (declared
   with `function`, or assigned to a `const`) that is never reassigned, whose every `return` is an
   error expression, and that always ends in `return` or `throw` (no implicit `undefined`).
-  Factories can be local or imported like classes.
+  Factories can be local or imported like classes. A factory can also:
+  - return either of two errors: `return status >= 500 ? new ServerError() : new ClientError();`
+  - build the error in a `const` declared inside it and return that:
+    `const err = new TypeError(msg); err.code = "E_INVALID"; return err;` (a `const` from outside
+    the factory is not followed, since it would be the same object on every call);
+  - choose with a `switch` that has a `default` and no `break`, where every path returns.
 - `obj.f(...)` or `new obj.X(...)`, where the property leads to one of the above through
   **an object of helpers**:
   - a namespace import of a scanned file: `import * as errors from "./errors"`;
@@ -61,6 +76,13 @@ Callsign identifies an error expression in these positions:
 | `throw <error>` | `throw identify(<error>, "APP-…")` |
 | `Promise.reject(<error>)` | `Promise.reject(identify(<error>, "APP-…"))` |
 | `reject(<error>)` inside `new Promise((resolve, reject) => …)` | `reject(identify(<error>, "APP-…"))` |
+| `throw a ? <error1> : <error2>` | `throw a ? identify(<error1>, "APP-…") : identify(<error2>, "APP-…")` |
+| `const err = <error>; …; throw err;` | `const err = identify(<error>, "APP-…"); …; throw err;` |
+
+A thrown or rejected variable is followed only when it is a `const` declared in the same function
+as the `throw`, and its value is an error expression. The code goes where the error is created, so
+throwing the same variable twice still means one code. A variable from an outer scope (`const
+TIMEOUT = new Error(); … throw TIMEOUT;`) is a shared object and is left alone, like a rethrow.
 
 A factory call gets its identifier at each call site, so two places that throw `notFound(...)`
 get two identifiers. A factory whose returns are already wrapped in `identify()` is left alone.
@@ -76,6 +98,40 @@ The registry `kind` of an identified location is the error's class name, such as
 `TypeError` or `PaymentDeclined`. For a factory call it is the class the factory creates, and the
 `message` is `null` because the message is built inside the factory.
 
+## Errors from packages
+
+Callsign does not read `node_modules`, so it cannot see what a package exports. It knows the error
+classes and factories of these popular packages, which create a new error on every call:
+
+| Package | Classes | Factories |
+| --- | --- | --- |
+| `@nestjs/common` | `HttpException` and the built-in exceptions (`NotFoundException`, `BadRequestException`, …) | |
+| `@trpc/server` | `TRPCError` | |
+| `hono/http-exception` | `HTTPException` | |
+| `http-errors` | `createError.NotFound` and the other named errors | `createError(status, …)` (default export) |
+| `@hapi/boom` | `Boom` | `Boom.notFound()`, `Boom.badRequest()` and the other helpers |
+| `@orpc/server`, `@orpc/client` | `ORPCError` | |
+| `graphql` | `GraphQLError` | |
+| `axios` | `AxiosError` | |
+| `h3` | `H3Error` | `createError(…)` |
+
+They work through named, default and namespace imports and CommonJS `require`, and your own
+classes can extend them. Anything else imported from a package is reported as ambiguous, with a
+reason that names it. To teach Callsign about another package (including a shared errors package
+in your monorepo), list it under [`packageErrors`](configuration.md#package-errors) in
+`callsign.config.json`.
+
+## TypeScript path aliases
+
+Imports through `compilerOptions.paths` (such as `@/lib/errors` or `@server/errors`) and
+`baseUrl` (such as `src/lib/errors`) are followed like relative imports. Each file uses the nearest
+`tsconfig.json` (or `jsconfig.json`) in its folder or a parent folder inside the project, the same
+one your editor uses, including settings it inherits through a relative `extends`. Callsign does
+not read configs from packages (`"extends": "@tsconfig/node22"`) or from outside the project. If
+the alias points to a file that is not scanned, the location is ambiguous and the reason says so.
+To use one specific config, or to turn aliases off, set [`tsconfig`](configuration.md#path-aliases)
+in `callsign.config.json`.
+
 ## Ambiguous locations
 
 When a location looks like it raises an error but Callsign cannot prove the expression creates
@@ -83,8 +139,8 @@ a new error object, it reports the location as **ambiguous** in `scan` and `gene
 `--json`, under `ambiguous`, each with a `reason`) and leaves the code unchanged. Ambiguous
 locations do not make `generate` or `check` fail. Typical reasons:
 
-- the class or factory is imported from a package (`http-errors`, `@nestjs/common`) or through a
-  path alias (`@/lib/errors`), which Callsign does not follow;
+- the class or factory is imported from a package Callsign doesn't know (add it to
+  `packageErrors`), or through a path alias that leads to a file that is not scanned;
 - the constructor or function is a property Callsign cannot follow: computed (`errors[name]()`),
   on `this` or a parameter (`this.errors.gone()`), on an object with a spread, a getter, or a
   property that is written somewhere (`errors.gone = ...`), or missing from the object;
@@ -99,7 +155,24 @@ locations do not make `generate` or `check` fail. Typical reasons:
 
 Wrap an ambiguous location by hand with `identify()` if it should have a code (see [Giving an
 error a code by hand](#giving-an-error-a-code-by-hand)); `generate` then registers it like any
-other.
+other. If it should not have a code, put a `callsign-ignore` comment on the line above it (or at
+the end of its line), optionally with a reason:
+
+```ts
+// callsign-ignore: the SDK error is rethrown as-is
+throw sdk.toError(response);
+```
+
+Callsign then skips that location entirely: it is not reported, transformed or checked. The
+comment only applies to the error that starts on the next line (or the same line).
+
+## Strict mode
+
+By default, ambiguous locations are reported but never make `check` fail, so adopting Callsign
+never blocks CI. Once a codebase has been cleaned up, `callsign check --strict` (or `"strict": true`
+in `callsign.config.json`) reports each ambiguous location as an `unresolved-error` issue and
+fails, so every new error location is either proven, wrapped by hand, or marked with
+`callsign-ignore`. See [`check`](cli.md#check).
 
 ## Limits of static analysis
 
@@ -109,12 +182,12 @@ time. It does not model dynamic behavior: monkey-patching (`exports.makeError = 
 module, `Object.defineProperty`, `Reflect.construct`), mutation of objects shared between
 modules (a helper object written to from a third file), `eval`, or values that cross package boundaries. CommonJS support is limited to
 `module.exports = { A, B }`, `exports.A = ...` / `module.exports.A = ...` assigned once at the top
-level, and a destructured `require("./relative")` whose binding is never reassigned. If code
+level, and a `require("./relative")` (destructured or not) whose binding is never reassigned. If code
 relies on those dynamic patterns, wrap the location with `identify()` by hand.
 
-Not detected (no report): rethrows and other values (`throw err`, `reject(err)`), errors created
-and thrown separately (`const e = new Error(); throw e`), and framework-specific handlers. Callsign
-does not identify every possible failure and does not diagnose root causes.
+Not detected (no report): rethrows and other values (`throw err` from a `catch`, a parameter, a
+`let`, or a variable from an outer scope), and framework-specific handlers. Callsign does not
+identify every possible failure and does not diagnose root causes.
 
 ## Giving an error a code by hand
 
@@ -145,7 +218,8 @@ file to `exclude`.
 
 ## Languages and syntax
 
-Callsign parses JavaScript and TypeScript, including JSX and TSX, with
+Callsign parses JavaScript and TypeScript, including JSX, TSX and decorators (NestJS, TypeORM and
+Angular style, including parameter decorators), with
 [Babel](https://babeljs.io/docs/babel-parser): `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`,
 `.mts` and `.cts`. Both ES modules and CommonJS are supported, and `generate` adds the runtime
 import in the style the file already uses (see [`generate`](cli.md#generate)).
