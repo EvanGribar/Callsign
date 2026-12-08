@@ -38,10 +38,13 @@ Inside the demo app, run the CLI with `pnpm callsign <command>`.
 - Each page in `docs/` opens with a plain-language summary, then goes into full detail.
 - When you change behavior, update the matching reference page ([CLI](cli.md),
   [configuration](configuration.md), [supported patterns](supported-patterns.md) or
-  [runtime](runtime.md)) and the [changelog](../CHANGELOG.md).
+  [runtime](runtime.md)).
+- Give the PR a [Conventional Commits](https://www.conventionalcommits.org/) title (`feat: ...`,
+  `fix: ...`, `docs: ...`). PRs are squash-merged, and release-please builds the version bump and
+  the changelog entry from those titles, so don't edit `CHANGELOG.md` by hand.
 - If you edit a skill in `skills/`, run `pnpm plugins:sync`.
 
 ## Releasing
 
-See [RELEASING.md](../RELEASING.md). Releases are GitHub Releases with package tarballs; nothing
-is published to the npm registry.
+See [RELEASING.md](../RELEASING.md). Releases are GitHub Releases with package tarballs, cut by
+merging release-please's release PR; nothing is published to the npm registry.

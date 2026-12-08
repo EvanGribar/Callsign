@@ -6,11 +6,16 @@
 // plugin is installed as a self-contained directory. This script checks that:
 //   - plugins/callsign/skills/<name>/SKILL.md matches skills/<name>/SKILL.md for every skill;
 //   - both plugin manifests carry the packages' version, and every name is "callsign";
-//   - both marketplaces point at plugins/callsign.
+//   - both marketplaces point at plugins/callsign;
+//   - the versioned release URLs in the install docs and the setup skill name the current version.
+//
+// release-please bumps the package and plugin manifests itself. The release-please workflow then
+// runs this script with --write on the release PR, which rewrites the versioned URLs and re-syncs
+// the plugin's copy of the skills.
 //
 // Usage: node scripts/check-plugins.mjs          (check; exit 1 on drift)
 //        node scripts/check-plugins.mjs --write  (copy the skills into the plugin first)
-import { cpSync, existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -19,6 +24,27 @@ const write = process.argv.includes("--write");
 const problems = [];
 const json = (p) => JSON.parse(readFileSync(join(root, p), "utf8"));
 const expect = (cond, msg) => cond || problems.push(msg);
+
+// Versioned release URLs in docs. release-please's generic updater replaces only the first version
+// on a line, and these lines carry two (the tag and the file name), so this script owns them.
+const version = json("packages/runtime/package.json").version;
+const versionedDocs = ["README.md", "docs/install.md", "skills/callsign-setup/SKILL.md"];
+const SEMVER = String.raw`\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?`;
+const versionPatterns = [
+  new RegExp(String.raw`(releases/download/v)(${SEMVER})(/)`, "g"),
+  new RegExp(String.raw`(callsign-(?:cli|runtime)-)(${SEMVER})(\.tgz)`, "g"),
+  new RegExp(String.raw`(\bfor \x60?v)(${SEMVER})(\b)`, "g"),
+];
+for (const doc of versionedDocs) {
+  const path = join(root, doc);
+  const before = readFileSync(path, "utf8");
+  let after = before;
+  for (const re of versionPatterns) after = after.replace(re, (_, a, _v, b) => `${a}${version}${b}`);
+  if (write && after !== before) writeFileSync(path, after);
+  const stale = new Set();
+  for (const re of versionPatterns) for (const m of (write ? after : before).matchAll(re)) if (m[2] !== version) stale.add(m[2]);
+  expect(stale.size === 0, `${doc} shows release ${[...stale].join(", ")}, expected ${version}`);
+}
 
 const skills = readdirSync(join(root, "skills")).filter((d) => existsSync(join(root, "skills", d, "SKILL.md")));
 const pluginSkills = join(root, "plugins/callsign/skills");
@@ -35,7 +61,7 @@ for (const s of skills) {
 }
 for (const s of copied) expect(skills.includes(s), `plugins/callsign/skills/${s} has no source in skills/`);
 
-const version = json("packages/runtime/package.json").version;
+expect(json("package.json").version === version, "the root package.json version (release-please's source) must match the packages");
 expect(json("packages/cli/package.json").version === version, "@callsign/cli and @callsign/runtime versions differ");
 for (const p of ["plugins/callsign/.claude-plugin/plugin.json", "plugins/callsign/plugin.json"]) {
   const m = json(p);
@@ -53,7 +79,7 @@ expect(
 
 if (problems.length) {
   console.error(problems.map((p) => `✗ ${p}`).join("\n"));
-  console.error("\nRun `pnpm plugins:sync` to copy the skills into the plugin.");
+  console.error("\nRun `pnpm plugins:sync` to update the versioned URLs and copy the skills into the plugin.");
   process.exit(1);
 }
 console.log(`Plugins OK: callsign ${version}, skills ${skills.join(", ")}`);
