@@ -3,7 +3,8 @@
 **In short:** Callsign labels the common ways JavaScript and TypeScript code raises errors:
 `throw new Error(...)` and the other built-in errors, your own error classes, small helper functions
 that build errors (called directly or through an object such as `errors.notFound()`), errors from
-popular libraries such as NestJS, tRPC, Hono and `http-errors`, errors built up in a variable
+popular libraries such as NestJS, tRPC, Hono, Fastify and `http-errors` (including error classes made by
+factories like `@fastify/error`'s `createError`), errors built up in a variable
 before they are thrown, and rejected Promises. It follows imports, including TypeScript path
 aliases like `@/lib/errors`. It reads your code's structure to be sure each match really creates an
 error. When it cannot be sure, it tells you (an *ambiguous* location) and leaves that code
@@ -18,6 +19,7 @@ throw notFound("order");                            // factory: function notFoun
 throw errors.notFound("order");                     // the same factory, through an object of helpers
 throw Error("Called without new");                  // built-in called without new
 throw new NotFoundException("order");               // from @nestjs/common (see "Errors from packages")
+throw new FST_ERR_NOT_FOUND();                      // const FST_ERR_NOT_FOUND = createError(...) from @fastify/error
 throw new AppError("x");                            // import { AppError } from "@/lib/errors" (a path alias)
 const err = new Error("Card declined"); err.status = 402; throw err;   // built in a variable first
 throw retryable ? new TimeoutError() : new Error("fatal");            // each branch gets its own code
@@ -44,6 +46,9 @@ expression creates a new error object. An *error expression* is one of:
   `exports.X = X`, `require("./errors")`). The chain can also end at a [package
   error](#errors-from-packages): `class PaymentRequired extends HttpException {}`;
 - `new X(...)` or `f(...)` where `X` or `f` is a known [error from a package](#errors-from-packages);
+- `new X(...)` where `X` is a class made by a known package **class factory**, held in a `const`
+  or a property of a `const` object: `const NotFound = createError("NOT_FOUND", "Not found")`
+  with `@fastify/error` (see [Errors from packages](#errors-from-packages));
 - `Error(...)` called without `new` (built-ins other than `DOMException`, which requires `new`);
 - `Object.assign(<error>, { ... })`, which returns the error it was given;
 - `f(...)`, where `f` is an **error factory**: a non-async, non-generator function (declared
@@ -63,6 +68,10 @@ expression creates a new error object. An *error expression* is one of:
     (`{ gone: () => new Error("gone") }`, `{ gone() { ... } }`), a class, or a nested object
     (`errors.http.notFound()`);
   - a class with a static method or property: `class Errors { static gone() { ... } }`.
+
+  Destructuring reads the same property: `const { gone } = errors` is followed like `errors.gone`,
+  and `const { helper, ...codes } = require("./errors")` makes `codes` work like a namespace
+  import without `helper`.
 
   The object can be local or imported like a class. Callsign only trusts it if nothing writes to it
   (`errors.gone = ...`, `delete errors.gone`, `Object.assign(errors, ...)`) in the file that
@@ -114,12 +123,32 @@ classes and factories of these popular packages, which create a new error on eve
 | `graphql` | `GraphQLError` | |
 | `axios` | `AxiosError` | |
 | `h3` | `H3Error` | `createError(…)` |
+| `verror` | `VError`, `VError.WError`, `VError.SError`, `VError.MultiError` | |
+| `ts-custom-error` | `CustomError` | |
+| `@fastify/error` | `FastifyError` | |
 
 They work through named, default and namespace imports and CommonJS `require`, and your own
 classes can extend them. Anything else imported from a package is reported as ambiguous, with a
 reason that names it. To teach Callsign about another package (including a shared errors package
 in your monorepo), list it under [`packageErrors`](configuration.md#package-errors) in
 `callsign.config.json`.
+
+Some packages have a **class factory**: a function that returns a new error class, which your code
+then throws with `new`. Callsign knows these:
+
+| Package | Class factory | Example |
+| --- | --- | --- |
+| `@fastify/error` | `createError(code, message, …)` (default and named export) | `const NotFound = createError("NOT_FOUND", "Not found", 404)`, then `throw new NotFound()` or `throw NotFound()` |
+| `ts-custom-error` | `customErrorFactory(fn, parent?)` | `const HttpError = customErrorFactory(function HttpError(code) { … })`, then `throw new HttpError(404)` or `throw HttpError(404)` |
+
+The class must be held in a `const` (`const NotFound = createError(…)`) or a property of a `const`
+object (`const codes = { NOT_FOUND: createError(…) }`), and it gets that name as its kind
+(`NotFound`, `NOT_FOUND`). Like any class, it can be exported, imported, required, destructured
+(`const { NOT_FOUND } = require("./errors")`, `const { NOT_FOUND } = codes`) and extended. An errors
+file that ends with `module.exports = codes` exports each property of `codes`.
+
+To add a class factory of another package, list it under `classFactories` in
+[`packageErrors`](configuration.md#package-errors).
 
 ## TypeScript path aliases
 

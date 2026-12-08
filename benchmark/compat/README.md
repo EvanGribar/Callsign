@@ -40,7 +40,7 @@ Pinned in [`repos.json`](repos.json) by tag and commit; a tag that moves fails t
 ## Latest results
 
 <!-- compat:results:start -->
-Run 2026-12-08 with Callsign c686cf1-dirty (this change, before commit) on Node 22.23.5 (linux x64, 4 CPUs).
+Run 2026-12-08 with Callsign 08f1d79-dirty (this change, before commit) on Node 22.23.5 (linux x64, 4 CPUs).
 
 **Detection** (tests excluded)
 
@@ -49,18 +49,18 @@ Run 2026-12-08 with Callsign c686cf1-dirty (this change, before commit) on Node 
 | Next.js | v16.5.1 | 1,381 | 244,483 | 1,303 | 78.7% | 1,068 | 24 |
 | Express | v5.3.0 | 7 | 2,783 | 15 | 100% | 15 | 0 |
 | Hono | v5.0.0 | 157 | 25,616 | 162 | 79.6% | 130 | 1 |
-| Fastify | v5.12.8 | 33 | 9,656 | 92 | 1.1% | 1 | 92 |
+| Fastify | v5.12.8 | 33 | 9,656 | 92 | 96.7% | 93 | 0 |
 | Zod | v4.6.7 | 134 | 38,595 | 131 | 93.1% | 122 | 2 |
 
 **Transformation** (`generate`, then checks on the result)
 
 | Repository | Wrapped | Files changed | Skipped | Files still parse | Lossless (undoing gives the original) | `check` passes | Second run changes | Scan | Generate | Check |
 |---|--:|--:|--:|--:|--:|:-:|--:|--:|--:|--:|
-| Next.js | 1,068 | 286 | 0 | 286/286 | 286/286 | yes | 0 | 4.13s | 5.13s | 2.97s |
-| Express | 15 | 5 | 0 | 5/5 | 5/5 | yes | 0 | 0.06s | 0.04s | 0.03s |
-| Hono | 130 | 45 | 0 | 45/45 | 45/45 | yes | 0 | 0.55s | 0.93s | 0.3s |
-| Fastify | 1 | 1 | 0 | 1/1 | 1/1 | yes | 0 | 0.28s | 0.16s | 0.12s |
-| Zod | 122 | 15 | 0 | 15/15 | 15/15 | yes | 0 | 0.82s | 1.04s | 0.6s |
+| Next.js | 1,068 | 286 | 0 | 286/286 | 286/286 | yes | 0 | 2.29s | 3.1s | 2.02s |
+| Express | 15 | 5 | 0 | 5/5 | 5/5 | yes | 0 | 0.03s | 0.03s | 0.04s |
+| Hono | 130 | 45 | 0 | 45/45 | 45/45 | yes | 0 | 0.3s | 1.04s | 0.25s |
+| Fastify | 93 | 15 | 0 | 15/15 | 15/15 | yes | 0 | 0.24s | 0.19s | 0.08s |
+| Zod | 122 | 15 | 0 | 15/15 | 15/15 | yes | 0 | 0.49s | 0.85s | 0.39s |
 
 **Existing tests after instrumentation**
 
@@ -79,14 +79,13 @@ Run 2026-12-08 with Callsign c686cf1-dirty (this change, before commit) on Node 
 | Next.js | 278 | 18 | 183 | 76 | 0 | 0 | 0 | 1 |
 | Express | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | Hono | 33 | 0 | 13 | 20 | 0 | 0 | 0 | 0 |
-| Fastify | 91 | 88 | 2 | 1 | 0 | 0 | 0 | 0 |
+| Fastify | 3 | 0 | 2 | 1 | 0 | 0 | 0 | 0 |
 | Zod | 9 | 0 | 3 | 6 | 0 | 0 | 0 | 0 |
 
 Most common reasons for ambiguous locations:
 
 - Next.js: `…` does not return a new error from every `…` (10); `…` returns `…`, which is ambiguous (4); it is not a class declaration Callsign can follow (4)
 - Hono: it is not a function Callsign recognizes as an error factory (1)
-- Fastify: "…" has no export named "…" that Callsign can follow (74); it is not a class declaration Callsign can follow (12); `…` is read from a value that is not an object literal or class Callsign can follow (6)
 - Zod: the constructor is not a name or a property of a name (2)
 <!-- compat:results:end -->
 

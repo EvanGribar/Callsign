@@ -264,6 +264,118 @@ function g() { throw make(); }`;
   });
 });
 
+describe("error class factories", () => {
+  it("recognizes classes made by @fastify/error, with or without new, kind from the name", () => {
+    const src = `const createError = require("@fastify/error");
+const NotFound = createError("NOT_FOUND", "Not found", 404);
+const codes = { BAD: createError("BAD", "Bad %s", 400, TypeError) };
+class Teapot extends NotFound {}
+function f(n) {
+  if (n === 1) throw new NotFound();
+  if (n === 2) throw NotFound();
+  if (n === 3) throw new codes.BAD("x");
+  if (n === 4) throw new Teapot();
+  throw codes.BAD("y");
+}`;
+    expect(sites(src, "a.cjs").map(([line, kind]) => [line, kind])).toEqual([
+      [6, "NotFound"],
+      [7, "NotFound"],
+      [8, "BAD"],
+      [9, "Teapot"],
+      [10, "BAD"],
+    ]);
+  });
+
+  it("follows the Fastify layout: module.exports = codes, destructured require with ...rest, destructuring a local", async () => {
+    fx = fixture(
+      {
+        "src/errors.js": `const createError = require("@fastify/error");
+const codes = {
+  E_ONE: createError("E_ONE", "one"),
+  E_TWO: createError("E_TWO", "two"),
+};
+module.exports = codes;
+module.exports.helper = function helper() {};
+`,
+        "src/a.js": `const { E_ONE } = require("./errors");
+const { helper, ...errorCodes } = require("./errors");
+const { E_TWO } = errorCodes;
+function f(n) {
+  if (n === 1) throw new E_ONE();
+  if (n === 2) throw new errorCodes.E_TWO();
+  if (n === 3) throw new E_TWO();
+  throw new errorCodes.helper();
+}
+`,
+      },
+      CONFIG,
+    );
+    const r = await fx.cli("scan", "--json");
+    expect(r.json.sites.map((s: any) => [s.line, s.kind])).toEqual([
+      [5, "E_ONE"],
+      [6, "E_TWO"],
+      [7, "E_TWO"],
+    ]);
+    expect(r.json.ambiguous.map((a: any) => [a.line, a.reason])).toEqual([[8, "`helper` is left out of the object by `...rest`"]]);
+  });
+
+  it("recognizes ts-custom-error, verror and FastifyError", () => {
+    const src = `import { customErrorFactory, CustomError } from "ts-custom-error";
+import VError from "verror";
+import { FastifyError } from "@fastify/error";
+const Http = customErrorFactory(function Http(code: number) { this.code = code; });
+class Mine extends CustomError {}
+function f(n: number) {
+  if (n === 1) throw Http(404);
+  if (n === 2) throw new Mine();
+  if (n === 3) throw new VError("x");
+  if (n === 4) throw new VError.WError("y");
+  throw new FastifyError();
+}`;
+    expect(sites(src).map(([line, kind]) => [line, kind])).toEqual([
+      [7, "Http"],
+      [8, "Mine"],
+      [9, "VError"],
+      [10, "WError"],
+      [11, "FastifyError"],
+    ]);
+  });
+
+  it("leaves unknown factories, reassigned classes and objects that are written to ambiguous", () => {
+    const src = `import { make } from "some-lib";
+import createError from "@fastify/error";
+const A = make("A");
+let B = createError("B", "b");
+B = createError("B2", "b2");
+const codes = { C: createError("C", "c") };
+codes.C = class extends Error {};
+const { D } = codes;
+function f(n: number) {
+  if (n === 1) throw new A();
+  if (n === 2) throw new B();
+  if (n === 3) throw new codes.C();
+  throw new D();
+}`;
+    const reasons = ambiguous(src);
+    expect(reasons.map(([line]) => line)).toEqual([10, 11, 12, 13]);
+    expect(reasons[0]![1]).toMatch(/`A` holds the result of `make\(...\)`: .*"some-lib", and `make` is not a known error class factory/);
+    expect(reasons[1]![1]).toMatch(/`B` is reassigned/);
+    expect(reasons[3]![1]).toMatch(/properties of `codes` are assigned/);
+  });
+
+  it("uses classFactories from packageErrors, and needs new for those", async () => {
+    fx = fixture(
+      {
+        "src/a.ts": `import { defineError } from "@acme/errors";\nconst Oops = defineError("OOPS");\nexport function f(n: number) {\n  if (n) throw new Oops();\n  throw Oops();\n}\n`,
+      },
+      { ...CONFIG, packageErrors: { "@acme/errors": { classFactories: ["defineError"] } } },
+    );
+    const r = await fx.cli("scan", "--json");
+    expect(r.json.sites.map((s: any) => [s.line, s.kind])).toEqual([[4, "Oops"]]);
+    expect(r.json.ambiguous.map((a: any) => [a.line, a.reason])).toEqual([[5, "`Oops` is an error class from `defineError(...)`; call it with `new`"]]);
+  });
+});
+
 describe("TypeScript path aliases", () => {
   const errorsFile = `export class NotFoundError extends Error {}\nexport const notFound = (what: string) => new NotFoundError(what);\n`;
 

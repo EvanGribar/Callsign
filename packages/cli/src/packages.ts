@@ -6,6 +6,10 @@
  * object on every call (`new X(...)` for classes, `f(...)` for factories). A
  * project can add its own packages with `packageErrors` in callsign.config.json.
  *
+ * A class factory is a function that returns a new error class (`const NotFound =
+ * createError("NOT_FOUND", "Not found")`, then `new NotFound()`), as in
+ * @fastify/error. The class it returns gets the name it is stored under as its kind.
+ *
  * Names are export paths: `NotFound` is a named export, `default` the default
  * export, and `default.NotFound` a property of it (`createError.NotFound`). A
  * namespace import or CommonJS `require` reaches the same names without the
@@ -13,9 +17,11 @@
  */
 
 export interface PackageError {
-  type: "class" | "factory";
-  /** Registry kind: the class name, or what a factory creates (null when unknown). */
+  type: "class" | "factory" | "class-factory";
+  /** Registry kind: the class name, or what a factory creates (null when unknown). Unused for class factories. */
   kind: string | null;
+  /** Class factories only: the classes it returns also create a new error when called without `new`. */
+  callable?: boolean;
 }
 
 /** Module specifier -> export path -> what it is. */
@@ -24,6 +30,8 @@ export type PackageErrors = Map<string, Map<string, PackageError>>;
 export interface PackageErrorConfig {
   classes?: string[];
   factories?: string[];
+  /** Functions that return a new error class (used with `new`). */
+  classFactories?: string[];
 }
 
 const HTTP_ERRORS = [
@@ -54,8 +62,13 @@ const BOOM_FACTORIES = [
   "internal", "badImplementation", "notImplemented", "badGateway", "serverUnavailable", "gatewayTimeout",
 ];
 
-/** Built in: `[module, classes, factories]`. A factory entry is `[name, kind]`. */
-const BUILT_IN: [string, string[], [string, string | null][]][] = [
+const VERROR_CLASSES = ["VError", "WError", "SError", "MultiError"];
+
+/**
+ * Built in: `[module, classes, factories]`. A factory entry is `[name, kind]`; a class
+ * entry is its name, or `[name, kind]` when the name is not the class name (`default`).
+ */
+const BUILT_IN: [string, (string | [string, string])[], [string, string | null][]][] = [
   // createError(404, "msg") and new createError.NotFound()
   ["http-errors", [...HTTP_ERRORS, ...HTTP_ERRORS.map((n) => `default.${n}`)], [["default", "HttpError"]]],
   ["@nestjs/common", NEST_EXCEPTIONS, []],
@@ -67,6 +80,23 @@ const BUILT_IN: [string, string[], [string, string | null][]][] = [
   ["graphql", ["GraphQLError"], []],
   ["axios", ["AxiosError", "default.AxiosError"], []],
   ["h3", ["H3Error"], [["createError", "H3Error"]]],
+  // module.exports = VError; VError.WError = WError; ...
+  ["verror", [["default", "VError"], ...VERROR_CLASSES.flatMap((n) => [n, `default.${n}`])], []],
+  ["ts-custom-error", ["CustomError"], []],
+  // module.exports.FastifyError: the generic class built by createError() itself.
+  ["@fastify/error", ["FastifyError", "default.FastifyError"], []],
+];
+
+/**
+ * Built-in class factories: `[module, export paths, callable]`. `callable` when the
+ * returned class also creates a new error without `new` (checked in each package's source).
+ */
+const BUILT_IN_CLASS_FACTORIES: [string, string[], boolean][] = [
+  // createError(code, message, statusCode?, Base?): its FastifyError does `if (!new.target) return new FastifyError(...)`.
+  ["@fastify/error", ["default", "createError"], true],
+  // customErrorFactory(fn, parent?): its constructor does `if (!(this instanceof CustomError)) return new CustomError(...)`
+  // and calls `fn` with apply(), so `fn` cannot replace the new error.
+  ["ts-custom-error", ["customErrorFactory"], true],
 ];
 
 /** The built-in table, plus the project's `packageErrors` (which can add names, never remove them). */
@@ -78,12 +108,20 @@ export function packageErrors(extra: Record<string, PackageErrorConfig> = {}): P
   };
   const lastSegment = (name: string) => name.slice(name.lastIndexOf(".") + 1);
   for (const [module, classes, factories] of BUILT_IN) {
-    for (const c of classes) add(module, c, { type: "class", kind: lastSegment(c) });
+    for (const c of classes) {
+      if (typeof c === "string") add(module, c, { type: "class", kind: lastSegment(c) });
+      else add(module, c[0], { type: "class", kind: c[1] });
+    }
     for (const [f, kind] of factories) add(module, f, { type: "factory", kind });
   }
+  for (const [module, names, callable] of BUILT_IN_CLASS_FACTORIES) {
+    for (const n of names) add(module, n, { type: "class-factory", kind: null, callable });
+  }
   for (const [module, cfg] of Object.entries(extra)) {
-    for (const c of cfg.classes ?? []) add(module, c, { type: "class", kind: lastSegment(c) });
+    for (const c of cfg.classes ?? []) add(module, c, { type: "class", kind: c === "default" ? null : lastSegment(c) });
     for (const f of cfg.factories ?? []) add(module, f, { type: "factory", kind: null });
+    // Without the package's source, a call without `new` is not trusted to create an error.
+    for (const f of cfg.classFactories ?? []) add(module, f, { type: "class-factory", kind: null, callable: false });
   }
   return table;
 }
