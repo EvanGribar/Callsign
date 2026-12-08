@@ -92,7 +92,7 @@ test("route handler failure → problem+json reference → inspect → exact sou
   assert.match(logs, new RegExp(`\\[callsign\\] ${problem.code} incident=${problem.incidentId}`));
 });
 
-test("known client errors map to 4xx; unregistered errors get no fabricated code", async () => {
+test("custom error classes are identified and can still map to 4xx", async () => {
   const res = await fetch(`${baseUrl}/api/checkout`, {
     method: "POST",
     body: JSON.stringify({ amount: 500, card: "4000000000000002" }),
@@ -100,7 +100,24 @@ test("known client errors map to 4xx; unregistered errors get no fabricated code
   assert.equal(res.status, 402);
   const problem = await res.json();
   assert.equal(problem.title, "Payment declined");
+  assert.match(problem.code, /^SHOP-[0-9A-F]{8}$/);
+
+  const inspected = resolve("inspect", problem.code);
+  assert.equal(inspected.json.kind, "PaymentDeclined");
+  assert.equal(inspected.json.message, "Card declined by issuer");
+  assert.equal(inspected.json.source.line, lineOf("lib/payments.ts", problem.code));
+});
+
+test("unregistered errors get no fabricated code", async () => {
+  // JSON.parse throws a SyntaxError that has no throw site in source, so it has no identifier.
+  const res = await fetch(`${baseUrl}/api/checkout`, {
+    method: "POST",
+    body: JSON.stringify({ amount: 500, card: "4242424242424242", metadata: "{not json" }),
+  });
+  assert.equal(res.status, 500);
+  const problem = await res.json();
   assert.equal(problem.code, undefined);
+  assert.match(problem.incidentId, /^[0-9A-Z]{20}$/);
 });
 
 test("successful requests are untouched", async () => {

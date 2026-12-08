@@ -20,19 +20,18 @@ describe("scanSource: detection", () => {
     ]);
   });
 
-  it("ignores errors that are not thrown directly, custom classes and text in strings/comments", () => {
+  it("ignores errors that are not thrown directly and text in strings/comments", () => {
     const s = scanSource(
       "a.ts",
       `
-      class MyError extends Error {}
       const e = new Error("not thrown");
-      function f() { throw new MyError("custom"); }
       function g() { throw e; }
       // throw new Error("comment")
       const str = 'throw new Error("string")';
     `,
     );
     expect(s.sites).toEqual([]);
+    expect(s.ambiguous).toEqual([]);
   });
 
   it("recognizes identify() only when imported from the runtime", () => {
@@ -84,5 +83,202 @@ describe("scanSource: detection", () => {
   it("is deterministic", () => {
     const src = `function a(){ throw new Error("a"); } function b(){ throw new Error("b"); }`;
     expect(scanSource("a.ts", src).sites).toEqual(scanSource("a.ts", src).sites);
+  });
+});
+
+const sites = (src: string, file = "a.ts") => scanSource(file, src).sites.map((x) => [x.line, x.kind]);
+const ambiguous = (src: string, file = "a.ts") => scanSource(file, src).ambiguous.map((x) => [x.line, x.reason]);
+
+describe("scanSource: custom error classes", () => {
+  it("follows extends chains through local classes and class expressions", () => {
+    expect(
+      sites(`class A extends Error {}
+class B extends A {}
+const C = class extends RangeError {};
+throw new A();
+throw new B();
+throw new C();`),
+    ).toEqual([
+      [4, "A"],
+      [5, "B"],
+      [6, "C"],
+    ]);
+  });
+
+  it("reports classes it cannot prove are errors", () => {
+    const src = `class Plain {}
+class Shadow extends Error {}
+let Reassignable = class extends Error {};
+class Circular1 extends Circular2 {}
+class Circular2 extends Circular1 {}
+class FromCall extends mixin(Error) {}
+throw new Plain();
+throw new Reassignable();
+throw new Circular1();
+throw new FromCall();
+throw new Unknown();
+function f(Shadow: any) { throw new Shadow(); }`;
+    expect(sites(src)).toEqual([]);
+    expect(ambiguous(src).map(([line]) => line)).toEqual([7, 8, 9, 10, 11, 12]);
+    expect(ambiguous(src)[2]![1]).toMatch(/circular/);
+  });
+
+  it("does not treat a class that shadows a built-in name as the built-in", () => {
+    expect(sites(`class Error {}\nthrow new Error("x");`)).toEqual([]);
+  });
+
+  it("without a project index, imported classes are ambiguous rather than guessed", () => {
+    const s = scanSource("a.ts", `import { AppError } from "./errors";\nthrow new AppError("x");`);
+    expect(s.sites).toEqual([]);
+    expect(s.ambiguous[0]?.reason).toMatch(/not a scanned file/);
+  });
+});
+
+describe("scanSource: error factories", () => {
+  it("recognizes functions whose every return is a new error", () => {
+    expect(
+      sites(`class AppError extends Error {}
+function a() { return new AppError("a"); }
+const b = (x: string) => new TypeError(x);
+const c = function () { if (Math.random()) return new Error("1"); return new RangeError("2"); };
+const d = () => a();
+const e = () => new AppError("e") as Error;
+throw a();
+throw b("x");
+throw c();
+throw d();
+throw e();`),
+    ).toEqual([
+      [7, "AppError"],
+      [8, "TypeError"],
+      [9, null],
+      [10, "AppError"],
+      [11, "AppError"],
+    ]);
+  });
+
+  it("reports async, generator, recursive, mixed and reassignable factories", () => {
+    const src = `async function a() { return new Error(); }
+function* b() { return new Error(); }
+function c(): Error { return c(); }
+function d(x: boolean) { if (x) return new Error(); return "nope"; }
+let e = () => new Error();
+function f() {}
+throw a();
+throw b();
+throw c();
+throw d(true);
+throw e();
+throw f();`;
+    expect(sites(src)).toEqual([]);
+    expect(ambiguous(src).map(([line]) => line)).toEqual([7, 8, 9, 10, 11, 12]);
+  });
+
+  it("ignores call sites of factories that already identify their errors", () => {
+    const s = scanSource(
+      "a.ts",
+      `import { identify } from "@callsign/runtime";
+function gone() { return identify(new Error("gone"), "APP-00000001"); }
+throw gone();`,
+    );
+    expect(s.sites.map((x) => x.code)).toEqual(["APP-00000001"]);
+    expect(s.ambiguous).toEqual([]);
+  });
+});
+
+describe("scanSource: Promise rejections", () => {
+  it("finds Promise.reject and executor reject calls with new errors", () => {
+    expect(
+      sites(`Promise.reject(new Error("a"));
+new Promise((_res, rej) => rej(new TypeError("b")));
+new Promise(function (_res, reject) { setTimeout(() => reject(Error("c"))); });`),
+    ).toEqual([
+      [1, "Error"],
+      [2, "TypeError"],
+      [3, "Error"],
+    ]);
+  });
+
+  it("ignores pass-through values, shadowed names and non-executor callbacks", () => {
+    const src = `Promise.reject(err);
+function f(Promise: any) { Promise.reject(new Error("x")); }
+function g(reject: any) { reject(new Error("x")); }
+new Promise((res, reject) => { const inner = (reject: any) => reject(new Error("x")); });
+new MyPromise((res, reject) => reject(new Error("x")));
+Promise.resolve(new Error("x"));`;
+    expect(sites(src)).toEqual([]);
+    expect(ambiguous(src)).toEqual([]);
+  });
+});
+
+describe("scanSource: factories that are not provably safe (review regressions)", () => {
+  it("treats factories that can fall through to an implicit return as ambiguous", () => {
+    const src = `function a(ok: boolean) { if (ok) return new Error("x"); }
+function b(n: number) { switch (n) { case 1: return new Error("1"); default: return new Error("d"); } }
+function c() { for (;;) { return new Error("loop"); } }
+function d() { try { return new Error("t"); } catch { console.log("swallowed"); } }
+function e() { lbl: { return new Error("l"); } }
+throw a(false);
+throw b(1);
+throw c();
+throw d();
+throw e();`;
+    expect(sites(src)).toEqual([]);
+    expect(ambiguous(src).map(([line]) => line)).toEqual([6, 7, 8, 9, 10]);
+    expect(ambiguous(src)[0]![1]).toMatch(/can finish without a `return`, so it may return undefined/);
+  });
+
+  it("still accepts factories where every path returns or throws", () => {
+    expect(
+      sites(`function a(ok: boolean) { if (ok) return new Error("a"); else return new TypeError("b"); }
+function b(ok: boolean) { if (!ok) throw new Error("bad input"); return new RangeError("b"); }
+function c() { try { return new Error("t"); } finally { console.log("done"); } }
+function d() { try { return new Error("t"); } catch { return new Error("c"); } }
+function e() { { return new Error("nested"); } }
+throw a(true);
+throw b(true);
+throw c();
+throw d();
+throw e();`).filter(([line]) => (line as number) >= 6),
+    ).toEqual([
+      [6, null],
+      [7, "RangeError"],
+      [8, "Error"],
+      [9, "Error"],
+      [10, "Error"],
+    ]);
+  });
+
+  it("treats reassigned or redeclared factories and classes as ambiguous", () => {
+    const src = `function makeError() { return new Error("x"); }
+const shared = new Error("shared");
+makeError = () => shared;
+function a() { throw makeError(); }
+function b() { throw makeError(); }
+function dup() { return new Error("1"); }
+function dup() { return new Error("2"); }
+throw dup();
+class Swappable extends Error {}
+[Swappable] = [class {}];
+throw new Swappable();
+var both = 1;
+function both() { return new Error(); }
+throw both();`;
+    expect(sites(src)).toEqual([]);
+    expect(ambiguous(src).map(([line]) => line)).toEqual([4, 5, 8, 11, 14]);
+    expect(ambiguous(src)[0]![1]).toMatch(/`makeError` is reassigned or declared more than once/);
+  });
+
+  it("treats classes whose constructor (anywhere in the chain) returns a value as ambiguous", () => {
+    const src = `const shared = new Error("shared");
+class Replaces extends Error { constructor() { super(); return shared; } }
+class Child extends Replaces {}
+class Fine extends Error { constructor(m: string) { super(m); if (!m) return; const f = () => { return 1; }; } }
+throw new Replaces();
+throw new Child();
+throw new Fine("ok");`;
+    expect(sites(src)).toEqual([[7, "Fine"]]);
+    expect(ambiguous(src).map(([line]) => line)).toEqual([5, 6]);
+    expect(ambiguous(src)[0]![1]).toMatch(/constructor of `Replaces` returns a value/);
   });
 });

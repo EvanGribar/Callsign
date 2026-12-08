@@ -6,6 +6,7 @@ import { ConfigError, loadConfig } from "./config.js";
 import { isValidCode } from "./ids.js";
 import { ManifestError, check, generate, init, inspect, list, manifest, scanSummary, type SiteView } from "./project.js";
 import { RegistryError } from "./registry.js";
+import type { AmbiguousSite } from "./scan.js";
 
 export const VERSION = "0.1.0";
 
@@ -109,6 +110,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         else {
           printSummary(io, s);
           for (const site of s.sites) io.out(`  ${site.code ?? "(none)".padEnd(12)}  ${describe(site)}`);
+          printAmbiguous(io, s.ambiguous);
         }
         return s.problems.length === 0 ? EXIT.ok : EXIT.failed;
       }),
@@ -261,7 +263,16 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
 function printSummary(
   io: Io,
-  s: { filesAnalyzed: number; errorLocations: number; unidentified: number; identified: number; invalidIdentifiers: number; duplicates: number; problems: { file: string; message: string }[] },
+  s: {
+    filesAnalyzed: number;
+    errorLocations: number;
+    unidentified: number;
+    identified: number;
+    invalidIdentifiers: number;
+    duplicates: number;
+    ambiguous: unknown[];
+    problems: { file: string; message: string }[];
+  },
 ): void {
   io.out("");
   io.out(`  ${s.filesAnalyzed} source files analyzed`);
@@ -270,6 +281,7 @@ function printSummary(
   io.out(`  ${s.identified} existing identifiers preserved`);
   if (s.invalidIdentifiers) io.out(`  ${s.invalidIdentifiers} invalid identifiers`);
   if (s.duplicates) io.out(`  ${s.duplicates} duplicated identifiers`);
+  if (s.ambiguous.length) io.out(`  ${s.ambiguous.length} ambiguous locations not transformed (see below)`);
   for (const p of s.problems) io.out(`  ! ${p.file}: ${p.message}`);
 }
 
@@ -291,10 +303,17 @@ function printGenerate(io: Io, r: Awaited<ReturnType<typeof generate>>): void {
       : "Error registry already up to date",
   );
   for (const s of r.skipped) io.out(`Skipped ${s.file}:${s.line}: ${s.reason}`);
+  printAmbiguous(io, r.ambiguous);
   for (const s of r.invalid) io.out(`Invalid identifier ${s.code} at ${describe(s)}: fix by hand`);
   for (const d of r.duplicates) {
     io.out(`Duplicate identifier ${d.code}:`);
     for (const s of d.sites) io.out(`  ${describe(s)}`);
   }
   if (r.duplicates.length === 0 && r.skipped.length === 0 && r.invalid.length === 0) io.out("No duplicate identifiers detected");
+}
+
+function printAmbiguous(io: Io, ambiguous: AmbiguousSite[]): void {
+  if (ambiguous.length === 0) return;
+  io.out(`\nAmbiguous (not transformed; wrap with identify() by hand if they should have identifiers):`);
+  for (const a of ambiguous) io.out(`  ${a.file}:${a.line}:${a.column}  ${a.expression}\n      ${a.reason}`);
 }
