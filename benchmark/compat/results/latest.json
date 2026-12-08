@@ -1,0 +1,415 @@
+{
+  "meta": {
+    "date": "2026-12-08",
+    "callsign": "c686cf1-dirty",
+    "node": "22.23.5",
+    "platform": "linux x64",
+    "cpus": 4,
+    "tests": true
+  },
+  "rows": [
+    {
+      "name": "Next.js",
+      "tag": "v16.5.1",
+      "commit": "22ab07987c4de8e903097dd651c3a8ee99816a2a",
+      "detection": {
+        "files": 1381,
+        "lines": 244483,
+        "parseErrors": 0,
+        "throws": 1303,
+        "identified": 1068,
+        "ambiguous": 24,
+        "coveredThrows": 1025,
+        "ambiguousThrows": 18,
+        "coverage": 78.7,
+        "uncoveredThrows": {
+          "rethrow": 183,
+          "thrown-variable": 76,
+          "ambiguous": 18,
+          "other": 1
+        },
+        "topUnrecognized": [
+          {
+            "key": "other: LogicalExpression",
+            "count": 1,
+            "example": "packages/next/src/server/app-render/app-render.tsx:10555"
+          }
+        ],
+        "topAmbiguousReasons": [
+          {
+            "key": "`…` does not return a new error from every `…`",
+            "count": 10,
+            "example": "packages/next/src/client/index.tsx:822 getProperError(err)"
+          },
+          {
+            "key": "`…` returns `…`, which is ambiguous",
+            "count": 4,
+            "example": "packages/next/src/client/route-loader.ts:145 markAssetError(new Error(`Failed to prefetch: ${href}`))"
+          },
+          {
+            "key": "it is not a class declaration Callsign can follow",
+            "count": 4,
+            "example": "packages/next/src/server/app-render/action-handler.ts:890 new ApiError( 413, `Body exceeded ${bodySizeLimit} limit.\\n` + `To configure ..."
+          },
+          {
+            "key": "it is not a function Callsign recognizes as an error factory",
+            "count": 4,
+            "example": "packages/next/src/client/index.tsx:942 getServerError(error, errSource)"
+          },
+          {
+            "key": "it is imported from \"…\", and `…` is not a known error class of that package (add it to packageErrors in callsign.config.json if it is one)",
+            "count": 2,
+            "example": "packages/next/src/bin/next.ts:160 new InvalidArgumentError( 'The given value is not a valid inspect address. ' ..."
+          }
+        ]
+      },
+      "transform": {
+        "wrapped": 1068,
+        "filesChanged": 286,
+        "skipped": 0,
+        "skippedReasons": {},
+        "filesParse": 286,
+        "filesLossless": 286,
+        "notLossless": [],
+        "uniqueCodes": true,
+        "checkOk": true,
+        "checkIssues": 0,
+        "secondRunChanges": 0,
+        "problems": 0
+      },
+      "time": {
+        "scanSeconds": 4.13,
+        "generateSeconds": 5.13,
+        "checkSeconds": 2.97,
+        "linesPerSecond": 59143
+      },
+      "testsSkipped": "Next.js tests need the full monorepo build (Rust SWC, Turbopack) and take hours; detection and transformation only."
+    },
+    {
+      "name": "Express",
+      "tag": "v5.3.0",
+      "commit": "cf6722bf89a86905281d9160b6482e08166b5ef0",
+      "detection": {
+        "files": 7,
+        "lines": 2783,
+        "parseErrors": 0,
+        "throws": 15,
+        "identified": 15,
+        "ambiguous": 0,
+        "coveredThrows": 15,
+        "ambiguousThrows": 0,
+        "coverage": 100,
+        "uncoveredThrows": {},
+        "topUnrecognized": [],
+        "topAmbiguousReasons": []
+      },
+      "tests": {
+        "before": {
+          "total": 1261,
+          "passed": 1261,
+          "failed": 0,
+          "skipped": 0,
+          "failures": [],
+          "exitCode": 0,
+          "seconds": 4.64
+        },
+        "after": {
+          "total": 1261,
+          "passed": 1261,
+          "failed": 0,
+          "skipped": 0,
+          "failures": [],
+          "exitCode": 0,
+          "seconds": 3.46
+        },
+        "newFailures": [],
+        "fixed": 0
+      },
+      "typecheck": {
+        "before": null,
+        "after": null
+      },
+      "transform": {
+        "wrapped": 15,
+        "filesChanged": 5,
+        "skipped": 0,
+        "skippedReasons": {},
+        "filesParse": 5,
+        "filesLossless": 5,
+        "notLossless": [],
+        "uniqueCodes": true,
+        "checkOk": true,
+        "checkIssues": 0,
+        "secondRunChanges": 0,
+        "problems": 0
+      },
+      "time": {
+        "scanSeconds": 0.06,
+        "generateSeconds": 0.04,
+        "checkSeconds": 0.03,
+        "linesPerSecond": 48335
+      }
+    },
+    {
+      "name": "Hono",
+      "tag": "v5.0.0",
+      "commit": "f2d18687692ee6300620f80f392f9eaea2c1ab29",
+      "detection": {
+        "files": 157,
+        "lines": 25616,
+        "parseErrors": 0,
+        "throws": 162,
+        "identified": 130,
+        "ambiguous": 1,
+        "coveredThrows": 129,
+        "ambiguousThrows": 0,
+        "coverage": 79.6,
+        "uncoveredThrows": {
+          "thrown-variable": 20,
+          "rethrow": 13
+        },
+        "topUnrecognized": [],
+        "topAmbiguousReasons": [
+          {
+            "key": "it is not a function Callsign recognizes as an error factory",
+            "count": 1,
+            "example": "src/middleware/timeout/index.ts:46 exception(context)"
+          }
+        ]
+      },
+      "tests": {
+        "before": {
+          "total": 5679,
+          "passed": 5586,
+          "failed": 5,
+          "skipped": 88,
+          "failures": [
+            "build/declaration-emit.test.ts > published declarations let consumers emit declarations for types inferred from hono",
+            "build/jsx-types.test.ts > published hono/jsx declarations preserves JSX attribute checking with react-jsx",
+            "build/jsx-types.test.ts > published hono/jsx declarations preserves JSX attribute checking with react-jsxdev",
+            "build/jsx-types.test.ts > published hono/jsx/dom declarations preserves JSX attribute checking with react-jsx",
+            "build/jsx-types.test.ts > published hono/jsx/dom declarations preserves JSX attribute checking with react-jsxdev"
+          ],
+          "exitCode": 1,
+          "seconds": 21.05
+        },
+        "after": {
+          "total": 5679,
+          "passed": 5586,
+          "failed": 5,
+          "skipped": 88,
+          "failures": [
+            "build/declaration-emit.test.ts > published declarations let consumers emit declarations for types inferred from hono",
+            "build/jsx-types.test.ts > published hono/jsx declarations preserves JSX attribute checking with react-jsx",
+            "build/jsx-types.test.ts > published hono/jsx declarations preserves JSX attribute checking with react-jsxdev",
+            "build/jsx-types.test.ts > published hono/jsx/dom declarations preserves JSX attribute checking with react-jsx",
+            "build/jsx-types.test.ts > published hono/jsx/dom declarations preserves JSX attribute checking with react-jsxdev"
+          ],
+          "exitCode": 1,
+          "seconds": 20.87
+        },
+        "newFailures": [],
+        "fixed": 0
+      },
+      "typecheck": {
+        "before": {
+          "ok": true,
+          "errors": 0,
+          "seconds": 5.27
+        },
+        "after": {
+          "ok": true,
+          "errors": 0,
+          "seconds": 18.76
+        }
+      },
+      "transform": {
+        "wrapped": 130,
+        "filesChanged": 45,
+        "skipped": 0,
+        "skippedReasons": {},
+        "filesParse": 45,
+        "filesLossless": 45,
+        "notLossless": [],
+        "uniqueCodes": true,
+        "checkOk": true,
+        "checkIssues": 0,
+        "secondRunChanges": 0,
+        "problems": 0
+      },
+      "time": {
+        "scanSeconds": 0.55,
+        "generateSeconds": 0.93,
+        "checkSeconds": 0.3,
+        "linesPerSecond": 46876
+      }
+    },
+    {
+      "name": "Fastify",
+      "tag": "v5.12.8",
+      "commit": "0c7413a8332a7892e12dcc351c27a190fefc0053",
+      "detection": {
+        "files": 33,
+        "lines": 9656,
+        "parseErrors": 0,
+        "throws": 92,
+        "identified": 1,
+        "ambiguous": 92,
+        "coveredThrows": 1,
+        "ambiguousThrows": 88,
+        "coverage": 1.1,
+        "uncoveredThrows": {
+          "ambiguous": 88,
+          "rethrow": 2,
+          "thrown-variable": 1
+        },
+        "topUnrecognized": [],
+        "topAmbiguousReasons": [
+          {
+            "key": "\"…\" has no export named \"…\" that Callsign can follow",
+            "count": 74,
+            "example": "lib/content-type-parser.js:49 new FST_ERR_CTP_EMPTY_TYPE()"
+          },
+          {
+            "key": "it is not a class declaration Callsign can follow",
+            "count": 12,
+            "example": "fastify.js:493 new FST_ERR_INSTANCE_ALREADY_LISTENING(msg)"
+          },
+          {
+            "key": "`…` is read from a value that is not an object literal or class Callsign can follow",
+            "count": 6,
+            "example": "fastify.js:605 new errorCodes.FST_ERR_HOOK_INVALID_HANDLER(name, fn)"
+          }
+        ]
+      },
+      "tests": {
+        "before": {
+          "total": 2423,
+          "passed": 2401,
+          "failed": 0,
+          "skipped": 22,
+          "failures": [],
+          "exitCode": 0,
+          "seconds": 35.79
+        },
+        "after": {
+          "total": 2423,
+          "passed": 2401,
+          "failed": 0,
+          "skipped": 22,
+          "failures": [],
+          "exitCode": 0,
+          "seconds": 33.54
+        },
+        "newFailures": [],
+        "fixed": 0
+      },
+      "typecheck": {
+        "before": null,
+        "after": null
+      },
+      "transform": {
+        "wrapped": 1,
+        "filesChanged": 1,
+        "skipped": 0,
+        "skippedReasons": {},
+        "filesParse": 1,
+        "filesLossless": 1,
+        "notLossless": [],
+        "uniqueCodes": true,
+        "checkOk": true,
+        "checkIssues": 0,
+        "secondRunChanges": 0,
+        "problems": 0
+      },
+      "time": {
+        "scanSeconds": 0.28,
+        "generateSeconds": 0.16,
+        "checkSeconds": 0.12,
+        "linesPerSecond": 34836
+      }
+    },
+    {
+      "name": "Zod",
+      "tag": "v4.6.7",
+      "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
+      "detection": {
+        "files": 134,
+        "lines": 38595,
+        "parseErrors": 0,
+        "throws": 131,
+        "identified": 122,
+        "ambiguous": 2,
+        "coveredThrows": 122,
+        "ambiguousThrows": 0,
+        "coverage": 93.1,
+        "uncoveredThrows": {
+          "thrown-variable": 6,
+          "rethrow": 3
+        },
+        "topUnrecognized": [],
+        "topAmbiguousReasons": [
+          {
+            "key": "the constructor is not a name or a property of a name",
+            "count": 2,
+            "example": "packages/zod/src/v4/core/parse.ts:30 new (_params?.Err ?? _Err)(result.issues.map((iss) => util.finalizeIssue(iss,..."
+          }
+        ]
+      },
+      "tests": {
+        "before": {
+          "total": 8323,
+          "passed": 8310,
+          "failed": 3,
+          "skipped": 13,
+          "failures": [
+            "packages/treeshake/bundle-size.test.ts (file failed)",
+            "packages/treeshake/default-locale.test.ts (file failed)",
+            "packages/treeshake/locale-treeshake.test.ts (file failed)"
+          ],
+          "exitCode": 1,
+          "seconds": 62.71
+        },
+        "after": {
+          "total": 8323,
+          "passed": 8310,
+          "failed": 3,
+          "skipped": 13,
+          "failures": [
+            "packages/treeshake/bundle-size.test.ts (file failed)",
+            "packages/treeshake/default-locale.test.ts (file failed)",
+            "packages/treeshake/locale-treeshake.test.ts (file failed)"
+          ],
+          "exitCode": 1,
+          "seconds": 73.12
+        },
+        "newFailures": [],
+        "fixed": 0
+      },
+      "typecheck": {
+        "before": null,
+        "after": null
+      },
+      "transform": {
+        "wrapped": 122,
+        "filesChanged": 15,
+        "skipped": 0,
+        "skippedReasons": {},
+        "filesParse": 15,
+        "filesLossless": 15,
+        "notLossless": [],
+        "uniqueCodes": true,
+        "checkOk": true,
+        "checkIssues": 0,
+        "secondRunChanges": 0,
+        "problems": 0
+      },
+      "time": {
+        "scanSeconds": 0.82,
+        "generateSeconds": 1.04,
+        "checkSeconds": 0.6,
+        "linesPerSecond": 47293
+      }
+    }
+  ]
+}

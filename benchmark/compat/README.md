@@ -1,0 +1,98 @@
+# Real-world compatibility benchmark
+
+**In short:** Callsign is run on five well-known open-source projects (Next.js, Express, Hono, Fastify and Zod), pinned to exact release commits. For each one it measures how many errors Callsign finds, whether the code it writes is exactly the original plus the error codes, how long it takes, which patterns it can't handle yet, and whether the project's own test suite still passes after the codes are added.
+
+The purpose-built fixtures in `packages/cli/test` show that each feature works. This benchmark shows how Callsign does on code nobody wrote for it.
+
+## What is measured
+
+| Measure | How |
+|---|---|
+| **Detection coverage** | Share of `throw` statements in shipped code (tests excluded) that contain an error location Callsign identifies. Rethrows (`catch (e) { throw e }`) and thrown variables count as not covered, so 100% is not expected. |
+| **Transformation accuracy** | After `callsign generate`: every changed file must still parse; removing the added `identify(…, "CODE")` wrappers and the one added import must give back the original file byte for byte ("lossless"); `callsign check` must pass; and a second `generate` must change nothing. |
+| **Execution time** | Wall-clock time of a scan, `generate` and `check` on the project. |
+| **Unsupported patterns** | Every uncovered `throw`, sorted by cause (ambiguous, rethrow, thrown variable, unrecognized constructor or call, non-error value), plus the most common reasons Callsign gives for ambiguous locations. |
+| **Existing tests** | The project's own test suite runs before and after instrumentation, with `@callsign/runtime` linked into its `node_modules`. Failures are compared by test name, so a test that already failed before is not blamed on Callsign. Hono's typecheck (`tsc`) also runs before and after. |
+
+## Run it
+
+```sh
+pnpm bench:compat                     # detection + transformation (clones ~100 MB, about a minute)
+pnpm bench:compat --tests             # also installs each project and runs its tests (about 10 minutes)
+pnpm bench:compat --tests --write     # save results/latest.json and the table below
+pnpm bench:compat --repos hono,zod    # only some repositories
+```
+
+Clones are cached in `benchmark/compat/.repos/` (git-ignored); `--cache <dir>` puts them elsewhere. Every run puts the source back to the pinned commit when it finishes. Linux and macOS only. The run exits with code 1 if any file is not lossless, `check` fails, a second run changes anything, or a test newly fails.
+
+It is too heavy for every pull request, so CI runs it on demand and once a month (`.github/workflows/compat.yml`, "Real-world compatibility" in the Actions tab), with results in the job summary. The unit tests for the measuring code (`test/`) run in normal CI.
+
+## Repositories
+
+Pinned in [`repos.json`](repos.json) by tag and commit; a tag that moves fails the run. To add a project, add an entry with what to scan (`include`), how to install it (`setup`) and how to run its tests (`tests`, with a `vitest-json`, `mocha-json` or `node-tap` reporter).
+
+- **Next.js** (`packages/next/src`, vendored `compiled/` code excluded): its tests need the full monorepo build (Rust SWC, Turbopack) and take hours, so only detection and transformation run.
+- **Express** (`lib`, `index.js`): Mocha suite.
+- **Hono** (`src`): Vitest `main` project, plus `tsc -p tsconfig.spec.json`.
+- **Fastify** (`lib`, `fastify.js`): `borp` (node:test) suite.
+- **Zod** (`packages/zod/src`): full Vitest run, including its type tests. Zod uses the `nub` package manager, which isn't on npm, so pnpm installs it and resolves the parts its lockfile lacks; dependency versions can drift slightly between runs.
+
+## Latest results
+
+<!-- compat:results:start -->
+Run 2026-12-08 with Callsign c686cf1-dirty (this change, before commit) on Node 22.23.5 (linux x64, 4 CPUs).
+
+**Detection** (tests excluded)
+
+| Repository | Version | Files | Lines | `throw` statements | Covered | Error locations identified | Ambiguous (reported, not changed) |
+|---|---|--:|--:|--:|--:|--:|--:|
+| Next.js | v16.5.1 | 1,381 | 244,483 | 1,303 | 78.7% | 1,068 | 24 |
+| Express | v5.3.0 | 7 | 2,783 | 15 | 100% | 15 | 0 |
+| Hono | v5.0.0 | 157 | 25,616 | 162 | 79.6% | 130 | 1 |
+| Fastify | v5.12.8 | 33 | 9,656 | 92 | 1.1% | 1 | 92 |
+| Zod | v4.6.7 | 134 | 38,595 | 131 | 93.1% | 122 | 2 |
+
+**Transformation** (`generate`, then checks on the result)
+
+| Repository | Wrapped | Files changed | Skipped | Files still parse | Lossless (undoing gives the original) | `check` passes | Second run changes | Scan | Generate | Check |
+|---|--:|--:|--:|--:|--:|:-:|--:|--:|--:|--:|
+| Next.js | 1,068 | 286 | 0 | 286/286 | 286/286 | yes | 0 | 4.13s | 5.13s | 2.97s |
+| Express | 15 | 5 | 0 | 5/5 | 5/5 | yes | 0 | 0.06s | 0.04s | 0.03s |
+| Hono | 130 | 45 | 0 | 45/45 | 45/45 | yes | 0 | 0.55s | 0.93s | 0.3s |
+| Fastify | 1 | 1 | 0 | 1/1 | 1/1 | yes | 0 | 0.28s | 0.16s | 0.12s |
+| Zod | 122 | 15 | 0 | 15/15 | 15/15 | yes | 0 | 0.82s | 1.04s | 0.6s |
+
+**Existing tests after instrumentation**
+
+| Repository | Tests | Failing before | Failing after | Newly failing | Typecheck before → after |
+|---|--:|--:|--:|--:|---|
+| Express | 1,261 | 0 | 0 | **0** | n/a |
+| Hono | 5,679 | 5 | 5 | **0** | pass → pass |
+| Fastify | 2,423 | 0 | 0 | **0** | n/a |
+| Zod | 8,323 | 3 | 3 | **0** | n/a |
+| Next.js | not run | | | | Next.js tests need the full monorepo build (Rust SWC, Turbopack) and take hours; detection and transformation only. |
+
+**Unsupported patterns** (`throw` statements not covered, by cause)
+
+| Repository | Not covered | Ambiguous | Rethrow from `catch` | Thrown variable | Unrecognized constructor | Unrecognized call | Non-error value | Other |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| Next.js | 278 | 18 | 183 | 76 | 0 | 0 | 0 | 1 |
+| Express | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Hono | 33 | 0 | 13 | 20 | 0 | 0 | 0 | 0 |
+| Fastify | 91 | 88 | 2 | 1 | 0 | 0 | 0 | 0 |
+| Zod | 9 | 0 | 3 | 6 | 0 | 0 | 0 | 0 |
+
+Most common reasons for ambiguous locations:
+
+- Next.js: `…` does not return a new error from every `…` (10); `…` returns `…`, which is ambiguous (4); it is not a class declaration Callsign can follow (4)
+- Hono: it is not a function Callsign recognizes as an error factory (1)
+- Fastify: "…" has no export named "…" that Callsign can follow (74); it is not a class declaration Callsign can follow (12); `…` is read from a value that is not an object literal or class Callsign can follow (6)
+- Zod: the constructor is not a name or a property of a name (2)
+<!-- compat:results:end -->
+
+## Reading the results
+
+- **Fastify's low coverage is a known gap, not a bug.** Fastify creates its error classes with a factory from a package (`createError` from `@fastify/error`) and stores them in an object. Callsign can't prove what those calls return, so it reports them as ambiguous and leaves them untouched. Supporting "class factories" from packages would close most of the gap.
+- **Next.js and Hono's uncovered throws are mostly rethrows and thrown variables**, which are deliberately not error locations (the location is wherever the error was created).
+- **"Failing before" tests fail without Callsign too.** Hono's 5 check the published build (`dist/`), and Zod's 3 tree-shaking files need `nub run build`. The benchmark doesn't build packages, so they fail in both runs and are not counted.
+- **Found by this benchmark:** `generate` used to insert its import between the last import and a comment on the same line (Hono's `src/jsx/dom/render.ts`), moving the comment. Fixed in the same change that added the benchmark.

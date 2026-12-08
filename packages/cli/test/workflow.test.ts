@@ -57,6 +57,15 @@ describe("generate", () => {
     });
   });
 
+  it("keeps a comment that ends the last import's line on that line", async () => {
+    // Found by the real-world compatibility benchmark (Hono's src/jsx/dom/render.ts).
+    const src = `import { db } from "./db" // dom-specific\nexport const f = () => {\n  throw new Error("x");\n};\n`;
+    fx = fixture({ "src/a.ts": src, "src/b.js": `"use strict"; /* a */ // keep\nfunction g() {\n  throw new Error("y");\n}\n`, "src/db.ts": "export const db = 1;\n" });
+    expect((await fx.cli("generate", "--json")).code).toBe(0);
+    expect(fx.read("src/a.ts").split("\n").slice(0, 2)).toEqual([`import { db } from "./db" // dom-specific`, `import { identify } from "@callsign/runtime";`]);
+    expect(fx.read("src/b.js").split("\n").slice(0, 2)).toEqual([`"use strict"; /* a */ // keep`, `const { identify } = require("@callsign/runtime");`]);
+  });
+
   it("--dry-run reports changes without writing anything", async () => {
     fx = fixture({ "src/checkout.ts": CHECKOUT });
     const r = await fx.cli("generate", "--dry-run", "--json");

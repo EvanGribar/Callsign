@@ -12,7 +12,7 @@ and pnpm.
 | [`examples/nextjs-app`](../examples/nextjs-app) | Next.js demo app and its end-to-end test |
 | [`skills`](../skills) | Agent skills, the source of truth for skills.sh and the plugin |
 | [`plugins/callsign`](../plugins/callsign) | The Claude Code and Codex plugin (skills copied from `skills/`) |
-| [`benchmark`](../benchmark) | Agent effectiveness benchmark, and the deterministic [maintenance benchmark](../benchmark/maintenance/README.md) (not part of either package) |
+| [`benchmark`](../benchmark) | Agent effectiveness benchmark, the deterministic [maintenance benchmark](../benchmark/maintenance/README.md) and the [real-world compatibility benchmark](../benchmark/compat/README.md) (not part of either package) |
 | [`scripts`](../scripts) | Release packing, tarball verification and plugin sync scripts |
 
 ## Commands
@@ -28,6 +28,7 @@ pnpm verify:tarball --serve release  # install the demo from those tarballs by U
 pnpm plugins:sync   # copy skills/ into the agent plugin after editing a skill
 pnpm plugins:check  # fail if the plugin's skills or versions are out of step (runs in CI)
 pnpm bench:maintenance --write  # re-run the maintenance benchmark and update its results
+pnpm bench:compat --tests       # run Callsign on pinned open-source projects and their test suites
 ```
 
 Inside the demo app, run the CLI with `pnpm callsign <command>`.
