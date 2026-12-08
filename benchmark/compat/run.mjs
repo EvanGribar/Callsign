@@ -41,7 +41,9 @@ const option = (name) => {
 };
 const runTests = flag("--tests");
 const write = flag("--write");
-const cache = resolve(option("--cache") ?? join(here, ".repos"));
+// Default outside this repo and outside any dot folder: Express's static-file tests use
+// `send`, which refuses to serve paths with a dot segment, so a hidden cache breaks them.
+const cache = resolve(option("--cache") ?? join(tmpdir(), "callsign-compat-repos"));
 const only = option("--repos")?.toLowerCase().split(",");
 const out = option("--out");
 
