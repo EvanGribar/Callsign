@@ -23,7 +23,7 @@ pnpm bench:compat --tests --write     # save results/latest.json and the table b
 pnpm bench:compat --repos hono,zod    # only some repositories
 ```
 
-Clones are cached in `benchmark/compat/.repos/` (git-ignored); `--cache <dir>` puts them elsewhere. Every run puts the source back to the pinned commit when it finishes. Linux and macOS only. The run exits with code 1 if any file is not lossless, `check` fails, a second run changes anything, or a test newly fails.
+Clones are cached in `callsign-compat-repos/` under the system temp folder (`/tmp` on Linux); `--cache <dir>` puts them elsewhere. Avoid a path with a dot folder in it (like `.cache`): Express's static-file tests refuse to serve files from dot paths, so they would fail. Every run puts the source back to the pinned commit when it finishes. Linux and macOS only. The run exits with code 1 if any file is not lossless, `check` fails, a second run changes anything, or a test newly fails.
 
 It is too heavy for every pull request, so CI runs it on demand and once a month (`.github/workflows/compat.yml`, "Real-world compatibility" in the Actions tab), with results in the job summary. The unit tests for the measuring code (`test/`) run in normal CI.
 
