@@ -1,8 +1,9 @@
 # @callsign/runtime
 
 The tiny, dependency-free runtime for [Callsign](https://github.com/EvanGribar/Callsign) error
-identifiers. It ships with your app; the [`@callsign/cli`](https://www.npmjs.com/package/@callsign/cli)
-dev dependency inserts the calls for you.
+codes. It ships with your app; the `@callsign/cli` dev dependency inserts the calls for you. Install
+both from a [GitHub release](https://github.com/EvanGribar/Callsign/releases); Callsign is not
+published to the npm registry.
 
 ```ts
 import { identify, findErrorCode } from "@callsign/runtime";
@@ -17,6 +18,6 @@ findErrorCode(err); // "APP-8F29C2A1", following `cause`
   `withExposedErrorCode`, `parseErrorDigest`, `createOnRequestError`). Does not import `next`.
 
 Works in ES modules and CommonJS. The runtime never throws. See the
-[main README](https://github.com/EvanGribar/Callsign#readme) for details.
+[runtime guide](https://github.com/EvanGribar/Callsign/blob/main/docs/runtime.md) for details.
 
 MIT License.
