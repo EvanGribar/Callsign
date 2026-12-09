@@ -128,7 +128,7 @@ function resolveWith(aliases: Aliases, source: string): string[] | null {
     if (m && (!best || m.score > best.score)) best = { ...m, targets };
   }
   if (best) {
-    return best.targets.map((t) => inside(posix.join(aliases.pathsBase, t.replace("*", () => best!.star)))).filter((t): t is string => t !== null);
+    return best.targets.map((t) => inside(posix.join(aliases.pathsBase, t.replaceAll("*", () => best!.star)))).filter((t): t is string => t !== null);
   }
   if (aliases.baseUrl !== null) {
     const p = inside(posix.join(aliases.baseUrl, source));
