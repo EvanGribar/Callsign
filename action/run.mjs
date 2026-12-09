@@ -40,9 +40,21 @@ const tarball = join(work, basename(url));
 if (env.CALLSIGN_ACTION_TARBALL_DIR) {
   writeFileSync(tarball, readFileSync(join(env.CALLSIGN_ACTION_TARBALL_DIR, basename(url))));
 } else {
-  const res = await fetch(url);
-  if (!res.ok) fail(`downloading ${url} answered ${res.status}`);
-  writeFileSync(tarball, Buffer.from(await res.arrayBuffer()));
+  // A one-off network reset must not fail a user's build: try up to 3 times.
+  let data;
+  for (let attempt = 1; attempt <= 3 && !data; attempt++) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) data = Buffer.from(await res.arrayBuffer());
+      else if (res.status < 500 && res.status !== 429) fail(`downloading ${url} answered ${res.status}`);
+      else warn(`downloading ${url} answered ${res.status} (attempt ${attempt} of 3)`);
+    } catch (err) {
+      warn(`downloading ${url} failed: ${err?.cause?.code ?? err?.message} (attempt ${attempt} of 3)`);
+    }
+    if (!data && attempt < 3) await new Promise((r) => setTimeout(r, attempt * 2000));
+  }
+  if (!data) fail(`could not download ${url} after 3 attempts`);
+  writeFileSync(tarball, data);
 }
 const actual = createHash("sha256").update(readFileSync(tarball)).digest("hex");
 if (actual !== sha256) fail(`${basename(url)} has SHA-256 ${actual}, expected ${sha256}. Not installing it.`);
