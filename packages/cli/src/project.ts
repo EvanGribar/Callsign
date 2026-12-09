@@ -2,7 +2,7 @@ import { summarizeThrows, type ThrowAccount, type ThrowSummary } from "./throws.
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { isSymlink, resolveInside } from "./boundary.js";
-import { CONFIG_FILE, loadConfig, writeDefaultConfig, type LoadedConfig } from "./config.js";
+import { CONFIG_FILE, loadConfig, writeDefaultConfig, type Enforcement as EnforcementLevel, type LoadedConfig } from "./config.js";
 import { locateManifest, readManifest } from "./manifests.js";
 import { emptyRegistry, findDuplicates, loadRegistry, registryPath, type Registry, type RegistryEntry } from "./registry.js";
 import { scanProject, scanSource, type AmbiguousSite, type ErrorSite, type ScanProblem } from "./scan.js";
@@ -11,11 +11,67 @@ import { toPosix } from "./util.js";
 
 // ---------------------------------------------------------------- init
 
+/** Throws Callsign could not prove create an error, and how strictly to enforce them. */
+export interface InitAdvice {
+  /** Throw statements that look like they raise an error but were not proven to create a new one. */
+  unprovenThrows: number;
+  /** The first few, so a person or agent can look at them (full list: `callsign scan --json`). */
+  examples: { file: string; line: number; expression: string; reason: string | null }[];
+  /** The enforcement level the config has now. */
+  enforcement: EnforcementLevel;
+  /** What Callsign suggests. Never applied automatically; changing it is the project owner's call. */
+  recommended: EnforcementLevel;
+  /** One sentence on why, written for the person reading `init`'s output. */
+  reason: string;
+  /** Steps to adopt the recommendation, empty when there is nothing to do. */
+  nextSteps: string[];
+}
+
 export interface InitResult {
   configPath: string;
   configCreated: boolean;
   namespace: string;
   summary: ScanSummary;
+  advice: InitAdvice;
+}
+
+/** Up to this many unproven throws, fixing each one (making it provable) is practical: suggest `strict`. */
+const STRICT_MAX = 5;
+const EXAMPLES = 5;
+
+export function adviseEnforcement(summary: ScanSummary, current: EnforcementLevel): InitAdvice {
+  const unproven = summary.throws.filter((t) => t.outcome === "ambiguous");
+  const base = {
+    unprovenThrows: unproven.length,
+    examples: unproven.slice(0, EXAMPLES).map((t) => ({ file: t.file, line: t.line, expression: t.expression, reason: t.reason })),
+    enforcement: current,
+  };
+  if (unproven.length === 0) {
+    return { ...base, recommended: current, reason: "Every throw Callsign found is either registered, ready for a code or deliberately skipped, so the default is enough.", nextSteps: [] };
+  }
+  const n = `${unproven.length} throw${unproven.length === 1 ? "" : "s"}`;
+  if (current !== "default") {
+    return { ...base, recommended: current, reason: `${n} cannot be proven to create an error; \`${current}\` enforcement is already on, so \`callsign check\` reports them.`, nextSteps: [] };
+  }
+  const resolve = "Look at them with `callsign scan --json` (the `ambiguous` list and `throws` with outcome `ambiguous`), and make each provable: import the error class directly, add the package to `packageErrors`, or wrap it with `identify()`; or mark it `// callsign-ignore`.";
+  if (unproven.length <= STRICT_MAX) {
+    return {
+      ...base,
+      recommended: "strict",
+      reason: `${n} cannot be proven to create an error and the default lets \`callsign check\` pass over them silently. There are few enough to resolve now, then \`strict\` keeps new ones from slipping in.`,
+      nextSteps: [resolve, 'Set "enforcement": "strict" in callsign.config.json (ask the project owner), then run `callsign check`.'],
+    };
+  }
+  return {
+    ...base,
+    recommended: "baseline",
+    reason: `${n} cannot be proven to create an error and the default lets \`callsign check\` pass over them silently. That is too many to resolve at once; \`baseline\` accepts today's and fails only on new ones.`,
+    nextSteps: [
+      'Set "enforcement": "baseline" in callsign.config.json (ask the project owner).',
+      "Run `callsign baseline` to record today's unproven throws in .callsign/baseline.json, and commit it.",
+      resolve.replace("Look at them", "Over time, look at them"),
+    ],
+  };
 }
 
 export async function init(root: string, namespace = "APP"): Promise<InitResult> {
@@ -26,7 +82,8 @@ export async function init(root: string, namespace = "APP"): Promise<InitResult>
   }
   const loaded = loadConfig(root);
   const summary = await scanSummary(loaded);
-  return { configPath: CONFIG_FILE, configCreated, namespace: loaded.config.namespace, summary };
+  const advice = adviseEnforcement(summary, loaded.config.enforcement);
+  return { configPath: CONFIG_FILE, configCreated, namespace: loaded.config.namespace, summary, advice };
 }
 
 // ---------------------------------------------------------------- scan

@@ -133,6 +133,15 @@ dry-run summary first when the project has many errors, but never quote, store o
 code: they are provisional (`provisional: true` in the JSON). Take the codes you report from the
 real `generate`.
 
+Read `advice` in the `init` result before you generate. `advice.unprovenThrows` counts the throws
+Callsign cannot prove create an error (for example `throw new C(...)` where `C` is a variable); it
+leaves them alone and lists the first few in `advice.examples`. When it is not zero,
+`advice.recommended` is `strict` (few: resolve them, then fail CI on new ones) or `baseline` (many:
+accept today's, fail only on new ones), with `advice.nextSteps`. Tell the user the number and the
+recommendation, and ask before changing `enforcement` in `callsign.config.json`: it is their policy
+to set, not yours. (An older CLI has no `advice`: `throwSummary.ambiguous` in `scan --json` is the
+same count.)
+
 In a monorepo, run `init` once per app or package, each with its own namespace: read
 [references/monorepos.md](references/monorepos.md) first.
 

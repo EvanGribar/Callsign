@@ -10,7 +10,7 @@ import { generate, type GenerateResult } from "./generate.js";
 import { doctor, type DoctorCheck, type DoctorResult } from "./doctor.js";
 import { CURRENT, DiffSourceError, diff, formatMarkdown, formatText } from "./diff.js";
 import { ManifestError, ManifestFileError, manifest } from "./manifests.js";
-import { init, inspect, inspectRelease, list, scanSummary, type InspectResult, type ListEntry, type ReleaseInspectResult, type ScanSummary } from "./project.js";
+import { init, inspect, type InitAdvice, inspectRelease, list, scanSummary, type InspectResult, type ListEntry, type ReleaseInspectResult, type ScanSummary } from "./project.js";
 import { describeThrowSummary, notableSkips } from "./throws.js";
 import { RegistryError } from "./registry.js";
 import type { AmbiguousSite } from "./scan.js";
@@ -118,6 +118,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           io.out("Callsign\n");
           io.out(r.configCreated ? `Created ${r.configPath} (namespace ${r.namespace})` : `Using existing ${r.configPath}`);
           printSummary(io, r.summary);
+          printAdvice(io, r.advice);
           io.out("\nRun `callsign generate --dry-run` to preview changes, then `callsign generate` to apply them.");
         }
         return r.summary.problems.length === 0 ? EXIT.ok : EXIT.failed;
@@ -442,6 +443,19 @@ function printSummary(io: Io, s: ScanSummary): void {
   if (s.ambiguous.length) io.out(`  ${s.ambiguous.length} ambiguous locations not transformed (see below)`);
   for (const line of describeThrowSummary(s.throwSummary, { registered: "registered", unregistered: "need a code" })) io.out(`  ${line}`);
   for (const p of s.problems) io.out(`  ! ${p.file}: ${p.message}`);
+}
+
+function printAdvice(io: Io, a: InitAdvice): void {
+  if (a.unprovenThrows === 0) return;
+  io.out(`\n${a.unprovenThrows} unproven throw${a.unprovenThrows === 1 ? "" : "s"}: Callsign cannot tell whether these create an error, so it leaves them alone.`);
+  for (const e of a.examples) io.out(`  ${e.file}:${e.line}  ${e.expression}`);
+  if (a.unprovenThrows > a.examples.length) io.out(`  ... and ${a.unprovenThrows - a.examples.length} more (callsign scan --json lists them all)`);
+  if (a.recommended !== a.enforcement) {
+    io.out(`\nRecommended enforcement: ${a.recommended}. ${a.reason}`);
+    for (const [i, step] of a.nextSteps.entries()) io.out(`  ${i + 1}. ${step}`);
+  } else {
+    io.out(`\n${a.reason}`);
+  }
 }
 
 function printCheck(io: Io, r: CheckResult): void {
