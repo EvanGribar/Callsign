@@ -73,6 +73,21 @@ jobs:
       # itself clones other projects, so it runs in compat.yml (on demand and monthly).
       - run: node --test "benchmark/compat/test/*.test.mjs"
 
+  runtime-benchmark:
+    name: Runtime benchmark (size budgets, dependency-free, smoke run)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Timings are machine-specific and are not asserted here; sizes and the
+      # dependency-free guarantee are. See benchmark/runtime/README.md.
+      - run: pnpm bench:runtime:check
+
   tarball-install:
     name: Install from release tarballs (${{ matrix.pm }})
     runs-on: ubuntu-latest
