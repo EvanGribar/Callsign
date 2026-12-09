@@ -45,3 +45,13 @@ export function versionProblem(raw: unknown, field: "schemaVersion" | "version",
 export function formatIssues(issues: readonly { path: readonly PropertyKey[]; message: string }[]): string[] {
   return issues.map((i) => `${i.path.map(String).join(".") || "(root)"}: ${i.message}`);
 }
+
+/**
+ * Terminal output safety: error messages and file names come from the project's source, which may be
+ * untrusted (a pull request). Control characters, including the escape that starts terminal
+ * control sequences, are replaced so source text cannot rewrite the screen, hide lines or set the
+ * window title. Newlines and tabs stay.
+ */
+export function stripControls(text: string): string {
+  return text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "\uFFFD");
+}

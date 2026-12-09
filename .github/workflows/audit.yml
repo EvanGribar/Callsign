@@ -1,0 +1,28 @@
+name: Dependency audit
+
+# Known vulnerabilities in what the published packages ship (production dependencies only).
+# Runs weekly, on demand, and when the lockfile changes. It is not part of CI, so a newly
+# published advisory cannot block unrelated pull requests.
+
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths: [pnpm-lock.yaml, "packages/*/package.json"]
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - run: pnpm audit --prod --audit-level=moderate

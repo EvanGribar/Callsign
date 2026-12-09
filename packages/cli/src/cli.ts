@@ -16,7 +16,7 @@ import { describeThrowSummary, notableSkips } from "./throws.js";
 import { RegistryError } from "./registry.js";
 import { setup, type SetupResult } from "./setup.js";
 import type { AmbiguousSite } from "./scan.js";
-import { describeSite as describe } from "./util.js";
+import { describeSite as describe, stripControls } from "./util.js";
 import { checkWorkspace, describeProject, fromRoot, loadProjects, WorkspaceRootError, type LoadedProject, type WorkspaceCheckResult } from "./workspace-run.js";
 import { clearWorkspaceCache, listProjects } from "./workspaces.js";
 
@@ -32,8 +32,8 @@ interface Io {
 }
 
 const defaultIo: Io = {
-  out: (t) => process.stdout.write(t.endsWith("\n") ? t : `${t}\n`),
-  err: (t) => process.stderr.write(t.endsWith("\n") ? t : `${t}\n`),
+  out: (t) => process.stdout.write(stripControls(t.endsWith("\n") ? t : `${t}\n`)),
+  err: (t) => process.stderr.write(stripControls(t.endsWith("\n") ? t : `${t}\n`)),
 };
 
 function emitJson(io: Io, command: string, ok: boolean, data: object): void {
