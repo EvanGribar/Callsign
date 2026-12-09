@@ -261,6 +261,11 @@ Issue kinds (`type`):
 | `baseline-missing` | `baseline` enforcement is on but there is no baseline file |
 | `baseline-invalid` | The baseline file does not validate |
 | `baseline-stale` | A baseline entry no longer matches any ambiguous site |
+| `retired-code-reused` | A retired code is on an error that is not the one it was retired from |
+| `registry-code-removed` | (compared with a base) A code that was in the registry at the base is missing now |
+| `registry-history-modified` | (compared with a base) A retired record, or the namespace, differs from the base |
+| `identifier-changed` | (compared with a base) A code that was active at the base was replaced by a new code on the same error |
+| `integrity-base-unavailable` | A base was requested but its registry could not be read |
 
 A check passes (`ok: true`) only when it reports no issues. Every issue carries a **fix hint**:
 
@@ -274,6 +279,13 @@ A check passes (`ok: true`) only when it reports no issues. Every issue carries 
 At the top level of the result, `autoFixable` is `true` only when every issue is fixed by the
 reconcile step alone (the `generate` action). Issue types and action names are stable: new ones may
 be added in a minor version, and existing ones are not renamed or removed within a major version.
+
+**Registry history is append-only.** A code is never deleted, never rewritten once retired, and
+never given to a different error. A conforming tool refuses a retired code on an error that is not
+the same one (same type, and the same function or the same message; a moved file is the same
+error). Given a base revision, it also compares the registry with the one committed at the merge
+base and reports removed codes, edited retired records or namespace, and an error whose code was
+swapped for a new one. The result's `integrity` property names what was compared.
 
 **A fix must never mask a problem.** Hints for a missing or damaged registry or baseline say to
 restore it from version control, never to regenerate it to make the check pass; hints for

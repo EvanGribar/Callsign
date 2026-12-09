@@ -3,6 +3,7 @@ import { changedFiles } from "./changed.js";
 import { BaselineError, baselinePath, compareBaseline, readBaseline } from "./baseline.js";
 import { CONFIG_FILE, type Enforcement, type LoadedConfig } from "./config.js";
 import { fixHint, type FixHint } from "./hints.js";
+import { compareWithBase, findReuses, readBaseRegistry, retiredHistory } from "./integrity.js";
 import { emptyRegistry, findDuplicates, readRegistry, reconcile, registryPath, type Registry, type RegistryChange } from "./registry.js";
 import { scanProject, type AmbiguousSite, type ErrorSite, type ScanResult } from "./scan.js";
 import { splitSites } from "./sites.js";
@@ -24,7 +25,17 @@ export type CheckIssueType =
   /** Baseline enforcement: the baseline file cannot be read. */
   | "baseline-invalid"
   /** Baseline enforcement: a recorded location is gone (fixed or moved), so the baseline can shrink. */
-  | "baseline-stale";
+  | "baseline-stale"
+  /** A retired code is on an error that is not the one it was retired from. */
+  | "retired-code-reused"
+  /** Compared with `--base`: a code that was in the registry there is gone. */
+  | "registry-code-removed"
+  /** Compared with `--base`: a retired record, or the namespace, was changed. */
+  | "registry-history-modified"
+  /** Compared with `--base`: an error's code was replaced by a new one. */
+  | "identifier-changed"
+  /** `--base` was given but the registry at the base could not be read. */
+  | "integrity-base-unavailable";
 
 export interface CheckIssue {
   type: CheckIssueType;
@@ -64,6 +75,8 @@ export interface CheckResult {
   strict: boolean;
   /** Baseline enforcement only: the baseline file and how it matched. */
   baseline: { file: string; entries: number; covered: number; stale: number } | null;
+  /** Set with `--base`: the revision the registry history was compared with (null otherwise). */
+  integrity: { base: string; commit: string | null; compared: boolean } | null;
 }
 
 export interface CheckOptions {
@@ -71,6 +84,13 @@ export interface CheckOptions {
   changed?: string | true;
   /** How to treat ambiguous locations. Defaults to `enforcement` in callsign.config.json. */
   enforcement?: Enforcement;
+  /**
+   * Compare the registry history with this git revision (the merge base with HEAD):
+   * report codes removed, retired records rewritten and identifiers replaced.
+   */
+  base?: string;
+  /** Do not report `identifier-changed` (for a deliberate replacement). */
+  allowIdentifierChanges?: boolean;
 }
 
 /** Issue types that make the whole result unreliable, so `--changed` always reports them. */
@@ -81,6 +101,9 @@ const ALWAYS_REPORTED = new Set<CheckIssueType>([
   "registry-missing",
   "baseline-missing",
   "baseline-invalid",
+  "registry-code-removed",
+  "registry-history-modified",
+  "integrity-base-unavailable",
 ]);
 
 const FULL: CheckScope = { mode: "full", base: null, fallbackReason: null };
@@ -109,6 +132,8 @@ export async function checkProject(
   issues.push(...ambiguityIssues);
   const { issues: registryProblems, registry } = registryIssues(loaded, scan, sites.valid);
   issues.push(...registryProblems);
+  const { issues: integrityIssues, integrity } = integrityIssuesFor(loaded, scan, sites.valid, registry, options);
+  issues.push(...integrityIssues);
 
   const registryFile = toPosix(loaded.config.registry).replace(/^\.\//, "");
   const baselineFile = toPosix(loaded.config.baseline).replace(/^\.\//, "");
@@ -130,6 +155,7 @@ export async function checkProject(
     enforcement,
     strict: enforcement !== "default",
     baseline,
+    integrity,
   };
   return { result, scan, registry };
 }
@@ -239,6 +265,48 @@ function registryIssues(loaded: LoadedConfig, scan: ScanResult, valid: ErrorSite
     issues.push({ type: "registry-out-of-date", ...where, code: c.code, message: `${c.code} ${detail}` });
   }
   return { issues, registry: previous };
+}
+
+/**
+ * Registry history protection: retired codes on unrelated errors (always), and
+ * with `base`, what changed in the history since the base revision.
+ */
+function integrityIssuesFor(
+  loaded: LoadedConfig,
+  scan: ScanResult,
+  valid: ErrorSite[],
+  registry: Registry | null,
+  options: CheckOptions,
+): { issues: Issue[]; integrity: CheckResult["integrity"] } {
+  const file = loaded.config.registry;
+  const issues: Issue[] = [];
+  let integrity: CheckResult["integrity"] = null;
+  let baseRegistry: Registry | null = null;
+  if (options.base !== undefined) {
+    const read = readBaseRegistry(loaded, options.base);
+    if (!read.ok) {
+      issues.push({ type: "integrity-base-unavailable", file, message: `Registry history was not compared with ${read.base}: ${read.reason}` });
+      integrity = { base: read.base, commit: null, compared: false };
+    } else {
+      integrity = { base: read.base, commit: read.commit, compared: true };
+      baseRegistry = read.registry;
+      if (baseRegistry) {
+        for (const f of compareWithBase(baseRegistry, registry, valid, scan.problems.length === 0, loaded.config.namespace, options.allowIdentifierChanges ?? false)) {
+          issues.push({ type: f.type, ...(f.site ? { file: f.site.file, line: f.site.line, symbol: f.site.symbol } : { file }), ...(f.code ? { code: f.code } : {}), message: f.message });
+        }
+      }
+    }
+  }
+  for (const { site, retired } of findReuses(valid, retiredHistory(baseRegistry, registry))) {
+    issues.push({
+      type: "retired-code-reused",
+      file: site.file,
+      line: site.line,
+      code: site.code!,
+      message: `${site.code} was retired from ${retired.file}${retired.symbol ? ` (${retired.symbol})` : ""} and cannot identify a different error`,
+    });
+  }
+  return { issues, integrity };
 }
 
 /** `check --changed`: keep issues in changed files, or fall back to the full result and say why. */
