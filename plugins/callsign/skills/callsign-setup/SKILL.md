@@ -82,6 +82,15 @@ pnpm add -D https://github.com/EvanGribar/Callsign/releases/download/v0.2.0/call
 `package.json` records the URLs, and the lockfile pins each one with an integrity hash. Commit
 both. To check the downloads by hand, compare them with the release's `SHA256SUMS` file.
 
+### Check the installed version
+
+After step 3, and whenever Callsign was already installed, run `callsign --version`. These instructions describe the commands in
+[references/cli-versions.md](references/cli-versions.md): each row names the first release that has
+that command or option, and `unreleased` rows exist only on the main branch. If a command here fails
+with "unknown command" or "unknown option", or needs a newer version than the one installed, the
+installed CLI is older than these instructions. Do not improvise or report a broken setup: upgrade
+(see "Upgrade" in the `callsign-setup` skill), or tell the user the CLI is too old.
+
 ## 4. Configure and generate identifiers
 
 Pick a short upper-case namespace for the project (ask the user if there is no obvious one), then:

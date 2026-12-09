@@ -125,3 +125,19 @@ cd plugins && zip -r ../callsign-plugin-X.Y.Z.zip callsign -x '*.DS_Store'
 
 Run `claude plugin validate ./plugins/callsign` before a first submission to the Claude directory;
 it also runs a subset of the directory's own checks.
+
+## Skills and CLI versions
+
+Skills.sh installs the skills from `main`, but agents install the CLI from a tagged release, so the
+skills can mention commands that no release has yet. To keep that safe:
+
+- `scripts/skill-compat.mjs` (CI job "Agent plugin manifests and skill compatibility") fails when a
+  skill or `docs/agents.md` mentions a command or option the built CLI does not have, or when a
+  command shipped in an earlier release disappeared.
+- `compat/cli-surface/<version>.json` records each release's commands and options. The
+  release-please sync job adds the new release's record on the release PR.
+- `skills/*/references/cli-versions.md` is generated from those records: it tells an agent which
+  release first shipped each command, and marks the ones on `main` only as `unreleased`.
+  After changing the CLI's commands, run `pnpm skills:sync` and commit the result.
+- `scripts/verify-packaged-workflow.mjs` (CI, and the Release workflow before publishing) installs
+  the tarballs in a clean TypeScript project and runs the commands the skills describe.

@@ -54,10 +54,16 @@ if (write) {
   for (const s of skills) cpSync(join(root, "skills", s), join(pluginSkills, s), { recursive: true });
 }
 const copied = existsSync(pluginSkills) ? readdirSync(pluginSkills) : [];
+const filesUnder = (dir, base = dir) =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(join(dir, e.name), base) : [join(dir, e.name).slice(base.length + 1)]));
 for (const s of skills) {
   const src = readFileSync(join(root, "skills", s, "SKILL.md"), "utf8");
-  const dest = join(pluginSkills, s, "SKILL.md");
-  expect(existsSync(dest) && readFileSync(dest, "utf8") === src, `plugins/callsign/skills/${s}/SKILL.md differs from skills/${s}/SKILL.md`);
+  // The whole skill folder (SKILL.md and references/) must match, file for file.
+  for (const f of filesUnder(join(root, "skills", s))) {
+    const dest = join(pluginSkills, s, f);
+    expect(existsSync(dest) && readFileSync(dest, "utf8") === readFileSync(join(root, "skills", s, f), "utf8"), `plugins/callsign/skills/${s}/${f} differs from skills/${s}/${f}`);
+  }
+  if (existsSync(join(pluginSkills, s))) for (const f of filesUnder(join(pluginSkills, s))) expect(existsSync(join(root, "skills", s, f)), `plugins/callsign/skills/${s}/${f} has no source in skills/${s}`);
   expect(new RegExp(`^---\\n[\\s\\S]*?^name: ${s}$`, "m").test(src), `skills/${s}/SKILL.md frontmatter name must be "${s}"`);
 }
 for (const s of copied) expect(skills.includes(s), `plugins/callsign/skills/${s} has no source in skills/`);
