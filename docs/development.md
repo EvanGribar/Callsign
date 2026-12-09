@@ -13,7 +13,7 @@ and pnpm.
 | [`examples/lifecycle`](../examples/lifecycle) | Reference app and test for the whole lifecycle: setup, CI check, manifest, deploy, production error, fix |
 | [`skills`](../skills) | Agent skills, the source of truth for skills.sh and the plugin |
 | [`plugins/callsign`](../plugins/callsign) | The Claude Code and Codex plugin (skills copied from `skills/`) |
-| [`benchmark`](../benchmark) | Agent effectiveness benchmark, the deterministic [maintenance benchmark](../benchmark/maintenance/README.md) and the [real-world compatibility benchmark](../benchmark/compat/README.md) (not part of either package) |
+| [`benchmark`](../benchmark) | Agent effectiveness benchmark, the deterministic [maintenance benchmark](../benchmark/maintenance/README.md) and the [real-world compatibility benchmark](../benchmark/compat/README.md) and the [CLI scale benchmark](../benchmark/cli-scale/README.md) (not part of either package) |
 | [`compat`](../compat) | Records of every past release (projects, `--json` shapes, runtime exports), replayed by the tests; see [Compatibility](compatibility.md) |
 | [`scripts`](../scripts) | Release packing, tarball verification, compatibility capture and plugin sync scripts |
 
@@ -32,6 +32,7 @@ pnpm plugins:sync   # copy skills/ into the agent plugin after editing a skill
 pnpm plugins:check  # fail if the plugin's skills or versions are out of step (runs in CI)
 pnpm bench:maintenance --write  # re-run the maintenance benchmark and update its results
 pnpm bench:runtime             # time and size cost of @callsign/runtime (timings are machine-specific)
+pnpm bench:cli-scale          # CLI speed and memory on 1k, 10k and 100k error locations (a few minutes)
 pnpm bench:compat --tests       # run Callsign on pinned open-source projects and their test suites
 ```
 

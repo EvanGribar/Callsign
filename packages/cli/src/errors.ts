@@ -606,17 +606,24 @@ export class ErrorIndex {
   constructor(
     private readonly files: Map<string, FileFacts>,
     private readonly options: IndexOptions = {},
+    /** Facts that take the place of `files` entries (see `with`); small, so copying it is cheap. */
+    private readonly overlay: ReadonlyMap<string, FileFacts> = new Map(),
   ) {
     this.aliases = options.aliases ?? null;
     this.workspace = options.workspace ?? null;
     this.packages = options.packages ?? packageErrors();
   }
 
-  /** A copy of this index with one file's facts replaced. */
+  /**
+   * An index with one file's facts replaced. The scanned files are shared, not copied: copying
+   * them for every file made scanning quadratic in the number of files (see benchmark/cli-scale).
+   */
   with(facts: FileFacts): ErrorIndex {
-    const files = new Map(this.files);
-    files.set(facts.file, facts);
-    return new ErrorIndex(files, this.options);
+    return new ErrorIndex(this.files, this.options, new Map(this.overlay).set(facts.file, facts));
+  }
+
+  private facts(file: string): FileFacts | undefined {
+    return this.overlay.get(file) ?? this.files.get(file);
   }
 
   /** Resolve a relative, path-aliased or in-project workspace module specifier to a scanned file, or null. */
@@ -636,7 +643,7 @@ export class ErrorIndex {
   findFile(base: string): string | null {
     const stem = base.replace(/\.(m|c)?jsx?$/, "");
     const candidates = [base, ...EXTENSIONS.map((e) => stem + e), ...EXTENSIONS.map((e) => `${base}/index${e}`)];
-    return candidates.find((c) => this.files.has(c)) ?? null;
+    return candidates.find((c) => this.facts(c) !== undefined) ?? null;
   }
 
   /** Whether a bare specifier matches a path alias (whether or not the target is scanned). */
@@ -664,7 +671,7 @@ export class ErrorIndex {
       return { t: "external", module: ref.source, path: ref.imported };
     }
     if (ref.imported === "*") return { t: "unknown", reason: "it is accessed through a namespace import" };
-    const facts = this.files.get(target)!;
+    const facts = this.facts(target)!;
     const exported = facts.exports.get(ref.imported);
     if (exported) return this.deref(exported, seen);
     if (ref.imported !== "default") {
@@ -687,7 +694,7 @@ export class ErrorIndex {
     if (base.t === "unknown") return base;
     if (base.t === "external") return { ...base, path: base.path === "*" ? ref.prop : `${base.path}.${ref.prop}` };
     if (base.t === "global") return { t: "unknown", reason: `\`${base.name}\` is not declared in scanned source` };
-    const facts = this.files.get(base.file);
+    const facts = this.facts(base.file);
     const table = facts?.members.get(base.decl);
     if (!facts || !table) return { t: "unknown", reason: `\`.${ref.prop}\` is read from a value that is not an object literal or class Callsign can follow` };
     if (facts.mutable.has(base.decl) || facts.memberWritten.has(base.decl)) {
@@ -734,7 +741,7 @@ export class ErrorIndex {
     const key = `${r.file}\0${r.decl}`;
     if (seen.has(key)) return { ok: false, reason: reasons.cycle };
     seen.add(key);
-    return { facts: this.files.get(r.file), decl: r.decl };
+    return { facts: this.facts(r.file), decl: r.decl };
   }
 
   /**
