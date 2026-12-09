@@ -196,7 +196,7 @@ Exit 1 if `problems` is not empty. Ambiguous locations are reported but never ca
 ## generate
 
 ```bash
-callsign generate [--dry-run] [--fix-duplicates] [--json]
+callsign generate [--dry-run] [--fix-duplicates] [--fix-reused] [--json]
 ```
 
 Wraps each [supported error](supported-patterns.md) that has no code in
@@ -217,6 +217,9 @@ Safety rules:
 - Duplicate codes are reported. They are only changed with `--fix-duplicates`, and only when the
   original is clear (see [Duplicate codes](#duplicate-codes)). A duplicate never moves the
   original's registry entry to a copy.
+- A retired code is never brought back for a different error. If source carries one, `generate`
+  leaves the retired record as it is and reports it under `reused` (exit 1); `--fix-reused` gives
+  that error a new code instead (see [Retired codes](#retired-codes)).
 - A location where the name `identify` is shadowed by a local declaration is skipped with a reason
   rather than wrapped incorrectly.
 - If git left merge conflict markers in the registry, `generate` combines both sides, keeping every
@@ -241,14 +244,26 @@ JSON fields:
 | `skipped` | Locations left alone: `{ file, line, reason }` |
 | `duplicates` | Each code still found in more than one place: `{ code, sites, original, copies, fixable, reason }`. `original` is the location the registry identifies as the original (`null` when Callsign cannot tell), `copies` the others, `fixable` whether `--fix-duplicates` would fix it, and `reason` explains the decision |
 | `recoded` | Copies given a new code by `--fix-duplicates`: a [site](#error-locations) with its new `code`, plus `from`, the duplicated code |
+| `reused` | Errors carrying a code that was retired from a different error, as [sites](#error-locations) |
+| `recodedReused` | Errors given a new code by `--fix-reused`: a site with its new `code`, plus `from`, the retired code |
 | `invalid` | Locations with a malformed code or another namespace's code |
 | `ambiguous` | Locations left unchanged because Callsign could not prove they create an error, as in [`scan`](#scan) |
 | `throwSummary` | [Throw accounting](#throw-accounting) for the whole scan, as found before this run (`unregistered` are the throws that needed a code) |
 | `registry` | `{ path, changed, changes }`; each change is `{ code, change, fields? }` where `change` is `added`, `updated`, `retired` or `reactivated` and `fields` lists what was updated |
 | `problems` | Files that could not be read or parsed |
 
-Exit 1 if there are `problems`, `duplicates`, `skipped` or `invalid` entries (the rest of the work
+Exit 1 if there are `problems`, `duplicates`, `skipped`, `invalid` or `reused` entries (the rest of the work
 is still done, except when there are `problems`). `ambiguous` entries never cause a failure.
+
+### Retired codes
+
+A retired code belongs to the error it was retired from, forever. A revert, or moving that throw
+to another file, brings the same error back, and the code is reactivated. But if a retired code
+turns up on a *different* error (a different error type, function and message: typically a copy
+pasted from an old commit or a stale branch), Callsign will not reactivate it: that would rewrite
+history and make an old ticket or alert point at the wrong error. `check` reports
+`retired-code-reused`; `callsign generate --fix-reused` gives the error a new code (only the text
+inside the code's string literal changes), and the retired record stays untouched.
 
 ### Duplicate codes
 
@@ -276,12 +291,28 @@ by hand (`git log` usually shows which is newer), then run `generate`.
 ## check
 
 ```bash
-callsign check [--changed [base]] [--strict | --baseline] [--json]
+callsign check [--changed [base]] [--base <ref> [--allow-identifier-changes]] [--strict | --baseline] [--json]
 ```
 
 Validates the project without modifying anything. Run it in CI. Exit 0 when everything is
 consistent, 1 otherwise. `--strict` and `--baseline` choose how ambiguous locations are enforced
 (also `"enforcement"` in the config); see [Enforcement levels](#enforcement-levels).
+
+Retired codes on unrelated errors are always reported (`retired-code-reused`). With `--base <ref>`
+(for example `--base origin/main`), `check` also compares the registry with the one committed at
+the merge base of `<ref>` and HEAD, and protects the history of identifiers:
+
+- `registry-code-removed`: a code that was in the registry at the base is gone (codes are retired, never deleted);
+- `registry-history-modified`: a retired record, or the namespace, changed;
+- `identifier-changed`: an error's code was replaced by a new one (it was active at the base, is no
+  longer in source, and a brand-new code now sits on an error with the same file, function, type
+  and message). If this is deliberate, pass `--allow-identifier-changes`.
+
+If the base cannot be read (a missing branch, a shallow clone), `check` fails with
+`integrity-base-unavailable` rather than passing silently; in GitHub Actions use
+`actions/checkout` with `fetch-depth: 0`. A project that had no registry at the base has no history
+to protect. The result's `integrity` says what was compared: `{ base, commit, compared }`.
+`--base` can be combined with `--changed`; history problems are always reported.
 
 ```json
 {
@@ -307,7 +338,8 @@ consistent, 1 otherwise. `--strict` and `--baseline` choose how ambiguous locati
   "scope": { "mode": "full", "base": null, "fallbackReason": null },
   "enforcement": "default",
   "strict": false,
-  "baseline": null
+  "baseline": null,
+  "integrity": null
 }
 ```
 
@@ -326,6 +358,11 @@ consistent, 1 otherwise. `--strict` and `--baseline` choose how ambiguous locati
 | `baseline-stale` | (baseline only) A recorded location is gone, because it was fixed, moved or renamed | `prune-baseline` | Run `callsign baseline --prune` and commit the baseline |
 | `baseline-missing` | (baseline only) The baseline file does not exist | `record-baseline` | Run `callsign baseline` once, when adopting baseline enforcement |
 | `baseline-invalid` | (baseline only) The baseline file cannot be read | `restore-baseline` | Restore it from git |
+| `retired-code-reused` | A retired code is on an error that is not the one it was retired from | `replace-reused-identifier` | Run `callsign generate --fix-reused` |
+| `registry-code-removed` | (`--base` only) A code that was in the registry at the base is gone | `restore-registry-history` | Restore the registry from the base branch, then `generate` |
+| `registry-history-modified` | (`--base` only) A retired record, or the namespace, differs from the base | `restore-registry-history` | Restore it from the base branch, then `generate` |
+| `identifier-changed` | (`--base` only) An error's code was replaced by a new one | `revert-identifier-change` | Put the original code back; or accept it with `--allow-identifier-changes` |
+| `integrity-base-unavailable` | (`--base` only) The registry at the base could not be read | `fetch-base-history` | Fetch full history (`fetch-depth: 0`) or leave out `--base` |
 
 Issues carry `file` and `line` when they point at source, and `code` when they concern one code.
 `unresolved-error` and `baseline-stale` also carry `symbol` and `expression`, the same fields a

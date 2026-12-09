@@ -160,6 +160,19 @@ export function writeRegistry(path: string, registry: Registry): boolean {
   return true;
 }
 
+export type Location = Pick<RegistryEntry, "file" | "symbol" | "kind" | "message">;
+
+/**
+ * Whether a code found in source may come back to life from a retired record.
+ * Reverting a deletion, or moving the throw to another file, is the same
+ * error again. A different error type, function or message is not.
+ */
+export function isSameError(site: Location, entry: Location): boolean {
+  if (site.kind !== entry.kind) return false;
+  if (site.symbol === entry.symbol && (site.symbol !== null || site.file === entry.file)) return true;
+  return site.message !== null && site.message === entry.message;
+}
+
 export interface Duplicate {
   code: string;
   sites: ErrorSite[];
@@ -207,6 +220,8 @@ export function reconcile(
   for (const site of ordered) {
     if (!site.code || next[site.code]) continue;
     const registered = prev[site.code];
+    // A retired code on a different error stays retired: it never comes back as another error's code.
+    if (registered?.status === "retired" && !isSameError(site, registered)) continue;
     if (registered && counts.get(site.code)! > 1) {
       next[site.code] = { ...registered, status: "active" };
       if (registered.status === "retired") changes.push({ code: site.code, change: "reactivated" });

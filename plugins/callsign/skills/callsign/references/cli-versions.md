@@ -17,6 +17,8 @@ Latest release this table knows: 0.4.0
 | `callsign baseline --json` | 0.3.0 |
 | `callsign baseline --prune` | 0.3.0 |
 | `callsign check` | 0.2.0 |
+| `callsign check --allow-identifier-changes` | unreleased |
+| `callsign check --base` | unreleased |
 | `callsign check --baseline` | 0.3.0 |
 | `callsign check --changed` | 0.2.0 |
 | `callsign check --json` | 0.2.0 |
@@ -30,6 +32,7 @@ Latest release this table knows: 0.4.0
 | `callsign generate` | 0.2.0 |
 | `callsign generate --dry-run` | 0.2.0 |
 | `callsign generate --fix-duplicates` | 0.2.0 |
+| `callsign generate --fix-reused` | unreleased |
 | `callsign generate --json` | 0.2.0 |
 | `callsign init` | 0.2.0 |
 | `callsign init --json` | 0.2.0 |
