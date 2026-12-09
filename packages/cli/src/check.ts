@@ -1,3 +1,4 @@
+import { summarizeThrows, type ThrowSummary } from "./throws.js";
 import { changedFiles } from "./changed.js";
 import { BaselineError, baselinePath, compareBaseline, readBaseline } from "./baseline.js";
 import { CONFIG_FILE, type Enforcement, type LoadedConfig } from "./config.js";
@@ -55,7 +56,7 @@ export interface CheckResult {
   /** True when every issue can be fixed by running `callsign generate` alone. */
   autoFixable: boolean;
   issues: CheckIssue[];
-  summary: { filesAnalyzed: number; errorLocations: number; identified: number; ambiguous: number };
+  summary: { filesAnalyzed: number; errorLocations: number; identified: number; ambiguous: number; throws: ThrowSummary };
   scope: CheckScope;
   /** How ambiguous locations were treated: `default` (not reported), `strict` (all reported) or `baseline` (new ones reported). */
   enforcement: Enforcement;
@@ -123,6 +124,7 @@ export async function checkProject(
       errorLocations: scan.sites.length,
       identified: sites.identified.length,
       ambiguous: scan.ambiguous.length,
+      throws: summarizeThrows(scan.throws),
     },
     scope,
     enforcement,

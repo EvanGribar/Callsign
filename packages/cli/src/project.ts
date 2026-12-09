@@ -1,3 +1,4 @@
+import { summarizeThrows, type ThrowAccount, type ThrowSummary } from "./throws.js";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { isSymlink, resolveInside } from "./boundary.js";
@@ -40,6 +41,9 @@ export interface ScanSummary {
   sites: SiteView[];
   /** Locations that may raise errors but were not proven safe to transform. */
   ambiguous: AmbiguousSite[];
+  /** Every throw statement scanned and what became of it. */
+  throws: ThrowAccount[];
+  throwSummary: ThrowSummary;
   problems: ScanProblem[];
 }
 
@@ -55,6 +59,8 @@ export async function scanSummary(loaded: LoadedConfig): Promise<ScanSummary> {
     duplicates: findDuplicates(identified).length,
     sites: scan.sites.map(viewSite),
     ambiguous: scan.ambiguous,
+    throws: scan.throws,
+    throwSummary: summarizeThrows(scan.throws),
     problems: scan.problems,
   };
 }
