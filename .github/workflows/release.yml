@@ -56,6 +56,8 @@ jobs:
         run: pnpm pack:release
         env:
           RELEASE_TAG: ${{ env.TAG }}
+      - name: The setup skill pins exactly these tarballs (URLs and SHA-256)
+        run: node scripts/pinned-release.mjs --built release
       - name: Install from tarball URLs with npm (lockfile, clean install, production build, e2e)
         run: node scripts/verify-tarball-install.mjs --serve release --pm npm
       - name: Install from tarball URLs with pnpm
@@ -118,4 +120,6 @@ jobs:
           curl -fsSLO "$base/SHA256SUMS"
           for f in $(awk '{print $2}' SHA256SUMS); do curl -fsSLO "$base/$f"; done
           sha256sum -c SHA256SUMS
+      - name: The setup skill's pinned hashes match the published release
+        run: node scripts/pinned-release.mjs --published
       - run: node scripts/verify-tarball-install.mjs --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}" --pm npm

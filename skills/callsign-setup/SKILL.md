@@ -47,44 +47,64 @@ else ever claims the name. Install from the tarballs attached to a GitHub releas
 
 ## 2. Pick the release
 
-Use the latest release unless the user asks for a specific version:
+Use the pinned release below. It is the release these instructions were written and tested for, its
+URLs are final, and you can download it without the GitHub API, `gh` or a login. Use a newer
+release only if the user asks for one, and then read its notes first.
 
-```bash
-gh release view --repo EvanGribar/Callsign --json tagName --jq .tagName
-# or, without gh:
-curl -fsSL https://api.github.com/repos/EvanGribar/Callsign/releases/latest | grep '"tag_name"'
-```
+<!-- callsign:pinned-release:start -->
+Pinned release: **v0.2.0**
 
-With tag `vX.Y.Z`, the tarball URLs are:
-
-```text
-https://github.com/EvanGribar/Callsign/releases/download/vX.Y.Z/callsign-runtime-X.Y.Z.tgz
-https://github.com/EvanGribar/Callsign/releases/download/vX.Y.Z/callsign-cli-X.Y.Z.tgz
-```
+| File | URL | SHA-256 |
+| --- | --- | --- |
+| runtime | https://github.com/EvanGribar/Callsign/releases/download/v0.2.0/callsign-runtime-0.2.0.tgz | `2ce5c544ddad2230d9c6ba68c99412eabdd859822bee10e933c917248e6b3d21` |
+| cli | https://github.com/EvanGribar/Callsign/releases/download/v0.2.0/callsign-cli-0.2.0.tgz | `8a7c1812267c890cbf4f29284dce53a715810a4339e9867c56c01d8de9931de2` |
+<!-- callsign:pinned-release:end -->
 
 Both packages share one version. Always install the runtime and the CLI from the same release, and
 always use a versioned URL (never a `latest` URL), so the lockfile pins exactly what was installed.
+The table is written by the release pipeline, which checks every URL and hash against the published
+release; do not edit it by hand.
+
+If the user asks for the newest release, and only then, find it with
+`gh release view --repo EvanGribar/Callsign --json tagName --jq .tagName` (or the GitHub releases
+page), and build the URLs the same way: `.../releases/download/vX.Y.Z/callsign-{runtime,cli}-X.Y.Z.tgz`.
+If the lookup fails (no `gh`, no API access), stay on the pinned release.
 
 ## 3. Install
 
-Use the project's package manager (examples for `v0.2.0`):
+First check the downloads against the pinned hashes, in a scratch directory (never inside the
+project):
+
+```bash
+mkdir "${TMPDIR:-/tmp}/callsign-dl" && cd "${TMPDIR:-/tmp}/callsign-dl"
+curl -fsSLO <runtime URL from the table>
+curl -fsSLO <cli URL from the table>
+sha256sum -c <<'EOF'   # macOS: shasum -a 256 -c
+<hash>  callsign-runtime-X.Y.Z.tgz
+<hash>  callsign-cli-X.Y.Z.tgz
+EOF
+```
+
+Both lines must say `OK`. If one does not, stop and tell the user: do not install it. Then, from the
+project, install by the same URLs with the project's package manager:
 
 ```bash
 # npm
-npm install https://github.com/EvanGribar/Callsign/releases/download/v0.2.0/callsign-runtime-0.2.0.tgz
-npm install --save-dev https://github.com/EvanGribar/Callsign/releases/download/v0.2.0/callsign-cli-0.2.0.tgz
+npm install <runtime URL>
+npm install --save-dev <cli URL>
 
 # pnpm
-pnpm add https://github.com/EvanGribar/Callsign/releases/download/v0.2.0/callsign-runtime-0.2.0.tgz
-pnpm add -D https://github.com/EvanGribar/Callsign/releases/download/v0.2.0/callsign-cli-0.2.0.tgz
+pnpm add <runtime URL>
+pnpm add -D <cli URL>
 ```
 
-`package.json` records the URLs, and the lockfile pins each one with an integrity hash. Commit
-both. To check the downloads by hand, compare them with the release's `SHA256SUMS` file.
+`package.json` records the URLs, and the lockfile pins each one with an integrity hash. Commit both.
 
 ### Check the installed version
 
-After step 3, and whenever Callsign was already installed, run `callsign --version`. These instructions describe the commands in
+After step 3, and whenever Callsign was already installed, run `callsign --version`. A fresh install must print exactly the pinned version.
+
+These instructions describe the commands in
 [references/cli-versions.md](references/cli-versions.md): each row names the first release that has
 that command or option, and `unreleased` rows exist only on the main branch. If a command here fails
 with "unknown command" or "unknown option", or needs a newer version than the one installed, the
@@ -124,7 +144,8 @@ Then run `generate` and `check` at the root, which run every project. See docs/m
 - **CI:** add `callsign check` (through the package runner) to the project's CI, next to the tests.
   It exits 1 when an error has no identifier, an identifier is duplicated, or the registry is stale.
 - **Stricter CI (optional, ask the user):** if they want CI to also fail on errors Callsign cannot
-  prove (ambiguous locations), set `"enforcement": "strict"` in `callsign.config.json`. For an
+  prove (ambiguous locations), set `"enforcement": "strict"` in `callsign.config.json` (needs a release that has it: see
+  [references/cli-versions.md](references/cli-versions.md)). For an
   existing project with many ambiguous locations, offer `"enforcement": "baseline"` instead: run
   `callsign baseline` once and commit `.callsign/baseline.json`, so only new ones fail.
 - **Scripts (optional):** add `"errors:check": "callsign check"` to `package.json` scripts.
@@ -183,8 +204,10 @@ let anyone go from a bug report or log line straight to the code that failed, so
 
 ## 7. Report to the user
 
-Run `npx --no -- callsign doctor --json` first. Every check should be `pass` (or `skip`); fix any
-`fail` before reporting, and mention each remaining `warn` with its `fix.instructions`.
+If your installed CLI has `doctor` (see [references/cli-versions.md](references/cli-versions.md); the
+pinned release may predate it), run `npx --no -- callsign doctor --json` first. Every check should
+be `pass` (or `skip`); fix any `fail` before reporting, and mention each remaining `warn` with its
+`fix.instructions`. Otherwise run `callsign check --json` and report its result.
 
 Tell the user, in plain language: how many errors got codes, the namespace, which files to review
 and commit, that CI now checks the codes, and where you added the agent instructions. Mention any
@@ -192,7 +215,8 @@ and commit, that CI now checks the codes, and where you added the agent instruct
 
 ## 8. Upgrade
 
-Find the new tag (step 2) and install both packages again with the new versioned URLs. Then run
+Install both packages again from the pinned release (step 2), verifying the hashes as in step 3, or
+from a newer tag if the user asked for one. Then run
 `callsign generate --json` (a newer version may recognize more errors), `callsign check --json`
 and `callsign doctor --json` (it warns if the two packages ended up on different versions), and
 commit any changes. Read the release notes for changes to the registry or commands.

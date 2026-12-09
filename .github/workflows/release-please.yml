@@ -60,6 +60,9 @@ jobs:
       # Records what this release's CLI ships (compat/cli-surface) and turns every "unreleased"
       # row in the skills' version table into this version.
       - run: node scripts/skill-compat.mjs --write --snapshot
+      # Pins this release's URLs and SHA-256 hashes in the setup skill, from the tarballs built here.
+      - run: pnpm pack:release
+      - run: node scripts/pinned-release.mjs --write --built release
       - run: node scripts/check-plugins.mjs --write
       - name: Commit changes, if any
         run: |

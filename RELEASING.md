@@ -141,3 +141,17 @@ skills can mention commands that no release has yet. To keep that safe:
   After changing the CLI's commands, run `pnpm skills:sync` and commit the result.
 - `scripts/verify-packaged-workflow.mjs` (CI, and the Release workflow before publishing) installs
   the tarballs in a clean TypeScript project and runs the commands the skills describe.
+
+## The pinned release in the setup skill
+
+`skills/callsign-setup/SKILL.md` pins one release by URL and SHA-256 (between the
+`callsign:pinned-release` markers), so an agent can install without the GitHub API or "latest"
+lookups, and check its downloads before installing. `scripts/pinned-release.mjs` owns that block:
+
+- release PR: the sync job builds the tarballs and runs `pinned-release.mjs --write --built release`;
+- tag build: `--built release` fails the release if the hashes differ from what was just built;
+- after publishing: `--published` fails if the hashes differ from the published `SHA256SUMS`;
+- every PR: the block must be well-formed and pin the current package version.
+
+Between releases the block keeps the last release's published hashes, even though `main` builds
+different tarballs. Never edit it by hand, and never take its hashes from a local `release/` folder.
