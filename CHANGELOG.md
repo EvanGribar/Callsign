@@ -6,6 +6,30 @@ After 0.1.0, [release-please](https://github.com/googleapis/release-please) writ
 from [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [RELEASING.md](RELEASING.md).
 
+## [0.3.0](https://github.com/EvanGribar/Callsign/compare/v0.2.0...v0.3.0) (2026-12-09)
+
+
+### Features
+
+* **benchmark:** real-world compatibility benchmark on pinned open-source repos ([#23](https://github.com/EvanGribar/Callsign/issues/23)) ([08f1d79](https://github.com/EvanGribar/Callsign/commit/08f1d79389dff9bd370bf1b80c207a8b2e464b2b))
+* **cli:** account for every throw statement in scan, generate and check ([#33](https://github.com/EvanGribar/Callsign/issues/33)) ([9c20615](https://github.com/EvanGribar/Callsign/commit/9c206151b76477110148199abb90044f6a1b2721))
+* **cli:** baseline enforcement and configurable enforcement levels ([#24](https://github.com/EvanGribar/Callsign/issues/24)) ([541da0f](https://github.com/EvanGribar/Callsign/commit/541da0fa0913ae34dfcf3354af020c453f232f75))
+* **cli:** callsign diff between releases, branches and the working tree ([#26](https://github.com/EvanGribar/Callsign/issues/26)) ([42744ad](https://github.com/EvanGribar/Callsign/commit/42744ade38fcb8be5654c094fada231cb3701f53))
+* **cli:** callsign doctor to diagnose the whole setup ([#29](https://github.com/EvanGribar/Callsign/issues/29)) ([6aeefb0](https://github.com/EvanGribar/Callsign/commit/6aeefb09452969a543cbc5f0df54300e2dd2a063))
+* **cli:** expand error detection (path aliases, package errors, strict check) ([#21](https://github.com/EvanGribar/Callsign/issues/21)) ([c686cf1](https://github.com/EvanGribar/Callsign/commit/c686cf12caf97ea6abf7a3fcd98f4be5ffd63a9a))
+* **cli:** label dry-run codes provisional and keep static template message patterns ([#34](https://github.com/EvanGribar/Callsign/issues/34)) ([55db02a](https://github.com/EvanGribar/Callsign/commit/55db02a3648c2b789b48049162aa1c4cec1e838f))
+* **cli:** monorepo support with per-package projects and cross-workspace imports ([#30](https://github.com/EvanGribar/Callsign/issues/30)) ([6ba21a2](https://github.com/EvanGribar/Callsign/commit/6ba21a2fb68fcf38959760d27baf461698bcca52))
+* **cli:** recognize error classes from class factories like @fastify/error ([#25](https://github.com/EvanGribar/Callsign/issues/25)) ([97add00](https://github.com/EvanGribar/Callsign/commit/97add00160ab6556b1679d0487e98d98a91a3664))
+* **runtime:** Express, Hono and Fastify error handlers ([#31](https://github.com/EvanGribar/Callsign/issues/31)) ([0211d6a](https://github.com/EvanGribar/Callsign/commit/0211d6a51e96bd5d049c32dfa3e56d73a98778b4))
+* **runtime:** observability integrations for Sentry, OpenTelemetry, Pino and PostHog ([#27](https://github.com/EvanGribar/Callsign/issues/27)) ([bdc703a](https://github.com/EvanGribar/Callsign/commit/bdc703a8bbeacdddb643305445e24e4a196ce644))
+* **skills:** enforce skill/CLI compatibility and test the packaged workflow ([#32](https://github.com/EvanGribar/Callsign/issues/32)) ([8101ef2](https://github.com/EvanGribar/Callsign/commit/8101ef20e892b248ea75784b1eb7f0680a59676b))
+* **skills:** pin a verified release with SHA-256 hashes in the setup skill ([#35](https://github.com/EvanGribar/Callsign/issues/35)) ([6f80ed0](https://github.com/EvanGribar/Callsign/commit/6f80ed03b80b1c570fe07e4c382b5a7af8ef34b2))
+
+
+### Bug Fixes
+
+* **benchmark:** keep compat clone cache out of dot folders ([#28](https://github.com/EvanGribar/Callsign/issues/28)) ([f43ebed](https://github.com/EvanGribar/Callsign/commit/f43ebedd95e57b38ec57ac3fede5ecbd5e70b573))
+
 ## [0.2.0](https://github.com/EvanGribar/Callsign/compare/v0.1.0...v0.2.0) (2026-12-08)
 
 
