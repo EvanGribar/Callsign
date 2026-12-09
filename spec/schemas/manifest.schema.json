@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/EvanGribar/Callsign/spec/schemas/manifest.schema.json",
+  "title": "Callsign release manifest",
+  "description": "A snapshot of the active codes of one release, with the line each was at. Lines are allowed here (and only here) because a manifest is never edited.",
+  "type": "object",
+  "required": ["schemaVersion", "namespace", "release", "commit", "errors"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "namespace": { "type": "string", "pattern": "^[A-Z][A-Z0-9]{1,9}$" },
+    "release": { "type": "string", "minLength": 1 },
+    "commit": { "type": ["string", "null"] },
+    "errors": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Z][A-Z0-9]{1,9}-[0-9A-F]{8}$" },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["file", "line", "symbol", "kind", "message"],
+        "additionalProperties": false,
+        "properties": {
+          "file": { "type": "string" },
+          "line": { "type": "integer", "minimum": 1 },
+          "symbol": { "type": ["string", "null"] },
+          "kind": { "type": ["string", "null"] },
+          "message": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}

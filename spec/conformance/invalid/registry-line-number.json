@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "namespace": "SHOP",
+  "errors": {
+    "SHOP-140FC1D9": { "status": "active", "file": "lib/payments.ts", "line": 12, "symbol": null, "kind": null, "message": null }
+  }
+}

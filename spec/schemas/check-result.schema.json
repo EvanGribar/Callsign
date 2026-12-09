@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/EvanGribar/Callsign/spec/schemas/check-result.schema.json",
+  "title": "Callsign check result",
+  "description": "What `check --json` prints. Consumers must ignore unknown properties; producers may add them in minor versions.",
+  "type": "object",
+  "required": ["schemaVersion", "command", "ok", "autoFixable", "issues", "summary", "scope", "enforcement"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "command": { "const": "check" },
+    "ok": { "type": "boolean" },
+    "autoFixable": { "type": "boolean", "description": "True when `generate` alone fixes every issue." },
+    "issues": { "type": "array", "items": { "$ref": "#/$defs/issue" } },
+    "summary": {
+      "type": "object",
+      "required": ["filesAnalyzed", "errorLocations", "identified", "ambiguous"],
+      "properties": {
+        "filesAnalyzed": { "type": "integer", "minimum": 0 },
+        "errorLocations": { "type": "integer", "minimum": 0 },
+        "identified": { "type": "integer", "minimum": 0 },
+        "ambiguous": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "scope": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["mode", "base", "fallbackReason"],
+          "properties": { "mode": { "const": "full" }, "base": { "type": ["string", "null"] }, "fallbackReason": { "type": ["string", "null"] } }
+        },
+        {
+          "type": "object",
+          "required": ["mode", "base", "changedFiles", "hiddenIssues"],
+          "properties": {
+            "mode": { "const": "changed" },
+            "base": { "type": "string" },
+            "changedFiles": { "type": "array", "items": { "type": "string" } },
+            "hiddenIssues": { "type": "integer", "minimum": 0 }
+          }
+        }
+      ]
+    },
+    "enforcement": { "enum": ["default", "strict", "baseline"] }
+  },
+  "$defs": {
+    "issue": {
+      "type": "object",
+      "required": ["type", "message", "fix"],
+      "properties": {
+        "type": {
+          "enum": [
+            "parse-error", "missing-identifier", "duplicate-identifier", "invalid-identifier",
+            "registry-missing", "registry-invalid", "registry-conflict", "registry-out-of-date",
+            "unresolved-error", "baseline-missing", "baseline-invalid", "baseline-stale"
+          ]
+        },
+        "message": { "type": "string" },
+        "file": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "code": { "type": "string" },
+        "symbol": { "type": ["string", "null"] },
+        "expression": { "type": "string" },
+        "fix": { "$ref": "#/$defs/fixHint" }
+      }
+    },
+    "fixHint": {
+      "type": "object",
+      "required": ["action", "command", "autoFixable", "instructions"],
+      "properties": {
+        "action": {
+          "enum": [
+            "generate", "remove-duplicate-identifier", "replace-invalid-identifier", "fix-syntax-or-exclude",
+            "restore-registry", "fix-registry-namespace", "resolve-unresolved-error",
+            "record-baseline", "restore-baseline", "prune-baseline"
+          ]
+        },
+        "command": { "type": ["string", "null"], "description": "The Callsign command that applies the fix, or null when a file must be edited first." },
+        "autoFixable": { "type": "boolean", "description": "True when running `command` alone fixes the issue." },
+        "instructions": { "type": "string" }
+      }
+    }
+  }
+}

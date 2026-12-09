@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1, "command": "check", "ok": false, "autoFixable": false,
+  "issues": [ { "type": "made-up", "message": "x", "fix": { "action": "generate", "command": null, "autoFixable": false, "instructions": "x" } } ],
+  "summary": { "filesAnalyzed": 0, "errorLocations": 0, "identified": 0, "ambiguous": 0 },
+  "scope": { "mode": "full", "base": null, "fallbackReason": null },
+  "enforcement": "default"
+}

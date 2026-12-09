@@ -1,0 +1,191 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/EvanGribar/Callsign/spec/schemas/diff-result.schema.json",
+  "title": "Callsign diff result",
+  "description": "What `diff --json` prints: how the set of codes changed between two points in history.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "command",
+    "ok",
+    "summary",
+    "added",
+    "retired",
+    "relocated",
+    "modified"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "command": {
+      "const": "diff"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "added",
+        "retired",
+        "relocated",
+        "modified",
+        "unchanged"
+      ],
+      "properties": {
+        "added": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "retired": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "relocated": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "modified": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unchanged": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "added": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/codeEntry"
+      }
+    },
+    "retired": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/codeEntry"
+      }
+    },
+    "relocated": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/changed"
+      }
+    },
+    "modified": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/changed"
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "entry": {
+      "type": "object",
+      "required": [
+        "file",
+        "symbol",
+        "kind",
+        "message"
+      ],
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "symbol": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "codeEntry": {
+      "type": "object",
+      "required": [
+        "code",
+        "file",
+        "symbol",
+        "kind",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "symbol": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "changed": {
+      "type": "object",
+      "required": [
+        "code",
+        "changed",
+        "from",
+        "to"
+      ],
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "changed": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "file",
+              "symbol",
+              "kind",
+              "message"
+            ]
+          }
+        },
+        "from": {
+          "$ref": "#/$defs/entry"
+        },
+        "to": {
+          "$ref": "#/$defs/entry"
+        }
+      }
+    }
+  }
+}

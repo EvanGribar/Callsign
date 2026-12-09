@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "namespace": "SHOP",
+  "errors": {
+    "shop-140fc1d9": { "status": "active", "file": "a.ts", "symbol": null, "kind": null, "message": null }
+  }
+}

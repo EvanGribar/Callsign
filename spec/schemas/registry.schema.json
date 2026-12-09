@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/EvanGribar/Callsign/spec/schemas/registry.schema.json",
+  "title": "Callsign registry",
+  "description": "The committed list of every code and what it currently points to. Line-independent: no line numbers.",
+  "type": "object",
+  "required": ["schemaVersion", "namespace", "errors"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "const": 1 },
+    "namespace": { "$ref": "#/$defs/namespace" },
+    "errors": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/code" },
+      "additionalProperties": { "$ref": "#/$defs/entry" }
+    }
+  },
+  "$defs": {
+    "namespace": { "type": "string", "pattern": "^[A-Z][A-Z0-9]{1,9}$" },
+    "code": { "type": "string", "pattern": "^[A-Z][A-Z0-9]{1,9}-[0-9A-F]{8}$" },
+    "entry": {
+      "type": "object",
+      "required": ["status", "file", "symbol", "kind", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "status": { "enum": ["active", "retired"] },
+        "file": { "type": "string", "description": "Project-relative path, forward slashes." },
+        "symbol": { "type": ["string", "null"], "description": "Enclosing function or method, if known." },
+        "kind": { "type": ["string", "null"], "description": "Error class name, e.g. Error or PaymentDeclined." },
+        "message": { "type": ["string", "null"], "description": "Static message text, if the message is a plain string." }
+      }
+    }
+  }
+}

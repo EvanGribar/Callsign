@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1, "command": "check", "ok": false, "autoFixable": true,
+  "issues": [
+    { "type": "missing-identifier", "file": "src/pay.ts", "line": 7, "message": "Missing error identifier",
+      "fix": { "action": "generate", "command": "callsign generate --json", "autoFixable": true,
+               "instructions": "Run generate to give this error a code and register it, then commit the source and registry together." } }
+  ],
+  "summary": { "filesAnalyzed": 3, "errorLocations": 1, "identified": 0, "ambiguous": 0 },
+  "scope": { "mode": "full", "base": null, "fallbackReason": null },
+  "enforcement": "default"
+}
