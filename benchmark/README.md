@@ -1,9 +1,18 @@
 # Agent effectiveness benchmark
 
 Does a Callsign error code make a coding agent better at debugging a production error? This
-benchmark measures it against two baselines. It is a development tool for this repository: it is
+benchmark was built to measure it against two baselines. It is a development tool for this repository: it is
 not part of either package, adds no dependency to them, and is never published.
 
+> **Conclusion (2026-12-09): this benchmark is concluded, not continued.** Neither pilot (16 runs
+> in total) demonstrated a debugging advantage for Callsign, in accuracy, speed or tokens: every
+> run in every group found the exact location and fixed the bug. Nothing here supports a claim that
+> Callsign improves agent debugging, and none is made. Possible future research, not planned work:
+> much larger multi-service codebases, and incidents that carry only a log line with the code.
+> The methodology, tasks, harness and limitations below are kept as they are. Callsign's value is
+> measured elsewhere: the deterministic [maintenance](maintenance/README.md) benchmark (code lifecycle
+> and CI enforcement) and the [compatibility](compat/README.md) benchmark (real projects).
+>
 > **Status:** an 8-run pilot (T01 and T15 in groups A, B, B2 and C) is in
 > [`results/pilot-2026-12-07.md`](results/pilot-2026-12-07.md). Every run found the exact location
 > and fixed the bug, in every group. The pilot shows that the harness works with a real model.
@@ -129,9 +138,9 @@ locations). They remove the shortcuts that made T01 and T15 trivial:
 and `bench.mjs grade --task H01 --group A --out <workspace> [--info <file>]` let you run a task by hand
 or with subagents and grade it with the same mechanical grader.
 
-**Result so far:** a pilot found no separation either (see above). The hard suite is a harder
-*mechanism*, but the notes still describe the business event and the codebase is small. Treat a full
-run as not yet worth its cost.
+**Result:** the pilot found no separation either (see above), and the benchmark is concluded.
+The hard suite is a harder *mechanism*, but the notes still describe the business event and the
+codebase is small. No full run is planned.
 
 ## Metrics
 

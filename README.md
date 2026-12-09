@@ -45,7 +45,7 @@ at four moments:
 
 | When your agent... | It... | So that... |
 |---|---|---|
-| sees an error code in a bug report, log or error page | looks the code up and goes straight to the file and line | it starts in the right place instead of searching |
+| sees an error code in a bug report, log or error page | looks the code up and goes straight to the file and line | it works from the place the registry records for that code |
 | adds or changes code that can fail | writes plain errors and leaves existing codes alone | every code keeps pointing to exactly one place |
 | is about to finish a task | checks the codes and gives new errors their own | nothing ships without a code |
 | sees the Callsign check fail in CI | reads what is wrong and fixes it properly | a red build is fixed, not worked around |
@@ -65,8 +65,7 @@ Something went wrong. Please try again later.
 
 They contact support. Support forwards a screenshot to engineering. An engineer searches the logs
 for the message, finds several errors that look alike, and then searches the code. The wording was
-changed last month and the file was moved, so the search finds nothing. An hour later someone finds
-the right line.
+changed last month and the file was moved, so the search finds nothing, and the team has to work out which line it was.
 
 **With Callsign**, they see this:
 
@@ -90,7 +89,7 @@ Type:     Error
 Message:  Payment processing failed
 ```
 
-The agent opens that line, works out why it failed and fixes it. The code points to one place, and
+The agent opens that line and goes from there. The code points to one place, and
 it keeps pointing there after the file is renamed, the function is moved or the message is
 reworded. The incident id finds this exact occurrence in the logs. With Callsign's response
 helpers, the customer never sees the internal message or any other detail of how the app is built.
