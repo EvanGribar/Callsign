@@ -1,0 +1,60 @@
+{
+  "version": "0.4.0",
+  "global": [
+    "--cwd"
+  ],
+  "commands": {
+    "baseline": [
+      "--dry-run",
+      "--json",
+      "--prune"
+    ],
+    "check": [
+      "--baseline",
+      "--changed",
+      "--json",
+      "--strict"
+    ],
+    "diff": [
+      "--json",
+      "--markdown"
+    ],
+    "doctor": [
+      "--fix",
+      "--json"
+    ],
+    "generate": [
+      "--dry-run",
+      "--fix-duplicates",
+      "--json"
+    ],
+    "init": [
+      "--json",
+      "--namespace"
+    ],
+    "inspect": [
+      "--json",
+      "--manifest"
+    ],
+    "list": [
+      "--file",
+      "--json",
+      "--status"
+    ],
+    "manifest": [
+      "--json",
+      "--out",
+      "--release"
+    ],
+    "scan": [
+      "--json"
+    ],
+    "setup": [
+      "--ci",
+      "--json",
+      "--namespace",
+      "--no-agents",
+      "--single-project"
+    ]
+  }
+}
