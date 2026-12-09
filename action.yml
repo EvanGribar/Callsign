@@ -1,4 +1,4 @@
-name: Callsign
+name: Callsign Error Code Check
 description: Check that every error in your code has a persistent Callsign code, and show how codes changed in a pull request.
 author: Evan Gribar
 branding:
