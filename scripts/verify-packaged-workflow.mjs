@@ -11,10 +11,11 @@
 //     doctor) behaves as the skills say, including edits an agent would make.
 //
 // Usage: node scripts/verify-packaged-workflow.mjs [<dir with callsign-*.tgz>]   (default: release/)
-import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -58,6 +59,7 @@ try {
   writeFileSync(join(app, "src/orders.ts"), SOURCE);
   writeFileSync(join(app, "src/orders.test.ts"), `import { find } from "./orders.js";\ntry { find(""); } catch {}\nthrow new Error("test helper");\n`);
 
+  const manualStart = Date.now();
   sh("npm", ["install", "--no-audit", "--no-fund", tarballs[0]]);
   sh("npm", ["install", "--no-audit", "--no-fund", "--save-dev", tarballs[1]]);
   const bin = join(app, "node_modules/@callsign/cli/dist/bin.js");
@@ -117,6 +119,8 @@ try {
     if (c.fix.docs) eq(c.fix.docs.startsWith(`https://github.com/EvanGribar/Callsign/blob/v${version}/docs/`), true, `doctor's ${c.id} docs link is pinned to this release`);
   }
 
+  const manualMs = Date.now() - manualStart;
+
   step("edits an agent would make");
   const src = join(app, "src/orders.ts");
   const original = readFileSync(src, "utf8");
@@ -124,6 +128,50 @@ try {
   eq(cs("check", "--json").json().issues.some((i) => i.type === "registry-out-of-date"), true, "reword is reported as registry-out-of-date");
   eq(cs("generate", "--json").code, 0, "generate fixes the reword");
   eq(cs("check", "--json").code, 0, "check passes again");
+
+  // The onboarding path: one installer command from a bare project to a passing check.
+  step("one-command onboarding (callsign-install.mjs)");
+  const installerPath = join(releaseDir, "callsign-install.mjs");
+  if (!existsSync(installerPath)) fail(`${installerPath} not found. Run \`pnpm pack:release\` first.`);
+  const sums = readFileSync(join(releaseDir, "SHA256SUMS"), "utf8");
+  eq(sums.includes("callsign-install.mjs"), true, "SHA256SUMS lists the installer");
+  const fresh = join(work, "fresh");
+  mkdirSync(join(fresh, "src"), { recursive: true });
+  mkdirSync(join(fresh, ".github"), { recursive: true });
+  writeFileSync(join(fresh, "package.json"), JSON.stringify({ name: "@acme/fresh-app", version: "1.0.0", private: true, type: "module" }, null, 2));
+  writeFileSync(join(fresh, "tsconfig.json"), JSON.stringify({ compilerOptions: { target: "ES2022", module: "NodeNext", strict: true } }));
+  writeFileSync(join(fresh, "src/orders.ts"), SOURCE);
+  writeFileSync(join(fresh, "src/orders.test.ts"), `import { find } from "./orders.js";\ntry { find(""); } catch {}\n`);
+  const server = createServer((req, res) => {
+    const file = join(releaseDir, basename(decodeURIComponent(new URL(req.url, "http://x").pathname)));
+    if (!/\.tgz$/.test(file) || !existsSync(file)) return res.writeHead(404).end();
+    res.writeHead(200, { "content-length": statSync(file).size });
+    createReadStream(file).pipe(res);
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const installStart = Date.now();
+  const installer = await new Promise((done) => {
+    let out = "";
+    const child = spawn(process.execPath, [installerPath], { cwd: fresh, env: { ...process.env, CALLSIGN_RELEASE_BASE_URL: `http://127.0.0.1:${server.address().port}` }, stdio: ["ignore", "pipe", "inherit"] });
+    child.stdout.on("data", (d) => (out += d));
+    child.on("close", (code) => done({ code, out }));
+  });
+  server.close();
+  const installMs = Date.now() - installStart;
+  console.log(installer.out);
+  eq(installer.code, 0, "the installer exits 0 (setup ran and check passes)");
+  eq(installer.out.includes("Verified Callsign"), true, "the installer verified the downloads");
+  eq(/callsign check passes/.test(installer.out), true, "setup reports a passing check");
+  eq(/callsign\.config\.json/.test(readFileSync(join(fresh, "callsign.config.json"), "utf8").length ? "callsign.config.json" : ""), true, "config written");
+  eq(JSON.parse(readFileSync(join(fresh, "callsign.config.json"), "utf8")).namespace, "FRESHAPP", "namespace comes from the package name");
+  const freshBin = join(fresh, "node_modules/@callsign/cli/dist/bin.js");
+  const csFresh = (...a) => spawnSync(process.execPath, [freshBin, ...a], { cwd: fresh, encoding: "utf8" });
+  eq(csFresh("check", "--json").status, 0, "check passes in the freshly onboarded project");
+  eq(readFileSync(join(fresh, ".github/workflows/callsign.yml"), "utf8").includes(`EvanGribar/Callsign@v${version}`), true, "CI workflow pins this release");
+  eq(readFileSync(join(fresh, "AGENTS.md"), "utf8").includes("## Error codes (Callsign)"), true, "agent instructions added");
+  const doc = JSON.parse(csFresh("doctor", "--json").stdout);
+  eq(doc.checks.filter((c) => ["ci", "agents", "cli", "runtime", "check"].includes(c.id)).every((c) => c.status === "pass"), true, "doctor passes cli, runtime, check, ci and agents");
+  console.log(`[workflow] onboarding: manual path ${(manualMs / 1000).toFixed(1)}s for 6 commands (install x2, init, dry-run, generate, check) plus hand-written CI and AGENTS.md; installer ${(installMs / 1000).toFixed(1)}s for 1 command, CI and AGENTS.md included.`);
 
   ok = true;
   console.log(`[workflow] OK: packaged Callsign ${version} behaves as the skills describe.`);

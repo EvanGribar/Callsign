@@ -1,7 +1,8 @@
 # Install and upgrade
 
 **In short:** the easiest way is to install the Callsign plugin in your coding agent and ask it to
-set Callsign up. You can also install the two packages yourself from a GitHub release. Callsign is
+set Callsign up. Without an agent, one command installs Callsign from a GitHub release and sets up
+your project. You can also do each step yourself. Callsign is
 **not** on the npm registry, so `npm install @callsign/cli` will not work.
 
 Requires Node.js 22.12 or newer.
@@ -29,12 +30,41 @@ Then ask:
 
 > Set up Callsign and maintain error codes throughout this project.
 
-The agent finds the latest release, installs both packages from it, runs `callsign init` and
-`callsign generate`, adds `callsign check` to CI, and adds a short "Error codes" section to your
-`AGENTS.md` or `CLAUDE.md`. See [Using Callsign with coding agents](agents.md) for when and why the
+The agent installs both packages from a pinned release with the one-command installer below, which
+runs `callsign setup`: it assigns codes, adds `callsign check` to CI, and adds a short "Error codes"
+section to your `AGENTS.md` or `CLAUDE.md`. See [Using Callsign with coding agents](agents.md) for when and why the
 agent uses Callsign after that.
 
-## Option 2: by hand
+## Option 2: one command
+
+From your project folder (where `package.json` is), with Node.js 22.12 or newer. Every release
+after v0.3.1 attaches `callsign-install.mjs`. Take the version from the
+[releases page](https://github.com/EvanGribar/Callsign/releases), where `SHA256SUMS` also lists the
+installer's hash.
+
+```bash
+curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v<version>/callsign-install.mjs
+node callsign-install.mjs --namespace APP
+```
+
+The installer carries the SHA-256 of both package tarballs, refuses to install anything that does
+not match, installs them by their release URLs with your package manager (npm, pnpm, Yarn or Bun,
+from your lockfile), then runs [`callsign setup`](cli.md#setup), which:
+
+1. creates `callsign.config.json` (the namespace comes from `--namespace`, or from your package name),
+2. gives every error a code and writes `.callsign/errors.json`,
+3. adds a GitHub Actions workflow that runs `callsign check` (only in a GitHub repository, and only
+   if CI does not already run it),
+4. adds the "Error codes" section to `AGENTS.md` or `CLAUDE.md`,
+5. runs `callsign check`, and lists what is left: errors Callsign cannot prove (with a recommended
+   enforcement level), and web framework or monitoring wiring it found in your dependencies.
+
+That is one command instead of six, plus the CI and agent-instruction edits you would otherwise
+write by hand. Review `git diff` and commit. In a monorepo it asks for one setup per package (see
+[Monorepos](monorepos.md)). `--ci none` and `--no-agents` leave CI and the agent file alone, and
+`--no-setup` only installs.
+
+## Option 3: by hand
 
 ### 1. Install the packages
 

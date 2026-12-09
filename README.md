@@ -140,8 +140,10 @@ works](docs/how-it-works.md) explains this in depth.
 
 ## Running it yourself
 
-Callsign does not need an agent: every command works the same for a person, a script or CI. To
-set it up by hand, install both packages from a GitHub release (Callsign is not on the npm
+Callsign does not need an agent: every command works the same for a person, a script or CI. Every
+release after v0.3.1 has a one-command installer that installs both packages and runs
+`callsign setup` (config, codes, a CI check and agent instructions): see
+[Install](docs/install.md#option-2-one-command). To set it up by hand, install both packages from a GitHub release (Callsign is not on the npm
 registry), then run four commands:
 
 ```bash
