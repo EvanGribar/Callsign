@@ -178,6 +178,7 @@ Start with what you need. Each page begins with a plain summary and then goes in
 | [Configuration and registry](docs/configuration.md) | Configure Callsign and read the registry and release manifest formats |
 | [Runtime and frameworks](docs/runtime.md) | Show codes to users, return them from APIs, and use them in Next.js |
 | [Monorepos](docs/monorepos.md) | Give each app or package its own codes, and run everything from the repository root |
+| [Security](docs/security.md) | See what Callsign touches, verify a release, and report a vulnerability |
 | [Development](docs/development.md) | Work on Callsign itself |
 
 There is also a working [Next.js demo app](examples/nextjs-app) that shows the full story, from a

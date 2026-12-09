@@ -56,6 +56,12 @@ function parseRegistry(text: string, label = ""): Registry {
   } catch (err) {
     throw new RegistryError(`Registry${label} is not valid JSON`, [(err as Error).message]);
   }
+  // JSON.parse keeps "__proto__" as an own key, which schema validation would silently drop,
+  // losing that entry on the next write. Reject it as the invalid identifier it is.
+  const errorsKey = (raw as { errors?: unknown } | null)?.errors;
+  if (typeof errorsKey === "object" && errorsKey !== null && Object.prototype.hasOwnProperty.call(errorsKey, "__proto__")) {
+    throw new RegistryError(`Registry${label} failed validation`, ["errors.__proto__: invalid identifier format"]);
+  }
   const parsed = registrySchema.safeParse(raw);
   if (!parsed.success) {
     throw new RegistryError(

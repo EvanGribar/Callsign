@@ -237,13 +237,34 @@ export function formatText(r: DiffResult): string {
   return lines.join("\n");
 }
 
+/**
+ * Text for a Markdown table cell. Error messages and file names come from source code, which in a
+ * pull request is untrusted, and this output is posted by a bot. Everything that could render as
+ * HTML, a link, an image, a mention or an issue reference is neutralized, and control characters
+ * are dropped.
+ */
 function cell(v: string | null): string {
   if (v === null || v === "") return "";
-  return v.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+  return v
+    .replace(/\r?\n/g, " ")
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/[\\|`*_~[\]()!#:]/g, (c) => `\\${c}`)
+    .replace(/@/g, "@\u200b")
+    .trim();
 }
 
+/** Untrusted text in a code span: nothing inside renders (no HTML, links or mentions). */
 function code(v: string | null): string {
-  return v === null ? "" : `\`${cell(v).replace(/`/g, "'")}\``;
+  if (v === null || v === "") return "";
+  const inner = v
+    .replace(/\r?\n/g, " ")
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, "")
+    .replace(/\|/g, "\\|")
+    .replace(/`/g, "'");
+  return `\`${inner}\``;
 }
 
 /** GitHub-flavored Markdown, for a pull request comment or a job summary. */
@@ -266,13 +287,13 @@ export function formatMarkdown(r: DiffResult): string {
     "Added",
     "New identifiers. Anything that matches on error codes (alerts, docs, support macros) can start using them.",
     "| Code | File | Function | Type | Message |",
-    r.added.map((a) => `| \`${a.code}\` | ${code(a.file)} | ${cell(a.symbol)} | ${cell(a.kind)} | ${cell(a.message)} |`),
+    r.added.map((a) => `| \`${a.code}\` | ${code(a.file)} | ${code(a.symbol)} | ${code(a.kind)} | ${code(a.message)} |`),
   );
   section(
     "Retired",
     "These errors no longer exist in the source. Their codes are never reused; check alerts or docs that mention them.",
     "| Code | File | Function | Type | Message |",
-    r.retired.map((a) => `| \`${a.code}\` | ${code(a.file)} | ${cell(a.symbol)} | ${cell(a.kind)} | ${cell(a.message)} |`),
+    r.retired.map((a) => `| \`${a.code}\` | ${code(a.file)} | ${code(a.symbol)} | ${code(a.kind)} | ${code(a.message)} |`),
   );
   section(
     "Relocated",
@@ -284,7 +305,7 @@ export function formatMarkdown(r: DiffResult): string {
     "Modified",
     "Same code, but the error's type or message changed.",
     "| Code | Location | Change |",
-    r.modified.map((c) => `| \`${c.code}\` | ${code(where(c.to))} | ${cell(c.changed.map((f) => fieldChange(c, f)).join("; "))} |`),
+    r.modified.map((c) => `| \`${c.code}\` | ${code(where(c.to))} | ${code(c.changed.map((f) => fieldChange(c, f)).join("; "))} |`),
   );
   return out.join("\n") + "\n";
 }

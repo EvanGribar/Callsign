@@ -3,12 +3,15 @@
 //   release/callsign-cli-<version>.tgz
 //   release/callsign-runtime-<version>.tgz
 //   release/callsign-install.mjs (installs both, then runs `callsign setup`)
+//   release/callsign-{cli,runtime}-<version>.cdx.json (CycloneDX SBOMs, production dependencies)
 //   release/SHA256SUMS
 // Run `pnpm build` first (`pnpm pack:release` does both).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { productionTree, sbomForPackage } from "./sbom.mjs";
+import { buildShrinkwrap, lockfileIntegrity, readManifest } from "./shrinkwrap.mjs";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -26,12 +29,30 @@ if (tag && tag !== `v${version}`) throw new Error(`Tag ${tag} does not match pac
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out);
+// Pin the CLI's dependency versions and hashes inside its tarball (npm honours npm-shrinkwrap.json
+// when it installs the tarball). Written only for the duration of `pnpm pack`.
+const integrity = lockfileIntegrity(readFileSync(join(repoRoot, "pnpm-lock.yaml"), "utf8"));
+const shrinkwraps = [];
+for (const p of packages) {
+  const dir = join(repoRoot, "packages", p);
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const sw = buildShrinkwrap(pkg, productionTree(dir), integrity, readManifest);
+  if (sw) {
+    const file = join(dir, "npm-shrinkwrap.json");
+    writeFileSync(file, JSON.stringify(sw, null, 2) + "\n");
+    shrinkwraps.push(file);
+  }
+}
+try {
 for (const p of packages) {
   execFileSync("pnpm", ["pack", "--pack-destination", out], {
     cwd: join(repoRoot, "packages", p),
     stdio: ["ignore", "ignore", "inherit"],
     shell: process.platform === "win32",
   });
+}
+} finally {
+  for (const f of shrinkwraps) rmSync(f, { force: true });
 }
 
 const files = readdirSync(out).filter((f) => f.endsWith(".tgz")).sort();
@@ -52,6 +73,13 @@ writeFileSync(
     .replaceAll("__RUNTIME_SHA__", sha(`callsign-runtime-${version}.tgz`))
     .replaceAll("__CLI_SHA__", sha(`callsign-cli-${version}.tgz`)),
 );
-const sums = [...files, installer].map((f) => `${sha(f)}  ${f}`);
+// SBOMs: what each tarball depends on at runtime, with the lockfile's SHA-512 per dependency.
+const sboms = packages.map((p) => {
+  const name = `callsign-${p}-${version}.cdx.json`;
+  const bom = sbomForPackage(repoRoot, join(repoRoot, "packages", p), join(out, `callsign-${p}-${version}.tgz`));
+  writeFileSync(join(out, name), JSON.stringify(bom, null, 2) + "\n");
+  return name;
+});
+const sums = [...files, installer, ...sboms.sort()].map((f) => `${sha(f)}  ${f}`);
 writeFileSync(join(out, "SHA256SUMS"), sums.join("\n") + "\n");
 console.log(`Callsign ${version}\n${sums.join("\n")}`);
