@@ -27,6 +27,8 @@ plain language. Each page below opens with a short summary, then goes into full 
 - [CLI reference](cli.md): commands, flags, exit codes and `--json` output.
 - [Configuration and registry](configuration.md): `callsign.config.json`, the registry and
   release manifest formats.
+- [The Callsign specification](spec.md): what any implementation, in any language, must do to be
+  compatible. Includes JSON Schemas and conformance data in [`spec/`](../spec/).
 
 **Contribute**
 

@@ -1,0 +1,2 @@
+{ "schemaVersion": 1, "namespace": "SHOP", "release": "1.0.0", "commit": null,
+  "errors": { "SHOP-140FC1D9": { "file": "a.ts", "line": 0, "symbol": null, "kind": null, "message": null } } }

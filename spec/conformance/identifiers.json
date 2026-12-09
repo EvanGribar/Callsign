@@ -1,0 +1,6 @@
+{
+  "description": "Identifier syntax vectors. Every conforming implementation must accept `valid` and reject `invalid`.",
+  "pattern": "^([A-Z][A-Z0-9]{1,9})-([0-9A-F]{8})$",
+  "valid": ["APP-8F29C2A1", "SHOP-140FC1D9", "A1-00000000", "ABCDEFGHIJ-FFFFFFFF"],
+  "invalid": ["app-8F29C2A1", "APP-8f29c2a1", "APP-8F29C2A", "APP-8F29C2A10", "A-8F29C2A1", "ABCDEFGHIJK-8F29C2A1", "1APP-8F29C2A1", "APP_8F29C2A1", "APP-8F29C2AG", " APP-8F29C2A1", "APP-8F29C2A1\n"]
+}

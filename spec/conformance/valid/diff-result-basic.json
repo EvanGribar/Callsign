@@ -1,0 +1,8 @@
+{ "schemaVersion": 1, "command": "diff", "ok": true,
+  "summary": { "added": 1, "retired": 0, "relocated": 1, "modified": 0, "unchanged": 2 },
+  "added": [ { "code": "SHOP-AAAAAAAA", "file": "a.ts", "symbol": null, "kind": "Error", "message": "x" } ],
+  "retired": [],
+  "relocated": [ { "code": "SHOP-BBBBBBBB", "changed": ["file"],
+     "from": { "file": "a.ts", "symbol": "f", "kind": "Error", "message": "m" },
+     "to": { "file": "b.ts", "symbol": "f", "kind": "Error", "message": "m" } } ],
+  "modified": [], "notes": [] }

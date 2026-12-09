@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "namespace": "SHOP",
+  "errors": {
+    "SHOP-140FC1D9": { "status": "active", "file": "lib/payments.ts", "symbol": "processPayment", "kind": "Error", "message": "Payment provider unavailable" },
+    "SHOP-33D3BBEB": { "status": "retired", "file": "lib/old.ts", "symbol": null, "kind": "PaymentDeclined", "message": null }
+  }
+}

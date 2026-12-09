@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/EvanGribar/Callsign/spec/schemas/problem-details.schema.json",
+  "title": "Callsign problem details (RFC 9457)",
+  "description": "An RFC 9457 problem details body that carries a Callsign code in the `code` extension member.",
+  "type": "object",
+  "required": ["type", "title", "status"],
+  "properties": {
+    "type": { "type": "string" },
+    "title": { "type": "string" },
+    "status": { "type": "integer", "minimum": 400, "maximum": 599 },
+    "detail": { "type": "string" },
+    "instance": { "type": "string" },
+    "code": { "type": "string", "pattern": "^[A-Z][A-Z0-9]{1,9}-[0-9A-F]{8}$" },
+    "incidentId": { "type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{20}$" }
+  }
+}
