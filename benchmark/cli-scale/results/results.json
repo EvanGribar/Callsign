@@ -1,0 +1,203 @@
+{
+  "machine": "Intel(R) Xeon(R) Processor @ 2.30GHz x4, 16 GB RAM, Node 22.23.5, linux",
+  "results": [
+    {
+      "kind": "single project",
+      "requestedSites": 1000,
+      "files": 100,
+      "locations": 950,
+      "edited": 1,
+      "registryEntries": null,
+      "steps": {
+        "scan": {
+          "ms": 392,
+          "rssMb": 106
+        },
+        "generate (first run: assign every code)": {
+          "ms": 568,
+          "rssMb": 113
+        },
+        "check (everything coded)": {
+          "ms": 480,
+          "rssMb": 105
+        },
+        "generate (nothing to do)": {
+          "ms": 381,
+          "rssMb": 106
+        },
+        "check --changed (nothing changed)": {
+          "ms": 349,
+          "rssMb": 105
+        },
+        "check --changed (1% of files edited)": {
+          "ms": 420,
+          "rssMb": 106
+        },
+        "check (1% of files edited)": {
+          "ms": 328,
+          "rssMb": 106
+        },
+        "generate (reconcile 1% edited)": {
+          "ms": 340,
+          "rssMb": 105
+        }
+      }
+    },
+    {
+      "kind": "monorepo, 5 packages",
+      "requestedSites": 1000,
+      "files": 100,
+      "locations": 950,
+      "steps": {
+        "scan": {
+          "ms": 301,
+          "rssMb": 102
+        },
+        "generate (first run: assign every code)": {
+          "ms": 432,
+          "rssMb": 103
+        },
+        "check (everything coded)": {
+          "ms": 323,
+          "rssMb": 102
+        },
+        "check --changed (nothing changed)": {
+          "ms": 424,
+          "rssMb": 100
+        }
+      }
+    },
+    {
+      "kind": "single project",
+      "requestedSites": 10000,
+      "files": 1000,
+      "locations": 9500,
+      "edited": 10,
+      "registryEntries": null,
+      "steps": {
+        "scan": {
+          "ms": 1387,
+          "rssMb": 221
+        },
+        "generate (first run: assign every code)": {
+          "ms": 2254,
+          "rssMb": 323
+        },
+        "check (everything coded)": {
+          "ms": 1239,
+          "rssMb": 218
+        },
+        "generate (nothing to do)": {
+          "ms": 1282,
+          "rssMb": 232
+        },
+        "check --changed (nothing changed)": {
+          "ms": 1242,
+          "rssMb": 218
+        },
+        "check --changed (1% of files edited)": {
+          "ms": 1472,
+          "rssMb": 217
+        },
+        "check (1% of files edited)": {
+          "ms": 1274,
+          "rssMb": 217
+        },
+        "generate (reconcile 1% edited)": {
+          "ms": 1932,
+          "rssMb": 231
+        }
+      }
+    },
+    {
+      "kind": "monorepo, 10 packages",
+      "requestedSites": 10000,
+      "files": 1000,
+      "locations": 9500,
+      "steps": {
+        "scan": {
+          "ms": 1147,
+          "rssMb": 194
+        },
+        "generate (first run: assign every code)": {
+          "ms": 2693,
+          "rssMb": 226
+        },
+        "check (everything coded)": {
+          "ms": 1189,
+          "rssMb": 165
+        },
+        "check --changed (nothing changed)": {
+          "ms": 1440,
+          "rssMb": 165
+        }
+      }
+    },
+    {
+      "kind": "single project",
+      "requestedSites": 100000,
+      "files": 10000,
+      "locations": 95000,
+      "edited": 100,
+      "registryEntries": null,
+      "steps": {
+        "scan": {
+          "ms": 9394,
+          "rssMb": 1356
+        },
+        "generate (first run: assign every code)": {
+          "ms": 24475,
+          "rssMb": 2475
+        },
+        "check (everything coded)": {
+          "ms": 10729,
+          "rssMb": 1359
+        },
+        "generate (nothing to do)": {
+          "ms": 10193,
+          "rssMb": 1443
+        },
+        "check --changed (nothing changed)": {
+          "ms": 11449,
+          "rssMb": 1346
+        },
+        "check --changed (1% of files edited)": {
+          "ms": 10419,
+          "rssMb": 1344
+        },
+        "check (1% of files edited)": {
+          "ms": 10388,
+          "rssMb": 1337
+        },
+        "generate (reconcile 1% edited)": {
+          "ms": 13050,
+          "rssMb": 1457
+        }
+      }
+    },
+    {
+      "kind": "monorepo, 100 packages",
+      "requestedSites": 100000,
+      "files": 10000,
+      "locations": 95000,
+      "steps": {
+        "scan": {
+          "ms": 8957,
+          "rssMb": 696
+        },
+        "generate (first run: assign every code)": {
+          "ms": 20561,
+          "rssMb": 529
+        },
+        "check (everything coded)": {
+          "ms": 10603,
+          "rssMb": 210
+        },
+        "check --changed (nothing changed)": {
+          "ms": 12473,
+          "rssMb": 210
+        }
+      }
+    }
+  ]
+}
