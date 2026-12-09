@@ -332,7 +332,12 @@ message changed, possibly also moved) or unchanged. Schema:
 
 - Every file format and JSON result has a `schemaVersion` (the baseline calls it `version`) that is
   `1` today. A change that makes old files invalid raises it. Readers must refuse a version they do
-  not know rather than guess.
+  not know rather than guess: a version newer than the reader's means "written by a newer
+  implementation, upgrade", and the reader must not rewrite or regenerate the file.
+- A new version is introduced only with a new major version of the spec, together with a documented
+  migration, and the previous version stays readable for at least one major version. The full
+  policy, including what the reference implementation promises about its CLI, JSON output, runtime
+  exports and configuration, is in [Compatibility and stability](compatibility.md).
 - Within a version, new optional fields may appear in command results. Consumers must ignore
   unknown properties of command results. The registry, manifest and baseline files are strict:
   they have a fixed set of fields.

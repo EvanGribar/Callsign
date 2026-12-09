@@ -7,7 +7,7 @@ import { checkProject, type CheckIssue } from "./check.js";
 import type { LoadedConfig } from "./config.js";
 import { CODE_PATTERN } from "./ids.js";
 import { emptyRegistry } from "./registry.js";
-import { formatIssues } from "./util.js";
+import { formatIssues, versionProblem } from "./util.js";
 
 const manifestSchema = z.object({
   schemaVersion: z.literal(1),
@@ -110,6 +110,8 @@ export function readManifest(path: string): ManifestFile {
   } catch (err) {
     throw new ManifestFileError("manifest-invalid", `Manifest ${path} is not valid JSON`, [(err as Error).message]);
   }
+  const stale = versionProblem(raw, "schemaVersion", 1);
+  if (stale) throw new ManifestFileError("manifest-invalid", `Manifest ${path} has an unsupported format version`, [stale]);
   const parsed = manifestSchema.safeParse(raw);
   if (!parsed.success) {
     throw new ManifestFileError(

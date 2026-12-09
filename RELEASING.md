@@ -136,6 +136,12 @@ skills can mention commands that no release has yet. To keep that safe:
   command shipped in an earlier release disappeared.
 - `compat/cli-surface/<version>.json` records each release's commands and options. The
   release-please sync job adds the new release's record on the release PR.
+- `compat/releases/<version>/` records what each release's own packages produced (a project with
+  its registry and manifest, the shape of every `--json` result, the runtime exports), and
+  `packages/cli/test/compat.test.ts` replays all of them against the current build. The sync job
+  adds the new release's record with `scripts/compat-capture.mjs`. See
+  [docs/compatibility.md](docs/compatibility.md). Never edit an existing record; if a test fails
+  because of an intended breaking change, that change waits for the next major version.
 - `skills/*/references/cli-versions.md` is generated from those records: it tells an agent which
   release first shipped each command, and marks the ones on `main` only as `unreleased`.
   After changing the CLI's commands, run `pnpm skills:sync` and commit the result.

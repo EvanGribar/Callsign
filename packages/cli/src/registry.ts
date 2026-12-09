@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
 import { resolveInside } from "./boundary.js";
-import { compareSites, formatIssues, groupBy } from "./util.js";
+import { compareSites, formatIssues, groupBy, versionProblem } from "./util.js";
 import { CODE_PATTERN } from "./ids.js";
 import type { ErrorSite } from "./scan.js";
 
@@ -56,6 +56,8 @@ function parseRegistry(text: string, label = ""): Registry {
   } catch (err) {
     throw new RegistryError(`Registry${label} is not valid JSON`, [(err as Error).message]);
   }
+  const stale = versionProblem(raw, "schemaVersion", SCHEMA_VERSION);
+  if (stale) throw new RegistryError(`Registry${label} has an unsupported format version`, [stale]);
   const parsed = registrySchema.safeParse(raw);
   if (!parsed.success) {
     throw new RegistryError(
