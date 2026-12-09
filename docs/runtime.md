@@ -349,3 +349,31 @@ event. The constant `CODE_ATTRIBUTE` holds the name `"callsign.code"`.
 
 The `callsign` agent skill tells coding agents to do this whenever they are handed a Sentry issue or
 a log with a code in it.
+
+## Performance
+
+**In short:** tagging an error costs about 0.1 µs on top of the roughly 2 µs it takes JavaScript to
+create and throw one, and the code a typical import adds to a bundle is under 2 KB gzipped. The
+larger numbers below are what a handled error costs inside an error handler, and errors are the
+rare path.
+
+Measured with [`benchmark/runtime`](../benchmark/runtime/README.md) (Node 22, 4-core x64 server;
+absolute numbers differ by machine, re-run `pnpm bench:runtime` to see yours):
+
+| Operation | Cost |
+|---|---:|
+| `identify(new Error(...), code)` on top of `new Error(...)` | about +0.1 µs |
+| `getErrorCode` / `isIdentified` | about 15 ns |
+| `findErrorCode`, two `cause` levels deep | about 70 ns |
+| `createIncidentId()` | about 1.8 µs |
+| Express, Hono, Fastify `callsignErrorHandler`, one handled error | about 3 µs more than a hand-written JSON 500 |
+| Sentry, Pino, OpenTelemetry helpers, one captured error | 30 to 50 ns |
+
+| Import | Gzipped |
+|---|---:|
+| `identify`, `getErrorCode` | 0.3 KB |
+| `/express`, `/hono` or `/fastify` handler | 1.3 KB |
+| `/next` `withCallsign` | 1.6 KB |
+
+Importing a name pulls in only that code (the package is `sideEffects: false`), and the package has
+no dependencies. The full tables are in [`benchmark/runtime/results/report.md`](../benchmark/runtime/results/report.md).
