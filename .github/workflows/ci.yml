@@ -43,7 +43,9 @@ jobs:
   action:
     name: GitHub Action (runs on the example)
     # A release PR pins a release that is not published yet, so the action cannot download it there.
-    if: ${{ !startsWith(github.head_ref, 'release-please--') }}
+    # The same goes for the commit that merges it: CI starts while the Release workflow is still
+    # attaching the tarballs. The Release workflow verifies the published files itself.
+    if: "${{ !startsWith(github.head_ref, 'release-please--') && !startsWith(github.event.head_commit.message, 'chore(main): release') }}"
     runs-on: ubuntu-latest
     permissions:
       contents: read
