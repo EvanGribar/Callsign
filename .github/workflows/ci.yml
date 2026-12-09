@@ -132,6 +132,9 @@ jobs:
       # The reviewer's workflow against the packaged CLI in a clean TypeScript project: version
       # agreement, skill commands exist in the installed CLI, init/generate/check/inspect/doctor.
       - run: node scripts/verify-packaged-workflow.mjs release
+      # Real Express, Hono and Fastify with the packaged runtime, the Next.js handlers, the Sentry,
+      # OpenTelemetry and Pino helpers, and a two-package monorepo, all from the tarballs.
+      - run: node scripts/verify-packaged-integrations.mjs release
 
   plugins:
     name: Agent plugin manifests and skill compatibility

@@ -64,6 +64,8 @@ jobs:
         run: node scripts/verify-tarball-install.mjs --serve release --pm pnpm
       - name: Packaged workflow in a clean TypeScript project (version, skills, setup commands)
         run: node scripts/verify-packaged-workflow.mjs release
+      - name: Packaged adapters (Express, Hono, Fastify, Next.js), observability helpers and a monorepo
+        run: node scripts/verify-packaged-integrations.mjs release
       - uses: actions/upload-artifact@v4
         with:
           name: release
