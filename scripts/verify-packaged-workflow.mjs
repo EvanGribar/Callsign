@@ -81,6 +81,10 @@ try {
   step("setup workflow");
   const init = cs("init", "--namespace", "APP", "--json").json();
   eq(init.ok, true, "init ok");
+  eq(init.advice.unprovenThrows, 2, "init counts the throws it cannot prove (variable and conditional constructors)");
+  eq(init.advice.recommended, "strict", "init recommends strict when only a few are unproven");
+  eq(init.advice.examples.length, 2, "init lists them");
+  eq(JSON.parse(readFileSync(join(app, "callsign.config.json"), "utf8")).enforcement, undefined, "init does not change the enforcement level itself");
   const scan = cs("scan", "--json").json();
   eq(scan.throwSummary.total, 4, "scan accounts for every throw statement");
   eq(scan.throwSummary.ambiguous, 2, "variable and conditional constructors are reported ambiguous, not dropped");
@@ -92,13 +96,26 @@ try {
   const gen = cs("generate", "--json").json();
   eq(gen.ok, true, "generate ok");
   eq(gen.provisional, false, "a real run is not provisional");
+  eq(
+    gen.assigned.some((a) => dry.assigned.some((d) => d.code === a.code)),
+    false,
+    "identifiers stay random: a real run mints different codes than the dry run previewed",
+  );
   eq(cs("check", "--json").code, 0, "check passes after generate");
   const code = gen.assigned[0].code;
   eq(cs("inspect", code.toLowerCase(), "--json").json().ok, true, "inspect is case-insensitive");
+  const templated = gen.assigned.find((a) => a.messagePattern !== null);
+  eq(templated.message, null, "a template-literal message has no static message");
+  eq(cs("inspect", templated.code, "--json").json().messagePattern, "Order ${…} not found", "inspect gives agents the pattern when message is null");
   eq(cs("scan", "--json").json().command, "scan", "scan runs");
   eq(cs("manifest", "--release", version, "--out", "callsign-manifest.json", "--json").code, 0, "manifest runs");
   const doctor = cs("doctor", "--json");
   eq(doctor.json().command, "doctor", "doctor runs");
+  for (const c of doctor.json().checks) {
+    if (!c.fix) continue;
+    eq(/\bdocs\/[a-z-]+\.md/.test(c.fix.instructions), false, `doctor's ${c.id} fix does not send a consumer to a repository path`);
+    if (c.fix.docs) eq(c.fix.docs.startsWith(`https://github.com/EvanGribar/Callsign/blob/v${version}/docs/`), true, `doctor's ${c.id} docs link is pinned to this release`);
+  }
 
   step("edits an agent would make");
   const src = join(app, "src/orders.ts");
