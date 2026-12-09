@@ -66,6 +66,11 @@ Output: `ok` is `true` when the check passed (useful with `if: always()` steps).
           comment: true
 ```
 
+Permissions: `contents: read` is all the action needs. Add `pull-requests: write` only for
+`comment: true`; the token is passed to the action only then. Everything from your source (messages,
+file names) is shown in code spans, so a pull request cannot add links or mentions to the comment.
+See [Security](security.md).
+
 Comments are only posted for pull requests from the same repository; GitHub gives forks a
 read-only token, so there the diff stays in the job summary and a warning says why.
 
@@ -73,6 +78,8 @@ read-only token, so there the diff stays in the job summary and a warning says w
 
 - **"could not find origin/main"**: check out with `fetch-depth: 0`. The check still runs on the
   whole project, and the diff is skipped.
+- **Pinning to a SHA**: `uses: EvanGribar/Callsign@<full commit SHA of a release tag>` works too, and
+  is what organizations that require SHA pinning should use.
 - **Using a branch such as `@main`**: not supported. The action must be a release tag so the pinned
   hash matches the release it installs.
 - **Other CI systems**: run `npx --no -- callsign check` from your project instead; see

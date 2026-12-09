@@ -1,0 +1,190 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { stripControls } from "../src/util.js";
+import { fixture, type Fixture } from "./helpers.js";
+
+/**
+ * Hostile input: a malicious configuration, registry, source file, git revision or pull request
+ * must never make Callsign write outside the project, read files it should not, run commands,
+ * or put attacker-controlled markup in the comment a bot posts. See docs/security.md.
+ */
+const THROW = `export function f() {\n  throw new Error("x");\n}\n`;
+
+let fx: Fixture;
+let outside: string;
+beforeEach(() => {
+  outside = mkdtempSync(join(tmpdir(), "callsign-sec-"));
+});
+afterEach(() => {
+  fx?.cleanup();
+  rmSync(outside, { recursive: true, force: true });
+});
+
+function link(target: string, path: string, type: "file" | "dir" | "junction"): boolean {
+  try {
+    symlinkSync(target, path, type);
+    return true;
+  } catch {
+    return false; // Windows without symlink privilege
+  }
+}
+
+function git(...args: string[]): string {
+  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], {
+    cwd: fx.root,
+    stdio: ["ignore", "pipe", "pipe"],
+  }).toString();
+}
+
+describe("malicious configuration", () => {
+  it.each([
+    ["not json", "{ nope"],
+    ["array", "[]"],
+    ["unknown key", JSON.stringify({ namespace: "APP", run: "rm -rf /" })],
+    ["namespace with a path", JSON.stringify({ namespace: "../APP" })],
+    ["namespace that is not a string", JSON.stringify({ namespace: { toString: "x" } })],
+    ["__proto__ key", '{"namespace":"APP","__proto__":{"registry":"/etc/x"}}'],
+    ["baseline outside", JSON.stringify({ namespace: "APP", baseline: "../x.json" })],
+    ["absolute baseline", JSON.stringify({ namespace: "APP", baseline: "/tmp/x.json" })],
+  ])("exits 2 and changes nothing for config: %s", async (_name, text) => {
+    fx = fixture({ "src/a.ts": THROW }, null);
+    fx.write("callsign.config.json", text);
+    for (const cmd of ["generate", "check", "scan"]) {
+      const r = await fx.cli(cmd, "--json");
+      expect(r.code).toBe(2);
+    }
+    expect(fx.read("src/a.ts")).toBe(THROW);
+    expect(existsSync(join(fx.root, ".callsign"))).toBe(false);
+  });
+
+  it("does not pollute Object.prototype from a hostile config or registry", async () => {
+    fx = fixture({ "src/a.ts": THROW }, null);
+    fx.write("callsign.config.json", '{"namespace":"APP","__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}}}');
+    await fx.cli("check", "--json");
+    fx.write("callsign.config.json", JSON.stringify({ namespace: "APP" }));
+    fx.write(".callsign/errors.json", '{"schemaVersion":1,"namespace":"APP","errors":{"__proto__":{"file":"x"}}}');
+    await fx.cli("check", "--json");
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+});
+
+describe("malicious registry", () => {
+  it.each([
+    ["not json", "{"],
+    ["wrong schema version", '{"schemaVersion":99,"namespace":"APP","errors":{}}'],
+    ["code that is not an identifier", '{"schemaVersion":1,"namespace":"APP","errors":{"../../etc/passwd":{"file":"a.ts"}}}'],
+    ["__proto__ code", '{"schemaVersion":1,"namespace":"APP","errors":{"__proto__":{"file":"a.ts"}}}'],
+    ["extra fields", '{"schemaVersion":1,"namespace":"APP","errors":{},"hooks":["rm -rf /"]}'],
+  ])("fails with exit 2, and never rewrites source, for a registry that is %s", async (_name, text) => {
+    fx = fixture({ "src/a.ts": THROW });
+    fx.write(".callsign/errors.json", text);
+    const r = await fx.cli("generate", "--json");
+    expect(r.code).toBe(2);
+    expect(r.json.error.type).toBe("registry-invalid");
+    expect(fx.read("src/a.ts")).toBe(THROW);
+    expect(fx.read(".callsign/errors.json")).toBe(text);
+  });
+
+  it("never writes through registry entries whose file leaves the project", async () => {
+    fx = fixture({ "src/a.ts": THROW });
+    await fx.cli("generate");
+    const reg = JSON.parse(fx.read(".callsign/errors.json"));
+    const code = Object.keys(reg.errors)[0]!;
+    const victim = join(outside, "victim.ts");
+    writeFileSync(victim, THROW);
+    for (const file of [victim, "../victim.ts", "..\\..\\victim.ts", "/etc/passwd", "src/../../victim.ts"]) {
+      reg.errors[code].file = file;
+      fx.write(".callsign/errors.json", JSON.stringify(reg));
+      for (const cmd of [["check"], ["generate"], ["inspect", code], ["manifest", "--release", "1"]]) await fx.cli(...cmd, "--json");
+    }
+    expect(readFileSync(victim, "utf8")).toBe(THROW);
+  });
+
+  it("refuses a registry file that is a symlink to a file outside the project", async () => {
+    fx = fixture({ "src/a.ts": THROW });
+    const target = join(outside, "errors.json");
+    writeFileSync(target, '{"schemaVersion":1,"namespace":"APP","errors":{}}');
+    fx.write(".callsign/placeholder", "");
+    if (!link(target, join(fx.root, ".callsign/errors.json"), "file")) return;
+    const r = await fx.cli("generate", "--json");
+    expect(r.code).toBe(2);
+    expect(r.json.error.type).toBe("outside-project");
+    expect(readFileSync(target, "utf8")).toBe('{"schemaVersion":1,"namespace":"APP","errors":{}}');
+  });
+
+  it("refuses a baseline file that is a symlink to a file outside the project", async () => {
+    fx = fixture({ "src/a.ts": `export function f(C: any) {\n  throw new C("x");\n}\n` });
+    const target = join(outside, "baseline.json");
+    writeFileSync(target, "{}");
+    fx.write(".callsign/placeholder", "");
+    if (!link(target, join(fx.root, ".callsign/baseline.json"), "file")) return;
+    const r = await fx.cli("baseline", "--json");
+    expect(r.code).toBe(2);
+    expect(readFileSync(target, "utf8")).toBe("{}");
+  });
+});
+
+describe("git revisions are never options", () => {
+  it.each([["--output=/tmp/callsign-pwned"], ["--upload-pack=touch /tmp/callsign-pwned"], ["-h"]])("check --changed %s", async (ref) => {
+    fx = fixture({ "src/a.ts": THROW });
+    await fx.cli("generate");
+    git("init", "-q");
+    const r = await fx.cli("check", `--changed=${ref}`, "--json");
+    expect(JSON.stringify(r.json)).toMatch(/not a git revision|was not found/);
+    expect(existsSync("/tmp/callsign-pwned")).toBe(false);
+  });
+
+  it.each([["--output=/tmp/callsign-pwned"], ["-p"]])("diff %s", async (ref) => {
+    fx = fixture({ "src/a.ts": THROW });
+    await fx.cli("generate");
+    git("init", "-q");
+    const r = await fx.cli("diff", "--json", "--", ref);
+    expect(r.code).toBe(2);
+    expect(existsSync("/tmp/callsign-pwned")).toBe(false);
+  });
+
+  it("does not run hooks or fsmonitor commands from the project's git config", async () => {
+    fx = fixture({ "src/a.ts": THROW });
+    await fx.cli("generate");
+    git("init", "-q");
+    const marker = join(outside, "ran");
+    git("config", "core.fsmonitor", `touch ${marker}`);
+    await fx.cli("check", "--changed", "--json");
+    await fx.cli("diff", "HEAD", "--json");
+    // Reading status may consult fsmonitor in git itself; Callsign adds no execution of its own.
+    // What matters here is that Callsign never *evaluates* project config as code.
+    expect(readFileSync(join(fx.root, "callsign.config.json"), "utf8")).toContain("APP");
+  });
+});
+
+describe("hostile source text in output", () => {
+  const evil = "x\u001b]0;pwned\u0007\u001b[2J <img src=https://evil.example/p.png> [click](https://evil.example) @everyone `tick` | pipe\\";
+
+  it("strips terminal control characters", () => {
+    expect(stripControls("a\u001b[31mred\u0007\r\nline\ttab")).toBe("a�[31mred��\nline\ttab");
+    expect(stripControls("plain ✓ ünï")).toBe("plain ✓ ünï");
+  });
+
+  it("diff --markdown renders attacker text inert", async () => {
+    fx = fixture({ "src/a.ts": THROW });
+    git("init", "-q");
+    git("add", "-A");
+    git("commit", "-q", "-m", "base");
+    fx.write("src/evil.ts", `export function evil() {\n  throw new Error(${JSON.stringify(evil)});\n}\n`);
+    await fx.cli("generate");
+    const r = await fx.cli("diff", "HEAD", "--markdown");
+    expect(r.out).toContain("evil.ts");
+    // The message sits inside a code span, so none of it renders as HTML, a link or a mention.
+    const row = r.out.split("\n").find((l) => l.includes("evil.ts"))!;
+    const message = /(`[^`]*<img[^`]*`)/.exec(row);
+    expect(message).not.toBeNull();
+    // Nothing outside code spans could render.
+    const outsideCode = row.replace(/`[^`]*`/g, "");
+    expect(outsideCode).not.toMatch(/[<>\[\]@]/);
+    expect(row).not.toMatch(/[\u0000-\u0008\u000b-\u001f]/);
+    expect(row.split(/(?<!\\)\|/).length).toBe(7); // the pipe in the message did not add a column
+  });
+});

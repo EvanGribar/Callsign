@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 // The Callsign GitHub Action. Installs this release's CLI from its GitHub Release tarball (never
 // npm), checks the SHA-256 against the hash pinned in skills/callsign-setup/SKILL.md (the same
-// table the setup skill uses), then runs `callsign check` and, on pull requests, `callsign diff`.
+// table the setup skill uses), installs its dependencies from the shrinkwrap inside it, then runs `callsign check` and, on pull requests, `callsign diff`.
 //
 // The action's version is the release it installs: `uses: EvanGribar/Callsign@v0.3.1` runs CLI 0.3.1.
 // Environment: INPUT_* from action.yml, GITHUB_* from the runner. CALLSIGN_ACTION_TARBALL_DIR
 // (tests only) reads the tarball from a folder instead of the URL; the hash is still checked.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -59,17 +59,35 @@ if (env.CALLSIGN_ACTION_TARBALL_DIR) {
 const actual = createHash("sha256").update(readFileSync(tarball)).digest("hex");
 if (actual !== sha256) fail(`${basename(url)} has SHA-256 ${actual}, expected ${sha256}. Not installing it.`);
 
-// npm resolves the CLI's own few dependencies (from npm); the project is never touched.
-const install = spawnSync("npm", ["install", "--prefix", work, "--no-audit", "--no-fund", "--ignore-scripts", tarball], { stdio: "inherit", shell: process.platform === "win32" });
-if (install.status !== 0) fail("installing the Callsign CLI failed");
-const bin = join(work, "node_modules/@callsign/cli/dist/bin.js");
-const project = resolve(env.GITHUB_WORKSPACE || ".", env.INPUT_WORKING_DIRECTORY || ".");
-const callsign = (args, opts = {}) => spawnSync(process.execPath, [bin, "--cwd", project, ...args], { encoding: "utf8", ...opts });
+// The tarball carries an npm-shrinkwrap.json with the exact version and SHA-512 of every
+// dependency. Unpack it and run `npm ci` in the package folder, so npm enforces that lockfile
+// (installing the tarball as a dependency would ignore it and resolve version ranges). Scripts are
+// off, and the project being checked is never touched.
+const pkgDir = join(work, "cli");
+rmSync(pkgDir, { recursive: true, force: true });
+mkdirSync(pkgDir, { recursive: true });
+const unpack = spawnSync("tar", ["-xzf", tarball, "-C", pkgDir, "--strip-components=1"], { stdio: "inherit" });
+if (unpack.status !== 0) fail("unpacking the Callsign CLI tarball failed");
+// Releases before 0.5.0 have no shrinkwrap; the hash-pinned tarball is still verified, but npm
+// resolves its few dependencies from version ranges.
+const pinned = existsSync(join(pkgDir, "npm-shrinkwrap.json"));
+if (!pinned) warn("this Callsign release has no npm-shrinkwrap.json, so its dependencies are resolved from version ranges (releases from 0.5.0 on pin them)");
+const install = spawnSync("npm", [pinned ? "ci" : "install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: pkgDir, stdio: "inherit", shell: process.platform === "win32" });
+if (install.status !== 0) fail("installing the Callsign CLI's dependencies failed");
+const bin = join(pkgDir, "dist/bin.js");
+const workspace = resolve(env.GITHUB_WORKSPACE || ".");
+const project = resolve(workspace, env.INPUT_WORKING_DIRECTORY || ".");
+const rel = relative(workspace, project);
+if (rel.startsWith("..") || isAbsolute(rel)) fail(`working-directory must stay inside the repository checkout, got "${env.INPUT_WORKING_DIRECTORY}"`);
+// The CLI and git never need the token; keep it out of their environment.
+const childEnv = { ...env };
+delete childEnv.INPUT_GITHUB_TOKEN;
+const callsign = (args, opts = {}) => spawnSync(process.execPath, [bin, "--cwd", project, ...args], { encoding: "utf8", env: childEnv, ...opts });
 
 // ---- 2. which base, if this is a pull request
 const base = env.GITHUB_BASE_REF || "";
 const baseRef = base ? `origin/${base}` : "";
-const git = (args) => spawnSync("git", args, { cwd: project, encoding: "utf8" });
+const git = (args) => spawnSync("git", args, { cwd: project, encoding: "utf8", env: childEnv });
 function haveBase() {
   if (!baseRef) return false;
   if (git(["rev-parse", "--verify", "--quiet", baseRef]).status === 0 && git(["merge-base", baseRef, "HEAD"]).status === 0) return true;
@@ -128,7 +146,7 @@ async function comment(body) {
   try {
     const list = await fetch(`${api}/${number}/comments?per_page=100`, { headers });
     if (!list.ok) throw new Error(`listing comments answered ${list.status}`);
-    const existing = (await list.json()).find((c) => typeof c.body === "string" && c.body.startsWith(MARKER));
+    const existing = (await list.json()).find((c) => c.user?.type === "Bot" && typeof c.body === "string" && c.body.startsWith(MARKER));
     const res = existing
       ? await fetch(`${api}/comments/${existing.id}`, { method: "PATCH", headers, body: JSON.stringify({ body }) })
       : await fetch(`${api}/${number}/comments`, { method: "POST", headers, body: JSON.stringify({ body }) });
