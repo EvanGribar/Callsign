@@ -52,12 +52,12 @@ URLs are final, and you can download it without the GitHub API, `gh` or a login.
 release only if the user asks for one, and then read its notes first.
 
 <!-- callsign:pinned-release:start -->
-Pinned release: **v0.2.0**
+Pinned release: **v0.3.0**
 
 | File | URL | SHA-256 |
 | --- | --- | --- |
-| runtime | https://github.com/EvanGribar/Callsign/releases/download/v0.2.0/callsign-runtime-0.2.0.tgz | `2ce5c544ddad2230d9c6ba68c99412eabdd859822bee10e933c917248e6b3d21` |
-| cli | https://github.com/EvanGribar/Callsign/releases/download/v0.2.0/callsign-cli-0.2.0.tgz | `8a7c1812267c890cbf4f29284dce53a715810a4339e9867c56c01d8de9931de2` |
+| runtime | https://github.com/EvanGribar/Callsign/releases/download/v0.3.0/callsign-runtime-0.3.0.tgz | `38c452c1682c733f726762211554b202babb18427ee01ca9b09a8e0fc7ab7d35` |
+| cli | https://github.com/EvanGribar/Callsign/releases/download/v0.3.0/callsign-cli-0.3.0.tgz | `2391ba4f88aa8dd75f0915f290fefff256cbddc4f39e646f660f590d5fb6fcf1` |
 <!-- callsign:pinned-release:end -->
 
 Both packages share one version. Always install the runtime and the CLI from the same release, and

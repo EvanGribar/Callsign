@@ -1,7 +1,7 @@
 {
   "name": "callsign",
   "displayName": "Callsign",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Lets your coding agent use and maintain Callsign error codes in JavaScript and TypeScript projects: set Callsign up from GitHub Releases, look up codes from bug reports and logs, keep codes correct while editing, and run the check before finishing a task.",
   "author": {
     "name": "Evan Gribar",

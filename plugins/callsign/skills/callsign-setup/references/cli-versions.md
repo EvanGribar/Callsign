@@ -8,25 +8,25 @@ Do not improvise or work around it. Upgrade first (see "Upgrade" in the `callsig
 or tell the user. Rows marked `unreleased` are on the main branch but in no release yet: do not
 rely on them, and do not install Callsign from anything but a release.
 
-Latest release this table knows: 0.2.0
+Latest release this table knows: 0.3.0
 
 | Command or option | First release |
 | --- | --- |
-| `callsign baseline` | unreleased |
-| `callsign baseline --dry-run` | unreleased |
-| `callsign baseline --json` | unreleased |
-| `callsign baseline --prune` | unreleased |
+| `callsign baseline` | 0.3.0 |
+| `callsign baseline --dry-run` | 0.3.0 |
+| `callsign baseline --json` | 0.3.0 |
+| `callsign baseline --prune` | 0.3.0 |
 | `callsign check` | 0.2.0 |
-| `callsign check --baseline` | unreleased |
+| `callsign check --baseline` | 0.3.0 |
 | `callsign check --changed` | 0.2.0 |
 | `callsign check --json` | 0.2.0 |
-| `callsign check --strict` | unreleased |
-| `callsign diff` | unreleased |
-| `callsign diff --json` | unreleased |
-| `callsign diff --markdown` | unreleased |
-| `callsign doctor` | unreleased |
-| `callsign doctor --fix` | unreleased |
-| `callsign doctor --json` | unreleased |
+| `callsign check --strict` | 0.3.0 |
+| `callsign diff` | 0.3.0 |
+| `callsign diff --json` | 0.3.0 |
+| `callsign diff --markdown` | 0.3.0 |
+| `callsign doctor` | 0.3.0 |
+| `callsign doctor --fix` | 0.3.0 |
+| `callsign doctor --json` | 0.3.0 |
 | `callsign generate` | 0.2.0 |
 | `callsign generate --dry-run` | 0.2.0 |
 | `callsign generate --fix-duplicates` | 0.2.0 |
