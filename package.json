@@ -22,7 +22,7 @@
     "verify:workflow": "node scripts/verify-packaged-workflow.mjs",
     "verify:integrations": "node scripts/verify-packaged-integrations.mjs",
     "bench": "node benchmark/bench.mjs",
-    "bench:validate": "pnpm build && node --test \"benchmark/test/*.test.mjs\" && node benchmark/bench.mjs validate --groups A,B,B2,C",
+    "bench:validate": "pnpm build && node --test \"benchmark/test/*.test.mjs\" && node benchmark/bench.mjs validate --groups A,B,B2,C && node benchmark/bench.mjs validate --suite hard --groups A,B,B2,C",
     "bench:maintenance": "pnpm build && node benchmark/maintenance/run.mjs",
     "bench:compat": "pnpm build && node benchmark/compat/run.mjs",
     "bench:runtime": "pnpm build && node benchmark/runtime/run.mjs",

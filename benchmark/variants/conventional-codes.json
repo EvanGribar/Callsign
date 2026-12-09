@@ -31,5 +31,9 @@
   "Computed tax is invalid": "INTERNAL",
   "Unknown email template": "INTERNAL",
   "Missing template variable": "INTERNAL",
-  "Order total mismatch": "INTERNAL"
+  "Order total mismatch": "INTERNAL",
+  "Invalid webhook payload": "VALIDATION_FAILED",
+  "Unknown webhook type": "VALIDATION_FAILED",
+  "Invalid quantity tier": "VALIDATION_FAILED",
+  "Invalid volume discount": "VALIDATION_FAILED"
 }

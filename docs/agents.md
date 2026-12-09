@@ -169,17 +169,18 @@ Any agent that can run shell commands can use Callsign. The [agent instructions]
 block above is enough on its own for everyday work. For more depth, point the agent at the
 [`callsign` skill](../skills/callsign/SKILL.md): it is plain Markdown.
 
-## Does it help agents?
+## What this does and doesn't claim
 
-That is an open question, and the repository has the tools to measure it.
-[`benchmark/`](../benchmark) is a reproducible benchmark: 30 seeded bugs in a small API, each
-investigated from a production error report by an agent that gets a generic error, a conventional
-error code, or a Callsign code with the CLI and skill. It measures location accuracy, fix rate,
-time, tool calls and tokens.
+Callsign's agent support is about keeping codes correct, not about making agents faster. The skill
+lets an agent look a code up in the registry, leave existing codes alone, give new errors a code and
+fix a failing check. Those steps are deterministic and covered by tests.
 
-An 8-run pilot found no difference between the groups: every run succeeded. It shows that the
-harness works, but it is not evidence either way. See the [benchmark
-README](../benchmark/README.md) for the method and its limitations.
+We did **not** find evidence that a Callsign code makes an agent debug faster, more accurately or
+with fewer tokens. Two small pilots (16 runs in total, on a 30-task suite and a harder 6-task suite)
+found no difference between groups: every run located the error and fixed it, with or without a
+code. They show the harness works; they don't show an advantage for Callsign, and we don't claim
+one. Larger multi-service codebases and log-only incidents are possible future research, not planned
+work. See the [benchmark README](../benchmark/README.md) for the method, results and limitations.
 
 A second, deterministic benchmark needs no model. It replays a scripted development history (new,
 copied, renamed, moved, reworded, removed and reverted errors, parallel branches, releases) and
