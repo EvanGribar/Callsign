@@ -48,6 +48,12 @@ Latest release this table knows: 0.4.0
 | `callsign manifest --json` | 0.2.0 |
 | `callsign manifest --out` | 0.2.0 |
 | `callsign manifest --release` | 0.2.0 |
+| `callsign recover` | unreleased |
+| `callsign recover --dry-run` | unreleased |
+| `callsign recover --from` | unreleased |
+| `callsign recover --history` | unreleased |
+| `callsign recover --json` | unreleased |
+| `callsign recover --max-commits` | unreleased |
 | `callsign scan` | 0.2.0 |
 | `callsign scan --json` | 0.2.0 |
 | `callsign setup` | 0.4.0 |

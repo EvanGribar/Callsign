@@ -166,6 +166,22 @@ Things to know:
   stops every command with exit code 2 (`registry-invalid`) rather than being silently
   overwritten.
 
+## Recovering a lost registry
+
+Never recreate the registry by deleting it and running `generate`: that would forget every retired
+code and could hand one out again. Instead:
+
+| What happened | What to run |
+|---|---|
+| Deleted, or uncommitted changes you want to undo | `git checkout -- .callsign/errors.json`, or `callsign recover` (restores from `HEAD`) |
+| Unreadable (`registry-invalid`) | `callsign recover`: keeps a copy as `errors.json.corrupt`, rebuilds from `HEAD` |
+| Records lost in a merge or reset (`check --base` says `registry-code-removed` or `registry-history-modified`) | `callsign recover --from origin/main` |
+| Lost long ago, in a commit that is already merged | `callsign recover --history` |
+| No git, but you kept release manifests | `callsign recover` reads them |
+
+Use `--dry-run` first to see what would come back. `recover` only adds and restores; review the
+result with `git diff` and commit it. See [`recover`](cli.md#recover).
+
 ## Release manifest
 
 `callsign manifest --release <version>` writes a snapshot for one release. Unlike the registry, it
