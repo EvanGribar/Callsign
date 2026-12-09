@@ -13,7 +13,8 @@ and pnpm.
 | [`skills`](../skills) | Agent skills, the source of truth for skills.sh and the plugin |
 | [`plugins/callsign`](../plugins/callsign) | The Claude Code and Codex plugin (skills copied from `skills/`) |
 | [`benchmark`](../benchmark) | Agent effectiveness benchmark, the deterministic [maintenance benchmark](../benchmark/maintenance/README.md) and the [real-world compatibility benchmark](../benchmark/compat/README.md) (not part of either package) |
-| [`scripts`](../scripts) | Release packing, tarball verification and plugin sync scripts |
+| [`compat`](../compat) | Records of every past release (projects, `--json` shapes, runtime exports), replayed by the tests; see [Compatibility](compatibility.md) |
+| [`scripts`](../scripts) | Release packing, tarball verification, compatibility capture and plugin sync scripts |
 
 ## Commands
 
