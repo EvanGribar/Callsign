@@ -20,6 +20,7 @@
     "skills:sync": "pnpm build && node scripts/skill-compat.mjs --write && node scripts/check-plugins.mjs --write",
     "skills:check": "pnpm build && node scripts/skill-compat.mjs && node scripts/check-plugins.mjs && node scripts/check-agent-docs.mjs",
     "verify:workflow": "node scripts/verify-packaged-workflow.mjs",
+    "verify:integrations": "node scripts/verify-packaged-integrations.mjs",
     "bench": "node benchmark/bench.mjs",
     "bench:validate": "pnpm build && node --test \"benchmark/test/*.test.mjs\" && node benchmark/bench.mjs validate --groups A,B,B2,C",
     "bench:maintenance": "pnpm build && node benchmark/maintenance/run.mjs",

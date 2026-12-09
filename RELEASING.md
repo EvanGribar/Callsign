@@ -141,6 +141,11 @@ skills can mention commands that no release has yet. To keep that safe:
   After changing the CLI's commands, run `pnpm skills:sync` and commit the result.
 - `scripts/verify-packaged-workflow.mjs` (CI, and the Release workflow before publishing) installs
   the tarballs in a clean TypeScript project and runs the commands the skills describe.
+- `scripts/verify-packaged-integrations.mjs` (same places) installs the tarballs next to the real
+  Express, Hono and Fastify and checks that each adapter answers with the registered code, that the
+  Next.js handlers, the Sentry/OpenTelemetry/Pino helpers and every `@callsign/runtime/*` entry
+  point (ESM and CommonJS) work, and that a two-package monorepo behaves. The Next.js example app is
+  built and driven by `verify-tarball-install.mjs`.
 
 ## The pinned release in the setup skill
 
