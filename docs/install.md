@@ -39,11 +39,11 @@ agent uses Callsign after that.
 ### 1. Install the packages
 
 Each [GitHub release](https://github.com/EvanGribar/Callsign/releases) has two package tarballs
-and a `SHA256SUMS` file. Install them by their versioned URLs (shown here for v0.2.0):
+and a `SHA256SUMS` file. Install them by their versioned URLs (shown here for v0.3.0):
 
 ```bash
-npm install https://github.com/EvanGribar/Callsign/releases/download/v0.2.0/callsign-runtime-0.2.0.tgz
-npm install --save-dev https://github.com/EvanGribar/Callsign/releases/download/v0.2.0/callsign-cli-0.2.0.tgz
+npm install https://github.com/EvanGribar/Callsign/releases/download/v0.3.0/callsign-runtime-0.3.0.tgz
+npm install --save-dev https://github.com/EvanGribar/Callsign/releases/download/v0.3.0/callsign-cli-0.3.0.tgz
 ```
 
 With pnpm, use `pnpm add` (and `pnpm add -D`) with the same URLs. Your `package.json` records the
@@ -126,8 +126,8 @@ and your agent picks up a new plugin version through its usual plugin update mec
 Each release includes `SHA256SUMS`. To check a tarball by hand:
 
 ```bash
-curl -LO https://github.com/EvanGribar/Callsign/releases/download/v0.2.0/callsign-cli-0.2.0.tgz
-curl -LO https://github.com/EvanGribar/Callsign/releases/download/v0.2.0/SHA256SUMS
+curl -LO https://github.com/EvanGribar/Callsign/releases/download/v0.3.0/callsign-cli-0.3.0.tgz
+curl -LO https://github.com/EvanGribar/Callsign/releases/download/v0.3.0/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
