@@ -49,6 +49,7 @@ const releases = readdirSync(surfaceDir)
   .sort(byVersion)
   .map((v) => ({ version: v, surface: JSON.parse(readFileSync(join(surfaceDir, `${v}.json`), "utf8")) }));
 const features = (s) => new Set([...Object.keys(s.commands), ...Object.entries(s.commands).flatMap(([c, fl]) => fl.map((f) => `${c} ${f}`))]);
+expect(releases.some((r) => r.version === version), `compat/cli-surface/${version}.json is missing: run \`node scripts/skill-compat.mjs --write --snapshot\` and commit the new file`);
 const now = features(current);
 for (const r of releases) for (const f of features(r.surface)) expect(now.has(f), `\`callsign ${f}\` shipped in ${r.version} but the current CLI no longer has it`);
 const since = (f) => releases.find((r) => features(r.surface).has(f))?.version ?? "unreleased";
