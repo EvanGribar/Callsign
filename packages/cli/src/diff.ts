@@ -262,6 +262,7 @@ function code(v: string | null): string {
   const inner = v
     .replace(/\r?\n/g, " ")
     .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, "")
+    .replace(/\\/g, "\\\\")
     .replace(/\|/g, "\\|")
     .replace(/`/g, "'");
   return `\`${inner}\``;
