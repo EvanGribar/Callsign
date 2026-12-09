@@ -365,8 +365,8 @@ absolute numbers differ by machine, re-run `pnpm bench:runtime` to see yours):
 | `identify(new Error(...), code)` on top of `new Error(...)` | about +0.1 µs |
 | `getErrorCode` / `isIdentified` | about 15 ns |
 | `findErrorCode`, two `cause` levels deep | about 70 ns |
-| `createIncidentId()` | about 1.8 µs |
-| Express, Hono, Fastify `callsignErrorHandler`, one handled error | about 3 µs more than a hand-written JSON 500 |
+| `createIncidentId()` | about 0.3 µs |
+| Express, Hono, Fastify `callsignErrorHandler`, one handled error | about 0.8 µs more than a hand-written JSON 500 (Hono: 1.2 µs) |
 | Sentry, Pino, OpenTelemetry helpers, one captured error | 30 to 50 ns |
 
 | Import | Gzipped |
