@@ -1,6 +1,6 @@
 {
   "name": "@callsign/cli",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Automates the lifecycle of error codes in JavaScript and TypeScript: assign, register, check and retire persistent error identifiers. Local-first and agent-friendly.",
   "keywords": [
     "cli",
