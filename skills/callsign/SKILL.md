@@ -77,7 +77,7 @@ callsign inspect APP-8F29C2A1 --json
 ```
 
 The result gives `status`, `source.file`, `source.line`, `source.symbol` (enclosing function),
-`kind` (error class) and `message`. Then:
+`kind` (error class), and `message` or, when `message` is `null`, `messagePattern`. Then:
 
 1. Open that file and line, and read the code path that leads to it.
 2. If the error came from an older release, or `status` is `retired`, look it up in that
@@ -90,6 +90,13 @@ The result gives `status`, `source.file`, `source.line`, `source.symbol` (enclos
    was never registered. Say so; do not guess a location.
 5. An `incidentId` (like `01M98Y1JXQXC2Y72EZ8C`) names one occurrence. Use it to find the matching
    log entry when logs are available to you. Do not bypass access controls to get runtime data.
+
+When `message` is `null`, the message is built at run time (a template literal such as
+`` `Order ${id} not found` ``). `messagePattern` then holds its fixed text with each substitution
+left as `${…}` (`Order ${…} not found`): search logs for the fixed parts, and do not read a null
+`message` as "this error has no message". `messagePattern` is read from the current source and is
+never stored in the registry or release manifests, so a retired code has none; use the manifest's
+`message` (which can also be `null`) and the git history instead.
 
 The code tells you **where** the failure was raised, not **why**. Investigate the cause before you
 change anything, make the smallest fix, and add or update a test that reproduces it.
