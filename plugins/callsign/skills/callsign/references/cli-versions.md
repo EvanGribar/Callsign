@@ -8,7 +8,7 @@ Do not improvise or work around it. Upgrade first (see "Upgrade" in the `callsig
 or tell the user. Rows marked `unreleased` are on the main branch but in no release yet: do not
 rely on them, and do not install Callsign from anything but a release.
 
-Latest release this table knows: 0.3.1
+Latest release this table knows: 0.4.0
 
 | Command or option | First release |
 | --- | --- |
@@ -47,9 +47,9 @@ Latest release this table knows: 0.3.1
 | `callsign manifest --release` | 0.2.0 |
 | `callsign scan` | 0.2.0 |
 | `callsign scan --json` | 0.2.0 |
-| `callsign setup` | unreleased |
-| `callsign setup --ci` | unreleased |
-| `callsign setup --json` | unreleased |
-| `callsign setup --namespace` | unreleased |
-| `callsign setup --no-agents` | unreleased |
-| `callsign setup --single-project` | unreleased |
+| `callsign setup` | 0.4.0 |
+| `callsign setup --ci` | 0.4.0 |
+| `callsign setup --json` | 0.4.0 |
+| `callsign setup --namespace` | 0.4.0 |
+| `callsign setup --no-agents` | 0.4.0 |
+| `callsign setup --single-project` | 0.4.0 |
