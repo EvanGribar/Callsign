@@ -52,9 +52,11 @@ describe("pinned release in the setup skill", () => {
     const root = sandbox();
     const text = readFileSync(skill(root), "utf8");
     const version = JSON.parse(readFileSync(join(root, "packages/cli/package.json"), "utf8")).version;
-    const sha = (k) => new RegExp(`\\| ${k} \\| \\S+ \\| \`([0-9a-f]{64})\``).exec(text)[1];
+    const sha = (k) => new RegExp(`\\| ${k} \\| \\S+ \\| \`([0-9a-f]{64})\``).exec(text)?.[1];
     mkdirSync(join(root, "built"));
-    const sums = (cli, runtime) => `${cli}  callsign-cli-${version}.tgz\n${runtime}  callsign-runtime-${version}.tgz\n`;
+    // The installer row exists from the release that first shipped it; the built SHA256SUMS then lists it too.
+    const installer = sha("installer") ? `${sha("installer")}  callsign-install.mjs\n` : "";
+    const sums = (cli, runtime) => `${cli}  callsign-cli-${version}.tgz\n${runtime}  callsign-runtime-${version}.tgz\n${installer}`;
     writeFileSync(join(root, "built/SHA256SUMS"), sums("0".repeat(64), sha("runtime")));
     const bad = run(root, "--built", join(root, "built"));
     assert.equal(bad.status, 1);
@@ -72,9 +74,10 @@ describe("pinned release in the setup skill", () => {
     const before = readFileSync(skill(root), "utf8");
     assert.equal(run(root, "--write").status, 0);
     assert.equal(readFileSync(skill(root), "utf8"), before, "a stale ./release must not change the pin");
-    writeFileSync(join(root, "built/SHA256SUMS"), `${"a".repeat(64)}  callsign-cli-${version}.tgz\n${"b".repeat(64)}  callsign-runtime-${version}.tgz\n`);
+    writeFileSync(join(root, "built/SHA256SUMS"), `${"a".repeat(64)}  callsign-cli-${version}.tgz\n${"b".repeat(64)}  callsign-runtime-${version}.tgz\n${"c".repeat(64)}  callsign-install.mjs\n`);
     assert.equal(run(root, "--write", "--built", join(root, "built")).status, 0);
     assert.match(readFileSync(skill(root), "utf8"), new RegExp(`\\| cli \\| \\S+ \\| \`${"a".repeat(64)}\``));
+    assert.match(readFileSync(skill(root), "utf8"), new RegExp(`\\| installer \\| \\S+ \\| \`${"c".repeat(64)}\``));
     assert.equal(run(root, "--built", join(root, "built")).status, 0);
   });
 });
