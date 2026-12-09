@@ -14,6 +14,7 @@ print JSON for scripts and coding agents.
 | [`callsign check`](#check) | Validate codes and registry, with a fix for each problem; exit 1 on problems | No |
 | [`callsign doctor`](#doctor) | Check the whole setup (packages, config, registry, CI, agent instructions, monitoring, framework adapters) and say how to fix each problem | Only with `--fix` |
 | [`callsign baseline`](#baseline) | Record existing ambiguous locations so only new ones fail ([baseline enforcement](#enforcement-levels)) | Yes (not with `--dry-run`) |
+| [`callsign recover`](#recover) | Rebuild a lost or damaged registry from git history and release manifests, losing no code | Yes (not with `--dry-run`) |
 | [`callsign inspect <code>`](#inspect) | Look up one code | No |
 | [`callsign list`](#list) | List registered codes | No |
 | [`callsign manifest`](#manifest) | Snapshot codes and their lines for a release | Only with `--out` |
@@ -574,6 +575,42 @@ without it and never points at a path inside this repository, because the projec
 `prune-baseline`, `fix-check-issues` (run `check --json` and follow each issue's fix),
 `choose-enforcement`, `add-ci-check`, `add-agent-instructions`, `add-monitoring-helper` and `add-framework-adapter`.
 `fixed` lists `{ id, action, command, summary }` for each fix `--fix` applied.
+
+## recover
+
+```bash
+callsign recover [--from <ref>]... [--history [--max-commits <n>]] [--dry-run] [--json]
+```
+
+The registry is the one file that cannot be rebuilt from source: it remembers codes whose errors
+are long gone. If it was deleted, truncated, corrupted or overwritten with an old version, its
+records still exist in git and in release manifests. `recover` gathers them, keeps every code,
+settles each code's status from the source as it is now, and writes the registry. It never
+changes source files, and never removes a code.
+
+It reads, best first:
+
+1. each `--from <ref>` (a branch, tag or commit): its committed registry is authoritative for the codes it holds, so a rewritten retired record goes back to what it was there;
+2. the registry on disk, if it can be read (an unreadable one is copied to `errors.json.corrupt` first, and `--dry-run` copies nothing);
+3. the registry committed at `HEAD`;
+4. with `--history`, the registry at every commit that changed it (newest first, up to `--max-commits`, default 500), which finds retired codes that were lost long ago;
+5. release manifests (`callsign-manifest-*.json`, `.callsign/manifests/`), which work even without git.
+
+Records with another namespace, and revisions that do not exist, are skipped and listed under
+`skipped`. If any source file fails to parse, `recover` changes nothing (exit 1), as `generate` does.
+Afterwards run `callsign check`: errors that still have no code are fixed with `generate`.
+
+| JSON field | Meaning |
+|---|---|
+| `sources` | What was read: `{ kind, ref, codes }`, where `kind` is `from`, `working-tree`, `head`, `history` or `manifest` |
+| `skipped` | Records that could not be used: `{ source, reason }` |
+| `recovered` | Codes that were not in the registry on disk: `{ code, status, from }` |
+| `registry` | `{ path, changed, changes, total }` |
+| `corruptCopy` | Where an unreadable registry was kept, or `null` |
+| `nextSteps` | What to do next |
+
+The `restore-registry-history` fix hint of [`check --base`](#check) is this command:
+`callsign recover --from <base>`.
 
 ## baseline
 

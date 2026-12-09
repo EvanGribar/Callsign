@@ -33,7 +33,7 @@ export interface FixHint {
 
 const GENERATE = "callsign generate --json";
 
-export function fixHint(issue: Omit<CheckIssue, "fix">, { registryFile, baselineFile }: { registryFile: string; baselineFile: string }): FixHint {
+export function fixHint(issue: Omit<CheckIssue, "fix">, { registryFile, baselineFile, base }: { registryFile: string; baselineFile: string; base?: string }): FixHint {
   switch (issue.type) {
     case "retired-code-reused":
       return {
@@ -44,13 +44,16 @@ export function fixHint(issue: Omit<CheckIssue, "fix">, { registryFile, baseline
           "A retired code is never given to another error. Run generate --fix-reused: it gives this error a new code and leaves the retired record as it is. If the code is not a plain string literal, change it by hand to a new code (remove the identify() wrapper and run generate). Do not edit the registry.",
       };
     case "registry-code-removed":
-    case "registry-history-modified":
+    case "registry-history-modified": {
+      // The base is user input: only offer it as a command when it is a plain revision name.
+      const rev = base !== undefined && /^[\w./@^~-]+$/.test(base) && !base.startsWith("-") ? base : null;
       return {
         action: "restore-registry-history",
-        command: null,
-        autoFixable: false,
-        instructions: `Registry history was lost or rewritten. Restore ${registryFile} from the base branch (git checkout <base> -- ${registryFile}, or git show <base>:${registryFile} to copy the missing records), then run generate. Retired records and the namespace must never change. Do not regenerate the registry to make check pass.`,
+        command: rev ? `callsign recover --from ${rev} --json` : null,
+        autoFixable: rev !== null,
+        instructions: `Registry history was lost or rewritten. Run callsign recover --from <base>: it restores every code and retired record from the base branch, keeps your newer entries, and never touches source. Then commit ${registryFile}. Do not regenerate or hand-edit the registry to make check pass.`,
       };
+    }
     case "identifier-changed":
       return {
         action: "revert-identifier-change",

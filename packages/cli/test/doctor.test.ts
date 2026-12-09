@@ -65,7 +65,10 @@ describe("doctor", () => {
     for (const f of fixes) {
       expect(f.instructions, f.action).not.toMatch(/\bdocs\/[a-z-]+\.md/);
       expect(f.instructions, f.action).not.toMatch(/callsign-setup skill/);
-      if (f.docs) expect(f.docs, f.action).toMatch(new RegExp(`^https://github\\.com/EvanGribar/Callsign/blob/v${VERSION.replace(/\./g, "\\.")}/docs/[a-z-]+\\.md$`));
+      if (f.docs) {
+        expect(f.docs, f.action).toMatch(/^https:\/\/github\.com\/EvanGribar\/Callsign\/blob\/v[^/]+\/docs\/[a-z-]+\.md$/);
+        expect(f.docs.includes(`/blob/v${VERSION}/`), f.action).toBe(true);
+      }
     }
     const c = byId(r.json);
     expect(c.agents.fix.instructions).toContain("## Error codes (Callsign)");

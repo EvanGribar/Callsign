@@ -58,7 +58,7 @@ describe("check --base: registry history", () => {
     const r = await fx.cli("check", "--base", "main", "--json");
     expect(r.code).toBe(1);
     expect(r.json.issues).toEqual([
-      expect.objectContaining({ type: "registry-code-removed", code: "APP-00000002", fix: expect.objectContaining({ action: "restore-registry-history", autoFixable: false }) }),
+      expect.objectContaining({ type: "registry-code-removed", code: "APP-00000002", fix: expect.objectContaining({ action: "restore-registry-history", command: "callsign recover --from main --json", autoFixable: true }) }),
     ]);
   });
 
