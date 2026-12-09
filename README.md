@@ -181,7 +181,9 @@ Start with what you need. Each page begins with a plain summary and then goes in
 | [Development](docs/development.md) | Work on Callsign itself |
 
 There is also a working [Next.js demo app](examples/nextjs-app) that shows the full story, from a
-failed request to the exact line, with an automated test that proves it.
+failed request to the exact line, with an automated test that proves it. The
+[lifecycle reference app](examples/lifecycle) goes further: one test runs setup, the CI check, a release
+manifest, a deploy, a production error and a fixed release, end to end.
 
 ## What Callsign is not
 
