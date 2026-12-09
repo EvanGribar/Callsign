@@ -6,6 +6,13 @@ After 0.1.0, [release-please](https://github.com/googleapis/release-please) writ
 from [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [RELEASING.md](RELEASING.md).
 
+## [0.3.1](https://github.com/EvanGribar/Callsign/compare/v0.3.0...v0.3.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **release:** record the CLI surface of every release and commit new files in the sync job ([#37](https://github.com/EvanGribar/Callsign/issues/37)) ([0ac36ec](https://github.com/EvanGribar/Callsign/commit/0ac36ecc12150ddc40de51128430af06e92fc3db))
+
 ## [0.3.0](https://github.com/EvanGribar/Callsign/compare/v0.2.0...v0.3.0) (2026-12-09)
 
 
