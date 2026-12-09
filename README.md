@@ -154,6 +154,8 @@ npx --no -- callsign generate               # add the codes and write the regist
 npx --no -- callsign check                  # add this to CI
 ```
 
+On GitHub, the [Callsign Action](docs/github-action.md) does the CI part (and shows code changes on pull requests) in one step.
+
 Then commit `callsign.config.json`, `.callsign/errors.json` and the source changes. If anyone on
 the team uses a coding agent, also paste the [agent instructions
 block](docs/agents.md#add-callsign-to-your-agent-instructions) into your `AGENTS.md`. The

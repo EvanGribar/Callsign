@@ -45,6 +45,16 @@ describe("doctor", () => {
     expect(r.json.summary).toEqual({ passed: 7, warnings: 0, failed: 0, skipped: 3 });
   });
 
+  it("recognizes the Callsign GitHub Action as the CI check", async () => {
+    fx = installed({
+      "src/a.ts": `export function a() {\n  throw new Error("a");\n}\n`,
+      ".github/workflows/ci.yml": "steps:\n  - uses: EvanGribar/Callsign@v0.3.1\n    with:\n      changed-only: true\n",
+    });
+    await fx.cli("generate");
+    const c = byId((await fx.cli("doctor", "--json")).json);
+    expect(c.ci).toMatchObject({ status: "pass", details: [".github/workflows/ci.yml"] });
+  });
+
   it("gives fixes a consumer can follow: pinned URLs, no repository-relative paths", async () => {
     // Everything unset up: every fix doctor can produce, with only the installed package to go on.
     fx = fixture({ "src/a.ts": `throw new Error("a");\n` }, null);

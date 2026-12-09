@@ -1,0 +1,45 @@
+name: Callsign
+description: Check that every error in your code has a persistent Callsign code, and show how codes changed in a pull request.
+author: Evan Gribar
+branding:
+  icon: shield
+  color: gray-dark
+
+inputs:
+  working-directory:
+    description: Project folder to check, relative to the repository root.
+    default: "."
+  enforcement:
+    description: "How to treat errors Callsign cannot prove: default, strict or baseline. Empty uses callsign.config.json."
+    default: ""
+  changed-only:
+    description: "On pull requests, report only issues in files the pull request changed (`check --changed`). Pushes always check everything."
+    default: "false"
+  diff:
+    description: "On pull requests, add `callsign diff` against the base branch to the job summary."
+    default: "true"
+  comment:
+    description: "Also post the diff as a pull request comment (updated in place). Needs `pull-requests: write`."
+    default: "false"
+  github-token:
+    description: Token used to post the comment.
+    default: ${{ github.token }}
+
+outputs:
+  ok:
+    description: "`true` when callsign check passed."
+    value: ${{ steps.run.outputs.ok }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/action/run.mjs"
+      env:
+        INPUT_WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        INPUT_ENFORCEMENT: ${{ inputs.enforcement }}
+        INPUT_CHANGED_ONLY: ${{ inputs.changed-only }}
+        INPUT_DIFF: ${{ inputs.diff }}
+        INPUT_COMMENT: ${{ inputs.comment }}
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
