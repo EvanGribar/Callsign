@@ -6,6 +6,27 @@ After 0.1.0, [release-please](https://github.com/googleapis/release-please) writ
 from [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [RELEASING.md](RELEASING.md).
 
+## [0.4.0](https://github.com/EvanGribar/Callsign/compare/v0.3.1...v0.4.0) (2026-12-09)
+
+
+### Features
+
+* **action:** first-party GitHub Action ([#40](https://github.com/EvanGribar/Callsign/issues/40)) ([0a11c72](https://github.com/EvanGribar/Callsign/commit/0a11c72295bb9a0fdd6464fd20972ffc1cdaf020))
+* **benchmark:** runtime performance and bundle-size benchmark ([#42](https://github.com/EvanGribar/Callsign/issues/42)) ([0a847e3](https://github.com/EvanGribar/Callsign/commit/0a847e3016bad6453ade1f06a6187e0f66306dea))
+* **init:** summarize unproven throws and recommend strict or baseline ([#45](https://github.com/EvanGribar/Callsign/issues/45)) ([e27a25d](https://github.com/EvanGribar/Callsign/commit/e27a25d8655e8ac1debb26720c157fa08dc1da44))
+* one-command onboarding with callsign setup and a release installer ([#52](https://github.com/EvanGribar/Callsign/issues/52)) ([c775172](https://github.com/EvanGribar/Callsign/commit/c775172217609166957c894d3ec8d101d6bd6c71))
+
+
+### Bug Fixes
+
+* **action:** name the listing "Callsign for GitHub" ([#50](https://github.com/EvanGribar/Callsign/issues/50)) ([1630cec](https://github.com/EvanGribar/Callsign/commit/1630cec58cce40663821736627d764dbd98d9389))
+* **doctor:** version-pinned doc URLs and self-contained fix instructions ([#39](https://github.com/EvanGribar/Callsign/issues/39)) ([8a4d2d9](https://github.com/EvanGribar/Callsign/commit/8a4d2d99bc84dc64e7625aef62f11f0ca687d043))
+
+
+### Performance Improvements
+
+* **runtime:** batch random bytes in createIncidentId (1.8 µs to 0.3 µs) ([#47](https://github.com/EvanGribar/Callsign/issues/47)) ([3736bef](https://github.com/EvanGribar/Callsign/commit/3736bef861a0cc8e3003d85e388ffd83b4c97590))
+
 ## [0.3.1](https://github.com/EvanGribar/Callsign/compare/v0.3.0...v0.3.1) (2026-12-09)
 
 
