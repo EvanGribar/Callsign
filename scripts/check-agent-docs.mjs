@@ -24,6 +24,16 @@ if (inSkill && inDocs && inSkill !== inDocs) {
   problems.push("The agent instructions snippet differs between skills/callsign-setup/SKILL.md and docs/agents.md");
 }
 
+// The copy `doctor` prints for agents (compiled into the CLI) must be the same text too.
+if (inDocs) {
+  const fenced = inDocs.match(/^```markdown\n([\s\S]*?)```\n?$/);
+  const ts = read("packages/cli/src/agents-snippet.ts").match(/AGENTS_SNIPPET = `([\s\S]*?)`;/)?.[1];
+  const compiled = ts?.replace(/\\(.)/g, "$1");
+  if (!fenced || compiled === undefined || compiled.trim() !== fenced[1].trim()) {
+    problems.push("packages/cli/src/agents-snippet.ts differs from the snippet in docs/agents.md");
+  }
+}
+
 for (const s of readdirSync(join(root, "skills"))) {
   const p = `skills/${s}/SKILL.md`;
   if (!existsSync(join(root, p))) continue;

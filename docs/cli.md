@@ -482,7 +482,11 @@ commit what `--fix` changed.
 ```
 
 `status` is `pass`, `warn`, `fail` or `skip`. `fix` is `null` on a passing or skipped check, and
-otherwise has the same shape as a [`check` fix hint](#fix-hints). Its `action` is one of
+otherwise has the same shape as a [`check` fix hint](#fix-hints), plus an optional `docs`: a page
+that explains the fix in more depth, as a URL pinned to the running release (for example
+`https://github.com/EvanGribar/Callsign/blob/v0.3.1/docs/agents.md`). `instructions` is complete
+without it and never points at a path inside this repository, because the project that runs
+`doctor` has only the installed packages, not a copy of the repository. Its `action` is one of
 `create-config`, `fix-config`, `install-cli`, `install-runtime`, `match-versions`, `generate`,
 `prune-baseline`, `fix-check-issues` (run `check --json` and follow each issue's fix),
 `choose-enforcement`, `add-ci-check`, `add-agent-instructions`, `add-monitoring-helper` and `add-framework-adapter`.
