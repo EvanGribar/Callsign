@@ -1,0 +1,201 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, resolve } from "node:path";
+import { AGENTS_SNIPPET } from "./agents-snippet.js";
+import { check, type CheckResult } from "./check.js";
+import { CONFIG_FILE, ConfigError, loadConfig } from "./config.js";
+import { AGENTS_HEADING, checkAgents, checkCi, doctor, readPackageJson, upToRepoRoot } from "./doctor.js";
+import { generate, type GenerateResult } from "./generate.js";
+import { init, type InitResult } from "./project.js";
+import { toPosix } from "./util.js";
+import { findWorkspace } from "./workspaces.js";
+
+/**
+ * `callsign setup`: everything between "the CLI is installed" and "`callsign check` passes in CI",
+ * in one command: a namespace, the config, a first `generate`, the CI check, the agent
+ * instructions, and a list of what is left (web framework, monitoring), found the way `doctor`
+ * finds it. Every step is safe to repeat: it never overwrites a file it did not create.
+ */
+
+export interface SetupStep {
+  id: "config" | "generate" | "ci" | "agents";
+  status: "done" | "skipped" | "failed";
+  message: string;
+  /** Files created or changed by this step. */
+  files: string[];
+}
+
+export interface SetupResult {
+  ok: boolean;
+  namespace: string;
+  /** What kind of project this is: the package manager, as far as it can be told. */
+  packageManager: PackageManager["name"];
+  steps: SetupStep[];
+  init: InitResult;
+  generate: GenerateResult | null;
+  check: CheckResult | null;
+  /** What is left to do, most important first: the warnings `doctor` still has. Empty when done. */
+  nextSteps: string[];
+}
+
+export interface PackageManager {
+  name: "npm" | "pnpm" | "yarn" | "bun";
+  /** How to run the project's own local `callsign`, never a bare `npx callsign`. */
+  runner: string;
+}
+
+const LOCKFILES: [string, PackageManager][] = [
+  ["pnpm-lock.yaml", { name: "pnpm", runner: "pnpm exec callsign" }],
+  ["yarn.lock", { name: "yarn", runner: "yarn callsign" }],
+  ["bun.lock", { name: "bun", runner: "bun run callsign" }],
+  ["bun.lockb", { name: "bun", runner: "bun run callsign" }],
+  ["package-lock.json", { name: "npm", runner: "npx --no -- callsign" }],
+];
+
+export function detectPackageManager(root: string): PackageManager {
+  for (const dir of upToRepoRoot(root)) {
+    for (const [file, pm] of LOCKFILES) if (existsSync(join(dir, file))) return pm;
+  }
+  return { name: "npm", runner: "npx --no -- callsign" };
+}
+
+/** A valid namespace from a package name (`@acme/billing-api` -> `BILLINGAPI`), or null. */
+export function suggestNamespace(packageName: string | null | undefined): string | null {
+  const base = (packageName ?? "").replace(/^@[^/]+\//, "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const ns = base.replace(/^[0-9]+/, "").slice(0, 10);
+  return ns.length >= 2 ? ns : null;
+}
+
+export interface SetupOptions {
+  /** Defaults to one made from package.json's name, or APP. Ignored when the config exists. */
+  namespace?: string;
+  /** Write a GitHub Actions workflow. "auto" (the default) does it only for a GitHub repository. */
+  ci?: "auto" | "none";
+  /** Do not touch AGENTS.md / CLAUDE.md. */
+  agents?: boolean;
+  /** Treat a workspace root as one project instead of asking for a setup per package. */
+  singleProject?: boolean;
+}
+
+export async function setup(root: string, version: string, options: SetupOptions = {}): Promise<SetupResult> {
+  root = resolve(root);
+  const pkg = readPackageJson(root);
+  const ws = findWorkspace(root);
+  if (ws && ws.root === root && ws.packages.length > 0 && !options.singleProject && !existsSync(join(root, CONFIG_FILE))) {
+    const dirs = ws.packages.map((p) => `callsign --cwd ${p.dir} setup --namespace ${suggestNamespace(p.name ?? basename(p.dir)) ?? "APP"}`);
+    throw new ConfigError(
+      `This is a workspace root with ${ws.packages.length} packages. Each package that throws errors gets its own namespace, so set them up one at a time (or pass --single-project to give the whole repository one namespace).`,
+      dirs,
+    );
+  }
+
+  const steps: SetupStep[] = [];
+  const pm = detectPackageManager(root);
+  const namespace = options.namespace ?? (suggestNamespace(pkg?.name)) ?? "APP";
+
+  // 1. Config
+  const initResult = await init(root, namespace);
+  steps.push({
+    id: "config",
+    status: initResult.configCreated ? "done" : "skipped",
+    message: initResult.configCreated ? `Created ${CONFIG_FILE} (namespace ${initResult.namespace})` : `Using existing ${CONFIG_FILE} (namespace ${initResult.namespace})`,
+    files: initResult.configCreated ? [CONFIG_FILE] : [],
+  });
+
+  // 2. Identifiers
+  const loaded = loadConfig(root);
+  const gen = await generate(loaded);
+  const generated = gen.problems.length === 0 && gen.duplicates.length === 0 && gen.skipped.length === 0 && gen.invalid.length === 0;
+  steps.push({
+    id: "generate",
+    status: generated ? (gen.assigned.length > 0 || gen.registry.changed ? "done" : "skipped") : "failed",
+    message: generated
+      ? `${gen.assigned.length} errors got identifiers, ${gen.preserved} existing preserved`
+      : "Could not finish generating identifiers; fix what is reported and run setup again",
+    files: generated ? [...gen.filesChanged, ...(gen.registry.changed ? [gen.registry.path] : [])] : [],
+  });
+  if (!generated) return { ok: false, namespace: initResult.namespace, packageManager: pm.name, steps, init: initResult, generate: gen, check: null, nextSteps: [] };
+
+  // 3. CI
+  steps.push(options.ci === "none" ? { id: "ci", status: "skipped", message: "CI left alone (--ci none)", files: [] } : setupCi(root, pkg, version, pm));
+
+  // 4. Agent instructions
+  steps.push(options.agents === false ? { id: "agents", status: "skipped", message: "Agent instructions left alone (--no-agents)", files: [] } : setupAgents(root, version, pm, initResult.namespace));
+
+  // 5. Prove it works, then list what is left.
+  const checked = await check(loadConfig(root), {});
+  const report = await doctor(root, version);
+  const nextSteps = [
+    // The unproven-throw advice (init.advice) already has its own, more specific steps.
+    ...report.checks.filter((c) => (c.status === "warn" || c.status === "fail") && c.fix && !(c.id === "ambiguous" && initResult.advice.nextSteps.length > 0)).map((c) => `${c.message}. ${c.fix!.instructions}`),
+  ];
+  return { ok: checked.ok, namespace: initResult.namespace, packageManager: pm.name, steps, init: initResult, generate: gen, check: checked, nextSteps };
+}
+
+// ---------------------------------------------------------------- CI
+
+function gitRootOf(root: string): string {
+  const dirs = upToRepoRoot(root);
+  const last = dirs[dirs.length - 1]!;
+  return existsSync(join(last, ".git")) ? last : root;
+}
+
+function isGitHub(gitRoot: string): boolean {
+  if (existsSync(join(gitRoot, ".github"))) return true;
+  try {
+    return /github\.com/.test(readFileSync(join(gitRoot, ".git", "config"), "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+export function workflowFor(version: string, workingDirectory: string): string {
+  return `name: Callsign
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  callsign:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # lets the action compare with the base branch
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: EvanGribar/Callsign@v${version}${workingDirectory === "." ? "" : `\n        with:\n          working-directory: ${workingDirectory}`}
+`;
+}
+
+function setupCi(root: string, pkg: ReturnType<typeof readPackageJson>, version: string, pm: PackageManager): SetupStep {
+  const existing = checkCi(root, pkg);
+  if (existing.status === "pass") return { id: "ci", status: "skipped", message: `CI already runs callsign check (${existing.details.join(", ")})`, files: [] };
+  const gitRoot = gitRootOf(root);
+  if (!isGitHub(gitRoot)) {
+    return { id: "ci", status: "skipped", message: `Not a GitHub repository: add \`${pm.runner} check\` to your CI next to the tests`, files: [] };
+  }
+  const file = join(gitRoot, ".github", "workflows", "callsign.yml");
+  if (existsSync(file)) return { id: "ci", status: "skipped", message: "A .github/workflows/callsign.yml exists but does not run callsign check: fix it by hand", files: [] };
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, workflowFor(version, toPosix(relative(gitRoot, root)) || "."));
+  return { id: "ci", status: "done", message: "Added a GitHub Actions workflow that runs callsign check on every pull request", files: [toPosix(relative(root, file))] };
+}
+
+// ---------------------------------------------------------------- agent instructions
+
+function setupAgents(root: string, version: string, pm: PackageManager, namespace: string): SetupStep {
+  const existing = checkAgents(root, version);
+  if (existing.status === "pass") return { id: "agents", status: "skipped", message: `Agent instructions already there (${existing.details.join(", ")})`, files: [] };
+  const target = ["AGENTS.md", "CLAUDE.md"].find((f) => existsSync(join(root, f))) ?? "AGENTS.md";
+  const file = join(root, target);
+  const block = AGENTS_SNIPPET.replaceAll("npx --no -- callsign", pm.runner).replaceAll("APP-8F29C2A1", `${namespace}-8F29C2A1`);
+  const current = existsSync(file) ? readFileSync(file, "utf8") : "";
+  if (AGENTS_HEADING.test(current)) return { id: "agents", status: "skipped", message: `${target} already has the Error codes section`, files: [] };
+  writeFileSync(file, current === "" ? `${block}\n` : `${current.replace(/\s*$/, "")}\n\n${block}\n`);
+  return { id: "agents", status: "done", message: `Added the Error codes section to ${target}`, files: [target] };
+}

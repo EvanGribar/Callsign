@@ -70,6 +70,28 @@ If the user asks for the newest release, and only then, find it with
 page), and build the URLs the same way: `.../releases/download/vX.Y.Z/callsign-{runtime,cli}-X.Y.Z.tgz`.
 If the lookup fails (no `gh`, no API access), stay on the pinned release.
 
+## Fastest path: one command
+
+Only if the pinned table above has an `installer` row (the release then has `callsign setup`; if the
+row is missing, use steps 3 to 6 instead). From the project root, in a scratch directory for the
+download:
+
+```bash
+tmp="$(mktemp -d)" && curl -fsSL -o "$tmp/callsign-install.mjs" <installer URL from the table>
+echo "<installer hash>  $tmp/callsign-install.mjs" | sha256sum -c -   # macOS: shasum -a 256 -c -
+node "$tmp/callsign-install.mjs" --namespace APP   # drop --namespace to derive it from package.json
+```
+
+The installer checks both tarballs against hashes it carries, installs them by URL with the
+project's package manager, then runs `callsign setup`: config, identifiers, a GitHub Actions check
+(only in a GitHub repository), the agent instructions, and a final `check`. It prints what is left
+(web framework, monitoring, unproven throws): follow [references/frameworks.md](references/frameworks.md),
+[references/monitoring.md](references/monitoring.md) and [references/enforcement.md](references/enforcement.md)
+for those, then go to step 7. Setup is safe to run again. In a monorepo it asks for one setup per
+package (`callsign --cwd <package> setup --namespace NS`): read
+[references/monorepos.md](references/monorepos.md). Pass `--no-agents` or `--ci none` to leave those
+alone, and `--no-setup` to install only.
+
 ## 3. Install
 
 First check the downloads against the pinned hashes, in a scratch directory (never inside the
