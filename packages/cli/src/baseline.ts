@@ -5,7 +5,7 @@ import { resolveInside } from "./boundary.js";
 import type { LoadedConfig } from "./config.js";
 import type { AmbiguousSite } from "./scan.js";
 import { scanProject } from "./scan.js";
-import { formatIssues, groupBy } from "./util.js";
+import { formatIssues, groupBy, versionProblem } from "./util.js";
 
 /**
  * The baseline: ambiguous locations that existed when a project adopted
@@ -55,6 +55,8 @@ export function readBaseline(path: string): Baseline | null {
   } catch (err) {
     throw new BaselineError("Baseline is not valid JSON", [(err as Error).message]);
   }
+  const stale = versionProblem(raw, "version", 1);
+  if (stale) throw new BaselineError("Baseline has an unsupported format version", [stale]);
   const parsed = baselineSchema.safeParse(raw);
   if (!parsed.success) throw new BaselineError("Baseline is invalid", formatIssues(parsed.error.issues));
   return parsed.data;

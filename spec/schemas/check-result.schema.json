@@ -40,7 +40,22 @@
         }
       ]
     },
-    "enforcement": { "enum": ["default", "strict", "baseline"] }
+    "enforcement": { "enum": ["default", "strict", "baseline"] },
+    "integrity": {
+      "description": "Present with `check --base`: what the registry history was compared with. Null otherwise.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["base", "commit", "compared"],
+          "properties": {
+            "base": { "type": "string" },
+            "commit": { "type": ["string", "null"], "description": "The merge base commit the registry was read at; null when it could not be compared." },
+            "compared": { "type": "boolean" }
+          }
+        }
+      ]
+    }
   },
   "$defs": {
     "issue": {
@@ -51,7 +66,9 @@
           "enum": [
             "parse-error", "missing-identifier", "duplicate-identifier", "invalid-identifier",
             "registry-missing", "registry-invalid", "registry-conflict", "registry-out-of-date",
-            "unresolved-error", "baseline-missing", "baseline-invalid", "baseline-stale"
+            "unresolved-error", "baseline-missing", "baseline-invalid", "baseline-stale",
+            "retired-code-reused", "registry-code-removed", "registry-history-modified", "identifier-changed",
+            "integrity-base-unavailable"
           ]
         },
         "message": { "type": "string" },
@@ -71,7 +88,8 @@
           "enum": [
             "generate", "remove-duplicate-identifier", "replace-invalid-identifier", "fix-syntax-or-exclude",
             "restore-registry", "fix-registry-namespace", "resolve-unresolved-error",
-            "record-baseline", "restore-baseline", "prune-baseline"
+            "record-baseline", "restore-baseline", "prune-baseline",
+            "replace-reused-identifier", "restore-registry-history", "revert-identifier-change", "fetch-base-history"
           ]
         },
         "command": { "type": ["string", "null"], "description": "The Callsign command that applies the fix, or null when a file must be edited first." },
