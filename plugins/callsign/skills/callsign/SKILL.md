@@ -50,12 +50,8 @@ the `error` to the user rather than retrying.
 
 In the examples below, `callsign` means the local command above.
 
-**Monorepos.** If packages have their own `callsign.config.json`, each is a separate project with
-its own namespace and registry. Running at the workspace root runs all of them: results are under
-`workspaces`, and `check` lists every issue with `file` from the root and `workspace` naming the
-project, so `callsign generate` at the root fixes them. `inspect <code>` at the root finds the
-project by the code's namespace. To work on one package, add `--cwd <package dir>`. Never copy a
-code from one package to another. `manifest` must run in the package being released.
+**Monorepos.** If packages have their own `callsign.config.json`, read
+[references/monorepos.md](references/monorepos.md) before running anything at the workspace root.
 
 ## Check the CLI version first
 
@@ -162,40 +158,20 @@ Then review what `generate` did and include it in your work:
 
 ## 4. `callsign check` failed
 
-Run `callsign check --json` locally. Each issue's `fix.instructions` says what to do; the table
-below is the same by `type`:
-
-| Issue | What it means | Fix |
-|---|---|---|
-| `missing-identifier` | A new error has no code | `callsign generate`, then commit |
-| `registry-out-of-date` | Source and registry disagree (code added, moved, retired) | `callsign generate`, then commit |
-| `registry-missing` | Codes exist in source but there is no registry file | `callsign generate`, then commit |
-| `registry-conflict` | A git merge left conflict markers in the registry | `callsign generate` (it keeps both sides' codes), then `git add` the registry. Never resolve it by hand |
-| `duplicate-identifier` | One code appears in two places | `callsign generate --fix-duplicates --json`. It keeps the code on the original and gives copies new codes. If a duplicate stays with `fixable: false`, read its `reason`, remove the `identify()` wrapper from the copy (usually the newer one; check `git log`), then `generate` |
-| `invalid-identifier` | A code is malformed or uses another namespace | Remove that `identify()` wrapper by hand, then `generate` |
-| `registry-invalid` | The registry is unreadable or has the wrong namespace | Restore it from git (`git checkout -- .callsign/errors.json`) or fix the namespace, then `generate` |
-| `parse-error` | A file has a syntax error | Fix the syntax error, or add the file to `exclude` in the config if it is not source |
-| `unresolved-error` | Strict or baseline enforcement: Callsign cannot prove a location creates an error | Rewrite it to a pattern Callsign can prove, wrap it with `identify()` by hand, or, only if it should have no code, put `// callsign-ignore: <reason>` on the line above. Never turn enforcement off or add the location to the baseline to pass |
-| `baseline-stale` | A location the baseline allowed is gone (fixed, moved or renamed) | `callsign baseline --prune --json`, then commit the baseline. It only removes entries |
-| `baseline-missing` | Baseline enforcement is on but `.callsign/baseline.json` does not exist | Ask the user before running `callsign baseline`: it allows every current ambiguous location |
-| `baseline-invalid` | The baseline file cannot be read | Restore it from git. Never regenerate it to pass |
+Run `callsign check --json` locally. Each issue's `fix.instructions` says what to do, and the
+table by issue `type` is in [references/check-issues.md](references/check-issues.md) (read it for
+`duplicate-identifier`, `unresolved-error`, `baseline-*` and anything unfamiliar).
 
 Never "fix" a failing check by deleting the registry, editing codes by hand to make them unique,
 re-running `callsign baseline` (without `--prune`), or removing the CI step.
 
 ## 5. Checking the whole setup
 
-`callsign check` covers the codes. `callsign doctor --json` covers everything around them: the
-config, both packages, CI, the agent instructions, monitoring helpers and framework adapters. Run it when the user asks
-whether Callsign is working, after an upgrade, or when a command behaves unexpectedly.
-
-- Each entry in `checks` has a `status` (`pass`, `warn`, `fail`, `skip`) and, when it is not
-  passing, a `fix` with `action`, `command`, `autoFixable` and `instructions`.
-- `callsign doctor --fix --json` applies only the fixes with `autoFixable: true` (`generate` or
-  `baseline --prune`) and lists them in `fixed`. Review and commit what it changed.
-- Everything else needs an edit. Do the ones that clearly belong to your task. Ask the user first
-  before changing CI, enforcement (`choose-enforcement`), dependencies or the namespace, and never
-  add a monitoring tool the project does not already use.
+When the user asks whether Callsign is working, after an upgrade, or when a command behaves
+unexpectedly, run `callsign doctor --json` (if your CLI has it: see
+[references/cli-versions.md](references/cli-versions.md)) and follow
+[references/doctor.md](references/doctor.md). Ask the user first before changing CI, enforcement,
+dependencies or the namespace, and never add a monitoring tool the project does not already use.
 
 ## Safety
 
