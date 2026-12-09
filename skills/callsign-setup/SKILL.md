@@ -97,7 +97,7 @@ Pick a short upper-case namespace for the project (ask the user if there is no o
 
 ```bash
 npx --no -- callsign init --namespace APP --json   # creates callsign.config.json, reports what it found
-npx --no -- callsign generate --dry-run --json     # preview: lists every error that will get an identifier
+npx --no -- callsign generate --dry-run --json     # preview only: the codes shown are provisional, a real run mints different ones
 npx --no -- callsign generate --json               # wraps errors with identify(...) and writes the registry
 npx --no -- callsign check --json                  # must exit 0
 ```
@@ -109,7 +109,9 @@ is not found, go back to step 3. By default Callsign scans every
 JavaScript and TypeScript file in the project, skipping gitignored files, `node_modules` and build
 output. Before the real `generate`, add tests, fixtures or scripts that should not get identifiers to
 `exclude` in `callsign.config.json` (for example `"exclude": ["**/*.test.*"]`). Show the user the
-dry-run summary first when the project has many errors.
+dry-run summary first when the project has many errors, but never quote, store or commit a dry-run
+code: they are provisional (`provisional: true` in the JSON). Take the codes you report from the
+real `generate`.
 
 In a monorepo, run `init` once in each app or package that throws errors, from the root with
 `--cwd <package dir>`, and give each its own namespace (for example `WEB`, `API`). Packages that
@@ -173,6 +175,8 @@ let anyone go from a bug report or log line straight to the code that failed, so
 - **Before finishing a task that changed source code:** run `npx --no -- callsign check --json`.
   If it fails, run `npx --no -- callsign generate --json`, then check again, and commit
   `.callsign/errors.json` with the source changes.
+- Codes printed by `generate --dry-run` are provisional previews: a real run mints different ones.
+  Only quote or document codes from the real `generate` or from `check`/`inspect`.
 - Use the project's own CLI (`npx --no -- callsign`), never a bare `npx callsign`.
 ```
 <!-- callsign:agents-snippet:end -->

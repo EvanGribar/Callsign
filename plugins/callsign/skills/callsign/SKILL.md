@@ -143,7 +143,9 @@ treat the result as a full check. CI still runs the full check.
 
 Then review what `generate` did and include it in your work:
 
-- `assigned` lists the new codes. Mention them to the user in your summary.
+- `assigned` lists the new codes. Mention them to the user in your summary. Only codes from the real
+  run count: with `--dry-run`, `provisional` is `true` and the codes are random previews that a real
+  run replaces, so never quote them.
 - If `ambiguous` lists a location **you added**, Callsign could not prove it creates an error.
   Prefer a pattern it can prove (a class that extends `Error` in a project file, imported with a
   relative path or a tsconfig path alias), or wrap it by hand with `identify()` and run `generate`

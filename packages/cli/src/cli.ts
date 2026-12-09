@@ -162,7 +162,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
   program
     .command("generate")
     .description("Assign identifiers to unidentified errors and update the registry")
-    .option("--dry-run", "show what would change without writing files")
+    .option("--dry-run", "show what would change without writing files (the codes shown are provisional previews)")
     .option("--fix-duplicates", "give copies of a duplicated identifier new identifiers when the original is clear")
     .option("--json", "machine-readable output")
     .action(
@@ -535,6 +535,7 @@ function printInspect(io: Io, r: InspectResult): void {
   io.out(`Function: ${r.source.symbol ?? "(unknown)"}`);
   io.out(`Type:     ${r.kind ?? "(unknown)"}`);
   if (r.message !== null) io.out(`Message:  ${r.message}`);
+  else if (r.messagePattern !== null) io.out(`Message:  ${r.messagePattern}  (template: each ${"${…}"} varies at run time)`);
   if (r.status === "active" && !r.sourceVerified) {
     io.out("\nWarning: registered as active but not found in source. Run `callsign check`.");
   }
@@ -547,7 +548,7 @@ function printGenerate(io: Io, r: GenerateResult): void {
     return;
   }
   if (r.dryRun) io.out("Dry run: no files were changed.\n");
-  for (const a of r.assigned) io.out(`  + ${a.code}  ${describe(a)}`);
+  for (const a of r.assigned) io.out(`  + ${a.code}${a.provisional ? " (provisional)" : ""}  ${describe(a)}`);
   io.out(`${r.assigned.length} error identifiers ${r.dryRun ? "would be generated" : "generated"}`);
   io.out(`${r.preserved} existing identifiers preserved`);
   for (const line of describeThrowSummary(r.throwSummary, { registered: "already had a code", unregistered: r.dryRun ? "would get one" : "got one" })) io.out(line);
@@ -562,11 +563,12 @@ function printGenerate(io: Io, r: GenerateResult): void {
       ? `Error registry ${r.dryRun ? "would be updated" : "updated"} (${r.registry.path})`
       : "Error registry already up to date",
   );
+  if (r.provisionalNotice) io.out(`\n${r.provisionalNotice}`);
   for (const s of r.skipped) io.out(`Skipped ${s.file}:${s.line}: ${s.reason}`);
   printAmbiguous(io, r.ambiguous);
   for (const s of r.invalid) io.out(`Invalid identifier ${s.code} at ${describe(s)}: fix by hand`);
   for (const c of r.recoded) {
-    io.out(`  ~ ${c.code}  ${describe(c)} (copy of ${c.from}, ${r.dryRun ? "would get" : "given"} a new identifier)`);
+    io.out(`  ~ ${c.code}${c.provisional ? " (provisional)" : ""}  ${describe(c)} (copy of ${c.from}, ${r.dryRun ? "would get" : "given"} a new identifier)`);
   }
   printDuplicates(io, r);
   if (r.duplicates.length === 0 && r.skipped.length === 0 && r.invalid.length === 0) io.out("No duplicate identifiers detected");

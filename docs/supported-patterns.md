@@ -162,6 +162,14 @@ the alias points to a file that is not scanned, the location is ambiguous and th
 To use one specific config, or to turn aliases off, set [`tsconfig`](configuration.md#path-aliases)
 in `callsign.config.json`.
 
+## Template literal messages
+
+A message written as a template literal with substitutions, ``new Error(`Order ${id} not found`)``,
+has no fixed message, so `message` stays `null` in the registry and manifests. `scan`, `inspect` and
+`--json` output also carry `messagePattern`, the fixed text with each substitution replaced by
+`${…}`: `Order ${…} not found`. Callsign never evaluates the expressions inside `${...}`; the
+pattern is plain text taken from the source.
+
 ## Ambiguous locations
 
 When a location looks like it raises an error but Callsign cannot prove the expression creates
@@ -181,7 +189,14 @@ locations do not make `generate` or `check` fail. Typical reasons:
   so the value called at the site is not known;
 - a destructured `require(...)` uses a local `require` function rather than the CommonJS global.
 - a class in the `extends` chain has a constructor that returns a value (`return shared;`), which
-  can replace the new error with another object.
+  can replace the new error with another object;
+- the constructor is held in a variable (`new Ctor("x")`) or chosen at run time
+  (`new (cond ? A : B)("x")`).
+
+Every `throw` statement is accounted for, not only the ambiguous ones: see [throw
+accounting](cli.md#throw-accounting). A throw that Callsign leaves alone on purpose, such as
+`throw "text"` (a primitive cannot carry a code; throw an `Error` instead) or a rethrown `err`,
+is listed as skipped with the reason.
 
 Wrap an ambiguous location by hand with `identify()` if it should have a code (see [Giving an
 error a code by hand](#giving-an-error-a-code-by-hand)); `generate` then registers it like any

@@ -9,6 +9,8 @@ export interface SiteView {
   symbol: string | null;
   kind: string | null;
   message: string | null;
+  /** Fixed text of a template literal message, with `${…}` for each substitution; null when not applicable. */
+  messagePattern: string | null;
   code: string | null;
 }
 
@@ -20,6 +22,7 @@ export function viewSite(site: ErrorSite): SiteView {
     symbol: site.symbol,
     kind: site.kind,
     message: site.message,
+    messagePattern: site.messagePattern,
     code: site.code,
   };
 }
