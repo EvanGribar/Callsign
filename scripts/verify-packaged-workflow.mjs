@@ -12,7 +12,7 @@
 //
 // Usage: node scripts/verify-packaged-workflow.mjs [<dir with callsign-*.tgz>]   (default: release/)
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -135,6 +135,17 @@ try {
   if (!existsSync(installerPath)) fail(`${installerPath} not found. Run \`pnpm pack:release\` first.`);
   const sums = readFileSync(join(releaseDir, "SHA256SUMS"), "utf8");
   eq(sums.includes("callsign-install.mjs"), true, "SHA256SUMS lists the installer");
+
+  // Supply chain: SBOMs ship and are hashed, and the CLI tarball pins its dependencies.
+  step("SBOMs and the dependency shrinkwrap");
+  const cliTgz = readdirSync(releaseDir).find((f) => /^callsign-cli-.*\.tgz$/.test(f));
+  for (const f of readdirSync(releaseDir).filter((f) => f.endsWith(".cdx.json"))) {
+    eq(sums.includes(f), true, `SHA256SUMS lists ${f}`);
+    eq(JSON.parse(readFileSync(join(releaseDir, f), "utf8")).bomFormat, "CycloneDX", `${f} is a CycloneDX document`);
+  }
+  eq(readdirSync(releaseDir).filter((f) => f.endsWith(".cdx.json")).length, 2, "one SBOM per package");
+  const shrink = JSON.parse(execFileSync("tar", ["-xzOf", join(releaseDir, cliTgz), "package/npm-shrinkwrap.json"], { encoding: "utf8" }));
+  eq(Object.entries(shrink.packages).every(([k, v]) => k === "" || /^sha512-/.test(v.integrity)), true, "every locked dependency has a SHA-512 integrity hash");
   const fresh = join(work, "fresh");
   mkdirSync(join(fresh, "src"), { recursive: true });
   mkdirSync(join(fresh, ".github"), { recursive: true });

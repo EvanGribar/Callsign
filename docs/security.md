@@ -1,0 +1,114 @@
+# Security
+
+**In short:** Callsign is built to be safe to run in a repository you care about. It never runs
+your code, never makes network calls of its own, and only writes to a short list of files inside
+the project. Releases are built by GitHub Actions, come with signed provenance and a software bill
+of materials, and can be verified with one command. To report a vulnerability, see
+[SECURITY.md](../SECURITY.md).
+
+## What Callsign does to your repository
+
+| Part | Reads | Writes | Network |
+|---|---|---|---|
+| CLI (`callsign ...`) | Source files that match `include`, `callsign.config.json`, the registry, the baseline, release manifests, git history (for `--changed` and `diff`) | Only: source files, when you run `generate` (adds or changes the code in an error); the registry; the baseline; `callsign.config.json` (`init`); `manifest --out`; and CI and `AGENTS.md` files (`setup`) | None |
+| Runtime (`@callsign/runtime`) | Nothing | Nothing | None. It has no dependencies. |
+| GitHub Action | Your checkout | The job summary, and a pull request comment only if you turn `comment` on | Downloads the pinned CLI release from GitHub, and its few dependencies from the npm registry (see below) |
+| Installer (`callsign-install.mjs`) | `package.json` | What your package manager writes, plus `callsign setup`'s files | Downloads two tarballs from the GitHub release and checks their SHA-256 first |
+
+Callsign **parses** your code with Babel. It does not run, import or evaluate it, so a malicious
+file in a pull request cannot execute anything through Callsign.
+
+## How the CLI protects the project
+
+- **Nothing outside the project root.** Every path from configuration, the registry or a flag is
+  resolved, including symbolic links, and rejected if it leaves the project. This covers the
+  registry and baseline locations, `manifest --out`, registry entries that name a file, and source
+  files. Symlinked source files are never scanned or rewritten. (Exit code 2, error type
+  `outside-project`.)
+- **Strict input validation.** The configuration, registry, baseline and manifests are parsed with
+  strict schemas: unknown keys, wrong types, malformed identifiers and a `__proto__` key are
+  rejected with exit code 2, and the file is left untouched. A malformed registry never causes
+  source files to be rewritten.
+- **Verified rewrites.** Before `generate` writes a source file, it re-parses the rewritten file and checks
+  that it still has exactly the same error locations, carrying exactly the expected codes. If not,
+  the file is left alone and reported as an "unsafe transformation".
+- **Git is called without a shell.** Revisions are passed as arguments, never as options (a value
+  starting with `-` is refused), and never through a shell.
+- **Hostile text stays inert.** Error messages and file names come from source code and can come
+  from a pull request. Terminal output replaces control characters (so a message cannot rewrite
+  your screen). `callsign diff --markdown`, which the Action can post as a pull request comment,
+  puts every piece of source text in a code span with markup, control and bidirectional-override
+  characters neutralized, so it cannot add links, images, HTML or `@` mentions to a comment from
+  the bot.
+
+These behaviours are covered by tests (`packages/cli/test/security.test.ts` and
+`boundary-module.test.ts`) that run in CI on Linux, macOS and Windows.
+
+## GitHub Action permissions
+
+The Action needs only read access:
+
+```yaml
+permissions:
+  contents: read
+```
+
+Add `pull-requests: write` only if you set `comment: true`. The token is handed to the Action only
+in that case, and is never passed to the CLI or to git. The Action does not use `pull_request_target`,
+needs no secrets, and refuses a `working-directory` outside the checkout. It runs the CLI with
+npm scripts disabled.
+
+Pin the Action to a release tag, or to the full commit SHA of that tag if your organization requires
+SHA pinning. The CLI it installs is fixed by the Action's own version: the Action checks the
+tarball's SHA-256 against the hash committed in this repository before installing anything.
+From 0.5.0 the CLI tarball also contains an `npm-shrinkwrap.json` with the exact version and SHA-512
+of every dependency, and the Action installs it with `npm ci`, so those dependencies cannot change
+between runs.
+
+## How releases are built
+
+- **No npm registry.** Callsign ships only as GitHub Release assets, so there is no registry
+  account to take over and no install scripts.
+- **Built in CI from a tag.** The Release workflow runs the tests, packs the tarballs, installs them
+  into real projects with npm and pnpm, and only then publishes. It runs with the least privilege
+  each job needs, and every third-party action is pinned to a commit SHA (a CI check enforces this).
+- **Signed provenance.** Every release file (tarballs, installer, SBOMs and `SHA256SUMS`) has a
+  Sigstore-signed [build provenance attestation](https://docs.github.com/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds)
+  that names the repository, workflow and commit that built it. The workflow verifies them after
+  publishing.
+- **SBOM.** `callsign-cli-X.Y.Z.cdx.json` and `callsign-runtime-X.Y.Z.cdx.json` are
+  [CycloneDX](https://cyclonedx.org/) software bills of materials of what each tarball depends on
+  (production dependencies only, with SHA-512 hashes from the lockfile). The runtime has none.
+- **Pinned hashes.** The setup skill, the installer and the Action pin the SHA-256 of each tarball,
+  so a changed download is refused.
+- **Automated upkeep.** Dependabot proposes updates to actions and dependencies, CodeQL scans the
+  code and the workflows, and a weekly audit checks the production dependencies for known
+  vulnerabilities.
+
+## Verify a release
+
+With the [GitHub CLI](https://cli.github.com/), download a file from the release and verify that it
+was built by this repository's workflow:
+
+```bash
+gh release download v0.5.0 --repo EvanGribar/Callsign --pattern 'callsign-cli-*.tgz'
+gh attestation verify callsign-cli-0.5.0.tgz --repo EvanGribar/Callsign
+```
+
+Without it, compare checksums:
+
+```bash
+gh release download v0.5.0 --repo EvanGribar/Callsign --pattern SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+(Attestations and SBOMs start with the first release that includes this feature; earlier releases
+have checksums only.)
+
+## For maintainers
+
+- Run `node scripts/check-workflows.mjs` after editing a workflow: it requires full-SHA action pins,
+  explicit `permissions`, no `pull_request_target`, and no untrusted expressions inside `run:`.
+- Repository settings that complement this (cannot be set from a file): turn on private
+  vulnerability reporting, secret scanning with push protection, and Dependabot alerts; protect
+  `main` with required checks; and require approval for workflow runs from outside contributors.

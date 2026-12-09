@@ -29,6 +29,29 @@ export function describeSite(site: { file: string; line: number | null; symbol: 
 }
 
 /** One line per validation issue, e.g. `errors.APP-1: invalid identifier format`. */
+/**
+ * Why a file's format version is not one this CLI reads, or null when it is. A newer version is
+ * not "invalid": it was written by a newer Callsign, and the fix is to upgrade, never to edit or
+ * regenerate the file (see docs/compatibility.md).
+ */
+export function versionProblem(raw: unknown, field: "schemaVersion" | "version", supported: number): string | null {
+  const v = raw !== null && typeof raw === "object" ? (raw as Record<string, unknown>)[field] : undefined;
+  if (typeof v !== "number" || !Number.isInteger(v) || v === supported) return null;
+  return v > supported
+    ? `${field} is ${v}, but this Callsign only reads ${supported}. The file was written by a newer Callsign: upgrade Callsign instead of editing or regenerating the file.`
+    : `${field} is ${v}, which this Callsign no longer reads. Use a Callsign release that still reads it, or see docs/compatibility.md.`;
+}
+
 export function formatIssues(issues: readonly { path: readonly PropertyKey[]; message: string }[]): string[] {
   return issues.map((i) => `${i.path.map(String).join(".") || "(root)"}: ${i.message}`);
+}
+
+/**
+ * Terminal output safety: error messages and file names come from the project's source, which may be
+ * untrusted (a pull request). Control characters, including the escape that starts terminal
+ * control sequences, are replaced so source text cannot rewrite the screen, hide lines or set the
+ * window title. Newlines and tabs stay.
+ */
+export function stripControls(text: string): string {
+  return text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "\uFFFD");
 }

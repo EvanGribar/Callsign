@@ -31,7 +31,7 @@ npm install ${base}/callsign-runtime-${version}.tgz
 npm install --save-dev ${base}/callsign-cli-${version}.tgz
 \`\`\`
 
-\`pnpm add\` takes the same URLs. The lockfile pins each URL with an integrity hash. Verify downloads against \`SHA256SUMS\`.
+\`pnpm add\` takes the same URLs. The lockfile pins each URL with an integrity hash. Verify downloads against \`SHA256SUMS\`, or check the signed build provenance: \`gh attestation verify <file> --repo ${repo}\`. CycloneDX SBOMs (\`*.cdx.json\`) are attached. See [Security](https://github.com/${repo}/blob/${tag}/docs/security.md).
 
 Coding agents: install the Callsign plugin (Claude Code or Codex) or skill and ask it to set Callsign up.
 See the [README](https://github.com/${repo}#readme).

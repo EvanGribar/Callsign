@@ -21,6 +21,11 @@ plain language. Each page below opens with a short summary, then goes into full 
 - [Monorepos and workspaces](monorepos.md): one namespace per app or package, running everything
   from the root, and error classes shared between packages.
 
+**Trust**
+
+- [Security](security.md): what Callsign touches, how it handles hostile input, how releases are
+  built and verified, and [how to report a vulnerability](../SECURITY.md).
+
 **Reference**
 
 - [Supported patterns](supported-patterns.md): exactly which errors Callsign finds, and the
@@ -28,6 +33,8 @@ plain language. Each page below opens with a short summary, then goes into full 
 - [CLI reference](cli.md): commands, flags, exit codes and `--json` output.
 - [Configuration and registry](configuration.md): `callsign.config.json`, the registry and
   release manifest formats.
+- [Compatibility and stability](compatibility.md): what is guaranteed not to break, what may
+  change, how file formats are versioned, and how past releases are tested.
 - [The Callsign specification](spec.md): what any implementation, in any language, must do to be
   compatible. Includes JSON Schemas and conformance data in [`spec/`](../spec/).
 

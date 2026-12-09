@@ -6,7 +6,7 @@ released together, and the agent plugin carries the same version.
 
 | Channel | What ships | Where it's defined |
 |---|---|---|
-| GitHub Releases | `callsign-cli-X.Y.Z.tgz`, `callsign-runtime-X.Y.Z.tgz`, `SHA256SUMS` | [`.github/workflows/release.yml`](.github/workflows/release.yml) |
+| GitHub Releases | `callsign-cli-X.Y.Z.tgz`, `callsign-runtime-X.Y.Z.tgz`, `callsign-install.mjs`, CycloneDX SBOMs (`*.cdx.json`), `SHA256SUMS`, each with a signed provenance attestation | [`.github/workflows/release.yml`](.github/workflows/release.yml) |
 | Claude Code plugin | The `callsign` plugin (skills `callsign` and `callsign-setup`) | [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json), [`plugins/callsign`](plugins/callsign) |
 | Codex plugin | The same plugin directory | [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json), [`plugins/callsign/plugin.json`](plugins/callsign/plugin.json) |
 | skills.sh | The two skills | [`skills/`](skills) |
@@ -34,6 +34,16 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
 
 Claude Code keeps users on a plugin version until it changes, so the plugin version bump in the
 release PR is what delivers skill updates to them.
+
+### Supply-chain notes
+
+The Release workflow signs build provenance for every asset (`actions/attest-build-provenance`; it needs
+`id-token: write` and `attestations: write`, which `release-please.yml` grants to its call) and then
+verifies each attestation with `gh attestation verify` against the published files. The CLI tarball
+contains an `npm-shrinkwrap.json` generated from `pnpm-lock.yaml` by `scripts/shrinkwrap.mjs`, and
+`scripts/sbom.mjs` writes the SBOMs; both run inside `pnpm pack:release`. Actions are pinned by full
+commit SHA (`node scripts/check-workflows.mjs` enforces it); Dependabot keeps the pins current.
+See [docs/security.md](docs/security.md).
 
 ### One-time setup
 
@@ -136,6 +146,12 @@ skills can mention commands that no release has yet. To keep that safe:
   command shipped in an earlier release disappeared.
 - `compat/cli-surface/<version>.json` records each release's commands and options. The
   release-please sync job adds the new release's record on the release PR.
+- `compat/releases/<version>/` records what each release's own packages produced (a project with
+  its registry and manifest, the shape of every `--json` result, the runtime exports), and
+  `packages/cli/test/compat.test.ts` replays all of them against the current build. The sync job
+  adds the new release's record with `scripts/compat-capture.mjs`. See
+  [docs/compatibility.md](docs/compatibility.md). Never edit an existing record; if a test fails
+  because of an intended breaking change, that change waits for the next major version.
 - `skills/*/references/cli-versions.md` is generated from those records: it tells an agent which
   release first shipped each command, and marks the ones on `main` only as `unreleased`.
   After changing the CLI's commands, run `pnpm skills:sync` and commit the result.

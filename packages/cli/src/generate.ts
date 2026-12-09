@@ -5,6 +5,7 @@ import { isInsideRoot, isSymlink } from "./boundary.js";
 import { RUNTIME_MODULE, type LoadedConfig } from "./config.js";
 import { resolveDuplicate, type DuplicateResolution } from "./duplicates.js";
 import type { ErrorIndex } from "./errors.js";
+import { findReuses, retiredHistory } from "./integrity.js";
 import { mintCode, randomHex, type IdSource } from "./ids.js";
 import { findDuplicates, readRegistry, reconcile, registryPath, serializeRegistry, writeRegistry, type RegistryChange } from "./registry.js";
 import { scanProject, scanSource, type AmbiguousSite, type ErrorSite, type FileScan, type ScanProblem } from "./scan.js";
@@ -15,6 +16,8 @@ export interface GenerateOptions {
   dryRun?: boolean;
   /** Give copies of a duplicated code new codes when the original is clear from the registry. */
   fixDuplicates?: boolean;
+  /** Give errors that carry a retired code of a different error a new code. */
+  fixReused?: boolean;
   idSource?: IdSource;
 }
 
@@ -57,6 +60,10 @@ export interface GenerateResult {
   /** Copies given a new code by --fix-duplicates: `from` is the duplicated code, the site holds the new one. */
   recoded: (SiteView & { from: string; provisional: boolean })[];
   invalid: SiteView[];
+  /** Errors carrying a code that was retired from a different error. They keep it unless `--fix-reused`, and the retired record is never overwritten. */
+  reused: SiteView[];
+  /** Errors given a new code by --fix-reused: `from` is the retired code they carried. */
+  recodedReused: (SiteView & { from: string; provisional: boolean })[];
   /** `resolvedConflict`: the registry had git merge conflict markers, and both sides were combined. */
   registry: { path: string; changed: boolean; changes: RegistryChange[]; resolvedConflict: boolean };
   problems: ScanProblem[];
@@ -223,6 +230,8 @@ export async function generate(loaded: LoadedConfig, options: GenerateOptions = 
     duplicates: [],
     recoded: [],
     invalid: [],
+    reused: [],
+    recodedReused: [],
     registry: { path: loaded.config.registry, changed: false, changes: [], resolvedConflict: conflicted },
     problems: scan.problems,
   };
@@ -239,12 +248,14 @@ export async function generate(loaded: LoadedConfig, options: GenerateOptions = 
   // --fix-duplicates, copies of a clearly identified original get new codes;
   // anything ambiguous is only reported.
   const resolutions = findDuplicates(valid).map((d) => resolveDuplicate(d, previous?.errors[d.code]));
-  const copiesByFile = options.fixDuplicates
-    ? groupBy(
-        resolutions.flatMap((r) => r.copies),
-        (site) => site.file,
-      )
-    : new Map<string, ErrorSite[]>();
+  // Retired codes on a different error: never reactivated. With --fix-reused they get new codes.
+  const reuses = findReuses(valid, retiredHistory(previous)).map((r) => r.site);
+  result.reused = reuses.map(viewSite);
+  const reusedSet = new Set<ErrorSite>(options.fixReused ? reuses : []);
+  const copiesByFile = groupBy(
+    [...new Set<ErrorSite>([...(options.fixDuplicates ? resolutions.flatMap((r) => r.copies) : []), ...reusedSet])],
+    (site) => site.file,
+  );
 
   const taken = new Set<string>([...Object.keys(previous?.errors ?? {}), ...identified.map((s) => s.code!)]);
   const idSource = options.idSource ?? randomHex;
@@ -287,12 +298,16 @@ export async function generate(loaded: LoadedConfig, options: GenerateOptions = 
     result.assigned.push(...out.assigned.map((s) => ({ ...viewSite(s), provisional: dryRun })));
     for (const r of out.recoded) {
       recodedOld.add(r.from);
-      result.recoded.push({ from: r.from.code!, ...viewSite(r.to), provisional: dryRun });
+      const entry = { from: r.from.code!, ...viewSite(r.to), provisional: dryRun };
+      if (reusedSet.has(r.from)) result.recodedReused.push(entry);
+      else result.recoded.push(entry);
     }
   }
 
   result.duplicates = unfixedDuplicates(resolutions, recodedOld, failedCopies, options.fixDuplicates ?? false);
 
+  const recodedReusedSites = new Set(result.recodedReused.map((r) => `${r.file}:${r.line}`));
+  result.reused = result.reused.filter((r) => !recodedReusedSites.has(`${r.file}:${r.line}`));
   const { registry, changes } = reconcile(namespace, [...valid.filter((s) => !recodedOld.has(s)), ...newSites], previous);
   result.registry.changes = changes;
   const current = existsSync(regPath) ? readFileSync(regPath, "utf8") : null;

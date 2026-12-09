@@ -15,7 +15,7 @@ import { describeThrowSummary, notableSkips } from "./throws.js";
 import { RegistryError } from "./registry.js";
 import { setup, type SetupResult } from "./setup.js";
 import type { AmbiguousSite } from "./scan.js";
-import { describeSite as describe } from "./util.js";
+import { describeSite as describe, stripControls } from "./util.js";
 import { checkWorkspace, describeProject, fromRoot, loadProjects, WorkspaceRootError, type LoadedProject, type WorkspaceCheckResult } from "./workspace-run.js";
 import { clearWorkspaceCache, listProjects } from "./workspaces.js";
 
@@ -31,8 +31,8 @@ interface Io {
 }
 
 const defaultIo: Io = {
-  out: (t) => process.stdout.write(t.endsWith("\n") ? t : `${t}\n`),
-  err: (t) => process.stderr.write(t.endsWith("\n") ? t : `${t}\n`),
+  out: (t) => process.stdout.write(stripControls(t.endsWith("\n") ? t : `${t}\n`)),
+  err: (t) => process.stderr.write(stripControls(t.endsWith("\n") ? t : `${t}\n`)),
 };
 
 function emitJson(io: Io, command: string, ok: boolean, data: object): void {
@@ -184,15 +184,16 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .description("Assign identifiers to unidentified errors and update the registry")
     .option("--dry-run", "show what would change without writing files (the codes shown are provisional previews)")
     .option("--fix-duplicates", "give copies of a duplicated identifier new identifiers when the original is clear")
+    .option("--fix-reused", "give errors that carry a retired code of a different error a new identifier")
     .option("--json", "machine-readable output")
     .action(
-      guard("generate", async (opts: { dryRun?: boolean; fixDuplicates?: boolean; json?: boolean }) => {
+      guard("generate", async (opts: { dryRun?: boolean; fixDuplicates?: boolean; fixReused?: boolean; json?: boolean }) => {
         const generated = (r: GenerateResult) =>
-          r.problems.length === 0 && r.duplicates.length === 0 && r.skipped.length === 0 && r.invalid.length === 0;
+          r.problems.length === 0 && r.duplicates.length === 0 && r.skipped.length === 0 && r.invalid.length === 0 && r.reused.length === 0;
         const ws = workspace();
         if (ws) {
           const results = await inOrder(ws, async (p) => {
-            const r = await generate(p.loaded, { dryRun: opts.dryRun, fixDuplicates: opts.fixDuplicates });
+            const r = await generate(p.loaded, { dryRun: opts.dryRun, fixDuplicates: opts.fixDuplicates, fixReused: opts.fixReused });
             return { ...describeProject(p), ok: generated(r), ...r };
           });
           const ok = results.every((r) => r.ok);
@@ -204,7 +205,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
             });
           return ok ? EXIT.ok : EXIT.failed;
         }
-        const r = await generate(loadConfig(root()), { dryRun: opts.dryRun, fixDuplicates: opts.fixDuplicates });
+        const r = await generate(loadConfig(root()), { dryRun: opts.dryRun, fixDuplicates: opts.fixDuplicates, fixReused: opts.fixReused });
         const ok = generated(r);
         if (opts.json) emitJson(io, "generate", ok, r);
         else printGenerate(io, r);
@@ -216,21 +217,24 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .command("check")
     .description("Validate identifiers and registry (never modifies files); exits 1 on failure")
     .option("--changed [base]", "only report issues in files changed since a git revision (default: HEAD)")
+    .option("--base <ref>", "also compare the registry history with a git revision (the merge base with HEAD): fail if codes were removed, retired records rewritten or identifiers replaced")
+    .option("--allow-identifier-changes", "with --base: accept a deliberate replacement of an error's code")
     .option("--strict", "also fail on every ambiguous location (errors Callsign cannot prove), like \"enforcement\": \"strict\"")
     .option("--baseline", "also fail on ambiguous locations not recorded by `callsign baseline`, like \"enforcement\": \"baseline\"")
     .option("--json", "machine-readable output")
     .action(
-      guard("check", async (opts: { changed?: string | true; strict?: boolean; baseline?: boolean; json?: boolean }) => {
+      guard("check", async (opts: { changed?: string | true; base?: string; allowIdentifierChanges?: boolean; strict?: boolean; baseline?: boolean; json?: boolean }) => {
+        if (opts.allowIdentifierChanges && opts.base === undefined) throw new ConfigError("--allow-identifier-changes needs --base");
         if (opts.strict && opts.baseline) throw new ConfigError("--strict and --baseline cannot be used together");
         const enforcement = opts.strict ? "strict" : opts.baseline ? "baseline" : undefined;
         const ws = workspace();
         if (ws) {
-          const r = await checkWorkspace(ws, { changed: opts.changed, enforcement });
+          const r = await checkWorkspace(ws, { changed: opts.changed, enforcement, base: opts.base, allowIdentifierChanges: opts.allowIdentifierChanges });
           if (opts.json) emitJson(io, "check", r.ok, r);
           else printWorkspaceCheck(io, r);
           return r.ok ? EXIT.ok : EXIT.failed;
         }
-        const r = await check(loadConfig(root()), { changed: opts.changed, enforcement });
+        const r = await check(loadConfig(root()), { changed: opts.changed, enforcement, base: opts.base, allowIdentifierChanges: opts.allowIdentifierChanges });
         if (opts.json) emitJson(io, "check", r.ok, r);
         else printCheck(io, r);
         return r.ok ? EXIT.ok : EXIT.failed;
@@ -515,6 +519,7 @@ function printCheck(io: Io, r: CheckResult): void {
       io.out(`${r.summary.ambiguous} ambiguous locations were not checked (see \`callsign scan\`; use --strict or --baseline to fail on them).`);
     }
     if (r.baseline?.covered) io.out(`${r.baseline.covered} ambiguous locations allowed by the baseline (${r.baseline.file}).`);
+    if (r.integrity?.compared) io.out(`Registry history compared with ${r.integrity.base} (${r.integrity.commit?.slice(0, 12)}): nothing lost or rewritten.`);
     return;
   }
   io.out(`Callsign check failed${scopeNote}.\n`);
@@ -524,6 +529,7 @@ function printCheck(io: Io, r: CheckResult): void {
   }
   if (r.autoFixable) io.out("\nRun `callsign generate` to fix all of these.");
   else if (r.issues.every((i) => i.type === "baseline-stale")) io.out("\nRun `callsign baseline --prune` to fix all of these.");
+  if (r.issues.some((i) => i.type === "retired-code-reused")) io.out("Retired codes: run `callsign generate --fix-reused --dry-run` to see which errors would get new identifiers.");
   if (r.issues.some((i) => i.type === "duplicate-identifier")) {
     io.out("Duplicate identifiers: run `callsign generate --fix-duplicates --dry-run` to see which copies can get new identifiers.");
   }
@@ -624,11 +630,17 @@ function printGenerate(io: Io, r: GenerateResult): void {
   for (const s of r.skipped) io.out(`Skipped ${s.file}:${s.line}: ${s.reason}`);
   printAmbiguous(io, r.ambiguous);
   for (const s of r.invalid) io.out(`Invalid identifier ${s.code} at ${describe(s)}: fix by hand`);
+  for (const c of r.recodedReused) {
+    io.out(`  ~ ${c.code}${c.provisional ? " (provisional)" : ""}  ${describe(c)} (carried the retired code ${c.from}, ${r.dryRun ? "would get" : "given"} a new identifier)`);
+  }
+  for (const s of r.reused) {
+    io.out(`Retired code ${s.code} is used at ${describe(s)} for a different error. Run \`callsign generate --fix-reused\` to give it a new identifier.`);
+  }
   for (const c of r.recoded) {
     io.out(`  ~ ${c.code}${c.provisional ? " (provisional)" : ""}  ${describe(c)} (copy of ${c.from}, ${r.dryRun ? "would get" : "given"} a new identifier)`);
   }
   printDuplicates(io, r);
-  if (r.duplicates.length === 0 && r.skipped.length === 0 && r.invalid.length === 0) io.out("No duplicate identifiers detected");
+  if (r.duplicates.length === 0 && r.skipped.length === 0 && r.invalid.length === 0 && r.reused.length === 0) io.out("No duplicate identifiers detected");
 }
 
 function printDuplicates(io: Io, r: GenerateResult): void {

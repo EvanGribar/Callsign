@@ -21,7 +21,11 @@ export interface FixHint {
     | "resolve-unresolved-error"
     | "record-baseline"
     | "restore-baseline"
-    | "prune-baseline";
+    | "prune-baseline"
+    | "replace-reused-identifier"
+    | "restore-registry-history"
+    | "revert-identifier-change"
+    | "fetch-base-history";
   command: string | null;
   autoFixable: boolean;
   instructions: string;
@@ -31,6 +35,37 @@ const GENERATE = "callsign generate --json";
 
 export function fixHint(issue: Omit<CheckIssue, "fix">, { registryFile, baselineFile }: { registryFile: string; baselineFile: string }): FixHint {
   switch (issue.type) {
+    case "retired-code-reused":
+      return {
+        action: "replace-reused-identifier",
+        command: "callsign generate --fix-reused --json",
+        autoFixable: false,
+        instructions:
+          "A retired code is never given to another error. Run generate --fix-reused: it gives this error a new code and leaves the retired record as it is. If the code is not a plain string literal, change it by hand to a new code (remove the identify() wrapper and run generate). Do not edit the registry.",
+      };
+    case "registry-code-removed":
+    case "registry-history-modified":
+      return {
+        action: "restore-registry-history",
+        command: null,
+        autoFixable: false,
+        instructions: `Registry history was lost or rewritten. Restore ${registryFile} from the base branch (git checkout <base> -- ${registryFile}, or git show <base>:${registryFile} to copy the missing records), then run generate. Retired records and the namespace must never change. Do not regenerate the registry to make check pass.`,
+      };
+    case "identifier-changed":
+      return {
+        action: "revert-identifier-change",
+        command: null,
+        autoFixable: false,
+        instructions:
+          "An error keeps its code for life. Put the original code back in the source (it is named in the message), then run generate. If this replacement is deliberate (for example the error was rewritten from scratch), run check with --allow-identifier-changes and say why in the pull request.",
+      };
+    case "integrity-base-unavailable":
+      return {
+        action: "fetch-base-history",
+        command: null,
+        autoFixable: false,
+        instructions: "Make the base revision available (in CI: actions/checkout with fetch-depth: 0, or git fetch origin <base>), or leave out --base. Do not skip this check to make CI pass.",
+      };
     case "baseline-stale":
       return {
         action: "prune-baseline",

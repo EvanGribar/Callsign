@@ -261,6 +261,11 @@ Issue kinds (`type`):
 | `baseline-missing` | `baseline` enforcement is on but there is no baseline file |
 | `baseline-invalid` | The baseline file does not validate |
 | `baseline-stale` | A baseline entry no longer matches any ambiguous site |
+| `retired-code-reused` | A retired code is on an error that is not the one it was retired from |
+| `registry-code-removed` | (compared with a base) A code that was in the registry at the base is missing now |
+| `registry-history-modified` | (compared with a base) A retired record, or the namespace, differs from the base |
+| `identifier-changed` | (compared with a base) A code that was active at the base was replaced by a new code on the same error |
+| `integrity-base-unavailable` | A base was requested but its registry could not be read |
 
 A check passes (`ok: true`) only when it reports no issues. Every issue carries a **fix hint**:
 
@@ -274,6 +279,13 @@ A check passes (`ok: true`) only when it reports no issues. Every issue carries 
 At the top level of the result, `autoFixable` is `true` only when every issue is fixed by the
 reconcile step alone (the `generate` action). Issue types and action names are stable: new ones may
 be added in a minor version, and existing ones are not renamed or removed within a major version.
+
+**Registry history is append-only.** A code is never deleted, never rewritten once retired, and
+never given to a different error. A conforming tool refuses a retired code on an error that is not
+the same one (same type, and the same function or the same message; a moved file is the same
+error). Given a base revision, it also compares the registry with the one committed at the merge
+base and reports removed codes, edited retired records or namespace, and an error whose code was
+swapped for a new one. The result's `integrity` property names what was compared.
 
 **A fix must never mask a problem.** Hints for a missing or damaged registry or baseline say to
 restore it from version control, never to regenerate it to make the check pass; hints for
@@ -320,7 +332,12 @@ message changed, possibly also moved) or unchanged. Schema:
 
 - Every file format and JSON result has a `schemaVersion` (the baseline calls it `version`) that is
   `1` today. A change that makes old files invalid raises it. Readers must refuse a version they do
-  not know rather than guess.
+  not know rather than guess: a version newer than the reader's means "written by a newer
+  implementation, upgrade", and the reader must not rewrite or regenerate the file.
+- A new version is introduced only with a new major version of the spec, together with a documented
+  migration, and the previous version stays readable for at least one major version. The full
+  policy, including what the reference implementation promises about its CLI, JSON output, runtime
+  exports and configuration, is in [Compatibility and stability](compatibility.md).
 - Within a version, new optional fields may appear in command results. Consumers must ignore
   unknown properties of command results. The registry, manifest and baseline files are strict:
   they have a fixed set of fields.

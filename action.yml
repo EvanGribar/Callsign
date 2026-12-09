@@ -42,4 +42,5 @@ runs:
         INPUT_CHANGED_ONLY: ${{ inputs.changed-only }}
         INPUT_DIFF: ${{ inputs.diff }}
         INPUT_COMMENT: ${{ inputs.comment }}
-        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
+        # Only handed to the script when it will post a comment.
+        INPUT_GITHUB_TOKEN: ${{ inputs.comment == 'true' && inputs.github-token || '' }}
