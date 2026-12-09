@@ -111,3 +111,6 @@ jobs:
       # Every command the skills mention exists in the built CLI, no release's commands were
       # removed, and the skills' version table is current.
       - run: node scripts/skill-compat.mjs
+      # The setup skill pins one release by URL and SHA-256: well-formed, and for this version.
+      - run: node scripts/pinned-release.mjs
+      - run: node --test "scripts/test/*.test.mjs"
