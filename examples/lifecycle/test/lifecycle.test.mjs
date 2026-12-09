@@ -254,7 +254,7 @@ describe("Callsign lifecycle", () => {
     assert.equal(released.symbol, "charge");
     assert.equal(released.line, oldLine);
     const tagged = git("show", `v${report.release}:${released.file}`).split("\n");
-    assert.match(tagged[released.line - 1], new RegExp(code));
+    assert.ok(tagged[released.line - 1].includes(code), `line ${released.line} of the tagged file carries ${code}`);
     assert.match(tagged[released.line - 1], /Payment provider unavailable/);
   });
 

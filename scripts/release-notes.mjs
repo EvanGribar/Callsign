@@ -16,7 +16,7 @@ const base = `https://github.com/${repo}/releases/download/${tag}`;
 const changelog = readFileSync(join(repoRoot, "CHANGELOG.md"), "utf8");
 // Matches hand-written ("## [0.1.0] - 2026-12-08") and release-please ("## [0.2.0](url) (date)",
 // "### [0.1.1](url) (date)") headings.
-const start = changelog.search(new RegExp(`^###? \\[${version.replace(/\./g, "\\.")}\\]`, "m"));
+const start = changelog.search(new RegExp(`^###? \\[${version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\]`, "m"));
 if (start === -1) throw new Error(`CHANGELOG.md has no section for ${version}`);
 const rest = changelog.slice(start);
 const end = rest.slice(3).search(/^###? \[|^\[[^\]]+\]: /m);
