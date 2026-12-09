@@ -446,7 +446,23 @@ function afterTrailingComment(source: string, at: number): number {
   const eol = source.indexOf("\n", at);
   const end = eol < 0 ? source.length : source[eol - 1] === "\r" ? eol - 1 : eol;
   const rest = source.slice(at, end);
-  return /\/[/*]/.test(rest) && /^[ \t]*(?:\/\*.*?\*\/[ \t]*)*(?:\/\/.*)?$/.test(rest) ? end : at;
+  return onlyComments(rest) ? end : at;
+}
+
+/** True when `text` is whitespace and at least one comment (block comments, then optionally a line comment). Linear time. */
+function onlyComments(text: string): boolean {
+  let i = 0;
+  let sawComment = false;
+  for (;;) {
+    while (text[i] === " " || text[i] === "\t") i++;
+    if (i >= text.length) return sawComment;
+    if (text.startsWith("//", i)) return true;
+    if (!text.startsWith("/*", i)) return false;
+    const close = text.indexOf("*/", i + 2);
+    if (close < 0) return false;
+    sawComment = true;
+    i = close + 2;
+  }
 }
 
 /**
