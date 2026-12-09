@@ -21,8 +21,9 @@ async function expectProblem(res: Response, status: number, code?: string) {
   expect(res.headers.get("content-type")).toMatch(/^application\/problem\+json/);
   expect(res.headers.get("cache-control")).toBe("no-store");
   const text = await res.text();
-  expect(text).not.toMatch(SECRET);
   const body = JSON.parse(text);
+  // The random incident id can contain any digits, including ones SECRET looks for.
+  expect(JSON.stringify({ ...body, incidentId: undefined })).not.toMatch(SECRET);
   expect(body).toMatchObject({ type: "about:blank", status, incidentId: expect.stringMatching(/^[0-9A-Z]{20}$/) });
   if (code) expect(body.code).toBe(code);
   else expect(body).not.toHaveProperty("code");
