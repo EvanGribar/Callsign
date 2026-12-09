@@ -40,6 +40,30 @@ jobs:
         run: pnpm --filter callsign-example-nextjs callsign check
       - run: pnpm example:e2e
 
+  action:
+    name: GitHub Action (runs on the example)
+    # A release PR pins a release that is not published yet, so the action cannot download it there.
+    if: ${{ !startsWith(github.head_ref, 'release-please--') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: This repository's action, on examples/nextjs-app
+        id: callsign
+        uses: ./
+        with:
+          working-directory: examples/nextjs-app
+          changed-only: true
+      - name: The action reported success
+        run: test "${{ steps.callsign.outputs.ok }}" = "true"
+
   benchmark:
     name: Agent benchmark (validate tasks, no model)
     runs-on: ubuntu-latest

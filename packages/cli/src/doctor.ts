@@ -459,6 +459,8 @@ function ciFiles(root: string): string[] {
 }
 
 const CHECK_COMMAND = /\bcallsign(?:\.js)?\s+(?:--cwd\s+\S+\s+)?check\b/;
+/** The first-party GitHub Action (`uses: EvanGribar/Callsign@v0.3.1`), which runs `callsign check`. */
+const CHECK_ACTION = /\buses:\s*["']?[\w.-]+\/callsign@/i;
 
 function checkCi(root: string, pkg: PackageJson | null): DoctorCheck {
   const scripts = Object.entries(pkg?.scripts ?? {})
@@ -469,7 +471,7 @@ function checkCi(root: string, pkg: PackageJson | null): DoctorCheck {
     scripts.some((s) => new RegExp(`\\b(?:npm|pnpm|yarn|bun)\\s+(?:run\\s+)?${s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w:-])`).test(text));
   const found = files.filter((f) => {
     const text = readFileSync(join(root, f), "utf8");
-    return CHECK_COMMAND.test(text) || runsScript(text);
+    return CHECK_COMMAND.test(text) || CHECK_ACTION.test(text) || runsScript(text);
   });
   if (found.length > 0) return { id: "ci", status: "pass", message: "CI runs callsign check", details: found, fix: null };
   return {
@@ -481,7 +483,7 @@ function checkCi(root: string, pkg: PackageJson | null): DoctorCheck {
       action: "add-ci-check",
       command: null,
       autoFixable: false,
-      instructions: "Add a step that runs the project's local CLI (e.g. `npx --no -- callsign check` or `pnpm exec callsign check`) next to the tests in CI.",
+      instructions: "Add a step that runs the project's local CLI (e.g. `npx --no -- callsign check` or `pnpm exec callsign check`) next to the tests in CI. On GitHub Actions you can use the Callsign action instead: `uses: EvanGribar/Callsign@v<release>`.",
     },
   };
 }

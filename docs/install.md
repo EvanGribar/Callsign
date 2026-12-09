@@ -79,6 +79,8 @@ changes together.
 
 ### 3. Add the check to CI
 
+On GitHub Actions, the [Callsign Action](github-action.md) does this for you with one step. Otherwise:
+
 Add `callsign check` as a CI step after dependencies are installed. It exits with code 1 when an
 error is missing a code, a code is duplicated or the registry is out of date, and never modifies
 files. For example, in GitHub Actions:
