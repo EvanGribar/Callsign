@@ -1,3 +1,4 @@
+import type { SkipKind, ThrowAccount } from "./throws.js";
 import { existsSync, readFileSync } from "node:fs";
 import { join, posix, relative } from "node:path";
 import { parse, type ParserPlugin } from "@babel/parser";
@@ -72,6 +73,8 @@ export interface FileScan {
   source: string;
   sites: ErrorSite[];
   ambiguous: AmbiguousSite[];
+  /** Every `throw` statement in the file and what became of it. */
+  throws: ThrowAccount[];
   /** Local name bound to identify() from the runtime package, if imported. */
   identifyLocal: string | null;
   /** Whether a name is neither declared nor referenced anywhere in this file. */
@@ -93,6 +96,8 @@ export interface ScanResult {
   problems: ScanProblem[];
   sites: ErrorSite[];
   ambiguous: AmbiguousSite[];
+  /** Every `throw` statement scanned, so nothing is dropped silently. */
+  throws: ThrowAccount[];
   /** Error classes and factories known across the scanned files. */
   index: ErrorIndex;
 }
@@ -194,7 +199,7 @@ function applyGitignore(loaded: LoadedConfig, files: string[]): string[] {
 export async function scanProject(loaded: LoadedConfig): Promise<ScanResult> {
   const { parsed, problems, index } = indexProject(loaded, new Map());
   const files = parsed.map((p) => classify(p, index));
-  return { files, problems, sites: files.flatMap((f) => f.sites), ambiguous: files.flatMap((f) => f.ambiguous), index };
+  return { files, problems, sites: files.flatMap((f) => f.sites), ambiguous: files.flatMap((f) => f.ambiguous), throws: files.flatMap((f) => f.throws), index };
 }
 
 /** Workspace package root -> its index (null while it is being built, to stop import cycles). */
@@ -454,6 +459,8 @@ function importInsertion(program: Node, source: string): { at: number; prefix: s
   return { at: source.length, prefix: "\n", suffix: "" };
 }
 
+const PRIMITIVE_NODES = new Set(["StringLiteral", "NumericLiteral", "BooleanLiteral", "NullLiteral", "BigIntLiteral", "TemplateLiteral", "BinaryExpression", "RegExpLiteral"]);
+
 function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
   const { file, source, program, scope, identifyLocal, isRuntimeIdentify, constInits, ignoreLines } = parsed;
 
@@ -489,6 +496,8 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
   const rejectParams = new Set<number>();
   const sites: ErrorSite[] = [];
   const ambiguous: AmbiguousSite[] = [];
+  const ambiguousStart = new Map<AmbiguousSite, number>();
+  const throwNodes: { node: Node; ancestors: Node[] }[] = [];
   const namesUsed = new Set<string>();
 
   const position = (node: Node) => ({ file, line: node.loc.start.line, column: node.loc.start.column + 1 });
@@ -531,7 +540,9 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
     if (c.type === "ignore") return;
     if (c.type === "ambiguous") {
       const text = source.slice(e.start, e.end).replace(/\s+/g, " ");
-      ambiguous.push({ ...position(e), symbol: enclosingSymbol(ancestors), expression: text.length > 80 ? `${text.slice(0, 77)}...` : text, reason: c.reason });
+      const site: AmbiguousSite = { ...position(e), symbol: enclosingSymbol(ancestors), expression: text.length > 80 ? `${text.slice(0, 77)}...` : text, reason: c.reason };
+      ambiguous.push(site);
+      ambiguousStart.set(site, e.start);
       return;
     }
     const local = identifyLocal ? scope.resolve(identifyLocal, e.start) : null;
@@ -569,6 +580,58 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
     });
   };
 
+  /** Source ranges whose sites and ambiguities belong to a thrown value, following held `const`s and `?:` branches. */
+  const thrownRanges = (raw: Node | undefined, ranges: [number, number][] = [], seen = new Set<number>()): [number, number][] => {
+    if (!raw || raw.type === "SpreadElement") return ranges;
+    const e = unwrapTs(raw);
+    ranges.push([e.start, e.end]);
+    if (e.type === "ConditionalExpression") {
+      thrownRanges(e.consequent, ranges, seen);
+      thrownRanges(e.alternate, ranges, seen);
+    } else if (e.type === "Identifier") {
+      const b = scope.resolve(e.name, e.start);
+      if (b && heldErrors.has(b.declStart) && !seen.has(b.declStart)) {
+        seen.add(b.declStart);
+        thrownRanges(constInits.get(b.declStart), ranges, seen);
+      }
+    }
+    return ranges;
+  };
+
+  /** What became of one `throw` statement: registered, unregistered, ambiguous or skipped (with why). */
+  const accountForThrow = (node: Node, ancestors: Node[]): ThrowAccount => {
+    const arg = node.argument as Node | undefined;
+    const e = arg ? unwrapTs(arg) : null;
+    const ranges = thrownRanges(arg);
+    const inside = (start: number) => ranges.some(([a, b]) => start >= a && start < b);
+    const mySites = sites.filter((s) => inside(s.start));
+    const myAmbiguous = ambiguous.filter((a) => inside(ambiguousStart.get(a)!));
+    const text = e ? source.slice(e.start, e.end).replace(/\s+/g, " ") : "";
+    const base = {
+      file,
+      line: node.loc.start.line,
+      column: node.loc.start.column + 1,
+      symbol: enclosingSymbol(ancestors),
+      expression: text.length > 80 ? `${text.slice(0, 77)}...` : text,
+    };
+    if (myAmbiguous.length) return { ...base, outcome: "ambiguous", skipKind: null, reason: myAmbiguous[0]!.reason, codes: [] };
+    if (mySites.length) {
+      const codes = mySites.map((s) => s.code).filter((c): c is string => c !== null);
+      const outcome = codes.length === mySites.length ? "registered" : "unregistered";
+      return { ...base, outcome, skipKind: null, reason: null, codes: outcome === "registered" ? codes : [] };
+    }
+    const skip = (skipKind: SkipKind, reason: string): ThrowAccount => ({ ...base, outcome: "skipped", skipKind, reason, codes: [] });
+    if (ignoreLines.has(node.loc.start.line) || ignoreLines.has(node.loc.start.line - 1) || (e && (ignoreLines.has(e.loc.start.line) || ignoreLines.has(e.loc.start.line - 1)))) {
+      return skip("ignored", "the line is marked // callsign-ignore");
+    }
+    if (!e) return skip("other", "nothing is thrown");
+    if (PRIMITIVE_NODES.has(e.type) || (e.type === "Identifier" && e.name === "undefined") || (e.type === "UnaryExpression" && e.operator !== "await")) {
+      return skip("primitive", "a primitive value cannot carry a code; throw an Error instead");
+    }
+    if (e.type === "Identifier") return skip("rethrow", "rethrows an existing error (a caught error, a parameter, or a shared value)");
+    return skip("other", "the thrown value is not a new error created here (a member read, await, or a call that returns an existing error)");
+  };
+
   walk(program, [], (node, ancestors) => {
     if (node.type === "Identifier") namesUsed.add(node.name);
     // Only the global CommonJS `require` counts; a local binding (e.g. from createRequire) does not.
@@ -583,6 +646,7 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
       declaratorAncestors.set(node.id.start, [...ancestors, node]);
     }
     if (node.type === "ThrowStatement") {
+      throwNodes.push({ node, ancestors: [...ancestors, node] });
       considerValue(node.argument, [...ancestors, node]);
       return;
     }
@@ -607,6 +671,8 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
     }
   }
 
+  const throws = throwNodes.map(({ node, ancestors }) => accountForThrow(node, ancestors));
+
   let moduleKind: FileScan["moduleKind"] = "unknown";
   if (/\.(mjs|mts)$/.test(file) || hasEsmSyntax) moduleKind = "esm";
   else if (/\.(cjs|cts)$/.test(file) || hasRequire) moduleKind = "cjs";
@@ -619,6 +685,7 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
     source,
     sites,
     ambiguous,
+    throws,
     identifyLocal,
     isNameFree: (name: string) => !namesUsed.has(name) && !scope.declares(name),
     importInsertAt: insertion.at,

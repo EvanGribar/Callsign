@@ -140,6 +140,8 @@ JSON fields:
 | `duplicates` | Number of codes that appear in more than one location |
 | `sites` | Every location, as [sites](#error-locations) |
 | `ambiguous` | Locations that look like errors but could not be proven, left unchanged: `{ file, line, column, symbol, expression, reason }`. See [ambiguous locations](supported-patterns.md#ambiguous-locations). |
+| `throws` | Every `throw` statement scanned and what became of it: `{ file, line, column, symbol, expression, outcome, skipKind, reason, codes }`. See [throw accounting](#throw-accounting). |
+| `throwSummary` | Counts of those outcomes, as in [throw accounting](#throw-accounting) |
 | `problems` | Files that could not be read or parsed: `{ file, message }` |
 
 Exit 1 if `problems` is not empty. Ambiguous locations are reported but never cause a failure.
@@ -190,6 +192,7 @@ JSON fields:
 | `recoded` | Copies given a new code by `--fix-duplicates`: a [site](#error-locations) with its new `code`, plus `from`, the duplicated code |
 | `invalid` | Locations with a malformed code or another namespace's code |
 | `ambiguous` | Locations left unchanged because Callsign could not prove they create an error, as in [`scan`](#scan) |
+| `throwSummary` | [Throw accounting](#throw-accounting) for the whole scan, as found before this run (`unregistered` are the throws that needed a code) |
 | `registry` | `{ path, changed, changes }`; each change is `{ code, change, fields? }` where `change` is `added`, `updated`, `retired` or `reactivated` and `fields` lists what was updated |
 | `problems` | Files that could not be read or parsed |
 
@@ -294,6 +297,23 @@ The top-level `autoFixable` is `true` when there is at least one issue and `call
 alone fixes every one of them. (`baseline-stale` is auto-fixable too, but by its own command,
 `callsign baseline --prune`.) The human-readable output
 prints each issue's instructions on a `Fix:` line.
+
+### Throw accounting
+
+Callsign never drops a `throw` statement without saying so. `scan` lists each one in `throws`, and
+`scan`, `generate` and `check` (text and `--json`: `throwSummary`, or `summary.throws` for `check`)
+count them by outcome:
+
+| Outcome | Meaning |
+| --- | --- |
+| `registered` | The throw creates an error that already carries a code (`codes`) |
+| `unregistered` | It creates an error that has no code yet; `callsign generate` gives it one |
+| `ambiguous` | It looks like it raises an error, but Callsign cannot prove which one: `new Ctor("x")` where `Ctor` is a variable, `new (cond ? A : B)("x")`. Never transformed; see [ambiguous locations](supported-patterns.md#ambiguous-locations) |
+| `skipped` | On purpose, with `skipKind`: `rethrow` (`throw err`), `primitive` (`throw "text"`, `throw 42`, which cannot carry a code), `ignored` (`// callsign-ignore`), `other` (a member read, an `await`, a call that returns an existing error) |
+
+`scan` also lists the skips that are not plain rethrows, so a `throw "text"` is visible rather than
+silent. Text output starts with a line such as
+`9 throw statements scanned: 2 registered, 0 without a code, 2 ambiguous, 5 skipped`.
 
 ### Enforcement levels
 

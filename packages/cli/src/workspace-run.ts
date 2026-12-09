@@ -1,3 +1,4 @@
+import { addThrowSummaries, emptyThrowSummary, type ThrowSummary } from "./throws.js";
 /**
  * Running a command over every Callsign project in a workspace, from its root.
  * Each project keeps its own namespace, registry and baseline; results are
@@ -59,7 +60,7 @@ export interface WorkspaceCheckResult {
   autoFixable: boolean;
   /** Every issue, with `file` relative to the workspace root and `workspace` naming its project. */
   issues: WorkspaceIssue[];
-  summary: { projects: number; filesAnalyzed: number; errorLocations: number; identified: number; ambiguous: number };
+  summary: { projects: number; filesAnalyzed: number; errorLocations: number; identified: number; ambiguous: number; throws: ThrowSummary };
   workspaces: ({ dir: string; name: string | null; namespace: string } & CheckResult)[];
 }
 
@@ -81,7 +82,7 @@ export async function checkWorkspace(projects: LoadedProject[], options: CheckOp
   for (const w of workspaces) {
     for (const i of w.issues) issues.push({ ...i, workspace: w.dir, ...(i.file !== undefined ? { file: fromRoot(w.dir, i.file) } : {}) });
   }
-  const sum = (k: keyof CheckResult["summary"]) => workspaces.reduce((n, w) => n + w.summary[k], 0);
+  const sum = (k: "filesAnalyzed" | "errorLocations" | "identified" | "ambiguous") => workspaces.reduce((n, w) => n + w.summary[k], 0);
   return {
     ok: issues.length === 0,
     autoFixable: issues.length > 0 && issues.every((i) => i.fix.autoFixable && i.fix.action === "generate"),
@@ -92,6 +93,7 @@ export async function checkWorkspace(projects: LoadedProject[], options: CheckOp
       errorLocations: sum("errorLocations"),
       identified: sum("identified"),
       ambiguous: sum("ambiguous"),
+      throws: workspaces.reduce((acc, w) => addThrowSummaries(acc, w.summary.throws), emptyThrowSummary()),
     },
     workspaces,
   };

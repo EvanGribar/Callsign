@@ -11,6 +11,7 @@ import { doctor, type DoctorCheck, type DoctorResult } from "./doctor.js";
 import { CURRENT, DiffSourceError, diff, formatMarkdown, formatText } from "./diff.js";
 import { ManifestError, ManifestFileError, manifest } from "./manifests.js";
 import { init, inspect, inspectRelease, list, scanSummary, type InspectResult, type ListEntry, type ReleaseInspectResult, type ScanSummary } from "./project.js";
+import { describeThrowSummary, notableSkips } from "./throws.js";
 import { RegistryError } from "./registry.js";
 import type { AmbiguousSite } from "./scan.js";
 import { describeSite as describe } from "./util.js";
@@ -141,6 +142,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
               printSummary(io, s);
               for (const site of s.sites) io.out(`  ${site.code ?? "(none)".padEnd(12)}  ${describe({ ...site, file: fromRoot(p.dir, site.file) })}`);
               printAmbiguous(io, s.ambiguous);
+              printSkipped(io, s);
             });
           }
           return ok ? EXIT.ok : EXIT.failed;
@@ -151,6 +153,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           printSummary(io, s);
           for (const site of s.sites) io.out(`  ${site.code ?? "(none)".padEnd(12)}  ${describe(site)}`);
           printAmbiguous(io, s.ambiguous);
+          printSkipped(io, s);
         }
         return s.problems.length === 0 ? EXIT.ok : EXIT.failed;
       }),
@@ -437,6 +440,7 @@ function printSummary(io: Io, s: ScanSummary): void {
   if (s.invalidIdentifiers) io.out(`  ${s.invalidIdentifiers} invalid identifiers`);
   if (s.duplicates) io.out(`  ${s.duplicates} duplicated identifiers`);
   if (s.ambiguous.length) io.out(`  ${s.ambiguous.length} ambiguous locations not transformed (see below)`);
+  for (const line of describeThrowSummary(s.throwSummary, { registered: "registered", unregistered: "need a code" })) io.out(`  ${line}`);
   for (const p of s.problems) io.out(`  ! ${p.file}: ${p.message}`);
 }
 
@@ -452,6 +456,7 @@ function printCheck(io: Io, r: CheckResult): void {
       : "";
   if (r.ok) {
     io.out(`Callsign check passed${scopeNote}. ${r.summary.identified} identified error locations in ${r.summary.filesAnalyzed} files.`);
+    for (const line of describeThrowSummary(r.summary.throws)) io.out(line);
     if (r.enforcement === "default" && r.summary.ambiguous) {
       io.out(`${r.summary.ambiguous} ambiguous locations were not checked (see \`callsign scan\`; use --strict or --baseline to fail on them).`);
     }
@@ -545,6 +550,7 @@ function printGenerate(io: Io, r: GenerateResult): void {
   for (const a of r.assigned) io.out(`  + ${a.code}  ${describe(a)}`);
   io.out(`${r.assigned.length} error identifiers ${r.dryRun ? "would be generated" : "generated"}`);
   io.out(`${r.preserved} existing identifiers preserved`);
+  for (const line of describeThrowSummary(r.throwSummary, { registered: "already had a code", unregistered: r.dryRun ? "would get one" : "got one" })) io.out(line);
   if (r.recoded.length) io.out(`${r.recoded.length} duplicated copies ${r.dryRun ? "would get" : "given"} new identifiers`);
   const retired = r.registry.changes.filter((c) => c.change === "retired").length;
   if (retired) io.out(`${retired} identifiers ${r.dryRun ? "would be retired" : "retired"}`);
@@ -581,6 +587,13 @@ function printDuplicates(io: Io, r: GenerateResult): void {
         : "  Fix by hand: remove the identify() wrapper from each copy (check `git log` to find the newer one), then run generate.",
     );
   }
+}
+
+function printSkipped(io: Io, s: ScanSummary): void {
+  const skips = notableSkips(s.throws);
+  if (skips.length === 0) return;
+  io.out(`\nSkipped on purpose (not new errors, so no code; rethrows are not listed):`);
+  for (const t of skips) io.out(`  ${t.file}:${t.line}:${t.column}  throw ${t.expression}\n      ${t.reason}`);
 }
 
 function printAmbiguous(io: Io, ambiguous: AmbiguousSite[]): void {

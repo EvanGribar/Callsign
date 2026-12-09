@@ -1,3 +1,4 @@
+import { summarizeThrows, type ThrowSummary } from "./throws.js";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { isInsideRoot, isSymlink } from "./boundary.js";
@@ -27,6 +28,11 @@ export interface GenerateResult {
   skipped: Skipped[];
   /** Reported for review, never transformed. Does not make generate fail. */
   ambiguous: AmbiguousSite[];
+  /**
+   * Every throw statement scanned, as found before this run: `unregistered` are the ones that
+   * needed a code (the ones in `assigned`, or that would be with --dry-run).
+   */
+  throwSummary: ThrowSummary;
   /**
    * Codes found in more than one place and not fixed by this run. `original`
    * is the location the registry identifies as the original (null when
@@ -203,6 +209,7 @@ export async function generate(loaded: LoadedConfig, options: GenerateOptions = 
     filesChanged: [],
     skipped: [],
     ambiguous: scan.ambiguous,
+    throwSummary: summarizeThrows(scan.throws),
     duplicates: [],
     recoded: [],
     invalid: [],

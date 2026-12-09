@@ -30,6 +30,19 @@ export function find(id: string) {
   return id;
 }
 
+export function fromVariable() {
+  const Ctor = OrderError;
+  throw new Ctor("variable constructor");
+}
+
+export function fromCondition(strict: boolean) {
+  throw new (strict ? TypeError : RangeError)("conditional constructor");
+}
+
+export function primitive() {
+  throw "string";
+}
+
 export function reject() {
   return Promise.reject(new Error("rejected"));
 }
@@ -68,6 +81,10 @@ try {
   step("setup workflow");
   const init = cs("init", "--namespace", "APP", "--json").json();
   eq(init.ok, true, "init ok");
+  const scan = cs("scan", "--json").json();
+  eq(scan.throwSummary.total, 4, "scan accounts for every throw statement");
+  eq(scan.throwSummary.ambiguous, 2, "variable and conditional constructors are reported ambiguous, not dropped");
+  eq(scan.throwSummary.skippedBy.primitive, 1, "primitive throws are reported as skipped");
   const dry = cs("generate", "--dry-run", "--json").json();
   eq(dry.assigned.length > 0, true, "dry run lists errors");
   const gen = cs("generate", "--json").json();

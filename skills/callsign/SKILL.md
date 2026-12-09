@@ -148,6 +148,10 @@ Then review what `generate` did and include it in your work:
   Prefer a pattern it can prove (a class that extends `Error` in a project file, imported with a
   relative path or a tsconfig path alias), or wrap it by hand with `identify()` and run `generate`
   again. Leave ambiguous locations you did not touch alone.
+- `throwSummary` (also `summary.throws` in `check`) accounts for every `throw` statement: `registered`,
+  `unregistered`, `ambiguous` or `skipped`. If a throw **you added** was skipped as `primitive`
+  (`throw "text"`), change it to `throw new Error("text")` so it can get a code. Report skipped
+  throws that are not plain rethrows when you summarize; do not hide them.
 - Commit `.callsign/errors.json` together with the source changes, never separately.
 - To summarize error changes for the user or a pull request description, run
   `callsign diff main --json` (or the branch you started from). It lists codes `added`, `retired`
