@@ -25,8 +25,16 @@ export const DEFAULT_GROUPS = ["A", "B", "C"];
 const IDENTIFY_CALL = /identify\((new [A-Za-z]+\("([^"\\]*)"\)), "([A-Z][A-Z0-9]{1,9}-[0-9A-F]{8})"\)/g;
 const IDENTIFY_IMPORT = 'import { identify } from "@callsign/runtime";\n';
 
-export function loadRegistry() {
-  return JSON.parse(readFileSync(join(FIXTURE_DIR, ".callsign/errors.json"), "utf8"));
+/** The "hard" suite adds files on top of the fixture (and a complete registry covering both). */
+export const HARD_DIR = join(BENCH_DIR, "hard");
+
+export function suiteOf(task) {
+  return task?.suite ?? "core";
+}
+
+export function loadRegistry(suite = "core") {
+  const dir = suite === "hard" ? HARD_DIR : FIXTURE_DIR;
+  return JSON.parse(readFileSync(join(dir, ".callsign/errors.json"), "utf8"));
 }
 
 export function loadConventionalCodes() {
@@ -35,25 +43,41 @@ export function loadConventionalCodes() {
   return codes;
 }
 
-/** Hand-written unique code for group B2, derived from the message: "Order not found" -> ORDER_NOT_FOUND. */
-export function uniqueConventionalCode(message) {
-  return message
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, "_")
-    .replace(/^_|_$/g, "");
+/**
+ * Hand-written unique code for group B2, derived from the message: "Order not found" -> ORDER_NOT_FOUND.
+ * When several locations share a message, a person writing unique codes would add the function name:
+ * "Invalid webhook payload" in onRefundIssued -> INVALID_WEBHOOK_PAYLOAD_ON_REFUND_ISSUED.
+ */
+export function uniqueConventionalCode(message, symbol) {
+  const screaming = (text) =>
+    text
+      .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, "_")
+      .replace(/^_|_$/g, "");
+  return screaming(message) + (symbol ? "_" + screaming(symbol) : "");
 }
 
 /** All registered error locations: [{ code, file, symbol, kind, message }]. */
-export function registeredLocations() {
-  const registry = loadRegistry();
-  return Object.entries(registry.errors)
+export function registeredLocations(suite = "core") {
+  const registry = loadRegistry(suite);
+  const locations = Object.entries(registry.errors)
     .filter(([, e]) => e.status === "active")
     .map(([code, e]) => ({ code, ...e }));
+  const counts = new Map();
+  for (const l of locations) counts.set(l.message, (counts.get(l.message) ?? 0) + 1);
+  // `dup`: several locations share this message, so hand-written unique codes need the function name too.
+  return locations.map((l) => ({ ...l, dup: counts.get(l.message) > 1 }));
 }
 
-export function locationFor(target) {
-  const match = registeredLocations().filter((l) => l.file === target.file && l.message === target.message);
-  if (match.length !== 1) throw new Error(`Target ${target.file} "${target.message}" matches ${match.length} registered locations`);
+/** Tasks name their target by file and message, plus the function when the message is not unique. */
+export function sameTarget(location, target) {
+  return location.file === target.file && location.message === target.message && (!target.symbol || location.symbol === target.symbol);
+}
+
+export function locationFor(target, suite = "core") {
+  const match = registeredLocations(suite).filter((l) => sameTarget(l, target));
+  if (match.length !== 1) throw new Error(`Target ${target.file} ${target.symbol ?? ""} "${target.message}" matches ${match.length} registered locations`);
   return match[0];
 }
 
@@ -61,7 +85,7 @@ export function locationFor(target) {
 export function publicCodeFor(group, location) {
   if (group === "A") return undefined;
   if (group === "B") return loadConventionalCodes()[location.message];
-  if (group === "B2") return uniqueConventionalCode(location.message);
+  if (group === "B2") return uniqueConventionalCode(location.message, location.dup ? location.symbol : undefined);
   if (group === "C") return location.code;
   throw new Error(`Unknown group ${group}`);
 }
@@ -91,20 +115,25 @@ export function applyPatches(dir, patches, { reverse = false } = {}) {
 }
 
 /** Rewrites Callsign-form source into group A or B form. */
-export function transformSource(source, group) {
+export function transformSource(source, group, dupMessages = new Set(), errorsModule = "./errors.ts") {
   if (group === "C") return source;
   const codes = group === "B" ? loadConventionalCodes() : undefined;
   let count = 0;
-  let out = source.replace(IDENTIFY_CALL, (_all, expr, message) => {
+  let out = source.replace(IDENTIFY_CALL, (_all, expr, message, _code, offset) => {
     count++;
     if (group === "A") return expr;
-    const code = group === "B" ? codes[message] : uniqueConventionalCode(message);
+    let symbol;
+    if (dupMessages.has(message)) {
+      const names = [...source.slice(0, offset).matchAll(/function (\w+)\(/g)];
+      symbol = names.at(-1)?.[1];
+    }
+    const code = group === "B" ? codes[message] : uniqueConventionalCode(message, symbol);
     if (!code) throw new Error(`No conventional code for "${message}"`);
     return `coded(${expr}, "${code}")`;
   });
   if (out.includes("identify(")) throw new Error("Untransformed identify() call left in source");
   if (count > 0 || out.includes(IDENTIFY_IMPORT)) {
-    const replacement = group === "A" ? "" : 'import { coded } from "./errors.ts";\n';
+    const replacement = group === "A" ? "" : `import { coded } from "${errorsModule}";\n`;
     if (!out.includes(IDENTIFY_IMPORT)) throw new Error("identify() used without the runtime import");
     out = out.replace(IDENTIFY_IMPORT, replacement);
   }
@@ -192,18 +221,26 @@ function git(ws, args) {
 export function prepareWorkspace({ task, group, dest, cacheDir }) {
   rmSync(dest, { recursive: true, force: true });
   mkdirSync(dest, { recursive: true });
-  for (const file of listFiles(FIXTURE_DIR)) {
-    if (file.startsWith("node_modules/")) continue;
-    if (group !== "C" && (file === "callsign.config.json" || file.startsWith(".callsign/"))) continue;
-    mkdirSync(dirname(join(dest, file)), { recursive: true });
-    // Normalize line endings: a Windows checkout with core.autocrlf would otherwise break patches.
-    writeFileSync(join(dest, file), readFileSync(join(FIXTURE_DIR, file), "utf8").replace(/\r\n/g, "\n"));
+  const suite = suiteOf(task);
+  // The hard suite's files are laid over the fixture; its registry replaces the fixture's.
+  for (const root of suite === "hard" ? [FIXTURE_DIR, HARD_DIR] : [FIXTURE_DIR]) {
+    for (const file of listFiles(root)) {
+      if (file.startsWith("node_modules/")) continue;
+      if (group !== "C" && (file === "callsign.config.json" || file.startsWith(".callsign/"))) continue;
+      mkdirSync(dirname(join(dest, file)), { recursive: true });
+      // Normalize line endings: a Windows checkout with core.autocrlf would otherwise break patches.
+      writeFileSync(join(dest, file), readFileSync(join(root, file), "utf8").replace(/\r\n/g, "\n"));
+    }
   }
+  const locations = registeredLocations(suite);
+  const dupMessages = new Set(locations.filter((l) => l.dup).map((l) => l.message));
   applyPatches(dest, task.patches);
   if (group !== "C") {
     for (const file of listFiles(join(dest, "src"))) {
       const path = join(dest, "src", file);
-      writeFileSync(path, transformSource(readFileSync(path, "utf8"), group));
+      const depth = file.split("/").length - 1;
+      const errorsModule = (depth ? "../".repeat(depth) : "./") + "errors.ts";
+      writeFileSync(path, transformSource(readFileSync(path, "utf8"), group, dupMessages, errorsModule));
     }
     cpSync(join(BENCH_DIR, "variants", group, "errors.ts"), join(dest, "src/errors.ts"));
   } else {
@@ -214,10 +251,12 @@ export function prepareWorkspace({ task, group, dest, cacheDir }) {
   git(dest, ["add", "-A"]);
   git(dest, ["commit", "-q", "-m", "shop-service 1.4.2"]);
 
-  const location = locationFor(task.target);
+  const location = locationFor(task.target, suite);
   const source = readFileSync(join(dest, location.file), "utf8").split("\n");
-  const throwLines = source.flatMap((line, i) => (line.includes(`"${location.message}"`) ? [i + 1] : []));
-  if (throwLines.length !== 1) throw new Error(`${task.id}: expected one throw line for "${location.message}"`);
+  // The message may be thrown from several functions: take the first throw after the target function starts.
+  const start = Math.max(0, source.findIndex((line) => new RegExp(`function ${location.symbol}\\(`).test(line)));
+  const throwLines = source.flatMap((line, i) => (i >= start && line.includes(`"${location.message}"`) ? [i + 1] : []));
+  if (throwLines.length < 1) throw new Error(`${task.id}: no throw line for "${location.message}" in ${location.symbol}`);
   return {
     location,
     throwLine: throwLines[0],
@@ -252,6 +291,7 @@ function writeGradingFiles(ws, task) {
   const visible = join(ws, ".bench-visible");
   rmSync(visible, { recursive: true, force: true });
   cpSync(join(FIXTURE_DIR, "test"), visible, { recursive: true });
+  if (suiteOf(task) === "hard") cpSync(join(HARD_DIR, "test"), visible, { recursive: true });
   return dir;
 }
 

@@ -1,0 +1,342 @@
+{
+  "schemaVersion": 1,
+  "namespace": "SHOP",
+  "errors": {
+    "SHOP-09AC02C1": {
+      "status": "active",
+      "file": "src/webhooks.ts",
+      "symbol": "onChargeDisputed",
+      "kind": "Error",
+      "message": "Invalid webhook payload"
+    },
+    "SHOP-0A59EEB8": {
+      "status": "active",
+      "file": "src/db.ts",
+      "symbol": "getProduct",
+      "kind": "Error",
+      "message": "Product not found"
+    },
+    "SHOP-0E547902": {
+      "status": "active",
+      "file": "src/auth.ts",
+      "symbol": "requireRole",
+      "kind": "Error",
+      "message": "Insufficient permissions"
+    },
+    "SHOP-0ED08A5C": {
+      "status": "active",
+      "file": "src/webhooks.ts",
+      "symbol": "onRefundIssued",
+      "kind": "Error",
+      "message": "Invalid webhook payload"
+    },
+    "SHOP-16A3D78C": {
+      "status": "active",
+      "file": "src/shipping.ts",
+      "symbol": "quoteShipping",
+      "kind": "RangeError",
+      "message": "Parcel exceeds carrier weight limit"
+    },
+    "SHOP-17A3C073": {
+      "status": "active",
+      "file": "src/money.ts",
+      "symbol": "convertCents",
+      "kind": "Error",
+      "message": "Unsupported currency"
+    },
+    "SHOP-2163CA54": {
+      "status": "active",
+      "file": "src/pricing/volume-v1.ts",
+      "symbol": "volumeDiscountCents",
+      "kind": "Error",
+      "message": "Invalid volume discount"
+    },
+    "SHOP-23D0EC3D": {
+      "status": "active",
+      "file": "src/webhooks.ts",
+      "symbol": "onCustomerErased",
+      "kind": "Error",
+      "message": "Invalid webhook payload"
+    },
+    "SHOP-2C87BA84": {
+      "status": "active",
+      "file": "src/orders.ts",
+      "symbol": "cancelOrder",
+      "kind": "Error",
+      "message": "Order cannot be cancelled after shipment"
+    },
+    "SHOP-2CBB7D62": {
+      "status": "active",
+      "file": "src/webhooks.ts",
+      "symbol": "onShipmentDelayed",
+      "kind": "Error",
+      "message": "Invalid webhook payload"
+    },
+    "SHOP-32B5B9CA": {
+      "status": "active",
+      "file": "src/webhooks.ts",
+      "symbol": "receiveWebhook",
+      "kind": "Error",
+      "message": "Unknown webhook type"
+    },
+    "SHOP-381550CB": {
+      "status": "active",
+      "file": "src/orders.ts",
+      "symbol": "checkout",
+      "kind": "Error",
+      "message": "Order total mismatch"
+    },
+    "SHOP-3EC0F551": {
+      "status": "active",
+      "file": "src/payments.ts",
+      "symbol": "chargeCard",
+      "kind": "Error",
+      "message": "Payment provider unavailable"
+    },
+    "SHOP-5594D068": {
+      "status": "active",
+      "file": "src/db.ts",
+      "symbol": "getUser",
+      "kind": "Error",
+      "message": "User not found"
+    },
+    "SHOP-5AE0A96F": {
+      "status": "active",
+      "file": "src/coupons.ts",
+      "symbol": "applyCoupon",
+      "kind": "Error",
+      "message": "Coupon expired"
+    },
+    "SHOP-65934356": {
+      "status": "active",
+      "file": "src/coupons.ts",
+      "symbol": "applyCoupon",
+      "kind": "Error",
+      "message": "Order does not meet coupon minimum"
+    },
+    "SHOP-69E47A91": {
+      "status": "active",
+      "file": "src/notifications.ts",
+      "symbol": "renderTemplate",
+      "kind": "Error",
+      "message": "Missing template variable"
+    },
+    "SHOP-6BEEAC49": {
+      "status": "active",
+      "file": "src/webhooks.ts",
+      "symbol": "onStockAdjusted",
+      "kind": "Error",
+      "message": "Invalid webhook payload"
+    },
+    "SHOP-7326E3EE": {
+      "status": "active",
+      "file": "src/webhooks.ts",
+      "symbol": "onCarrierRateUpdated",
+      "kind": "Error",
+      "message": "Invalid webhook payload"
+    },
+    "SHOP-77B4A59B": {
+      "status": "active",
+      "file": "src/cart.ts",
+      "symbol": "priceCart",
+      "kind": "RangeError",
+      "message": "Invalid quantity"
+    },
+    "SHOP-7B109D0C": {
+      "status": "active",
+      "file": "src/orders.ts",
+      "symbol": "quoteOrder",
+      "kind": "Error",
+      "message": "Shipping address required"
+    },
+    "SHOP-820FCC66": {
+      "status": "active",
+      "file": "src/pricing/volume.ts",
+      "symbol": "volumeDiscountCents",
+      "kind": "Error",
+      "message": "Invalid volume discount"
+    },
+    "SHOP-88C769C7": {
+      "status": "active",
+      "file": "src/webhooks.ts",
+      "symbol": "onAddressChanged",
+      "kind": "Error",
+      "message": "Invalid webhook payload"
+    },
+    "SHOP-8CA7E575": {
+      "status": "active",
+      "file": "src/coupons.ts",
+      "symbol": "applyCoupon",
+      "kind": "Error",
+      "message": "Discount exceeds subtotal"
+    },
+    "SHOP-90354B63": {
+      "status": "active",
+      "file": "src/orders.ts",
+      "symbol": "shipOrder",
+      "kind": "Error",
+      "message": "Only paid orders can be shipped"
+    },
+    "SHOP-904AB25D": {
+      "status": "active",
+      "file": "src/auth.ts",
+      "symbol": "authenticate",
+      "kind": "Error",
+      "message": "Session expired"
+    },
+    "SHOP-957C1EB7": {
+      "status": "active",
+      "file": "src/webhooks.ts",
+      "symbol": "receiveWebhook",
+      "kind": "Error",
+      "message": "Invalid webhook payload"
+    },
+    "SHOP-99F1A408": {
+      "status": "active",
+      "file": "src/shipping.ts",
+      "symbol": "validatePostalCode",
+      "kind": "Error",
+      "message": "Invalid postal code"
+    },
+    "SHOP-9BFCF3B5": {
+      "status": "active",
+      "file": "src/inventory.ts",
+      "symbol": "reserveStock",
+      "kind": "Error",
+      "message": "Insufficient stock"
+    },
+    "SHOP-9C0A5349": {
+      "status": "active",
+      "file": "src/inventory.ts",
+      "symbol": "releaseStock",
+      "kind": "Error",
+      "message": "Release exceeds reserved quantity"
+    },
+    "SHOP-A0CF571A": {
+      "status": "active",
+      "file": "src/pricing/volume.ts",
+      "symbol": "tierFor",
+      "kind": "Error",
+      "message": "Invalid quantity tier"
+    },
+    "SHOP-A3CE9CBA": {
+      "status": "active",
+      "file": "src/db.ts",
+      "symbol": "getOrderRecord",
+      "kind": "Error",
+      "message": "Order not found"
+    },
+    "SHOP-AA66AC68": {
+      "status": "active",
+      "file": "src/notifications.ts",
+      "symbol": "renderTemplate",
+      "kind": "Error",
+      "message": "Unknown email template"
+    },
+    "SHOP-AE51796D": {
+      "status": "active",
+      "file": "src/webhooks.ts",
+      "symbol": "onTaxRuleChanged",
+      "kind": "Error",
+      "message": "Invalid webhook payload"
+    },
+    "SHOP-AF7DDA8A": {
+      "status": "active",
+      "file": "src/payments.ts",
+      "symbol": "chargeCard",
+      "kind": "Error",
+      "message": "Charge amount must be a positive integer"
+    },
+    "SHOP-B3A4AF63": {
+      "status": "active",
+      "file": "src/auth.ts",
+      "symbol": "authenticate",
+      "kind": "Error",
+      "message": "Missing credentials"
+    },
+    "SHOP-B64B1C25": {
+      "status": "active",
+      "file": "src/pricing/volume-v1.ts",
+      "symbol": "tierFor",
+      "kind": "Error",
+      "message": "Invalid quantity tier"
+    },
+    "SHOP-BB2CBC54": {
+      "status": "active",
+      "file": "src/tax.ts",
+      "symbol": "computeTax",
+      "kind": "Error",
+      "message": "Computed tax is invalid"
+    },
+    "SHOP-C1E1D8C4": {
+      "status": "active",
+      "file": "src/webhooks.ts",
+      "symbol": "onShipmentDelivered",
+      "kind": "Error",
+      "message": "Invalid webhook payload"
+    },
+    "SHOP-C4103056": {
+      "status": "active",
+      "file": "src/cart.ts",
+      "symbol": "priceCart",
+      "kind": "RangeError",
+      "message": "Quantity exceeds per-order limit"
+    },
+    "SHOP-CB22776C": {
+      "status": "active",
+      "file": "src/payments.ts",
+      "symbol": "chargeCard",
+      "kind": "Error",
+      "message": "Card expired"
+    },
+    "SHOP-D0B28844": {
+      "status": "active",
+      "file": "src/webhooks.ts",
+      "symbol": "onCouponRetired",
+      "kind": "Error",
+      "message": "Invalid webhook payload"
+    },
+    "SHOP-DFDE67FD": {
+      "status": "active",
+      "file": "src/shipping.ts",
+      "symbol": "carrierFor",
+      "kind": "Error",
+      "message": "Unsupported destination country"
+    },
+    "SHOP-E63084D3": {
+      "status": "active",
+      "file": "src/coupons.ts",
+      "symbol": "findCoupon",
+      "kind": "Error",
+      "message": "Coupon not found"
+    },
+    "SHOP-F020AA8D": {
+      "status": "active",
+      "file": "src/cart.ts",
+      "symbol": "priceCart",
+      "kind": "Error",
+      "message": "Cart is empty"
+    },
+    "SHOP-F7B86F55": {
+      "status": "active",
+      "file": "src/orders.ts",
+      "symbol": "getOrderForUser",
+      "kind": "Error",
+      "message": "Order belongs to another user"
+    },
+    "SHOP-F7ED49BB": {
+      "status": "active",
+      "file": "src/tax.ts",
+      "symbol": "taxRateFor",
+      "kind": "Error",
+      "message": "Unsupported tax region"
+    },
+    "SHOP-FB2B23A0": {
+      "status": "active",
+      "file": "src/payments.ts",
+      "symbol": "refundCharge",
+      "kind": "Error",
+      "message": "Refund exceeds captured amount"
+    }
+  }
+}

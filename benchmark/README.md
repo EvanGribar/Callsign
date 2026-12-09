@@ -110,6 +110,29 @@ for every task in every group and without a model, that:
 
 CI runs this for all four groups on every push.
 
+## Hard suite
+
+`--suite hard` (default is `core`, the 30 tasks above; `all` runs both) adds six tasks, H01 to H06
+(`tasks/hard.mjs`), on a fixture with extra files laid over it from `hard/` (a partner-webhook gateway
+and a copy-pasted volume-pricing module; `hard/.callsign/errors.json` is the full registry, 48
+locations). They remove the shortcuts that made T01 and T15 trivial:
+
+- **Identical messages.** H01 to H04: ten webhook handlers and the dispatcher throw the same
+  message. The route is identical for every event type, and only the note separates them.
+- **Copied code.** H05 and H06: `pricing/volume.ts` is live and `pricing/volume-v1.ts` is a leftover
+  with the same throws. Under B2 the two copies get the same hand-written code, as they would in real life.
+- **B2 with shared messages.** Hand-written codes add the function name when a message is shared
+  (`INVALID_WEBHOOK_PAYLOAD_ON_REFUND_ISSUED`).
+- `bench.mjs candidates --suite hard`: A 48 candidate sites, B 27, B2 1 to 2, C 1.
+
+`pnpm bench:validate` validates both suites in all four groups without a model. `bench.mjs prepare`
+and `bench.mjs grade --task H01 --group A --out <workspace> [--info <file>]` let you run a task by hand
+or with subagents and grade it with the same mechanical grader.
+
+**Result so far:** a pilot found no separation either (see above). The hard suite is a harder
+*mechanism*, but the notes still describe the business event and the codebase is small. Treat a full
+run as not yet worth its cost.
+
 ## Metrics
 
 All grading is mechanical; no model judges another model.

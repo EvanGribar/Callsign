@@ -10,7 +10,7 @@
 import { join } from "node:path";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { applyPatches, prepareWorkspace, registeredLocations, callsignCheck, runAcceptance, runScenario, runVisibleTests, publicCodeFor } from "./workspace.mjs";
+import { applyPatches, prepareWorkspace, registeredLocations, sameTarget, suiteOf, callsignCheck, runAcceptance, runScenario, runVisibleTests, publicCodeFor } from "./workspace.mjs";
 
 export function validateTasks({ tasks, groups, log = console.log }) {
   const root = mkdtempSync(join(tmpdir(), "callsign-bench-validate-"));
@@ -20,7 +20,7 @@ export function validateTasks({ tasks, groups, log = console.log }) {
   const targets = new Set();
   try {
     for (const task of tasks) {
-      const key = `${task.target.file}|${task.target.message}`;
+      const key = `${task.target.file}|${task.target.symbol ?? ""}|${task.target.message}`;
       if (targets.has(key)) failures.push(`${task.id}: target is shared with another task`);
       targets.add(key);
       for (const group of groups) {
@@ -69,9 +69,9 @@ export function validateTasks({ tasks, groups, log = console.log }) {
  * registered error locations are consistent with the public code alone.
  */
 export function candidateSites(tasks, groups) {
-  const all = registeredLocations();
   return tasks.map((task) => {
-    const target = all.find((l) => l.file === task.target.file && l.message === task.target.message);
+    const all = registeredLocations(suiteOf(task));
+    const target = all.find((l) => sameTarget(l, task.target));
     const row = { task: task.id };
     for (const group of groups) {
       const code = publicCodeFor(group, target);
