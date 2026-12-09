@@ -4,6 +4,7 @@ import { Command, CommanderError } from "commander";
 import { BoundaryError, resolveInside } from "./boundary.js";
 import { ConfigError, loadConfig } from "./config.js";
 import { isValidCode } from "./ids.js";
+import { recover, type RecoverResult } from "./recover.js";
 import { BaselineError, updateBaseline, type BaselineEntry, type BaselineResult } from "./baseline.js";
 import { check, type CheckResult } from "./check.js";
 import { generate, type GenerateResult } from "./generate.js";
@@ -264,6 +265,37 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         if (opts.json) emitJson(io, "baseline", true, r);
         else printBaseline(io, r);
         return EXIT.ok;
+      }),
+    );
+
+  program
+    .command("recover")
+    .description("Rebuild the registry from git history and release manifests without losing a code")
+    .option("--from <ref>", "a git revision whose registry is authoritative for the codes it holds (repeatable)", (v: string, prev: string[]) => [...prev, v], [] as string[])
+    .option("--history", "also read the registry at every commit that changed it")
+    .option("--max-commits <n>", "with --history: how many commits to read (default 500)", (v: string) => Number.parseInt(v, 10))
+    .option("--dry-run", "show what would be recovered without writing anything")
+    .option("--json", "machine-readable output")
+    .action(
+      guard("recover", async (opts: { from: string[]; history?: boolean; maxCommits?: number; dryRun?: boolean; json?: boolean }) => {
+        if (opts.maxCommits !== undefined && !(opts.maxCommits >= 1)) throw new ConfigError("--max-commits must be a positive number");
+        const options = { from: opts.from, history: opts.history, maxCommits: opts.maxCommits, dryRun: opts.dryRun };
+        const ws = workspace();
+        if (ws) {
+          const results = await inOrder(ws, async (p) => ({ ...describeProject(p), ...(await recover(p.loaded, options)) }));
+          const ok = results.every((r) => r.problems.length === 0);
+          if (opts.json) emitJson(io, "recover", ok, { workspaces: results });
+          else
+            ws.forEach((p, i) => {
+              heading(p, i === 0);
+              printRecover(io, results[i]!);
+            });
+          return ok ? EXIT.ok : EXIT.failed;
+        }
+        const r = await recover(loadConfig(root()), options);
+        if (opts.json) emitJson(io, "recover", r.problems.length === 0, r);
+        else printRecover(io, r);
+        return r.problems.length === 0 ? EXIT.ok : EXIT.failed;
       }),
     );
 
@@ -581,6 +613,21 @@ function printDoctor(io: Io, r: DoctorResult): void {
   if (failed) parts.push(`${failed} failed`);
   io.out(`\n${parts.join(" · ")}`);
   if (r.checks.some((c) => c.fix?.autoFixable && c.status !== "pass")) io.out("Run `callsign doctor --fix` to apply the automatic fixes.");
+}
+
+function printRecover(io: Io, r: RecoverResult): void {
+  if (r.problems.length > 0) {
+    io.out("Callsign did not change anything because some files could not be analyzed:");
+    for (const p of r.problems) io.out(`  ${p.file}: ${p.message}`);
+    return;
+  }
+  if (r.dryRun) io.out("Dry run: no files were changed.\n");
+  for (const s of r.sources) io.out(`  read ${s.codes} codes from ${s.kind === "history" ? "commit " : ""}${s.ref}`);
+  for (const s of r.skipped) io.out(`  skipped ${s.source}: ${s.reason}`);
+  for (const c of r.recovered) io.out(`  + ${c.code}  ${c.status}  (from ${c.from})`);
+  io.out(`${r.recovered.length} codes ${r.dryRun ? "would be recovered" : "recovered"}; the registry has ${r.registry.total} codes`);
+  io.out(r.registry.changed ? `Registry ${r.dryRun ? "would be written" : "written"} (${r.registry.path}). Review it with git diff, then commit.` : `Registry already complete (${r.registry.path}).`);
+  for (const step of r.nextSteps) io.out(`  Next: ${step}`);
 }
 
 function printBaseline(io: Io, r: BaselineResult): void {

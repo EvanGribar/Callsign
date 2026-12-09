@@ -139,7 +139,7 @@ export async function checkProject(
   const baselineFile = toPosix(loaded.config.baseline).replace(/^\.\//, "");
   const { reported, scope } = options.changed === undefined ? { reported: issues, scope: FULL } : limitToChanged(loaded, issues, options.changed, registryFile);
 
-  const withFixes = reported.map((i) => ({ ...i, fix: fixHint(i, { registryFile, baselineFile }) }));
+  const withFixes = reported.map((i) => ({ ...i, fix: fixHint(i, { registryFile, baselineFile, base: options.base }) }));
   const result: CheckResult = {
     ok: withFixes.length === 0,
     autoFixable: withFixes.length > 0 && withFixes.every((i) => i.fix.autoFixable && i.fix.action === "generate"),
