@@ -1,0 +1,438 @@
+{
+  "meta": {
+    "node": "v22.23.5",
+    "v8": "12.4.254.21-node.57",
+    "platform": "linux x64",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "cores": 4,
+    "runtimeVersion": "0.3.1",
+    "rounds": 21
+  },
+  "groups": [
+    {
+      "id": "throw",
+      "title": "Creating and throwing an error",
+      "note": "The hot path adopters actually pay for: construct, throw, catch.",
+      "results": [
+        {
+          "name": "plain: new Error, throw, catch",
+          "nsPerOp": 1939.849821494111,
+          "minNsPerOp": 724.806446231357,
+          "p25": 1933.6158619999333,
+          "p75": 1955.210837142571,
+          "role": "baseline"
+        },
+        {
+          "name": "Callsign: identify(new Error), throw, catch",
+          "nsPerOp": 2049.598147959703,
+          "minNsPerOp": 825.3573488009226,
+          "p25": 2043.7575387537736,
+          "p75": 2073.140259828364,
+          "role": "callsign"
+        },
+        {
+          "name": "plain: new Error (no throw)",
+          "nsPerOp": 1858.101985633518,
+          "minNsPerOp": 637.4480375822795,
+          "p25": 1846.8128806708,
+          "p75": 1868.5065140796985,
+          "role": "baseline"
+        },
+        {
+          "name": "Callsign: identify(new Error) (no throw)",
+          "nsPerOp": 1977.094517418618,
+          "minNsPerOp": 753.0808744209658,
+          "p25": 1961.3446284662732,
+          "p75": 2022.7684497747318,
+          "role": "callsign"
+        }
+      ],
+      "pairs": [
+        {
+          "baseline": "plain: new Error, throw, catch",
+          "callsign": "Callsign: identify(new Error), throw, catch",
+          "extraNs": 109.74832646559207,
+          "ratio": 1.0565756819159648
+        },
+        {
+          "baseline": "plain: new Error (no throw)",
+          "callsign": "Callsign: identify(new Error) (no throw)",
+          "extraNs": 118.9925317850998,
+          "ratio": 1.064039828117685
+        }
+      ]
+    },
+    {
+      "id": "read",
+      "title": "Reading a code",
+      "note": "Looking an identifier up on an error you caught.",
+      "results": [
+        {
+          "name": "getErrorCode (identified)",
+          "nsPerOp": 15.477664317059,
+          "minNsPerOp": 14.290763569401404,
+          "p25": 14.858059579012194,
+          "p75": 15.737148829215831
+        },
+        {
+          "name": "getErrorCode (plain error)",
+          "nsPerOp": 7.099657534898507,
+          "minNsPerOp": 6.645861768977878,
+          "p25": 6.948516016287557,
+          "p75": 7.223561370545717
+        },
+        {
+          "name": "isIdentified (identified)",
+          "nsPerOp": 14.223987176093138,
+          "minNsPerOp": 13.872184131590814,
+          "p25": 14.01841626254965,
+          "p75": 14.588967734745632
+        },
+        {
+          "name": "findErrorCode (code on the error itself)",
+          "nsPerOp": 30.92517135666146,
+          "minNsPerOp": 30.32461515147171,
+          "p25": 30.672765605385116,
+          "p75": 31.357965960078555
+        },
+        {
+          "name": "findErrorCode (code 2 causes deep)",
+          "nsPerOp": 65.89794935422081,
+          "minNsPerOp": 62.90583098985442,
+          "p25": 65.37959253430876,
+          "p75": 66.7267818023221
+        },
+        {
+          "name": "findErrorCode (3-deep chain, no code)",
+          "nsPerOp": 63.128606770531256,
+          "minNsPerOp": 60.38796312504877,
+          "p25": 62.86910699936517,
+          "p75": 64.25019877969305
+        },
+        {
+          "name": "createIncidentId",
+          "nsPerOp": 1828.610864524677,
+          "minNsPerOp": 1664.4926134481616,
+          "p25": 1783.0736005299768,
+          "p75": 1880.6751904604173
+        }
+      ],
+      "pairs": []
+    },
+    {
+      "id": "problem",
+      "title": "RFC 9457 problem responses (/http)",
+      "note": "Building the client-safe JSON body.",
+      "results": [
+        {
+          "name": "plain: new Response(JSON.stringify({...}))",
+          "nsPerOp": 3096.4809734513274,
+          "minNsPerOp": 2404.7055309734515,
+          "p25": 2641.1389380530973,
+          "p75": 3292.7283185840706,
+          "role": "baseline"
+        },
+        {
+          "name": "toProblemDetails",
+          "nsPerOp": 1765.43415821501,
+          "minNsPerOp": 1509.5223529411765,
+          "p25": 1583.8561460446247,
+          "p75": 1984.098985801217,
+          "role": "callsign"
+        },
+        {
+          "name": "problemResponse(toProblemDetails)",
+          "nsPerOp": 7429.181598062954,
+          "minNsPerOp": 6192.815634728468,
+          "p25": 6699.195780006918,
+          "p75": 7772.519197509512,
+          "role": "callsign"
+        }
+      ],
+      "pairs": [
+        {
+          "baseline": "plain: new Response(JSON.stringify({...}))",
+          "callsign": "toProblemDetails",
+          "extraNs": -1331.0468152363173,
+          "ratio": 0.5701420978690087
+        }
+      ]
+    },
+    {
+      "id": "adapters",
+      "title": "Framework error handlers",
+      "note": "One handled error per operation, with logging silenced. The baseline is the smallest handler that sends a JSON 500.",
+      "results": [
+        {
+          "name": "Express: plain handler",
+          "nsPerOp": 120.65643371252872,
+          "minNsPerOp": 99.76447663402209,
+          "p25": 115.01465882826544,
+          "p75": 128.41121761280425,
+          "role": "baseline"
+        },
+        {
+          "name": "Express: callsignErrorHandler",
+          "nsPerOp": 2701.5010373443984,
+          "minNsPerOp": 2376.7463692946058,
+          "p25": 2611.072510373444,
+          "p75": 2848.6086099585063,
+          "role": "callsign"
+        },
+        {
+          "name": "Hono: plain onError",
+          "nsPerOp": 3028.4857686651094,
+          "minNsPerOp": 2507.467427978199,
+          "p25": 2905.1715546327537,
+          "p75": 3168.7615710701616,
+          "role": "baseline"
+        },
+        {
+          "name": "Hono: callsignErrorHandler",
+          "nsPerOp": 5826.209161624892,
+          "minNsPerOp": 5082.723422644771,
+          "p25": 5599.238331892826,
+          "p75": 5936.931071737252,
+          "role": "callsign"
+        },
+        {
+          "name": "Fastify: plain error handler",
+          "nsPerOp": 111.60019677009095,
+          "minNsPerOp": 102.90263080011839,
+          "p25": 108.4272590566234,
+          "p75": 117.08331533606892,
+          "role": "baseline"
+        },
+        {
+          "name": "Fastify: callsignErrorHandler",
+          "nsPerOp": 2492.1634997790543,
+          "minNsPerOp": 2353.6844896155544,
+          "p25": 2460.6479231109147,
+          "p75": 2789.377375165709,
+          "role": "callsign"
+        }
+      ],
+      "pairs": [
+        {
+          "baseline": "Express: plain handler",
+          "callsign": "Express: callsignErrorHandler",
+          "extraNs": 2580.8446036318696,
+          "ratio": 22.390028896269953
+        },
+        {
+          "baseline": "Hono: plain onError",
+          "callsign": "Hono: callsignErrorHandler",
+          "extraNs": 2797.7233929597824,
+          "ratio": 1.9238027207877413
+        },
+        {
+          "baseline": "Fastify: plain error handler",
+          "callsign": "Fastify: callsignErrorHandler",
+          "extraNs": 2380.5633030089634,
+          "ratio": 22.331174782005032
+        }
+      ]
+    },
+    {
+      "id": "next",
+      "title": "Next.js route handlers",
+      "note": "Awaiting a handler: its success path (no error) and its failure path.",
+      "results": [
+        {
+          "name": "plain handler, success",
+          "nsPerOp": 1708.3918570138082,
+          "minNsPerOp": 1414.8065556846045,
+          "p25": 1581.1414376048522,
+          "p75": 1845.6860240030971,
+          "role": "baseline"
+        },
+        {
+          "name": "withCallsign handler, success",
+          "nsPerOp": 1564.791414078931,
+          "minNsPerOp": 1339.1854509464308,
+          "p25": 1513.3563033527155,
+          "p75": 1651.214153160955,
+          "role": "callsign"
+        },
+        {
+          "name": "plain try/catch, failure",
+          "nsPerOp": 2885.2041916167664,
+          "minNsPerOp": 2671.353378956373,
+          "p25": 2787.9158254918734,
+          "p75": 3000.7644140290845,
+          "role": "baseline"
+        },
+        {
+          "name": "withCallsign handler, failure",
+          "nsPerOp": 7622.951423348132,
+          "minNsPerOp": 7166.471402454949,
+          "p25": 7494.7239488117,
+          "p75": 7729.0676416819015,
+          "role": "callsign"
+        },
+        {
+          "name": "exposeErrorCode (identified)",
+          "nsPerOp": 4633.921862896979,
+          "minNsPerOp": 4160.006874515879,
+          "p25": 4443.059353214562,
+          "p75": 4742.45352439969
+        },
+        {
+          "name": "parseErrorDigest",
+          "nsPerOp": 104.5901875695381,
+          "minNsPerOp": 101.71932542223716,
+          "p25": 103.5331654282474,
+          "p75": 106.56076959677736
+        }
+      ],
+      "pairs": [
+        {
+          "baseline": "plain handler, success",
+          "callsign": "withCallsign handler, success",
+          "extraNs": -143.60044293487726,
+          "ratio": 0.91594408370344
+        },
+        {
+          "baseline": "plain try/catch, failure",
+          "callsign": "withCallsign handler, failure",
+          "extraNs": 4737.747231731366,
+          "ratio": 2.6420838585696425
+        }
+      ]
+    },
+    {
+      "id": "observability",
+      "title": "Observability helpers",
+      "note": "Work added per captured error. There is no baseline: without Callsign this step does not exist.",
+      "results": [
+        {
+          "name": "pinoLogFormatter",
+          "nsPerOp": 46.56648134187712,
+          "minNsPerOp": 43.43133845046774,
+          "p25": 45.62289260871055,
+          "p75": 48.29717643833739
+        },
+        {
+          "name": "errorAttributes",
+          "nsPerOp": 39.56672671143303,
+          "minNsPerOp": 38.25441847744077,
+          "p25": 38.67409838539309,
+          "p75": 40.40779041547206
+        },
+        {
+          "name": "sentryIntegration().processEvent",
+          "nsPerOp": 50.79583237328621,
+          "minNsPerOp": 47.9986970986409,
+          "p25": 49.82442492486768,
+          "p75": 52.00224775348973
+        },
+        {
+          "name": "recordSpanError (fake span)",
+          "nsPerOp": 35.59803814465292,
+          "minNsPerOp": 34.251855070967494,
+          "p25": 35.12650977746351,
+          "p75": 36.064045417275416
+        }
+      ],
+      "pairs": []
+    }
+  ],
+  "sizes": {
+    "bundles": [
+      {
+        "entry": ". { identify, getErrorCode }",
+        "minified": 464,
+        "gzip": 291,
+        "brotli": 246,
+        "budget": 340
+      },
+      {
+        "entry": ". { identify, getErrorCode, findErrorCode, isIdentified, createIncidentId }",
+        "minified": 1070,
+        "gzip": 601,
+        "brotli": 543,
+        "budget": 700
+      },
+      {
+        "entry": "/http { toProblemDetails, problemResponse }",
+        "minified": 1770,
+        "gzip": 1008,
+        "brotli": 866,
+        "budget": 1160
+      },
+      {
+        "entry": "/next { withCallsign }",
+        "minified": 2999,
+        "gzip": 1556,
+        "brotli": 1339,
+        "budget": 1790
+      },
+      {
+        "entry": "/next { exposeErrorCode, parseErrorDigest }",
+        "minified": 1828,
+        "gzip": 987,
+        "brotli": 870,
+        "budget": 1140
+      },
+      {
+        "entry": "/express { callsignErrorHandler }",
+        "minified": 2490,
+        "gzip": 1288,
+        "brotli": 1133,
+        "budget": 1480
+      },
+      {
+        "entry": "/hono { callsignErrorHandler }",
+        "minified": 2605,
+        "gzip": 1319,
+        "brotli": 1165,
+        "budget": 1520
+      },
+      {
+        "entry": "/fastify { callsignErrorHandler }",
+        "minified": 2595,
+        "gzip": 1304,
+        "brotli": 1143,
+        "budget": 1500
+      },
+      {
+        "entry": "/observability { sentryIntegration }",
+        "minified": 728,
+        "gzip": 440,
+        "brotli": 379,
+        "budget": 510
+      },
+      {
+        "entry": "/observability { recordSpanError }",
+        "minified": 643,
+        "gzip": 398,
+        "brotli": 340,
+        "budget": 460
+      },
+      {
+        "entry": "/observability { pinoLogFormatter }",
+        "minified": 604,
+        "gzip": 379,
+        "brotli": 331,
+        "budget": 440
+      },
+      {
+        "entry": "/observability { errorAttributes }",
+        "minified": 498,
+        "gzip": 333,
+        "brotli": 292,
+        "budget": 390
+      }
+    ],
+    "dist": {
+      "esm": {
+        "bytes": 23908,
+        "gzip": 9959
+      },
+      "cjs": {
+        "bytes": 25724,
+        "gzip": 10603
+      }
+    }
+  }
+}

@@ -28,6 +28,7 @@ pnpm verify:tarball --serve release  # install the demo from those tarballs by U
 pnpm plugins:sync   # copy skills/ into the agent plugin after editing a skill
 pnpm plugins:check  # fail if the plugin's skills or versions are out of step (runs in CI)
 pnpm bench:maintenance --write  # re-run the maintenance benchmark and update its results
+pnpm bench:runtime             # time and size cost of @callsign/runtime (timings are machine-specific)
 pnpm bench:compat --tests       # run Callsign on pinned open-source projects and their test suites
 ```
 
