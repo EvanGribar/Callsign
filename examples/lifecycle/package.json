@@ -1,0 +1,12 @@
+{
+  "name": "callsign-example-lifecycle",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "e2e": "node --test test/lifecycle.test.mjs"
+  },
+  "devDependencies": {
+    "@callsign/cli": "workspace:*",
+    "@callsign/runtime": "workspace:*"
+  }
+}

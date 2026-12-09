@@ -10,6 +10,7 @@ and pnpm.
 | [`packages/cli`](../packages/cli) | `@callsign/cli`: scanner (Babel parser plus lexical scope analysis), registry and the `callsign` command |
 | [`packages/runtime`](../packages/runtime) | `@callsign/runtime`: the dependency-free runtime, with `/http` and `/next` entry points |
 | [`examples/nextjs-app`](../examples/nextjs-app) | Next.js demo app and its end-to-end test |
+| [`examples/lifecycle`](../examples/lifecycle) | Reference app and test for the whole lifecycle: setup, CI check, manifest, deploy, production error, fix |
 | [`skills`](../skills) | Agent skills, the source of truth for skills.sh and the plugin |
 | [`plugins/callsign`](../plugins/callsign) | The Claude Code and Codex plugin (skills copied from `skills/`) |
 | [`benchmark`](../benchmark) | Agent effectiveness benchmark, the deterministic [maintenance benchmark](../benchmark/maintenance/README.md) and the [real-world compatibility benchmark](../benchmark/compat/README.md) (not part of either package) |
@@ -24,6 +25,7 @@ pnpm test           # builds the packages, then runs vitest
 pnpm typecheck
 pnpm example:build  # Next.js production build of the demo
 pnpm example:e2e    # end-to-end workflow test against that build
+pnpm lifecycle:e2e  # the full lifecycle on a reference app (simulated deploy and Sentry)
 pnpm pack:release   # build the release tarballs and SHA256SUMS into release/
 pnpm verify:tarball --serve release  # install the demo from those tarballs by URL, build, e2e
 pnpm plugins:sync   # copy skills/ into the agent plugin after editing a skill

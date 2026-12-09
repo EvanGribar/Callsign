@@ -40,6 +40,19 @@ jobs:
         run: pnpm --filter callsign-example-nextjs callsign check
       - run: pnpm example:e2e
 
+  lifecycle:
+    name: Lifecycle reference app (install to fixed release)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lifecycle:e2e
+
   action:
     name: GitHub Action (runs on the example)
     # A release PR pins a release that is not published yet, so the action cannot download it there.
