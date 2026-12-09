@@ -11,3 +11,4 @@ export { updateBaseline, readBaseline, compareBaseline, BaselineError, type Base
 export { resolveDuplicate, type DuplicateResolution } from "./duplicates.js";
 export { manifest, locateManifest, readManifest, ManifestFileError, type ManifestFile } from "./manifests.js";
 export { diff, formatMarkdown, formatText, DiffSourceError, CURRENT, type DiffResult, type DiffSource, type DiffEntry, type ChangedCode } from "./diff.js";
+export { recover, type RecoverResult, type RecoverOptions } from "./recover.js";

@@ -18,7 +18,7 @@ The same by `type`:
 | `baseline-missing` | Baseline enforcement is on but `.callsign/baseline.json` does not exist | Ask the user before running `callsign baseline`: it allows every current ambiguous location |
 | `baseline-invalid` | The baseline file cannot be read | Restore it from git. Never regenerate it to pass |
 | `retired-code-reused` | A retired code is on an error it was not retired from | `callsign generate --fix-reused --json` gives the error a new code. Never reactivate the retired record |
-| `registry-code-removed`, `registry-history-modified` | (only with `check --base`) Codes were deleted from the registry, or a retired record or the namespace was edited | Restore the registry from the base branch (`git checkout <base> -- .callsign/errors.json`), then `generate`. Never regenerate it to pass |
+| `registry-code-removed`, `registry-history-modified` | (only with `check --base`) Codes were deleted from the registry, or a retired record or the namespace was edited | `callsign recover --from <base> --json` restores them from the base branch (it never touches source), then commit the registry. Never delete or regenerate the registry to pass |
 | `identifier-changed` | (only with `check --base`) An error's code was replaced by a new one | Put the original code back, then `generate`. Only if the replacement is deliberate: `check --base ... --allow-identifier-changes`, and say why |
 | `integrity-base-unavailable` | (only with `check --base`) The base revision's registry could not be read | Fetch full history (`fetch-depth: 0`); do not drop `--base` to pass |
 
