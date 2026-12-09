@@ -152,6 +152,16 @@ Things to know:
   without the markers. Then `git add` it and finish the merge. Until then, `check` fails with
   `registry-conflict`. Codes are random, so two branches will not assign the same one in practice,
   and `check` catches it if they ever do.
+- **Rebases, cherry-picks and reverts.** The same rule applies at every conflicted step: run
+  `callsign generate`, `git add` the registry, then `git rebase --continue` (or
+  `git cherry-pick --continue`). A cherry-pick that carries only the source change leaves
+  `check` reporting `registry-out-of-date`; `generate` registers the picked code unchanged. Reverting
+  the commit that retired a code reactivates it with the same code. These workflows are tested with
+  real git in `packages/cli/test/git-workflows.test.ts`.
+- **Silent losses are caught.** Merge strategies such as `-X ours`, or a conflict settled by hand,
+  can drop registry records without any conflict marker. In CI, run
+  [`check --base`](cli.md#check) against the target branch: it fails when a code was removed,
+  a retired record was edited or an error's code was replaced, and says to restore the registry from the base.
 - **Validated on read.** A registry that is not valid JSON or does not match the format above
   stops every command with exit code 2 (`registry-invalid`) rather than being silently
   overwritten.
