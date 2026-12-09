@@ -118,8 +118,25 @@ Creates `callsign.config.json` if it does not exist (namespace defaults to `APP`
 files excluded), then scans the project and reports what it found. An existing config is never
 overwritten, and `--namespace` is ignored when one exists. Changes no source files.
 
-Exit 1 if any file fails to parse. JSON fields: `configPath`, `configCreated`, `namespace`, and
-`summary` (the [`scan`](#scan) counts, without `sites`).
+Exit 1 if any file fails to parse. JSON fields: `configPath`, `configCreated`, `namespace`,
+`summary` (the [`scan`](#scan) counts, without `sites`) and `advice`.
+
+**Unproven throws.** Some `throw` statements look like they raise an error, but Callsign cannot
+prove they create a new one (`throw new C("x")` where `C` is a variable, or a conditional
+constructor). It leaves those alone, and by default [`check`](#check) passes over them. `init`
+counts them so that the choice is made on day one rather than discovered later. `advice` has:
+
+| Field | Meaning |
+|---|---|
+| `unprovenThrows` | How many throws are unproven (the `ambiguous` count of `summary.throwSummary`) |
+| `examples` | The first five: `{ file, line, expression, reason }`. `callsign scan --json` lists all of them |
+| `enforcement` | The level the config has now (`default`, `strict` or `baseline`) |
+| `recommended` | `default` when there are none or the config already enforces; `strict` for five or fewer (resolve them, then keep new ones out); `baseline` for more (accept today's, fail only on new ones) |
+| `reason` | One sentence saying why |
+| `nextSteps` | What to do to adopt the recommendation. Empty when there is nothing to change |
+
+`init` never changes `enforcement` itself: it is a policy for the project owner to set. See
+[enforcement levels](#enforcement-levels).
 
 ## scan
 
