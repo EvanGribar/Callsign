@@ -55,6 +55,25 @@ describe("doctor", () => {
     expect(c.ci).toMatchObject({ status: "pass", details: [".github/workflows/ci.yml"] });
   });
 
+  it("gives fixes a consumer can follow: pinned URLs, no repository-relative paths", async () => {
+    // Everything unset up: every fix doctor can produce, with only the installed package to go on.
+    fx = fixture({ "src/a.ts": `throw new Error("a");\n` }, null);
+    fx.write("package.json", JSON.stringify({ name: "app", dependencies: { express: "x", "@sentry/node": "x" } }));
+    const r = await fx.cli("doctor", "--json");
+    const fixes = r.json.checks.map((c: any) => c.fix).filter(Boolean);
+    expect(fixes.length).toBeGreaterThanOrEqual(5);
+    for (const f of fixes) {
+      expect(f.instructions, f.action).not.toMatch(/\bdocs\/[a-z-]+\.md/);
+      expect(f.instructions, f.action).not.toMatch(/callsign-setup skill/);
+      if (f.docs) expect(f.docs, f.action).toMatch(new RegExp(`^https://github\\.com/EvanGribar/Callsign/blob/v${VERSION.replace(/\./g, "\\.")}/docs/[a-z-]+\\.md$`));
+    }
+    const c = byId(r.json);
+    expect(c.agents.fix.instructions).toContain("## Error codes (Callsign)");
+    expect(c.agents.fix.docs).toBe(`https://github.com/EvanGribar/Callsign/blob/v${VERSION}/docs/agents.md`);
+    expect(c.cli.fix.instructions).toContain(`releases/tag/v${VERSION}`);
+    expect(c.cli.fix.instructions).toContain(`callsign-cli-${VERSION}.tgz`);
+  });
+
   it("warns, without failing, on a project that has not set Callsign up", async () => {
     fx = fixture({ "src/a.ts": `throw new Error("a");\n` }, null);
     const r = await fx.cli("doctor", "--json");

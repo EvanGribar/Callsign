@@ -511,7 +511,10 @@ function printDoctor(io: Io, r: DoctorResult): void {
   for (const c of r.checks) {
     io.out(`  ${DOCTOR_MARK[c.status]} ${c.message}`);
     for (const d of c.details) io.out(`      ${d}`);
-    if (c.fix && (c.status === "warn" || c.status === "fail")) io.out(`      Fix: ${c.fix.instructions}`);
+    if (c.fix && (c.status === "warn" || c.status === "fail")) {
+      io.out(`      Fix: ${c.fix.instructions.replace(/\n/g, "\n      ")}`);
+      if (c.fix.docs) io.out(`      More: ${c.fix.docs}`);
+    }
   }
   const { passed, warnings, failed } = r.summary;
   const parts = [`${passed} checks passed`, `${warnings} warnings`];

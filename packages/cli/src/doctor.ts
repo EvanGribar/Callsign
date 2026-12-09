@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import { AGENTS_SNIPPET } from "./agents-snippet.js";
 import { updateBaseline } from "./baseline.js";
 import { checkProject, type CheckResult } from "./check.js";
 import { CONFIG_FILE, ConfigError, RUNTIME_MODULE, loadConfig, type LoadedConfig } from "./config.js";
@@ -45,6 +46,12 @@ export interface DoctorFix {
   /** True when running `command` alone fixes it; `doctor --fix` applies only these. */
   autoFixable: boolean;
   instructions: string;
+  /**
+   * A page that explains the fix in more depth: an https URL pinned to the release that is
+   * running, so it exists for people and agents who have only the installed package, not a clone.
+   * `instructions` is complete without it.
+   */
+  docs?: string | null;
 }
 
 export interface DoctorCheck {
@@ -69,6 +76,17 @@ export interface DoctorResult {
 }
 
 const CLI_PACKAGE = "@callsign/cli";
+const REPO_URL = "https://github.com/EvanGribar/Callsign";
+
+/** A documentation page as it was at `version`, readable without a checkout of the repository. */
+export function docsUrl(version: string, page: string): string {
+  return `${REPO_URL}/blob/v${version}/docs/${page}`;
+}
+
+/** The release that carries the packages `version` is running from. */
+function releaseUrl(version: string): string {
+  return `${REPO_URL}/releases/tag/v${version}`;
+}
 const AGENTS_HEADING = /^## Error codes \(Callsign\)\s*$/m;
 
 /** Monitoring SDKs and the `@callsign/runtime/observability` helper that goes with each. */
@@ -133,7 +151,7 @@ async function diagnose(root: string, version: string): Promise<{ loaded: Loaded
   const pkg = readPackageJson(root);
   const checks: DoctorCheck[] = [];
   let loaded: LoadedConfig | null = null;
-  const configCheck = checkConfig(root);
+  const configCheck = checkConfig(root, version);
   checks.push(configCheck.check);
   loaded = configCheck.loaded;
   const ws = findWorkspace(root);
@@ -153,9 +171,9 @@ async function diagnose(root: string, version: string): Promise<{ loaded: Loaded
     checks.push(skipped("ambiguous", "Skipped: the configuration is invalid"));
   }
   checks.push(checkCi(root, pkg));
-  checks.push(checkAgents(root));
-  checks.push(checkMonitoring(pkg, checked?.scan ?? null));
-  checks.push(checkFramework(pkg, checked?.scan ?? null));
+  checks.push(checkAgents(root, version));
+  checks.push(checkMonitoring(pkg, checked?.scan ?? null, version));
+  checks.push(checkFramework(pkg, checked?.scan ?? null, version));
   return { loaded, checks };
 }
 
@@ -165,7 +183,7 @@ function skipped(id: DoctorCheckId, message: string): DoctorCheck {
 
 // ---------------------------------------------------------------- config
 
-function checkConfig(root: string): { check: DoctorCheck; loaded: LoadedConfig | null } {
+function checkConfig(root: string, version: string): { check: DoctorCheck; loaded: LoadedConfig | null } {
   let loaded: LoadedConfig;
   try {
     loaded = loadConfig(root);
@@ -178,7 +196,7 @@ function checkConfig(root: string): { check: DoctorCheck; loaded: LoadedConfig |
         status: "fail",
         message: err.message,
         details: err.details,
-        fix: { action: "fix-config", command: null, autoFixable: false, instructions: `Fix ${CONFIG_FILE} as the details say (see docs/configuration.md), then run doctor again.` },
+        fix: { action: "fix-config", command: null, autoFixable: false, instructions: `Fix ${CONFIG_FILE} as the details say (each line names the field and the allowed values), then run doctor again.`, docs: docsUrl(version, "configuration.md") },
       },
     };
   }
@@ -195,6 +213,7 @@ function checkConfig(root: string): { check: DoctorCheck; loaded: LoadedConfig |
           command: "callsign init --namespace <NAMESPACE> --json",
           autoFixable: false,
           instructions: "Run init with a short upper-case namespace for this project (ask the owner if there is no obvious one), then commit callsign.config.json.",
+          docs: docsUrl(version, "configuration.md"),
         },
       },
     };
@@ -284,7 +303,13 @@ function installedVersion(root: string, name: string): string | null {
   }
 }
 
-const INSTALL_DOCS = "Install it from the same GitHub release as the other Callsign package (never `npm install` it by name), as the callsign-setup skill or docs/install.md describes";
+/** Self-contained: callsign is not on the npm registry, and an unrelated package has its name there. */
+function installHow(version: string): string {
+  return `Install it from the GitHub release tarballs, never \`npm install\` by name: download callsign-runtime-${version}.tgz and callsign-cli-${version}.tgz from ${releaseUrl(version)}, check them against SHA256SUMS on that page, and install both from the files (or their release URLs) with the project's package manager`;
+}
+function installFix(action: "install-cli" | "install-runtime", version: string, instructions: string): DoctorFix {
+  return { action, command: null, autoFixable: false, instructions, docs: docsUrl(version, "install.md") };
+}
 
 function checkCli(root: string, pkg: PackageJson | null, version: string, workspacePkg: PackageJson | null): DoctorCheck {
   // In a workspace, the CLI is often a dev dependency of the workspace root only.
@@ -298,7 +323,7 @@ function checkCli(root: string, pkg: PackageJson | null, version: string, worksp
       status: "warn",
       message: `${CLI_PACKAGE} is not in package.json, so CI and teammates cannot run the same CLI`,
       details: [`Running CLI: ${version}`],
-      fix: { action: "install-cli", command: null, autoFixable: false, instructions: `Add ${CLI_PACKAGE} as a dev dependency. ${INSTALL_DOCS}.` },
+      fix: { action: "install-cli", command: null, autoFixable: false, instructions: `Add ${CLI_PACKAGE} as a dev dependency. ${installHow(version)}.`, docs: docsUrl(version, "install.md") },
     };
   }
   if (!installed) {
@@ -317,7 +342,7 @@ function checkRuntime(root: string, pkg: PackageJson | null, version: string, id
   const field = declaredIn(pkg, RUNTIME_MODULE);
   const installed = installedVersion(root, RUNTIME_MODULE);
   const needed = identified > 0;
-  const fix = (instructions: string): DoctorFix => ({ action: "install-runtime", command: null, autoFixable: false, instructions });
+  const fix = (instructions: string): DoctorFix => installFix("install-runtime", version, instructions);
   if (!field) {
     return {
       id: "runtime",
@@ -326,7 +351,7 @@ function checkRuntime(root: string, pkg: PackageJson | null, version: string, id
         ? `${RUNTIME_MODULE} is not in package.json, but ${identified} errors call identify() from it`
         : `${RUNTIME_MODULE} is not in package.json`,
       details: [],
-      fix: fix(`Add ${RUNTIME_MODULE} as a regular dependency (the app imports it at run time). ${INSTALL_DOCS}.`),
+      fix: fix(`Add ${RUNTIME_MODULE} as a regular dependency (the app imports it at run time). ${installHow(version)}.`),
     };
   }
   if (!installed) {
@@ -353,7 +378,7 @@ function checkRuntime(root: string, pkg: PackageJson | null, version: string, id
       status: "warn",
       message: `${RUNTIME_MODULE} ${installed} does not match the CLI (${version})`,
       details: [],
-      fix: { action: "match-versions", command: null, autoFixable: false, instructions: `Install ${RUNTIME_MODULE} and ${CLI_PACKAGE} from the same GitHub release.` },
+      fix: { action: "match-versions", command: null, autoFixable: false, instructions: `Install ${RUNTIME_MODULE} and ${CLI_PACKAGE} from the same GitHub release (${releaseUrl(version)}), at the same version, so the runtime and the registry format agree.`, docs: docsUrl(version, "install.md") },
     };
   }
   return { id: "runtime", status: "pass", message: "Runtime installed", details: [`${RUNTIME_MODULE} ${installed} (${field})`], fix: null };
@@ -490,7 +515,7 @@ function checkCi(root: string, pkg: PackageJson | null): DoctorCheck {
 
 // ---------------------------------------------------------------- agent instructions
 
-function checkAgents(root: string): DoctorCheck {
+function checkAgents(root: string, version: string): DoctorCheck {
   const candidates = upToRepoRoot(root).flatMap((dir) =>
     ["AGENTS.md", "CLAUDE.md"].filter((f) => existsSync(join(dir, f))).map((f) => shown(root, dir, f)),
   );
@@ -506,14 +531,15 @@ function checkAgents(root: string): DoctorCheck {
       action: "add-agent-instructions",
       command: null,
       autoFixable: false,
-      instructions: `Add the "## Error codes (Callsign)" block from docs/agents.md (also in the callsign-setup skill) to ${target}, using the project's local CLI runner.`,
+      instructions: `Append this block to ${target}, replacing \`npx --no -- callsign\` with the project's own runner (pnpm exec callsign, yarn callsign, bun run callsign) if it is not npm:\n\n${AGENTS_SNIPPET}`,
+      docs: docsUrl(version, "agents.md"),
     },
   };
 }
 
 // ---------------------------------------------------------------- monitoring
 
-function checkMonitoring(pkg: PackageJson | null, scan: ScanResult | null): DoctorCheck {
+function checkMonitoring(pkg: PackageJson | null, scan: ScanResult | null, version: string): DoctorCheck {
   const deps = Object.keys({ ...pkg?.dependencies, ...pkg?.devDependencies, ...pkg?.optionalDependencies });
   const used = MONITORING.filter((m) => deps.some(m.match));
   if (used.length === 0) {
@@ -535,14 +561,15 @@ function checkMonitoring(pkg: PackageJson | null, scan: ScanResult | null): Doct
       action: "add-monitoring-helper",
       command: null,
       autoFixable: false,
-      instructions: `Import from ${RUNTIME_MODULE}/observability and use ${missing.map((m) => `${m.helper}() ${m.where}`).join("; ")}. See docs/runtime.md.`,
+      instructions: `Import from ${RUNTIME_MODULE}/observability and use ${missing.map((m) => `${m.helper}() ${m.where}`).join("; ")}.`,
+      docs: docsUrl(version, "runtime.md"),
     },
   };
 }
 
 // ---------------------------------------------------------------- framework
 
-function checkFramework(pkg: PackageJson | null, scan: ScanResult | null): DoctorCheck {
+function checkFramework(pkg: PackageJson | null, scan: ScanResult | null, version: string): DoctorCheck {
   const deps = new Set(Object.keys({ ...pkg?.dependencies, ...pkg?.devDependencies, ...pkg?.optionalDependencies }));
   const used = FRAMEWORKS.filter((f) => deps.has(f.dep));
   if (used.length === 0) {
@@ -564,7 +591,8 @@ function checkFramework(pkg: PackageJson | null, scan: ScanResult | null): Docto
       action: "add-framework-adapter",
       command: null,
       autoFixable: false,
-      instructions: missing.map((f) => `${f.name}: import from ${RUNTIME_MODULE}/${f.module} and ${f.where}.`).join(" ") + " See docs/runtime.md.",
+      instructions: missing.map((f) => `${f.name}: import from ${RUNTIME_MODULE}/${f.module} and ${f.where}.`).join(" "),
+      docs: docsUrl(version, "runtime.md"),
     },
   };
 }
