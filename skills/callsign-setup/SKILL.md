@@ -133,42 +133,28 @@ dry-run summary first when the project has many errors, but never quote, store o
 code: they are provisional (`provisional: true` in the JSON). Take the codes you report from the
 real `generate`.
 
-In a monorepo, run `init` once in each app or package that throws errors, from the root with
-`--cwd <package dir>`, and give each its own namespace (for example `WEB`, `API`). Packages that
-only define shared error classes need no config: Callsign follows imports into their source. A
-single config at the root (one namespace for everything) also works; ask the user if it is unclear.
-Then run `generate` and `check` at the root, which run every project. See docs/monorepos.md.
+In a monorepo, run `init` once per app or package, each with its own namespace: read
+[references/monorepos.md](references/monorepos.md) first.
 
 ## 5. Wire it into the project
 
 - **CI:** add `callsign check` (through the package runner) to the project's CI, next to the tests.
   It exits 1 when an error has no identifier, an identifier is duplicated, or the registry is stale.
-- **Stricter CI (optional, ask the user):** if they want CI to also fail on errors Callsign cannot
-  prove (ambiguous locations), set `"enforcement": "strict"` in `callsign.config.json` (needs a release that has it: see
-  [references/cli-versions.md](references/cli-versions.md)). For an
-  existing project with many ambiguous locations, offer `"enforcement": "baseline"` instead: run
-  `callsign baseline` once and commit `.callsign/baseline.json`, so only new ones fail.
 - **Scripts (optional):** add `"errors:check": "callsign check"` to `package.json` scripts.
-- **HTTP APIs:** `@callsign/runtime/http` turns errors into RFC 9457 problem responses that carry the
-  code and an incident id, never the message or stack.
-- **Next.js App Router:** wrap route handlers with `withCallsign` from `@callsign/runtime/next`, and
-  export `onRequestError = createOnRequestError()` from `instrumentation.ts`.
-- **Express, Hono or Fastify (if the project uses one):** register `callsignErrorHandler()` from
-  `@callsign/runtime/express` (`app.use(...)` after the routes), `/hono` (`app.onError(...)`) or
-  `/fastify` (`fastify.setErrorHandler(...)`). Error responses then carry the code and an incident
-  id, never the message or stack. If the project already has an error handler, ask before replacing
-  it; its custom statuses can move into the `problem` option.
-- **Monitoring (if the project already uses Sentry, OpenTelemetry, Pino or PostHog):** add the
-  matching helper from `@callsign/runtime/observability` so production errors carry
-  `callsign.code`: `sentryIntegration()` in `Sentry.init({ integrations })`,
-  `recordSpanError(span, err)` where spans record errors, `pinoLogFormatter()` as Pino's
-  `formatters.log`, or `errorAttributes(err)` as PostHog `captureException` properties. Do not add a
-  monitoring tool the project does not already use.
-
-See https://github.com/EvanGribar/Callsign/blob/main/docs/runtime.md for all runtime helpers.
+- **Stricter CI (optional, ask the user first):** failing CI on errors Callsign cannot prove, or
+  allowing only the existing ones. Read [references/enforcement.md](references/enforcement.md).
+- **Web framework (only if the project uses one):** HTTP APIs, Next.js, Express, Hono or Fastify.
+  Read [references/frameworks.md](references/frameworks.md). If the project already has an error
+  handler, ask before replacing it.
+- **Monitoring (only if the project already uses Sentry, OpenTelemetry, Pino or PostHog):** read
+  [references/monitoring.md](references/monitoring.md). Never add a monitoring tool the project does
+  not already use.
 
 Commit `callsign.config.json`, `.callsign/errors.json`, the source changes, `package.json`, the
 lockfile and the agent instructions from step 6 together.
+
+Something not working (command not found, unknown command, hash mismatch, scan finds too much or
+too little)? Read [references/troubleshooting.md](references/troubleshooting.md).
 
 ## 6. Tell future agents about Callsign
 
