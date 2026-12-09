@@ -47,3 +47,9 @@ Latest release this table knows: 0.3.1
 | `callsign manifest --release` | 0.2.0 |
 | `callsign scan` | 0.2.0 |
 | `callsign scan --json` | 0.2.0 |
+| `callsign setup` | unreleased |
+| `callsign setup --ci` | unreleased |
+| `callsign setup --json` | unreleased |
+| `callsign setup --namespace` | unreleased |
+| `callsign setup --no-agents` | unreleased |
+| `callsign setup --single-project` | unreleased |

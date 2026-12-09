@@ -2,6 +2,7 @@
 // Builds the release artifacts that GitHub Releases serves instead of the npm registry:
 //   release/callsign-cli-<version>.tgz
 //   release/callsign-runtime-<version>.tgz
+//   release/callsign-install.mjs (installs both, then runs `callsign setup`)
 //   release/SHA256SUMS
 // Run `pnpm build` first (`pnpm pack:release` does both).
 import { execFileSync } from "node:child_process";
@@ -38,6 +39,19 @@ const expected = packages.map((p) => `callsign-${p}-${version}.tgz`).sort();
 if (JSON.stringify(files) !== JSON.stringify(expected)) {
   throw new Error(`Expected ${expected.join(", ")}, got ${files.join(", ")}`);
 }
-const sums = files.map((f) => `${createHash("sha256").update(readFileSync(join(out, f))).digest("hex")}  ${f}`);
+const sha = (f) => createHash("sha256").update(readFileSync(join(out, f))).digest("hex");
+
+// The one-command installer: the template with this release's version, URL and tarball hashes.
+const repo = process.env.GITHUB_REPOSITORY || "EvanGribar/Callsign";
+const installer = "callsign-install.mjs";
+writeFileSync(
+  join(out, installer),
+  readFileSync(join(repoRoot, "scripts/install-template.mjs"), "utf8")
+    .replaceAll("__VERSION__", version)
+    .replaceAll("__BASE__", `https://github.com/${repo}/releases/download/v${version}`)
+    .replaceAll("__RUNTIME_SHA__", sha(`callsign-runtime-${version}.tgz`))
+    .replaceAll("__CLI_SHA__", sha(`callsign-cli-${version}.tgz`)),
+);
+const sums = [...files, installer].map((f) => `${sha(f)}  ${f}`);
 writeFileSync(join(out, "SHA256SUMS"), sums.join("\n") + "\n");
 console.log(`Callsign ${version}\n${sums.join("\n")}`);

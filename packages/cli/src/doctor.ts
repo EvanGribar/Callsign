@@ -87,7 +87,7 @@ export function docsUrl(version: string, page: string): string {
 function releaseUrl(version: string): string {
   return `${REPO_URL}/releases/tag/v${version}`;
 }
-const AGENTS_HEADING = /^## Error codes \(Callsign\)\s*$/m;
+export const AGENTS_HEADING = /^## Error codes \(Callsign\)\s*$/m;
 
 /** Monitoring SDKs and the `@callsign/runtime/observability` helper that goes with each. */
 const MONITORING = [
@@ -105,7 +105,8 @@ const FRAMEWORKS = [
   { name: "Fastify", dep: "fastify", module: "fastify", where: "add fastify.setErrorHandler(callsignErrorHandler())" },
 ] as const;
 
-interface PackageJson {
+export interface PackageJson {
+  name?: string;
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;
@@ -267,7 +268,7 @@ function checkWorkspace(root: string, ws: Workspace | null, loaded: LoadedConfig
 
 // ---------------------------------------------------------------- packages
 
-function readPackageJson(root: string): PackageJson | null {
+export function readPackageJson(root: string): PackageJson | null {
   const path = join(root, "package.json");
   if (!existsSync(path)) return null;
   try {
@@ -452,7 +453,7 @@ function checkAmbiguous(r: CheckResult): DoctorCheck {
  * The project root and its parents up to the git repository root, so a package
  * inside a monorepo sees the repository's CI and agent instructions.
  */
-function upToRepoRoot(root: string): string[] {
+export function upToRepoRoot(root: string): string[] {
   const dirs = [root];
   for (let dir = root; !existsSync(join(dir, ".git")); ) {
     const parent = dirname(dir);
@@ -487,7 +488,7 @@ const CHECK_COMMAND = /\bcallsign(?:\.js)?\s+(?:--cwd\s+\S+\s+)?check\b/;
 /** The first-party GitHub Action (`uses: EvanGribar/Callsign@v0.3.1`), which runs `callsign check`. */
 const CHECK_ACTION = /\buses:\s*["']?[\w.-]+\/callsign@/i;
 
-function checkCi(root: string, pkg: PackageJson | null): DoctorCheck {
+export function checkCi(root: string, pkg: PackageJson | null): DoctorCheck {
   const scripts = Object.entries(pkg?.scripts ?? {})
     .filter(([, cmd]) => CHECK_COMMAND.test(cmd))
     .map(([name]) => name);
@@ -515,7 +516,7 @@ function checkCi(root: string, pkg: PackageJson | null): DoctorCheck {
 
 // ---------------------------------------------------------------- agent instructions
 
-function checkAgents(root: string, version: string): DoctorCheck {
+export function checkAgents(root: string, version: string): DoctorCheck {
   const candidates = upToRepoRoot(root).flatMap((dir) =>
     ["AGENTS.md", "CLAUDE.md"].filter((f) => existsSync(join(dir, f))).map((f) => shown(root, dir, f)),
   );

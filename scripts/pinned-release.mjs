@@ -32,7 +32,9 @@ const value = (f) => (args.includes(f) ? args[args.indexOf(f) + 1] : null);
 const version = JSON.parse(readFileSync(join(root, "packages/cli/package.json"), "utf8")).version;
 const repo = process.env.GITHUB_REPOSITORY || "EvanGribar/Callsign";
 const base = `https://github.com/${repo}/releases/download/v${version}`;
-const files = { runtime: `callsign-runtime-${version}.tgz`, cli: `callsign-cli-${version}.tgz` };
+const files = { runtime: `callsign-runtime-${version}.tgz`, cli: `callsign-cli-${version}.tgz`, installer: "callsign-install.mjs" };
+// The one-command installer exists from the first release that built it; older releases have none.
+const OPTIONAL = new Set(["installer"]);
 
 const parseSums = (text) => Object.fromEntries(text.split("\n").filter(Boolean).map((l) => l.trim().split(/\s+/).reverse()));
 const fetchSums = async () => {
@@ -47,7 +49,7 @@ const b = text.indexOf(END);
 if (a < 0 || b < a) fail(`skills/callsign-setup/SKILL.md has no ${START} ... ${END} block`);
 const block = text.slice(a + START.length, b);
 const current = Object.fromEntries(
-  [...block.matchAll(/^\| (runtime|cli) \| (\S+) \| `([0-9a-f]{64})` \|$/gm)].map((m) => [m[1], { url: m[2], sha: m[3] }]),
+  [...block.matchAll(/^\| (runtime|cli|installer) \| (\S+) \| `([0-9a-f]{64})` \|$/gm)].map((m) => [m[1], { url: m[2], sha: m[3] }]),
 );
 const pinnedVersion = /Pinned release: \*\*v([^*]+)\*\*/.exec(block)?.[1];
 
@@ -61,10 +63,11 @@ if (flag("--write")) {
   const keep = (k) => (pinnedVersion === version ? current[k]?.sha : undefined);
   const row = (k) => {
     const sha = sums?.[files[k]] ?? keep(k);
+    if (!sha && OPTIONAL.has(k)) return "";
     if (!sha) fail(`no SHA-256 for ${files[k]}: build the release first (pnpm pack:release) or publish it`);
-    return `| ${k} | ${base}/${files[k]} | \`${sha}\` |`;
+    return `| ${k} | ${base}/${files[k]} | \`${sha}\` |\n`;
   };
-  const next = `\nPinned release: **v${version}**\n\n| File | URL | SHA-256 |\n| --- | --- | --- |\n${row("runtime")}\n${row("cli")}\n`;
+  const next = `\nPinned release: **v${version}**\n\n| File | URL | SHA-256 |\n| --- | --- | --- |\n${row("runtime")}${row("cli")}${row("installer")}`;
   if (next !== block) writeFileSync(SKILL, text.slice(0, a + START.length) + next + text.slice(b));
   console.log(`pinned-release: skill pins v${version}`);
   process.exit(0);
@@ -72,8 +75,9 @@ if (flag("--write")) {
 
 const problems = [];
 if (pinnedVersion !== version) problems.push(`the skill pins v${pinnedVersion}, but the packages are ${version}`);
-for (const k of ["runtime", "cli"]) {
+for (const k of Object.keys(files)) {
   const e = current[k];
+  if (!e && OPTIONAL.has(k) && !sums?.[files[k]]) continue;
   if (!e) problems.push(`the pinned block has no ${k} row with a 64-character SHA-256`);
   else if (e.url !== `${base}/${files[k]}`) problems.push(`${k} URL is ${e.url}, expected ${base}/${files[k]}`);
   else if (sums && sums[files[k]] !== e.sha) problems.push(`${k} SHA-256 ${e.sha} does not match ${sums[files[k]] ?? "(missing)"} for ${files[k]}`);

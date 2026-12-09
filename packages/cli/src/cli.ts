@@ -13,6 +13,7 @@ import { ManifestError, ManifestFileError, manifest } from "./manifests.js";
 import { init, inspect, type InitAdvice, inspectRelease, list, scanSummary, type InspectResult, type ListEntry, type ReleaseInspectResult, type ScanSummary } from "./project.js";
 import { describeThrowSummary, notableSkips } from "./throws.js";
 import { RegistryError } from "./registry.js";
+import { setup, type SetupResult } from "./setup.js";
 import type { AmbiguousSite } from "./scan.js";
 import { describeSite as describe } from "./util.js";
 import { checkWorkspace, describeProject, fromRoot, loadProjects, WorkspaceRootError, type LoadedProject, type WorkspaceCheckResult } from "./workspace-run.js";
@@ -122,6 +123,24 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           io.out("\nRun `callsign generate --dry-run` to preview changes, then `callsign generate` to apply them.");
         }
         return r.summary.problems.length === 0 ? EXIT.ok : EXIT.failed;
+      }),
+    );
+
+  program
+    .command("setup")
+    .description("Set up Callsign in one step: config, identifiers, a CI check and agent instructions, then list what is left")
+    .option("--namespace <ns>", "identifier namespace, e.g. APP (default: made from the package name)")
+    .option("--ci <mode>", "auto (GitHub Actions workflow for a GitHub repository) or none", "auto")
+    .option("--no-agents", "do not touch AGENTS.md or CLAUDE.md")
+    .option("--single-project", "at a workspace root, treat the whole repository as one project")
+    .option("--json", "machine-readable output")
+    .action(
+      guard("setup", async (opts: { namespace?: string; ci: string; agents: boolean; singleProject?: boolean; json?: boolean }) => {
+        if (opts.ci !== "auto" && opts.ci !== "none") throw new ConfigError('--ci must be "auto" or "none"');
+        const r = await setup(root(), VERSION, { namespace: opts.namespace, ci: opts.ci, agents: opts.agents, singleProject: opts.singleProject });
+        if (opts.json) emitJson(io, "setup", r.ok, r);
+        else printSetup(io, r);
+        return r.ok ? EXIT.ok : EXIT.failed;
       }),
     );
 
@@ -443,6 +462,27 @@ function printSummary(io: Io, s: ScanSummary): void {
   if (s.ambiguous.length) io.out(`  ${s.ambiguous.length} ambiguous locations not transformed (see below)`);
   for (const line of describeThrowSummary(s.throwSummary, { registered: "registered", unregistered: "need a code" })) io.out(`  ${line}`);
   for (const p of s.problems) io.out(`  ! ${p.file}: ${p.message}`);
+}
+
+function printSetup(io: Io, r: SetupResult): void {
+  io.out("Callsign setup\n");
+  const mark = { done: "✓", skipped: "-", failed: "✗" } as const;
+  for (const s of r.steps) io.out(`  ${mark[s.status]} ${s.message}`);
+  if (r.generate && r.steps.some((s) => s.id === "generate" && s.status === "failed")) {
+    io.out("");
+    printGenerate(io, r.generate);
+    return;
+  }
+  if (r.check) {
+    io.out(r.check.ok ? `\n✓ callsign check passes (${r.check.summary.identified} error locations identified).` : "\n✗ callsign check fails; run `callsign check` for details.");
+  }
+  printAdvice(io, r.init.advice);
+  if (r.nextSteps.length) {
+    io.out("\nWhat is left:");
+    for (const [i, step] of r.nextSteps.entries()) io.out(`  ${i + 1}. ${step.replace(/\n[\s\S]*$/, "")}`);
+    io.out("Run `callsign doctor` for the full list.");
+  }
+  io.out("\nReview the changes with git diff, then commit callsign.config.json, .callsign/errors.json and the source changes together.");
 }
 
 function printAdvice(io: Io, a: InitAdvice): void {
