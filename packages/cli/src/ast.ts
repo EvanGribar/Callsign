@@ -49,6 +49,19 @@ export function staticString(node: Node | null | undefined): string | null {
   return null;
 }
 
+/**
+ * The fixed text of a template literal with substitutions, with each `${...}` shown as `${…}`:
+ * `Order ${id} not found` becomes "Order ${…} not found". Nothing is evaluated, so the text
+ * is exact and deterministic. Null for anything else, or when there is no fixed text at all.
+ */
+export function messagePattern(node: Node | null | undefined): string | null {
+  if (!node || node.type !== "TemplateLiteral" || node.expressions.length === 0) return null;
+  const quasis = node.quasis as Node[];
+  if (quasis.every((q) => q.value?.cooked === "")) return null;
+  const text = quasis.map((q, i) => `${(q.value?.cooked as string | null | undefined) ?? (q.value?.raw as string)}${i < node.expressions.length ? "${…}" : ""}`).join("");
+  return text.length > 200 ? `${text.slice(0, 197)}...` : text;
+}
+
 /** Strip TypeScript-only wrappers that do not change the runtime value. */
 export function unwrapTs(node: Node): Node {
   let n = node;

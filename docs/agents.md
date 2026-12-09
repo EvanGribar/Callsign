@@ -82,6 +82,8 @@ let anyone go from a bug report or log line straight to the code that failed, so
 - **Before finishing a task that changed source code:** run `npx --no -- callsign check --json`.
   If it fails, run `npx --no -- callsign generate --json`, then check again, and commit
   `.callsign/errors.json` with the source changes.
+- Codes printed by `generate --dry-run` are provisional previews: a real run mints different ones.
+  Only quote or document codes from the real `generate` or from `check`/`inspect`.
 - Use the project's own CLI (`npx --no -- callsign`), never a bare `npx callsign`.
 ```
 <!-- callsign:agents-snippet:end -->

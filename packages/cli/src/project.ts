@@ -72,6 +72,11 @@ export interface InspectResult {
   status: "active" | "retired";
   kind: string | null;
   message: string | null;
+  /**
+   * For a template literal message with substitutions, its fixed text with `${…}` for each one
+   * (`message` is null then). Read from the current source, so null for retired codes.
+   */
+  messagePattern: string | null;
   source: { file: string; line: number | null; column: number | null; symbol: string | null };
   /** False when the registry says active but the code was not found in source. */
   sourceVerified: boolean;
@@ -108,6 +113,7 @@ export async function inspect(loaded: LoadedConfig, code: string): Promise<Inspe
     status: entry.status,
     kind: site?.kind ?? entry.kind,
     message: site?.message ?? entry.message,
+    messagePattern: site?.messagePattern ?? null,
     source: {
       file: site?.file ?? entry.file,
       line: site?.line ?? null,

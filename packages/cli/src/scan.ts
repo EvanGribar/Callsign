@@ -6,7 +6,7 @@ import ignore, { type Ignore } from "ignore";
 import { globSync } from "tinyglobby";
 import { isInsideRoot, isSymlink } from "./boundary.js";
 import { CONFIG_FILE, ConfigError, loadConfig, RUNTIME_MODULE, type LoadedConfig } from "./config.js";
-import { staticString, unwrapTs, walk, type Node } from "./ast.js";
+import { messagePattern, staticString, unwrapTs, walk, type Node } from "./ast.js";
 import { collectBindings, ScopeIndex } from "./scope.js";
 import { aliasResolver } from "./aliases.js";
 import {
@@ -41,6 +41,11 @@ export interface ErrorSite {
   symbol: string | null;
   /** Static message text when the first argument is a plain string. */
   message: string | null;
+  /**
+   * For a template literal message with substitutions (`Order ${id} not found`): its fixed text with
+   * each substitution shown as `${…}`. Informational only: never stored in the registry. `message` stays null.
+   */
+  messagePattern: string | null;
   /** Identifier embedded in source, or null if the site is not yet identified. */
   code: string | null;
   /** Byte offsets of the error expression, e.g. `new X(...)` (for instrumentation). */
@@ -399,12 +404,12 @@ export function scanSource(file: string, source: string, index?: ErrorIndex): Fi
 }
 
 type Classified =
-  | { type: "site"; kind: string | null; message: string | null }
+  | { type: "site"; kind: string | null; message: string | null; messagePattern: string | null }
   | { type: "ambiguous"; reason: string }
   | { type: "ignore" };
 
-function fromResolution(res: Resolution, message: string | null): Classified {
-  if (res.ok) return { type: "site", kind: res.kind, message };
+function fromResolution(res: Resolution, message: string | null, pattern: string | null = null): Classified {
+  if (res.ok) return { type: "site", kind: res.kind, message, messagePattern: message === null ? pattern : null };
   return "reason" in res ? { type: "ambiguous", reason: res.reason } : { type: "ignore" };
 }
 
@@ -472,7 +477,8 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
       const ref = calleeRef(e.callee, scope, file);
       if (!ref) return { type: "ambiguous", reason: "the constructor is not a name or a property of a name" };
       const res = index.constructs(ref);
-      return fromResolution(res, staticString(e.arguments[res.ok && res.kind ? messageArgument(res.kind) : 0]));
+      const arg = e.arguments[res.ok && res.kind ? messageArgument(res.kind) : 0] as Node | undefined;
+      return fromResolution(res, staticString(arg), messagePattern(arg));
     }
     if (e.type === "CallExpression") {
       if (isRuntimeIdentify(e.callee)) return { type: "ignore" };
@@ -481,8 +487,8 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
       const ref = calleeRef(e.callee, scope, file);
       if (!ref) return { type: "ambiguous", reason: "the function is not a name or a property of a name" };
       const builtin = e.callee.type === "Identifier" && ref.t === "global" && CALLABLE_CONSTRUCTORS.has(e.callee.name);
-      const message = builtin ? staticString(e.arguments[messageArgument(e.callee.name)]) : null;
-      return fromResolution(index.creates(ref), message);
+      const arg = builtin ? (e.arguments[messageArgument(e.callee.name)] as Node | undefined) : undefined;
+      return fromResolution(index.creates(ref), staticString(arg), messagePattern(arg));
     }
     // Rethrows (`throw err`), awaits, conditionals and other values are not error sites.
     return { type: "ignore" };
@@ -551,6 +557,7 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
       kind: c.kind,
       symbol: enclosingSymbol(ancestors),
       message: c.message,
+      messagePattern: c.messagePattern,
       code: null,
       start: e.start,
       end: e.end,
@@ -571,6 +578,7 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
       kind: c.type === "site" ? c.kind : null,
       symbol: enclosingSymbol(ancestors),
       message: c.type === "site" ? c.message : null,
+      messagePattern: c.type === "site" ? c.messagePattern : null,
       code,
       start: inner.start,
       end: inner.end,

@@ -87,8 +87,11 @@ try {
   eq(scan.throwSummary.skippedBy.primitive, 1, "primitive throws are reported as skipped");
   const dry = cs("generate", "--dry-run", "--json").json();
   eq(dry.assigned.length > 0, true, "dry run lists errors");
+  eq(dry.provisional === true && dry.assigned.every((a) => a.provisional === true), true, "dry-run codes are labelled provisional");
+  eq(scan.sites.some((s) => s.messagePattern === "Order ${…} not found"), true, "template message keeps its static pattern");
   const gen = cs("generate", "--json").json();
   eq(gen.ok, true, "generate ok");
+  eq(gen.provisional, false, "a real run is not provisional");
   eq(cs("check", "--json").code, 0, "check passes after generate");
   const code = gen.assigned[0].code;
   eq(cs("inspect", code.toLowerCase(), "--json").json().ok, true, "inspect is case-insensitive");

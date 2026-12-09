@@ -103,6 +103,7 @@ Commands that report places in the source use this shape (a *site*):
 | `symbol` | The name of the enclosing function or method (`Class.method` for class methods, `default` for an anonymous default export), or `null` when there is none |
 | `kind` | The error's class, such as `Error`, `TypeError` or a custom class like `PaymentDeclined` (for a factory call, the class it creates), or `null` when unknown |
 | `message` | The message when it is a plain string literal, otherwise `null` |
+| `messagePattern` | For a template literal with substitutions, its fixed text with each `${…}` left as a placeholder, for example `Order ${…} not found`; otherwise `null`. Nothing is evaluated. Read from source only: never stored in the registry or manifests, and `message` stays `null`. `inspect` shows it too (for active codes). |
 | `code` | The code at this location, or `null` if it has none yet |
 
 ---
@@ -156,7 +157,11 @@ Wraps each [supported error](supported-patterns.md) that has no code in
 `identify(<error>, "<NS>-XXXXXXXX")`, adds the runtime import where needed, and rewrites the
 registry to match the source: new codes are added, changed entries updated, codes no longer in
 source retired, and retired codes found again reactivated. Existing codes are never changed.
-`--dry-run` reports the same result without writing anything.
+`--dry-run` reports the same result without writing anything. **The codes it shows are provisional
+previews**: codes are random, and a real run mints different ones. Text output marks each one
+`(provisional)` and ends with a notice; JSON has `provisional: true`, a `provisionalNotice`, and
+`provisional: true` on every entry of `assigned` and `recoded` (`false` on a real run). Never quote
+or document a dry-run code; read the real ones from the output of `callsign generate`.
 
 Safety rules:
 

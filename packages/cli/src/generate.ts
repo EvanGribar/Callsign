@@ -20,9 +20,17 @@ export interface GenerateOptions {
 
 type Skipped = { file: string; line: number; reason: string };
 
+/** Shown with every `--dry-run`: the codes it lists are random previews. */
+export const PROVISIONAL_NOTICE =
+  "These codes are provisional previews. A real `callsign generate` mints new random codes, so do not quote, document or commit the ones shown here.";
+
 export interface GenerateResult {
   dryRun: boolean;
-  assigned: SiteView[];
+  /** True with --dry-run: every code in `assigned`, `recoded` and `registry.changes` is a provisional preview, not the code a real run assigns. */
+  provisional: boolean;
+  /** `PROVISIONAL_NOTICE` when `provisional`, otherwise null. */
+  provisionalNotice: string | null;
+  assigned: (SiteView & { provisional: boolean })[];
   preserved: number;
   filesChanged: string[];
   skipped: Skipped[];
@@ -47,7 +55,7 @@ export interface GenerateResult {
     reason: string;
   }[];
   /** Copies given a new code by --fix-duplicates: `from` is the duplicated code, the site holds the new one. */
-  recoded: (SiteView & { from: string })[];
+  recoded: (SiteView & { from: string; provisional: boolean })[];
   invalid: SiteView[];
   /** `resolvedConflict`: the registry had git merge conflict markers, and both sides were combined. */
   registry: { path: string; changed: boolean; changes: RegistryChange[]; resolvedConflict: boolean };
@@ -204,6 +212,8 @@ export async function generate(loaded: LoadedConfig, options: GenerateOptions = 
 
   const result: GenerateResult = {
     dryRun,
+    provisional: dryRun,
+    provisionalNotice: dryRun ? PROVISIONAL_NOTICE : null,
     assigned: [],
     preserved: 0,
     filesChanged: [],
@@ -274,10 +284,10 @@ export async function generate(loaded: LoadedConfig, options: GenerateOptions = 
     if (!dryRun) writeFileSync(target, out.text);
     result.filesChanged.push(fs.file);
     newSites.push(...out.assigned, ...out.recoded.map((r) => r.to));
-    result.assigned.push(...out.assigned.map(viewSite));
+    result.assigned.push(...out.assigned.map((s) => ({ ...viewSite(s), provisional: dryRun })));
     for (const r of out.recoded) {
       recodedOld.add(r.from);
-      result.recoded.push({ from: r.from.code!, ...viewSite(r.to) });
+      result.recoded.push({ from: r.from.code!, ...viewSite(r.to), provisional: dryRun });
     }
   }
 
