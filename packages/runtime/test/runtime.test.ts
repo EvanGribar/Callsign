@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createIncidentId, findErrorCode, getErrorCode, identify, isIdentified } from "../src/index.js";
 
 describe("identify", () => {
@@ -80,6 +80,22 @@ describe("createIncidentId", () => {
     expect(a).toMatch(/^[0-9A-HJKMNP-TV-Z]{20}$/);
     expect(a.slice(0, 10) < b.slice(0, 10)).toBe(true);
     expect(createIncidentId()).not.toBe(createIncidentId());
+  });
+
+  it("stays unique and well-formed across many random-pool refills", () => {
+    const ids = new Set<string>();
+    for (let i = 0; i < 5000; i++) ids.add(createIncidentId(1_700_000_000_000));
+    expect(ids.size).toBe(5000);
+    for (const id of ids) expect(id).toMatch(/^[0-9A-HJKMNP-TV-Z]{20}$/);
+  });
+
+  it("falls back to Math.random where crypto is unavailable", () => {
+    vi.stubGlobal("crypto", undefined);
+    try {
+      expect(createIncidentId()).toMatch(/^[0-9A-HJKMNP-TV-Z]{20}$/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

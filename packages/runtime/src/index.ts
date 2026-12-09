@@ -101,6 +101,30 @@ export function isIdentified(error: unknown): boolean {
 
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
+// One `crypto.getRandomValues` call costs about 0.9 µs whatever its size, so fetch a small pool at
+// once and hand out 10 bytes per identifier (about 25 identifiers per call). The bytes are still
+// cryptographically random; they are only fetched in batches. State is created on first use, so
+// importing only `identify` or `getErrorCode` pulls none of this in.
+const POOL_BYTES = 250;
+let pool: Uint8Array | undefined;
+let poolOffset = POOL_BYTES;
+let scratch: Uint8Array | undefined;
+let chars: number[] | undefined;
+
+function takeRandom(out: Uint8Array): void {
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    if (pool === undefined) pool = new Uint8Array(POOL_BYTES);
+    if (poolOffset + out.length > POOL_BYTES) {
+      crypto.getRandomValues(pool);
+      poolOffset = 0;
+    }
+    out.set(pool.subarray(poolOffset, poolOffset + out.length));
+    poolOffset += out.length;
+  } else {
+    for (let i = 0; i < out.length; i++) out[i] = Math.floor(Math.random() * 256);
+  }
+}
+
 /**
  * Create an identifier for one occurrence of an error (an incident), as
  * opposed to the error definition. Callsign does not store incidents; pass the
@@ -109,19 +133,16 @@ const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
  * Format: 10 time characters + 10 random characters (Crockford base32, ULID-like).
  */
 export function createIncidentId(now: number = Date.now()): string {
-  let time = "";
+  if (scratch === undefined || chars === undefined) {
+    scratch = new Uint8Array(10);
+    chars = new Array<number>(20).fill(0);
+  }
   let t = Math.max(0, Math.floor(now));
-  for (let i = 0; i < 10; i++) {
-    time = CROCKFORD[t % 32] + time;
+  for (let i = 9; i >= 0; i--) {
+    chars[i] = CROCKFORD.charCodeAt(t % 32);
     t = Math.floor(t / 32);
   }
-  const bytes = new Uint8Array(10);
-  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
-    crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
-  }
-  let rand = "";
-  for (const b of bytes) rand += CROCKFORD[b % 32];
-  return time + rand;
+  takeRandom(scratch);
+  for (let i = 0; i < 10; i++) chars[10 + i] = CROCKFORD.charCodeAt(scratch[i]! % 32);
+  return String.fromCharCode.apply(null, chars);
 }
