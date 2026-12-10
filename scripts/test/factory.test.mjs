@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { ciReady, classifyCodex, consumeAttempt, MAX_ATTEMPTS, parseState, prBody, renderStatus, validatePatch } from "../../.github/factory/factory.mjs";
+import { ciReady, classifyCodex, consumeAttempt, MAX_ATTEMPTS, parseState, prBody, reconcileDecision, renderStatus, validatePatch } from "../../.github/factory/factory.mjs";
 
 const workflow = readFileSync(new URL("../../.github/workflows/factory.yml", import.meta.url), "utf8");
 const docs = readFileSync(new URL("../../docs/factory.md", import.meta.url), "utf8");
@@ -84,14 +84,14 @@ test("the analyst is a sequential step with its own structured output, not a bac
 });
 
 // 2. factory:ready needs every expected check green on the current head.
-test("CI gate: ready only when all required checks succeeded and nothing is pending or red", () => {
+test("CI gate requires passing configured checks and ignores factory jobs", () => {
   const required = ["a", "b"];
   const run = (name, status, conclusion, id = 1) => ({ name, status, conclusion, id });
   assert.equal(ciReady({ runs: [run("a", "completed", "success"), run("b", "completed", "success")], required }).ready, true);
   assert.equal(ciReady({ runs: [run("a", "completed", "success")], required }).ready, false, "missing check");
   assert.equal(ciReady({ runs: [run("a", "completed", "success"), run("b", "in_progress", null)], required }).ready, false, "pending");
   assert.equal(ciReady({ runs: [run("a", "completed", "success"), run("b", "completed", "failure")], required }).ready, false, "red");
-  assert.equal(ciReady({ runs: [run("a", "completed", "success"), run("b", "completed", "success"), run("c", "completed", "failure")], required }).ready, false, "unlisted red check");
+  assert.equal(ciReady({ runs: [run("a", "completed", "success"), run("b", "completed", "success"), run("route", "in_progress", null), run("publish", "completed", "failure")], required }).ready, true, "the factory cannot wait on itself");
   assert.equal(ciReady({ runs: [run("a", "completed", "success"), run("b", "completed", "skipped")], required }).ready, false, "a required check that was skipped");
   assert.equal(ciReady({ runs: [run("a", "completed", "failure", 1), run("a", "completed", "success", 2), run("b", "completed", "success")], required }).ready, true, "a rerun supersedes");
   assert.equal(ciReady({ runs: [], required: [] }).ready, false, "no configured checks fails closed");
@@ -100,10 +100,12 @@ test("required-checks.json is not empty", () => {
   const list = JSON.parse(readFileSync(new URL("../../.github/factory/required-checks.json", import.meta.url), "utf8"));
   assert.ok(Array.isArray(list) && list.length > 5);
 });
-test("the workflow reacts to successful as well as failed CI completion", () => {
-  const route = job("route");
-  assert.match(route, /conclusion == 'failure' \|\| github\.event\.workflow_run\.conclusion == 'success'/);
+test("the workflow reconciles on CI start, completion and edited comments, with a native queue and a scheduled fallback", () => {
+  assert.match(workflow, /types: \[requested, completed\]/);
   assert.match(workflow, /workflows: \[CI, CodeQL, Dependency audit, Real-world compatibility\]/);
+  assert.match(workflow, /issue_comment:\n    types: \[created, edited\]/);
+  assert.match(workflow, /schedule:\n/);
+  assert.match(workflow, /concurrency:\n  group: factory\n  queue: max/);
 });
 
 // 3. Codex results are bound to the current commit.
@@ -111,13 +113,16 @@ const SHA = "abcdef1234567890abcdef1234567890abcdef12";
 const OTHER = "0123456789abcdef0123456789abcdef01234567";
 const OK = "Codex Review: Didn't find any major issues. Hooray!";
 test("Codex approval counts only when attributable to this commit", () => {
-  assert.equal(classifyCodex({ sha: SHA, reviews: [{ commit_id: SHA, body: OK }], notes: [], inline: [] }).verdict, "approved");
-  assert.equal(classifyCodex({ sha: SHA, reviews: [], notes: [{ body: `${OK} Reviewed commit: \`abcdef1\`` }], inline: [] }).verdict, "approved");
-  assert.equal(classifyCodex({ sha: SHA, reviews: [], notes: [{ body: OK }], inline: [] }).verdict, "needs-human", "bare comment cannot be attributed");
-  assert.equal(classifyCodex({ sha: SHA, reviews: [], notes: [{ body: `${OK} Reviewed commit: \`0123456\`` }], inline: [] }).verdict, "needs-human", "names another commit");
-  assert.equal(classifyCodex({ sha: SHA, reviews: [{ commit_id: OTHER, body: OK }], notes: [], inline: [] }).verdict, "pending", "a review of an older commit is ignored");
-  assert.equal(classifyCodex({ sha: SHA, reviews: [{ commit_id: SHA, body: "Some thoughts" }], notes: [], inline: [] }).verdict, "needs-human");
-  assert.equal(classifyCodex({ sha: SHA, reviews: [], notes: [], inline: [] }).verdict, "pending");
+  const verdict = ({ reviews = [], notes = [] }) => classifyCodex({ sha: SHA, reviews, notes, inline: [] }).verdict;
+  const receipt = (sha) => ({ body: `<!-- codex-review-receipt:v1 -->\n${OK}\n**Reviewed commit:** \`${sha}\`` });
+  assert.equal(verdict({ reviews: [{ commit_id: SHA, body: OK }] }), "approved");
+  assert.equal(verdict({ notes: [receipt(SHA.slice(0, 10))] }), "approved");
+  assert.equal(verdict({ notes: [{ body: OK }] }), "pending");
+  assert.equal(verdict({ notes: [receipt(OTHER.slice(0, 10))] }), "pending");
+  assert.equal(verdict({ reviews: [{ commit_id: OTHER, body: OK }] }), "pending");
+  assert.equal(verdict({ reviews: [{ commit_id: SHA, body: OK, state: "DISMISSED" }] }), "needs-human");
+  assert.equal(verdict({ reviews: [{ commit_id: SHA, body: "Some thoughts" }] }), "needs-human");
+  assert.equal(verdict({}), "pending");
 });
 test("Codex's status summary and receipt comments are read as the real bot writes them", () => {
   const summary = (code_review) => ({ body: `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ${JSON.stringify({ code_review })} -->` });
@@ -135,6 +140,25 @@ test("Codex findings count only when filed on this commit", () => {
   assert.equal(classifyCodex({ sha: SHA, reviews: [], notes: [], inline: [{ commit_id: OTHER, original_commit_id: OTHER, path: "a.ts", body: "old" }] }).verdict, "pending");
 });
 
+test("reconciliation uses current evidence when events arrive in either order or both are dropped", () => {
+  const now = Date.parse("2026-12-10T20:42:00Z");
+  const requestedAt = "2026-12-10T20:40:00Z";
+  const state = { stage: "awaiting-review", sha: SHA };
+  const approved = { verdict: "approved" };
+  const pending = { verdict: "pending" };
+  const decide = (review, ci, patch = {}) => reconcileDecision({ state, sha: SHA, review, ci, requestedAt, now, ...patch });
+  assert.equal(decide(approved, { ready: false }), "approved");
+  assert.equal(decide(pending, { ready: true }), "awaiting-review");
+  assert.equal(decide(approved, { ready: true }), "ready");
+  assert.equal(decide(approved, { ready: true }, { state: { stage: "needs-human-review", sha: SHA }, resume: true }), "ready");
+  assert.equal(decide(pending, { ready: false }, { now: now + 3_600_000 }), "review-timeout");
+  assert.equal(decide(approved, { failed: [{ name: "test" }] }), "revise-ci");
+  assert.equal(decide(approved, { failed: [{ name: "test" }] }, { state: { stage: "revising", remediation_sha: SHA } }), "interrupted");
+  for (const stage of ["cancelled", "blocked"]) {
+    assert.equal(decide(approved, { ready: true }, { state: { stage } }), "stop");
+  }
+});
+
 // 4. The fix budget is spent before the remediation starts.
 test("an attempt is consumed up front and the budget is capped", () => {
   let s = { attempts: 0 };
@@ -144,8 +168,7 @@ test("an attempt is consumed up front and the budget is capped", () => {
 });
 test("the route job spends the attempt; publish and finalize never reset or refund it", () => {
   const src = readFileSync(new URL("../../.github/factory/factory.mjs", import.meta.url), "utf8");
-  assert.match(src, /startRemediation\(issue, state, pr\.number, 'revise-ci'\);\n\s+go\('revise-ci'/);
-  assert.match(src, /startRemediation\(issue, state, pr\.number, 'revise-review'\);/);
+  assert.ok(src.indexOf("attempts: attempt.state.attempts") < src.indexOf("go(decision, issue"), "attempt recorded before handing off");
   assert.ok(!/attempts: 0/.test(src.split("function finish")[1]), "finish must not reset attempts");
 });
 

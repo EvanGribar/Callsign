@@ -5,15 +5,18 @@ Claude classifies the issue, plans the change and implements it, then Codex revi
 independently. Claude fixes valid findings at most twice. You get a reviewed draft and do the
 merging yourself. It is built to run on your Claude and ChatGPT subscriptions with no extra spend,
 which is a target that [still needs checking](#cost-what-is-confirmed-and-what-is-not) on your
-accounts. It stays off until you switch it on. It is modelled on Vercel's
-[Foreman](https://github.com/vercel-labs/eve-software-factory-template), without the hosting.
+accounts. It stays off until you switch it on. The four stations follow Vercel's
+[Foreman](https://github.com/vercel-labs/eve-software-factory-template) and
+[AI SDK factory](https://vercel.com/blog/building-a-software-factory-for-ai-sdk). The issue remains the
+source of work, with state reconciliation following [OpenAI Symphony](https://github.com/openai/symphony)
+and queueing provided by [GitHub Actions](https://blog.github.com/changelog/2026-05-07-github-actions-concurrency-groups-now-allow-larger-queues/).
 
 ## How it works
 
 | Station | Who | What it does |
 |---|---|---|
 | 1. Classifier | Claude Haiku | Reads only the issue and the list of open issues. Decides type, priority, complexity, scope, duplicates and whether it can be implemented. Asks questions instead when it can't. |
-| 2. Analyst | Claude Sonnet (its own step, only if the classifier says the issue is actionable) | Reads the relevant code and writes steps, acceptance criteria, risks and verification commands. The plan is saved on the issue before any code is written. |
+| 2. Analyst | Claude Sonnet (for nontrivial, actionable issues) | Cites evidence from the current code, writes testable acceptance criteria and maps them to verification steps. If the premise cannot be confirmed, asks for a reproduction or more detail before implementation. |
 | 3. Implementer | Claude Sonnet | Reads and edits files only (no shell), including tests it writes. It cannot run, install or push anything. Its only output is a patch. CI then runs the tests on the PR, and failures go back to it as text. |
 | 4. Reviewer | Codex (ChatGPT) | Reviews the pushed draft PR against the issue's acceptance criteria. It never sees the implementer's reasoning. |
 
@@ -45,8 +48,11 @@ details are in collapsed sections under it. A new comment (which pings you) appe
 needed: the issue needs an answer, the factory hit an internal error, a person must look at a review,
 or the pull request is ready. The text is produced by plain code from the saved state, never by a model.
 
-**Trivial work takes a fast path.** For a trivial task the classifier also writes a short brief, and
-the separate Sonnet planning step is skipped.
+**Trivial work takes a fast path.** The classifier includes a brief for an obvious, directly
+verifiable task. Nontrivial work needs a plan with a current source citation before implementation
+starts. The analyst cannot execute a reproduction. For bug fixes, the patch must include a regression
+test unless the plan records why one is impractical and how to check the fix instead. Codex reviews
+the evidence and coverage independently.
 
 **State lives in GitHub.** The status comment also carries the machine-readable state (classification,
 plan, stage, branch, PR, commit, fix attempts, blocker) in a hidden block. The PR is the delivery. There
@@ -57,12 +63,14 @@ implementer gets only those findings. Review fixes and CI fixes share **2** atte
 spent *before* the fix starts, so a crash, timeout or usage-limit stop still counts. After that the run
 stops and waits for you.
 
-**When it is called ready.** `factory:ready` is added only when all of these hold for the PR's
-*current* head commit: Codex approved that exact commit (a review filed on it, or a reply that names
-it; anything it cannot attribute stops the run for a person to look), every check listed in
-[`required-checks.json`](../.github/factory/required-checks.json) succeeded, and no check is red or
-still running. CI finishing (green or red) re-triggers this check, so the label never depends on timing.
-If you rename or add CI jobs, update that file; until then the factory fails closed and never labels.
+**When it is called ready.** The factory reads the PR head from GitHub and requires both a Codex
+approval for that commit and success from every check in
+[`required-checks.json`](../.github/factory/required-checks.json). The factory's own jobs are outside
+this list. CI and Codex can finish in either order. New CI runs and created or edited Codex comments
+trigger reconciliation, and a deterministic check every 30 minutes covers dropped events. A new
+head invalidates the previous readiness and triggers a review only if GitHub has no valid review
+or request for the new commit. The ready draft includes the reviewed SHA and a link to its checks.
+Keep the check list current when changing CI.
 
 **Never automatic:** merging, releases, tags, deploys, or changes to governing files. The factory's
 shared notes live in [`.github/factory/BRAIN.md`](../.github/factory/BRAIN.md). Stations only *suggest*
@@ -96,21 +104,29 @@ notes in the status comment, and you decide what goes in.
 
 ## Using it
 
-1. Open a small, clear issue and add the label `factory`. Only people with write access can start it;
-   the factory re-checks that the labeler has write access.
-2. Watch the status comment on the issue. If the issue needs an answer, the comment asks, and you
-   re-apply the `factory` label after replying. An internal error is worded as the factory's problem,
-   not yours, and says how to retry.
-3. When the draft PR carries `factory:ready`, mark it ready for review, read it, and merge it yourself
-   like any other PR. If the status says a person needs to look, read why.
+1. Label an issue `factory` to start. GitHub verifies that the labeler has write access.
+2. Follow the status comment on the issue. A maintainer can answer a clarification request directly
+   there. Comment `factory revise: <what should change>` on the issue or draft PR to request a
+   revision within the shared two-attempt budget.
+3. Comment `factory cancel`, remove the `factory` label, or close the issue or draft PR to stop.
+   A model call already underway may finish, but the publish step checks for cancellation before
+   it pushes. Comment `factory resume` to continue after reopening or restoring the label if needed.
+   Actions → factory → **Run workflow** with the issue number also resumes it.
+4. When the draft carries `factory:ready`, verify the displayed commit in the PR and review it.
+   Merge it yourself when satisfied. The factory records status after merge.
 
-**Recovering a stopped or interrupted run.** Actions > factory > Run workflow, enter the issue number,
-keep mode `resume`. The factory looks at what already exists on GitHub and continues from there. It
-never opens a second PR for the same issue. Only one issue runs at a time; if you label several, GitHub
-may drop all but the newest waiting run, so resume the rest.
+GitHub's native `queue: max` keeps up to 100 pending factory workflows. The factory checks for a
+pending Codex review before starting another issue. The scheduled check reads GitHub state
+and can continue authorized work left in the queue. It has no evaluation or self-improvement model.
 
-**When your allowance runs out.** A station fails, the factory records `blocked` with the reason and
-stops. Nothing retries by itself. Resume after your limit resets.
+If Claude stops due to a quota or another station error, the status stays blocked until an authorized
+resume. Any attempt spent stays counted. If Codex has no usable result after an hour, the factory
+asks a person to check the review. An existing approval is reusable regardless of when it arrived.
+
+The issue status records queue/start and ready timestamps, remediation attempts, and merge time.
+The run and PR links provide the underlying Actions timing and CI evidence. These are the first
+measurements to compare between runs. See [Warp's factory measurement
+guide](https://docs.warp.dev/factories/measure-and-improve/).
 
 ## Cost: what is confirmed and what is not
 

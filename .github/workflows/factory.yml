@@ -17,14 +17,17 @@ name: factory
 
 on:
   issues:
-    types: [labeled]
+    types: [labeled, unlabeled, closed]
   workflow_run:
     workflows: [CI, CodeQL, Dependency audit, Real-world compatibility]
-    types: [completed]
+    types: [requested, completed]
   pull_request_review:
     types: [submitted]
   issue_comment:
-    types: [created]
+    types: [created, edited]
+  schedule:
+    # GitHub snapshot reconciliation also recovers events that never arrived.
+    - cron: '17,47 * * * *'
   workflow_dispatch:
     inputs:
       issue:
@@ -37,25 +40,27 @@ on:
 # Nothing by default: each job asks for exactly what it needs.
 permissions: {}
 
-# One issue at a time. Queued runs wait; GitHub keeps only the newest waiting run, so if an event
-# is dropped, use workflow_dispatch (mode resume).
+# Keep one Actions run active and let GitHub queue up to 100 waiting runs.
 concurrency:
   group: factory
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   # ---- trusted, no model: who may run, duplicates, retry budget (spent here, before any work) ----
   route:
     if: >-
       vars.FACTORY_ENABLED == 'true' && (
-        (github.event_name == 'issues' && github.event.label.name == 'factory') ||
+        (github.event_name == 'issues' && (github.event.label.name == 'factory' || github.event.action == 'closed')) ||
+        github.event_name == 'schedule' ||
         github.event_name == 'workflow_dispatch' ||
-        (github.event_name == 'workflow_run' && startsWith(github.event.workflow_run.head_branch, 'factory/') &&
-          (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'success')) ||
+        (github.event_name == 'workflow_run' && startsWith(github.event.workflow_run.head_branch, 'factory/')) ||
         (github.event_name == 'pull_request_review' && github.event.review.user.login == 'chatgpt-codex-connector[bot]' &&
           startsWith(github.event.pull_request.head.ref, 'factory/')) ||
-        (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
-          github.event.comment.user.login == 'chatgpt-codex-connector[bot]')
+        (github.event_name == 'issue_comment' && (
+          (github.event.issue.pull_request && github.event.comment.user.login == 'chatgpt-codex-connector[bot]') ||
+          (github.event.action == 'created' && github.event.comment.user.type == 'User' &&
+            (startsWith(github.event.comment.body, 'factory ') || contains(github.event.issue.labels.*.name, 'factory')))
+        ))
       )
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -74,6 +79,7 @@ jobs:
       issue: ${{ steps.route.outputs.issue }}
       branch: ${{ steps.route.outputs.branch }}
       run_id: ${{ steps.route.outputs.run_id }}
+      base_sha: ${{ steps.route.outputs.base_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,7 +89,7 @@ jobs:
         id: route
         run: node .github/factory/factory.mjs route
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.route.outputs.mode == 'intake' || steps.route.outputs.mode == 'implement' || steps.route.outputs.mode == 'revise-ci' || steps.route.outputs.mode == 'revise-review'
+        if: steps.route.outputs.mode == 'intake' || steps.route.outputs.mode == 'implement' || steps.route.outputs.mode == 'revise-ci' || steps.route.outputs.mode == 'revise-review' || steps.route.outputs.mode == 'revise-request'
         with:
           name: factory-input
           path: factory-work
@@ -104,7 +110,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.repository.default_branch }}
+          ref: ${{ needs.route.outputs.base_sha }}
           persist-credentials: false
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
@@ -139,29 +145,32 @@ jobs:
             --permission-mode acceptEdits
             --allowedTools "Read,Grep,Glob"
             --disallowedTools "Edit,Write,Bash,WebFetch,WebSearch,Task,Agent"
-            --json-schema '{"type":"object","required":["steps","acceptance_criteria"],"properties":{"steps":{"type":"array","items":{"type":"string"}},"acceptance_criteria":{"type":"array","items":{"type":"string"}},"affected_components":{"type":"array","items":{"type":"string"}},"risks":{"type":"array","items":{"type":"string"}},"verification":{"type":"array","items":{"type":"string"}}}}'
+            --json-schema '{"type":"object","required":["steps","acceptance_criteria","evidence","verification"],"properties":{"steps":{"type":"array","items":{"type":"string"}},"acceptance_criteria":{"type":"array","items":{"type":"string"}},"evidence":{"type":"array","items":{"type":"object","required":["path","line","observation"],"properties":{"path":{"type":"string"},"line":{"type":"integer"},"observation":{"type":"string"}}}},"clarifying_questions":{"type":"array","items":{"type":"string"}},"regression_exception":{"type":"string"},"affected_components":{"type":"array","items":{"type":"string"}},"risks":{"type":"array","items":{"type":"string"}},"verification":{"type":"array","items":{"type":"string"}}}}'
 
   # ---- trusted, no model: persist classification and plan on the issue, build the task file ----
   plan:
     needs: [route, analyse]
-    if: ${{ !failure() && !cancelled() && (needs.route.outputs.mode == 'intake' || needs.route.outputs.mode == 'implement' || needs.route.outputs.mode == 'revise-ci' || needs.route.outputs.mode == 'revise-review') }}
+    if: ${{ !failure() && !cancelled() && (needs.route.outputs.mode == 'intake' || needs.route.outputs.mode == 'implement' || needs.route.outputs.mode == 'revise-ci' || needs.route.outputs.mode == 'revise-review' || needs.route.outputs.mode == 'revise-request') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
       issues: write
       actions: read
+      pull-requests: read
     env:
       GH_TOKEN: ${{ github.token }}
       ISSUE: ${{ needs.route.outputs.issue }}
       MODE: ${{ needs.route.outputs.mode }}
       RUN_ID: ${{ needs.route.outputs.run_id }}
+      BASE_SHA: ${{ needs.route.outputs.base_sha }}
     outputs:
-      go: ${{ steps.save.outputs.proceed != 'false' }}
+      go: ${{ steps.task.outputs.proceed == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
@@ -175,10 +184,11 @@ jobs:
           PLAN: ${{ needs.analyse.outputs.plan }}
         run: node .github/factory/factory.mjs post-analysis
       - name: Build the task file
+        id: task
         if: steps.save.outputs.proceed != 'false'
         run: node .github/factory/factory.mjs task
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.save.outputs.proceed != 'false'
+        if: steps.task.outputs.proceed == 'true'
         with:
           name: factory-task
           path: factory-work/task.md
@@ -205,13 +215,12 @@ jobs:
         env:
           MODE: ${{ needs.route.outputs.mode }}
           BRANCH: ${{ needs.route.outputs.branch }}
+          BASE_SHA: ${{ needs.route.outputs.base_sha }}
         run: |
-          if [ "$MODE" = revise-ci ] || [ "$MODE" = revise-review ]; then
+          if [[ "$MODE" == revise-* ]]; then
             git fetch origin "$BRANCH"
-            git checkout -B "$BRANCH" FETCH_HEAD
-          else
-            git checkout -B "$BRANCH" origin/main
           fi
+          git checkout -B "$BRANCH" "$BASE_SHA"
           echo "START_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           echo "factory-work/" >> .git/info/exclude
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
@@ -266,6 +275,7 @@ jobs:
       ISSUE: ${{ needs.route.outputs.issue }}
       MODE: ${{ needs.route.outputs.mode }}
       BRANCH: ${{ needs.route.outputs.branch }}
+      BASE_SHA: ${{ needs.route.outputs.base_sha }}
       FACTORY_TOKEN: ${{ secrets.FACTORY_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -277,12 +287,10 @@ jobs:
         run: cp -r .github/factory "$RUNNER_TEMP/trusted"
       - name: Check out the branch to extend
         run: |
-          if [ "$MODE" = revise-ci ] || [ "$MODE" = revise-review ]; then
+          if [[ "$MODE" == revise-* ]]; then
             git fetch origin "$BRANCH"
-            git checkout -B "$BRANCH" FETCH_HEAD
-          else
-            git checkout -B "$BRANCH" origin/main
           fi
+          git checkout -B "$BRANCH" "$BASE_SHA"
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: factory-patch
@@ -301,12 +309,14 @@ jobs:
     permissions:
       contents: read
       issues: write
+      pull-requests: write
     env:
       GH_TOKEN: ${{ github.token }}
       ISSUE: ${{ needs.route.outputs.issue }}
+      CANCELLED: ${{ contains(needs.*.result, 'cancelled') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - run: node .github/factory/factory.mjs block "A station failed or was cancelled (for example the Claude subscription allowance may be used up). See the workflow run log. Any fix attempt already started stays counted."
+      - run: node .github/factory/factory.mjs finalize

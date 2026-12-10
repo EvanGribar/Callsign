@@ -12,7 +12,8 @@ Decide:
 - `type`: bug, feature, docs, chore or question.
 - `priority`: low, medium or high.
 - `complexity`: trivial, small, medium or large. Use `large` when it needs more than one pull
-  request or a design decision.
+  request or a design decision. Use `trivial` only when the change is obvious from the issue
+  and the outcome can be verified directly. A bug that needs investigation is at least `small`.
 - `scope`: the areas or paths most likely involved (guess from the issue; do not search).
 - `duplicate_of`: an issue or PR number from `open-work.md`, or null.
 - `actionable`: false when the issue is a question, is too vague to implement, needs a product

@@ -9,7 +9,16 @@ Inputs, already on disk:
 1. Read `.github/factory/BRAIN.md` first.
 2. Open only the files the issue points to, and the tests and docs next to them. Do not scan the whole
    repository.
-3. Return the structured result: `steps` (3 to 8 short ordered steps naming files to change),
-   `acceptance_criteria` (testable statements, each checkable by a test or by reading the diff),
-   `affected_components`, `risks` (including compatibility and file formats) and `verification`
-   (what CI runs; the implementer cannot run commands).
+3. Establish what is observable before proposing edits. For a bug, trace the reported inputs to
+   the current behaviour and compare it with the expected behaviour. For a feature or maintenance
+   task, identify the existing gap or constraint. Put each concrete observation in `evidence` with
+   its repository-relative `path`, one-based `line`, and a short `observation`. Distinguish a
+   provided reproduction from a source trace. You cannot run a reproduction yourself.
+4. If the evidence is missing or you cannot confirm the premise, leave `evidence` empty and ask
+   specific `clarifying_questions`. Do not guess at a fix.
+5. Return `steps` (3 to 8 short ordered steps naming files), `acceptance_criteria` (each names a
+   concrete input and expected result, or a specific diff assertion), `affected_components`,
+   `risks`, and `verification` (which existing CI command or test proves each criterion).
+   Plan a regression test that would fail before a bug fix and pass after it. Include a
+   `regression_exception` only if a useful regression test is impractical, with the reason and
+   an alternative check.
