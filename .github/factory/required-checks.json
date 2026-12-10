@@ -1,0 +1,22 @@
+[
+  "Agent benchmark (validate tasks, no model)",
+  "Agent plugin manifests and skill compatibility",
+  "Analyze (actions)",
+  "Analyze (javascript-typescript)",
+  "CLI scale benchmark (smoke run)",
+  "CodeQL",
+  "GitHub Action (runs on the example)",
+  "Install from release tarballs (npm)",
+  "Install from release tarballs (pnpm)",
+  "Lifecycle reference app (install to fixed release)",
+  "Maintenance benchmark (deterministic, no model)",
+  "Next.js example (production build + e2e)",
+  "Runtime benchmark (size budgets, dependency-free, smoke run)",
+  "Workflow security checks (pinned actions, least privilege)",
+  "test (macos-latest, 22)",
+  "test (macos-latest, 24)",
+  "test (ubuntu-latest, 22)",
+  "test (ubuntu-latest, 24)",
+  "test (windows-latest, 22)",
+  "test (windows-latest, 24)"
+]

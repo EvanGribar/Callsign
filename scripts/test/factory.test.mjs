@@ -1,0 +1,135 @@
+// Regression tests for the issue-to-PR factory (.github/factory, .github/workflows/factory.yml).
+// Each group is named after the review finding it guards.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { ciReady, classifyCodex, consumeAttempt, MAX_ATTEMPTS, validatePatch } from "../../.github/factory/factory.mjs";
+
+const workflow = readFileSync(new URL("../../.github/workflows/factory.yml", import.meta.url), "utf8");
+const docs = readFileSync(new URL("../../docs/factory.md", import.meta.url), "utf8");
+
+/** The text of one top-level job in factory.yml. */
+function job(name) {
+  const m = new RegExp(`^  ${name}:\\n([\\s\\S]*?)(?=^  [a-z-]+:\\n|(?![\\s\\S]))`, "m").exec(workflow);
+  assert.ok(m, `job ${name} exists`);
+  return m[1];
+}
+const diff = (path, extra = "") => `diff --git a/${path} b/${path}\nindex 1111111..2222222 100644\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-a\n+b\n${extra}`;
+
+// 1. Privileged publishing is separate from agent-controlled execution.
+test("only the publish and route jobs can see FACTORY_TOKEN", () => {
+  for (const j of ["analyse", "plan", "implement", "finalize"]) assert.ok(!job(j).includes("FACTORY_TOKEN"), `${j} must not see FACTORY_TOKEN`);
+  assert.ok(job("publish").includes("FACTORY_TOKEN"));
+});
+test("model jobs have read-only permissions and never mint a GitHub App token", () => {
+  for (const j of ["analyse", "implement"]) {
+    const t = job(j);
+    assert.match(t, /permissions:\n      contents: read\n/);
+    assert.ok(!/(issues|pull-requests|actions|checks|id-token): write/.test(t), `${j} has a write permission`);
+    assert.match(t, /github_token: \$\{\{ github\.token \}\}/, `${j} must pass its read-only token to the action`);
+  }
+});
+test("the model job never runs the factory helper; the publish job runs a pre-copied trusted one", () => {
+  assert.ok(!job("implement").includes("factory.mjs"));
+  assert.ok(!job("analyse").includes("factory.mjs"));
+  const pub = job("publish");
+  assert.match(pub, /cp -r \.github\/factory "\$RUNNER_TEMP\/trusted"/);
+  assert.match(pub, /node "\$RUNNER_TEMP\/trusted\/factory\.mjs" finish/);
+  assert.ok(pub.indexOf("trusted copy") < pub.indexOf("Check out the branch to extend"), "copy the helper before checking out agent-influenced content");
+});
+test("a patch that touches the orchestration code, hooks, workflows or dependency files is rejected", () => {
+  for (const p of [".github/factory/factory.mjs", ".github/workflows/ci.yml", ".git/hooks/pre-push", "packages/cli/.git/config", ".claude/agents/x.md",
+    "skills/callsign/SKILL.md", "AGENTS.md", "package.json", "packages/cli/package.json", "pnpm-lock.yaml", ".gitattributes", ".npmrc", "factory-work/task.md"]) {
+    assert.equal(validatePatch(diff(p)).ok, false, `${p} should be rejected`);
+  }
+  assert.equal(validatePatch(diff("packages/cli/src/hints.ts")).ok, true);
+});
+test("symlinks, executables, renames, binaries, odd paths and traversal are rejected", () => {
+  const bad = [
+    `diff --git a/x b/x\nnew file mode 120000\n--- /dev/null\n+++ b/x\n@@ -0,0 +1 @@\n+/etc/passwd\n`,
+    `diff --git a/x.sh b/x.sh\nnew file mode 100755\n--- /dev/null\n+++ b/x.sh\n@@ -0,0 +1 @@\n+echo\n`,
+    `diff --git a/a.ts b/b.ts\nsimilarity index 90%\nrename from a.ts\nrename to b.ts\n`,
+    `diff --git a/a.png b/a.png\nGIT binary patch\nliteral 1\n`,
+    `diff --git "a/we ird.ts" "b/we ird.ts"\n`,
+    diff("../outside.ts"), diff("/etc/x"), "", "   \n",
+  ];
+  for (const t of bad) assert.equal(validatePatch(t).ok, false, t.slice(0, 40));
+});
+test("an oversized patch is rejected", () => {
+  assert.equal(validatePatch(diff("a.ts", `+${"x".repeat(1_100_000)}\n`)).ok, false);
+});
+
+// 2. factory:ready needs every expected check green on the current head.
+test("CI gate: ready only when all required checks succeeded and nothing is pending or red", () => {
+  const required = ["a", "b"];
+  const run = (name, status, conclusion, id = 1) => ({ name, status, conclusion, id });
+  assert.equal(ciReady({ runs: [run("a", "completed", "success"), run("b", "completed", "success")], required }).ready, true);
+  assert.equal(ciReady({ runs: [run("a", "completed", "success")], required }).ready, false, "missing check");
+  assert.equal(ciReady({ runs: [run("a", "completed", "success"), run("b", "in_progress", null)], required }).ready, false, "pending");
+  assert.equal(ciReady({ runs: [run("a", "completed", "success"), run("b", "completed", "failure")], required }).ready, false, "red");
+  assert.equal(ciReady({ runs: [run("a", "completed", "success"), run("b", "completed", "success"), run("c", "completed", "failure")], required }).ready, false, "unlisted red check");
+  assert.equal(ciReady({ runs: [run("a", "completed", "success"), run("b", "completed", "skipped")], required }).ready, false, "a required check that was skipped");
+  assert.equal(ciReady({ runs: [run("a", "completed", "failure", 1), run("a", "completed", "success", 2), run("b", "completed", "success")], required }).ready, true, "a rerun supersedes");
+  assert.equal(ciReady({ runs: [], required: [] }).ready, false, "no configured checks fails closed");
+});
+test("required-checks.json is not empty", () => {
+  const list = JSON.parse(readFileSync(new URL("../../.github/factory/required-checks.json", import.meta.url), "utf8"));
+  assert.ok(Array.isArray(list) && list.length > 5);
+});
+test("the workflow reacts to successful as well as failed CI completion", () => {
+  const route = job("route");
+  assert.match(route, /conclusion == 'failure' \|\| github\.event\.workflow_run\.conclusion == 'success'/);
+  assert.match(workflow, /workflows: \[CI, CodeQL, Dependency audit, Real-world compatibility\]/);
+});
+
+// 3. Codex results are bound to the current commit.
+const SHA = "abcdef1234567890abcdef1234567890abcdef12";
+const OTHER = "0123456789abcdef0123456789abcdef01234567";
+const OK = "Codex Review: Didn't find any major issues. Hooray!";
+test("Codex approval counts only when attributable to this commit", () => {
+  assert.equal(classifyCodex({ sha: SHA, reviews: [{ commit_id: SHA, body: OK }], notes: [], inline: [] }).verdict, "approved");
+  assert.equal(classifyCodex({ sha: SHA, reviews: [], notes: [{ body: `${OK} Reviewed commit: \`abcdef1\`` }], inline: [] }).verdict, "approved");
+  assert.equal(classifyCodex({ sha: SHA, reviews: [], notes: [{ body: OK }], inline: [] }).verdict, "needs-human", "bare comment cannot be attributed");
+  assert.equal(classifyCodex({ sha: SHA, reviews: [], notes: [{ body: `${OK} Reviewed commit: \`0123456\`` }], inline: [] }).verdict, "needs-human", "names another commit");
+  assert.equal(classifyCodex({ sha: SHA, reviews: [{ commit_id: OTHER, body: OK }], notes: [], inline: [] }).verdict, "pending", "a review of an older commit is ignored");
+  assert.equal(classifyCodex({ sha: SHA, reviews: [{ commit_id: SHA, body: "Some thoughts" }], notes: [], inline: [] }).verdict, "needs-human");
+  assert.equal(classifyCodex({ sha: SHA, reviews: [], notes: [], inline: [] }).verdict, "pending");
+});
+test("Codex findings count only when filed on this commit", () => {
+  const f = classifyCodex({ sha: SHA, reviews: [{ commit_id: SHA, body: "Issues" }], notes: [], inline: [{ commit_id: SHA, path: "a.ts", line: 3, body: "bug" }] });
+  assert.equal(f.verdict, "findings");
+  assert.match(f.text, /a\.ts:3: bug/);
+  assert.equal(classifyCodex({ sha: SHA, reviews: [], notes: [], inline: [{ commit_id: OTHER, original_commit_id: OTHER, path: "a.ts", body: "old" }] }).verdict, "pending");
+});
+
+// 4. The fix budget is spent before the remediation starts.
+test("an attempt is consumed up front and the budget is capped", () => {
+  let s = { attempts: 0 };
+  for (let i = 1; i <= MAX_ATTEMPTS; i++) { const r = consumeAttempt(s); assert.equal(r.allowed, true); assert.equal(r.state.attempts, i); s = r.state; }
+  assert.equal(consumeAttempt(s).allowed, false);
+  assert.equal(consumeAttempt(undefined).state.attempts, 1);
+});
+test("the route job spends the attempt; publish and finalize never reset or refund it", () => {
+  const src = readFileSync(new URL("../../.github/factory/factory.mjs", import.meta.url), "utf8");
+  assert.match(src, /startRemediation\(issue, state, pr\.number, 'revise-ci'\);\n\s+go\('revise-ci'/);
+  assert.match(src, /startRemediation\(issue, state, pr\.number, 'revise-review'\);/);
+  assert.ok(!/attempts: 0/.test(src.split("function finish")[1]), "finish must not reset attempts");
+});
+
+// 5. Branch protection is verified before pushing, and pushes go only to factory/ branches.
+test("publish refuses to push unless main is protected, and pushes one explicit factory ref", () => {
+  const src = readFileSync(new URL("../../.github/factory/factory.mjs", import.meta.url), "utf8");
+  assert.match(src, /if \(!mainIsProtected\(\)\) return block/);
+  assert.match(src, /HEAD:refs\/heads\/\$\{branch\}/);
+  assert.match(src, /const branch = branchOf\(issue\)/);
+});
+
+// 6. The docs separate what is confirmed from the target, and say how to stop paid overages.
+test("docs state the zero-extra-cost claim honestly and cover overage settings", () => {
+  assert.match(docs, /## Cost: what is confirmed and what is not/);
+  assert.match(docs, /extra usage/i);
+  assert.match(docs, /Codex credits|credits/i);
+  assert.ok(!/costs nothing/i.test(docs), "no unqualified 'costs nothing'");
+  assert.match(docs, /Do not allow bypassing/i);
+  assert.match(docs, /OAuth token/i);
+});

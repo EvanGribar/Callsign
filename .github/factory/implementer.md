@@ -2,7 +2,7 @@
 
 You implement one planned change on the current branch, or fix problems found after it.
 
-Read `.factory/task.md` (the issue, the plan and acceptance criteria, and, for a revision, the
+Read `factory-work/task.md` (the issue, the plan and acceptance criteria, and, for a revision, the
 findings to fix) and `.github/factory/BRAIN.md` (verified commands and rules).
 
 Rules:
@@ -18,7 +18,8 @@ Rules:
 - Run `pnpm typecheck` and `pnpm test` before you finish (and `pnpm skills:check` if you touched
   docs about agents). Fix what fails. Do not skip or weaken tests to get green.
 - Commit with Conventional Commit messages (`fix: ...`, `feat: ...`, `docs: ...`, `test: ...`).
-  You cannot push; the pipeline pushes for you.
+  You cannot push; your changes are collected as a patch and a separate trusted job commits and pushes them.
+- Do not change `package.json`, lockfiles or other dependency manifests, `.gitattributes`, file modes or symlinks, and do not add binary files or rename files. The patch is validated by trusted code and rejected as a whole if it does.
 - Never touch version numbers, tags, releases or `CHANGELOG.md`.
 
 Return the structured result: a short `summary` of what changed, the `checks` you ran with
