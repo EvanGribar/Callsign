@@ -38,7 +38,7 @@ agent uses Callsign after that.
 ## Option 2: one command
 
 From your project folder (where `package.json` is), with Node.js 22.12 or newer. Every release
-after v0.3.1 attaches `callsign-install.mjs`. Take the version from the
+attaches `callsign-install.mjs`. Take the version from the
 [releases page](https://github.com/EvanGribar/Callsign/releases), where `SHA256SUMS` also lists the
 installer's hash.
 
