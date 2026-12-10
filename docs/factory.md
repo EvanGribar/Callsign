@@ -39,18 +39,27 @@ files; no symlinks, executable files, renames, binaries or path tricks. Git hook
 while it applies, commits and pushes, and it pushes exactly one ref, `factory/issue-N`. It also
 refuses to push at all unless `main` has branch protection or a ruleset.
 
-**State lives in GitHub.** Three comments on the issue hold the classification, the plan and a status
-table (stage, branch, PR, commit, fix attempts, blocked reason). The PR is the delivery. There is no
-database.
+**What you see.** One status comment on the issue, edited in place, shows the four stations as a
+short progress list, what is happening now and what happens next. The classification, plan and run
+details are in collapsed sections under it. A new comment (which pings you) appears only when you are
+needed: the issue needs an answer, the factory hit an internal error, a person must look at a review,
+or the pull request is ready. The text is produced by plain code from the saved state, never by a model.
+
+**Trivial work takes a fast path.** For a trivial task the classifier also writes a short brief, and
+the separate Sonnet planning step is skipped.
+
+**State lives in GitHub.** The status comment also carries the machine-readable state (classification,
+plan, stage, branch, PR, commit, fix attempts, blocker) in a hidden block. The PR is the delivery. There
+is no database.
 
 **Fixes and the budget.** If Codex reports problems, or CI fails on a `factory/*` branch, the
 implementer gets only those findings. Review fixes and CI fixes share **2** attempts. An attempt is
 spent *before* the fix starts, so a crash, timeout or usage-limit stop still counts. After that the run
-stops as `blocked` and waits for you.
+stops and waits for you.
 
 **When it is called ready.** `factory:ready` is added only when all of these hold for the PR's
 *current* head commit: Codex approved that exact commit (a review filed on it, or a reply that names
-it; anything it cannot attribute stops the run as `needs-human-review`), every check listed in
+it; anything it cannot attribute stops the run for a person to look), every check listed in
 [`required-checks.json`](../.github/factory/required-checks.json) succeeded, and no check is red or
 still running. CI finishing (green or red) re-triggers this check, so the label never depends on timing.
 If you rename or add CI jobs, update that file; until then the factory fails closed and never labels.
@@ -89,10 +98,11 @@ notes in the status comment, and you decide what goes in.
 
 1. Open a small, clear issue and add the label `factory`. Only people with write access can start it;
    the factory re-checks that the labeler has write access.
-2. Watch the status comment on the issue. If it needs information it says so and adds
-   `factory:needs-info`.
+2. Watch the status comment on the issue. If the issue needs an answer, the comment asks, and you
+   re-apply the `factory` label after replying. An internal error is worded as the factory's problem,
+   not yours, and says how to retry.
 3. When the draft PR carries `factory:ready`, mark it ready for review, read it, and merge it yourself
-   like any other PR. If the status says `blocked` or `needs-human-review`, read why.
+   like any other PR. If the status says a person needs to look, read why.
 
 **Recovering a stopped or interrupted run.** Actions > factory > Run workflow, enter the issue number,
 keep mode `resume`. The factory looks at what already exists on GitHub and continues from there. It

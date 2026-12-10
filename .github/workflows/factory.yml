@@ -89,7 +89,7 @@ jobs:
           path: factory-work
           retention-days: 3
 
-  # ---- stations 1 and 2, one step each: Haiku classifies, then Sonnet plans (only if actionable). ----
+  # ---- stations 1 and 2, one step each: Haiku classifies, then Sonnet plans (only if actionable and not trivial). ----
   # Read-only tools, no shell, no write token.
   analyse:
     needs: route
@@ -124,10 +124,10 @@ jobs:
             --permission-mode acceptEdits
             --allowedTools "Read"
             --disallowedTools "Edit,Write,Bash,WebFetch,WebSearch,Task,Agent"
-            --json-schema '{"type":"object","required":["actionable","type","priority","complexity","scope","title","summary"],"properties":{"actionable":{"type":"boolean"},"type":{"enum":["bug","feature","docs","chore","question"]},"priority":{"enum":["low","medium","high"]},"complexity":{"enum":["trivial","small","medium","large"]},"scope":{"type":"array","items":{"type":"string"}},"duplicate_of":{"type":["integer","null"]},"clarifying_questions":{"type":"array","items":{"type":"string"}},"title":{"type":"string"},"summary":{"type":"string"}}}'
+            --json-schema '{"type":"object","required":["actionable","type","priority","complexity","scope","title","summary"],"properties":{"actionable":{"type":"boolean"},"type":{"enum":["bug","feature","docs","chore","question"]},"priority":{"enum":["low","medium","high"]},"complexity":{"enum":["trivial","small","medium","large"]},"scope":{"type":"array","items":{"type":"string"}},"duplicate_of":{"type":["integer","null"]},"clarifying_questions":{"type":"array","items":{"type":"string"}},"title":{"type":"string"},"summary":{"type":"string"},"brief":{"type":"object","properties":{"steps":{"type":"array","items":{"type":"string"}},"acceptance_criteria":{"type":"array","items":{"type":"string"}}}}}}'
       - name: Analyst (Sonnet)
         id: analyst
-        if: ${{ fromJSON(steps.classify.outputs.structured_output || '{}').actionable == true && fromJSON(steps.classify.outputs.structured_output || '{}').complexity != 'large' && fromJSON(steps.classify.outputs.structured_output || '{}').duplicate_of == null }}
+        if: ${{ fromJSON(steps.classify.outputs.structured_output || '{}').actionable == true && fromJSON(steps.classify.outputs.structured_output || '{}').complexity != 'large' && fromJSON(steps.classify.outputs.structured_output || '{}').duplicate_of == null && (fromJSON(steps.classify.outputs.structured_output || '{}').complexity != 'trivial' || fromJSON(steps.classify.outputs.structured_output || '{}').brief.acceptance_criteria[0] == null) }}
         uses: anthropics/claude-code-action@74da8f1782ddf3949a4eb4625ff24645878bae2d # v1.0.296
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -233,7 +233,7 @@ jobs:
             --permission-mode acceptEdits
             --allowedTools "Read,Edit,Write,Grep,Glob"
             --disallowedTools "Bash,WebFetch,WebSearch,Task,Agent"
-            --json-schema '{"type":"object","required":["summary","checks"],"properties":{"summary":{"type":"string"},"checks":{"type":"array","items":{"type":"object","required":["command","passed"],"properties":{"command":{"type":"string"},"passed":{"type":"boolean"}}}},"notes_for_brain":{"type":"array","maxItems":3,"items":{"type":"string"}}}}'
+            --json-schema '{"type":"object","required":["summary"],"properties":{"summary":{"type":"string"},"checks":{"type":"array","items":{"type":"object","required":["command","passed"],"properties":{"command":{"type":"string"},"passed":{"type":"boolean"}}}},"notes_for_brain":{"type":"array","maxItems":3,"items":{"type":"string"}}}}'
       # Collect what changed as one patch. Nothing here is trusted: `publish` validates it.
       - name: Collect patch
         env:

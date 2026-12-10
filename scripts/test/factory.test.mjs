@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { ciReady, classifyCodex, consumeAttempt, MAX_ATTEMPTS, validatePatch } from "../../.github/factory/factory.mjs";
+import { ciReady, classifyCodex, consumeAttempt, MAX_ATTEMPTS, parseState, prBody, renderStatus, validatePatch } from "../../.github/factory/factory.mjs";
 
 const workflow = readFileSync(new URL("../../.github/workflows/factory.yml", import.meta.url), "utf8");
 const docs = readFileSync(new URL("../../docs/factory.md", import.meta.url), "utf8");
@@ -143,7 +143,7 @@ test("the route job spends the attempt; publish and finalize never reset or refu
 // 5. Branch protection is verified before pushing, and pushes go only to factory/ branches.
 test("publish refuses to push unless main is protected, and pushes one explicit factory ref", () => {
   const src = readFileSync(new URL("../../.github/factory/factory.mjs", import.meta.url), "utf8");
-  assert.match(src, /if \(!mainIsProtected\(\)\) return block/);
+  assert.match(src, /if \(!mainIsProtected\(\)\) return stop/);
   assert.match(src, /HEAD:refs\/heads\/\$\{branch\}/);
   assert.match(src, /const branch = branchOf\(issue\)/);
 });
@@ -156,4 +156,53 @@ test("docs state the zero-extra-cost claim honestly and cover overage settings",
   assert.ok(!/costs nothing/i.test(docs), "no unqualified 'costs nothing'");
   assert.match(docs, /Do not allow bypassing/i);
   assert.match(docs, /OAuth token/i);
+});
+
+// 7. The factory's output is one clean, deterministic status comment.
+const base = { issue: 78, requested_by: "evan", branch: "factory/issue-78", run_url: "https://github.com/o/r/actions/runs/1", attempts: 0,
+  classification: { type: "docs", priority: "low", complexity: "trivial", scope: ["docs"], title: "link factory docs", summary: "Add a link." },
+  plan: { steps: ["Add link"], acceptance_criteria: ["Link works"] }, fast: true };
+const visible = (md) => md.replace(/<!--[\s\S]*?-->/g, "").replace(/<details>[\s\S]*?<\/details>/g, "");
+
+test("the status comment round-trips its state and hides details in collapsed sections", () => {
+  const md = renderStatus({ ...base, stage: "implementing" });
+  assert.deepEqual(parseState(md).plan, base.plan);
+  assert.match(md, /<details>\n<summary>Plan<\/summary>/);
+  assert.match(md, /<summary>Classification<\/summary>/);
+  assert.match(md, /<summary>Run details<\/summary>/);
+  assert.match(md, /\[Latest run\]\(https:\/\/github.com\/o\/r\/actions\/runs\/1\)/);
+  assert.match(md, /→ \*\*Implement\*\*/);
+  assert.match(md, /✓ \*\*Classify\*\*/);
+});
+test("visible text uses plain words, not internal stage ids, and few symbols", () => {
+  for (const stage of ["classifying", "implementing", "revising", "awaiting-review", "approved", "ready-for-human", "needs-input", "needs-human-review", "blocked"]) {
+    const v = visible(renderStatus({ ...base, stage, pr: 80, pr_url: "https://x/pull/80", blocked: { kind: "error", message: "boom", step: "Implement" } }));
+    assert.ok(!/awaiting-review|ready-for-human|needs-human-review|needs-input|classifying/.test(v), `no state ids visible at ${stage}`);
+    assert.ok(!/[\u{1F300}-\u{1FAFF}]/u.test(v), "no emoji");
+  }
+});
+test("a real question and an internal error read differently, and only one asks something of the person", () => {
+  const ask = visible(renderStatus({ ...base, stage: "needs-input", blocked: { kind: "input", message: "Which file?" } }));
+  const err = visible(renderStatus({ ...base, stage: "blocked", issue: 78, blocked: { kind: "error", message: "planning returned nothing", step: "Plan" } }));
+  assert.match(ask, /I need more information/);
+  assert.match(err, /This is not a problem with your issue/);
+  assert.match(err, /✕ \*\*Plan\*\*/);
+  assert.match(err, /Run workflow/);
+});
+test("one status comment, no extra labels, pings only for decisions", () => {
+  const src = readFileSync(new URL("../../.github/factory/factory.mjs", import.meta.url), "utf8");
+  assert.ok(!/factory:blocked|factory:needs-info/.test(src), "only factory and factory:ready labels remain");
+  assert.ok(!/callsign-factory:(plan|triage)/.test(src), "classification and plan live in the single status comment");
+  assert.match(src, /function notify\(/);
+  assert.equal((src.match(/say\(prNumber/g) ?? []).length, 1, "the only PR comment is the review request");
+});
+test("trivial tasks skip the separate analyst step", () => {
+  assert.match(workflow, /complexity != 'trivial' \|\| fromJSON\(steps\.classify\.outputs\.structured_output \|\| '\{\}'\)\.brief\.acceptance_criteria\[0\] == null/);
+  assert.match(workflow, /"brief":\{"type":"object"/);
+});
+test("the pull request body is short and links back to the status comment", () => {
+  const b = prBody({ issue: 78, summary: "Adds a link.", criteria: ["Link works"], statusUrl: "https://x/issues/78#issuecomment-1" });
+  assert.match(b, /^Closes #78/);
+  assert.match(b, /\[factory status on #78\]\(https:\/\/x\/issues\/78#issuecomment-1\)/);
+  assert.ok(b.split("\n").length < 15);
 });

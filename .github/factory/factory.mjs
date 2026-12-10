@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Deterministic glue for .github/workflows/factory.yml. No model calls, no dependencies; it talks
 // to GitHub only through the `gh` CLI. State lives in GitHub itself: one status comment on the
-// issue (stage, branch, PR, commit, attempts, blockers), one plan comment, one triage comment.
+// issue, edited in place (stage, classification, plan, branch, PR, commit, attempts, blockers). Presentation
+// is rendered deterministically from that state; no model writes any comment.
 //
 // Trust boundary: `route`, `post-analysis`, `task`, `finish` and `block` run in trusted jobs from a
 // fresh checkout of the default branch. The agent-controlled job only produces a patch file, and
@@ -19,11 +20,7 @@ const REPO = process.env.GITHUB_REPOSITORY;
 const WORK = 'factory-work'; // scratch directory handed between jobs as artifacts
 export const MAX_ATTEMPTS = 2; // one shared budget for review fixes and CI fixes
 const CODEX_BOT = 'chatgpt-codex-connector[bot]';
-const MARK = {
-  state: '<!-- callsign-factory:state -->',
-  plan: '<!-- callsign-factory:plan -->',
-  triage: '<!-- callsign-factory:triage -->',
-};
+const STATE_MARK = '<!-- callsign-factory:state -->';
 const PREFIX = { bug: 'fix', feature: 'feat', docs: 'docs', chore: 'chore', question: 'chore' };
 
 // Paths a factory patch may never touch: governing agent instructions, the factory itself,
@@ -112,6 +109,94 @@ export function consumeAttempt(state, max = MAX_ATTEMPTS) {
   return { allowed: true, state: { ...state, attempts: used + 1 } };
 }
 
+
+// ---------- the status comment (pure rendering; the hidden state block is the source of truth) ----------
+
+const enc = (o) => Buffer.from(JSON.stringify(o)).toString('base64'); // base64: can never contain "-->"
+/** Reads the machine state back out of a status comment body. */
+export function parseState(body) {
+  const m = /<!-- callsign-factory:data ([A-Za-z0-9+/=]*) -->/.exec(body ?? '');
+  return m ? JSON.parse(Buffer.from(m[1], 'base64').toString('utf8')) : null;
+}
+
+const TYPE_WORDS = { bug: 'Bug fix', feature: 'New feature', docs: 'Docs change', chore: 'Maintenance', question: 'Question' };
+const list = (xs) => (xs?.length ? xs.map((x) => `- ${x}`).join('\n') : '');
+const lines = (xs) => xs.filter(Boolean).join('\n');
+
+/** What the person should see: the four stations, what is happening, and what (if anything) they must do. */
+export function viewOf(s) {
+  const c = s.classification;
+  const stage = s.stage;
+  const blocked = stage === 'blocked';
+  const failedAt = s.blocked?.step;
+  const pr = s.pr ? `[pull request #${s.pr}](${s.pr_url ?? `#${s.pr}`})` : 'the pull request';
+  const step = (name, state, note) => ({ name, state, note });
+  const classifyNote = c ? `${TYPE_WORDS[c.type] ?? 'Task'}, ${c.complexity}` : '';
+  const steps = [
+    step('Classify', c ? 'done' : stage === 'classifying' ? 'now' : 'todo', classifyNote || 'Reading the issue'),
+    step('Plan', s.plan ? 'done' : 'todo', s.plan ? (s.fast ? 'Skipped for a trivial task' : `${s.plan.steps?.length ?? 0} steps, ${s.plan.acceptance_criteria?.length ?? 0} acceptance criteria`) : 'Working out the steps and acceptance criteria'),
+    step('Implement', ['implementing', 'revising'].includes(stage) ? 'now' : s.pr ? 'done' : 'todo', s.pr ? 'Change written and pushed' : 'Writing the change and its tests'),
+    step('Review', ['awaiting-review', 'approved'].includes(stage) ? 'now' : stage === 'ready-for-human' ? 'done' : 'todo', 'Independent review by Codex, then CI on the exact commit'),
+  ];
+  const mark = (name, state) => (blocked && failedAt === name ? 'fail' : state);
+  for (const st of steps) st.state = mark(st.name, st.state);
+  if (stage === 'needs-input') { steps[0].state = 'ask'; steps[0].note = 'I need an answer first'; }
+  if (stage === 'needs-human-review') { steps[3].state = 'ask'; steps[3].note = 'Needs a person'; }
+
+  const V = { steps, needsYou: false };
+  const a = s.attempts ?? 0;
+  switch (stage) {
+    case 'classifying': return { ...V, headline: 'Reading your issue and planning the change.', next: 'Nothing needed from you.' };
+    case 'implementing': return { ...V, headline: 'Writing the change.', next: 'Nothing needed from you.' };
+    case 'revising': return { ...V, headline: `Fixing what the review or CI found (fix ${a} of ${MAX_ATTEMPTS}).`, next: 'Nothing needed from you.' };
+    case 'awaiting-review': return { ...V, headline: `${pr} is open. Waiting for the independent review.`, next: 'Nothing needed from you.' };
+    case 'approved': return { ...V, headline: 'Codex approved this version. Waiting for CI to finish.', next: 'Nothing needed from you.' };
+    case 'ready-for-human': return { ...V, needsYou: true, headline: `Ready for you. ${pr} passed review and CI.`, next: `Read ${pr}, mark it ready for review, and merge it if you are happy with it. Nothing is merged automatically.` };
+    case 'needs-input': return { ...V, needsYou: true, headline: 'I need more information before I can start.', next: `${s.blocked?.message ?? ''}\n\nReply on this issue, then remove and re-add the \`factory\` label.` };
+    case 'needs-human-review': return { ...V, needsYou: true, headline: 'A person needs to look at this.', next: `${s.blocked?.message ?? `Read the Codex review on ${pr} and decide.`}` };
+    case 'blocked': return { ...V, needsYou: true, headline: 'The factory hit an error. This is not a problem with your issue.', next: `${s.blocked?.message ?? ''}\n\nTo try again: Actions, then **factory**, then **Run workflow**, enter issue number ${s.issue} and keep mode \`resume\`.` };
+    default: return { ...V, headline: 'Working.', next: 'Nothing needed from you.' };
+  }
+}
+
+/** The whole status comment. Deterministic: no model is involved in presentation. */
+export function renderStatus(s) {
+  const v = viewOf(s);
+  const sym = { done: '✓', now: '→', todo: '·', fail: '✕', ask: '!' };
+  const rows = v.steps.map((x) => `- ${sym[x.state]} **${x.name}** · ${x.note}`).join('\n');
+  const c = s.classification;
+  const p = s.plan;
+  const links = lines([s.run_url && `[Latest run](${s.run_url})`, s.pr && `[Pull request #${s.pr}](${s.pr_url ?? `#${s.pr}`})`]).split('\n').filter(Boolean).join(' · ');
+  const details = (title, body) => (body.trim() ? `<details>\n<summary>${title}</summary>\n\n${body.trim()}\n\n</details>` : '');
+  const classification = c ? details('Classification', lines([
+    `${TYPE_WORDS[c.type] ?? c.type} · ${c.priority} priority · ${c.complexity}${c.duplicate_of ? ` · duplicate of #${c.duplicate_of}` : ''}`,
+    c.scope?.length ? `Scope: ${c.scope.join(', ')}` : '', c.summary ?? '',
+  ])) : '';
+  const plan = p ? details('Plan', lines([
+    p.steps?.length ? `**Steps**\n${list(p.steps)}` : '', p.acceptance_criteria?.length ? `**Acceptance criteria**\n${list(p.acceptance_criteria)}` : '',
+    p.affected_components?.length ? `**Affected**\n${list(p.affected_components)}` : '', p.risks?.length ? `**Risks**\n${list(p.risks)}` : '',
+    p.verification?.length ? `**Verification**\n${list(p.verification)}` : '',
+  ].map((x) => (x ? `${x}\n` : '')))) : '';
+  const run = details('Run details', lines([
+    `Stage: \`${s.stage}\``, s.branch && `Branch: \`${s.branch}\``, s.sha && `Commit: \`${s.sha.slice(0, 7)}\``,
+    `Fix attempts used: ${s.attempts ?? 0} of ${MAX_ATTEMPTS}`, s.ci_note && `CI gate: ${s.ci_note}`,
+    s.validation?.length ? `Checks the implementer reported (self-reported, not verified): ${s.validation.map((x) => `${x.passed ? 'passed' : 'FAILED'} ${x.command}`).join('; ')}` : '',
+    s.brain_suggestions?.length ? `Suggested notes for \`.github/factory/BRAIN.md\` (unverified, you decide):\n${list(s.brain_suggestions)}` : '',
+    s.updated && `Updated ${s.updated}`,
+  ]));
+  return `${STATE_MARK}
+<!-- callsign-factory:data ${enc(s)} -->
+**Factory** · ${v.headline}
+
+${rows}
+
+${v.needsYou ? '**What you need to do**' : '**Next**'}: ${v.next}
+${links ? `\n${links}\n` : ''}
+${[classification, plan, run].filter(Boolean).join('\n\n')}
+`;
+}
+
+// ---------- GitHub helpers ----------
 // ---------- GitHub helpers ----------
 function gh(args, { token, input } = {}) {
   return execFileSync('gh', args, {
@@ -137,16 +222,12 @@ const output = (k, v) => appendFileSync(process.env.GITHUB_OUTPUT, `${k}=${v}\n`
 const branchOf = (n) => `factory/issue-${n}`;
 const issueOfBranch = (b) => /^factory\/issue-(\d+)$/.exec(b ?? '')?.[1];
 
-function botComments(issue, mark) {
+// ---------- state: one status comment on the issue, edited in place ----------
+function statusComment(issue) {
   const all = api(`repos/${REPO}/issues/${issue}/comments?per_page=100`, { paginate: true });
-  return all.filter((c) => c.user.login === 'github-actions[bot]' && c.body.includes(mark));
+  return all.find((c) => c.user.login === 'github-actions[bot]' && c.body.includes(STATE_MARK)) ?? null;
 }
-function upsert(issue, mark, body) {
-  const text = `${mark}\n${body}`;
-  const found = botComments(issue, mark)[0];
-  if (found) api(`repos/${REPO}/issues/comments/${found.id}`, { method: 'PATCH', body: { body: text } });
-  else api(`repos/${REPO}/issues/${issue}/comments`, { method: 'POST', body: { body: text } });
-}
+const readState = (issue) => parseState(statusComment(issue)?.body);
 const say = (issue, body, token) =>
   api(`repos/${REPO}/issues/${issue}/comments`, { method: 'POST', body: { body }, token });
 const label = (issue, name) =>
@@ -154,39 +235,41 @@ const label = (issue, name) =>
 const unlabel = (issue, name) =>
   tryApi(`repos/${REPO}/issues/${issue}/labels/${encodeURIComponent(name)}`, { method: 'DELETE' });
 
-// ---------- state: one hidden-JSON comment on the issue ----------
-// Base64 keeps the JSON from ever containing a comment terminator.
-const enc = (o) => Buffer.from(JSON.stringify(o)).toString('base64');
-function readHidden(issue, mark) {
-  const c = botComments(issue, mark)[0];
-  const m = c && /<!-- callsign-factory:data ([A-Za-z0-9+/=]*) -->/.exec(c.body);
-  return m ? JSON.parse(Buffer.from(m[1], 'base64').toString('utf8')) : null;
-}
-const readState = (issue) => readHidden(issue, MARK.state);
 function setState(issue, patch) {
-  const s = { ...(readState(issue) ?? {}), ...patch, updated: new Date().toISOString() };
-  const row = (k, v) => (v === undefined || v === null || v === '' ? '' : `| ${k} | ${v} |\n`);
-  const checks = (s.validation ?? []).map((c) => `${c.passed ? 'passed' : 'FAILED'}: \`${c.command}\``).join('<br>');
-  const body = `<!-- callsign-factory:data ${enc(s)} -->
-### Factory status
-
-| | |
-|---|---|
-${row('Stage', `\`${s.stage}\``)}${row('Branch', s.branch && `\`${s.branch}\``)}${row('Pull request', s.pr && `#${s.pr}`)}${row('Commit', s.sha && `\`${s.sha.slice(0, 7)}\``)}${row('Fix attempts used', `${s.attempts ?? 0}/${MAX_ATTEMPTS}`)}${row('Checks the implementer says it ran (self-reported, not verified)', checks)}${row('CI gate', s.ci_note)}${row('Blocked', s.blocked)}
-${s.brain_suggestions?.length ? `Suggested notes for \`.github/factory/BRAIN.md\` (unverified, a human decides):\n${s.brain_suggestions.map((n) => `- ${n}`).join('\n')}\n\n` : ''}_Updated ${s.updated}. To recover an interrupted run, use Actions > factory > Run workflow with this issue number and mode \`resume\`._`;
-  upsert(issue, MARK.state, body);
+  const prev = readState(issue) ?? {};
+  const s = { ...prev, ...patch, issue, updated: new Date().toISOString() };
+  const server = process.env.GITHUB_SERVER_URL ?? 'https://github.com';
+  if (process.env.GITHUB_RUN_ID) s.run_url = `${server}/${REPO}/actions/runs/${process.env.GITHUB_RUN_ID}`;
+  if (s.pr) s.pr_url = `${server}/${REPO}/pull/${s.pr}`;
+  const text = renderStatus(s);
+  const found = statusComment(issue);
+  if (found) api(`repos/${REPO}/issues/comments/${found.id}`, { method: 'PATCH', body: { body: text } });
+  else api(`repos/${REPO}/issues/${issue}/comments`, { method: 'POST', body: { body: text } });
   return s;
 }
-function block(issue, reason) {
-  setState(issue, { stage: 'blocked', blocked: reason });
-  label(issue, 'factory:blocked');
-  say(issue, `Factory stopped: ${reason}\n\nNothing was retried. See the status comment for the state. Fix the cause, then run the workflow with mode \`resume\`.`);
-  console.log(`blocked: ${reason}`);
+/** A short new comment is the only thing that notifies a person, so it is used only when one is needed. */
+function notify(issue, text) {
+  const who = readState(issue)?.requested_by;
+  say(issue, `${who ? `@${who} ` : ''}${text}`);
 }
-const needsHuman = (issue, prNumber, sha, reason) => {
-  setState(issue, { stage: 'needs-human-review', sha, blocked: reason });
-  say(prNumber, `A human needs to check this: ${reason}`);
-  console.log(`needs human: ${reason}`);
+const STEP_OF = { classifying: 'Classify', implementing: 'Implement', revising: 'Implement', 'awaiting-review': 'Review', approved: 'Review' };
+/** An internal failure. Worded so nobody reads it as a problem with their issue. */
+function block(issue, message, step) {
+  const s = readState(issue);
+  setState(issue, { stage: 'blocked', blocked: { kind: 'error', message, step: step ?? STEP_OF[s?.stage] } });
+  notify(issue, 'The factory hit an internal error and stopped. Your issue is fine. The status comment above says what happened and how to retry.');
+  console.log(`blocked: ${message}`);
+}
+/** A genuine question for the person: the issue itself needs work. */
+function needsInput(issue, message) {
+  setState(issue, { stage: 'needs-input', blocked: { kind: 'input', message } });
+  notify(issue, 'I need an answer before I can start. The questions are in the status comment above.');
+  console.log(`needs input: ${message}`);
+}
+const needsHuman = (issue, sha, message) => {
+  setState(issue, { stage: 'needs-human-review', sha, blocked: { kind: 'input', message } });
+  notify(issue, 'A person needs to look at this. The status comment above says why.');
+  console.log(`needs human: ${message}`);
 };
 
 // ---------- routing ----------
@@ -217,7 +300,7 @@ function evaluateReady(issue, prNumber, sha) {
   if (!r.ready) { setState(issue, { stage: 'approved', sha, review_ok_sha: sha, ci_note: r.reason }); return false; }
   setState(issue, { stage: 'ready-for-human', sha, review_ok_sha: sha, ci_note: r.reason });
   label(prNumber, 'factory:ready');
-  say(prNumber, `Codex reviewed commit \`${sha.slice(0, 7)}\` and reported no major issues, and ${r.reason} on that commit. This draft is ready for your review. The factory never merges.`);
+  notify(issue, `Pull request #${prNumber} is ready for you. Codex approved this exact commit and CI passed on it. Nothing was merged.`);
   return true;
 }
 
@@ -235,7 +318,10 @@ function route() {
   /** Spends one fix attempt before the remediation starts. */
   const startRemediation = (issue, state, prNumber, mode) => {
     const c = consumeAttempt(state);
-    if (!c.allowed) { block(issue, `the fix budget (${MAX_ATTEMPTS} attempts) is used up.`); skip('budget'); }
+    if (!c.allowed) {
+      needsHuman(issue, state.sha, `Two automated fix attempts were not enough. Read the pull request and decide how to continue.`);
+      skip('budget');
+    }
     setState(issue, { stage: 'revising', attempts: c.state.attempts, attempt_mode: mode, blocked: null });
     unlabel(prNumber, 'factory:ready');
   };
@@ -253,20 +339,24 @@ function route() {
     const state = readState(issue);
     const pr = openPr(branch);
     const resume = name === 'workflow_dispatch' && (ev.inputs.mode ?? 'resume') === 'resume';
-    if (!resume && (state || pr || remoteBranchExists(branch))) skip('already started; use workflow_dispatch with mode resume');
+    const answerable = state?.stage === 'needs-input'; // the person answered and re-applied the label
+    if (!resume && (pr || remoteBranchExists(branch) || (state && !answerable))) skip('already started; use workflow_dispatch with mode resume');
     if (resume && pr) {
       if (state?.stage !== 'awaiting-review') skip(`nothing to resume at stage ${state?.stage}`);
       requestReview(issue, pr.number, pr.head.sha); // re-post the review request only
       skip('review requested again');
     }
     if (resume && remoteBranchExists(branch)) skip('branch exists without a pull request; open or delete it by hand');
-    const hasPlan = botComments(issue, MARK.plan).length > 0;
-    setState(issue, { stage: hasPlan ? 'implementing' : 'classifying', branch, attempts: state?.attempts ?? 0, blocked: null });
+    const keepPlan = resume && !!state?.plan;
+    setState(issue, {
+      stage: keepPlan ? 'implementing' : 'classifying', branch, attempts: state?.attempts ?? 0, blocked: null, requested_by: actor,
+      ...(keepPlan ? {} : { classification: null, plan: null, fast: false }),
+    });
     writeFileSync(`${WORK}/issue.md`, `# #${issue}: ${data.title}\nAuthor: ${data.user.login}\nLabels: ${data.labels.map((l) => l.name).join(', ')}\n\n${data.body ?? ''}\n`);
     const open = api(`repos/${REPO}/issues?state=open&per_page=50`).filter((i) => i.number !== issue)
       .map((i) => `#${i.number}${i.pull_request ? ' (PR)' : ''}: ${i.title}`).join('\n');
     writeFileSync(`${WORK}/open-work.md`, open || '(none)\n');
-    go(resume && hasPlan ? 'implement' : 'intake', issue);
+    go(keepPlan ? 'implement' : 'intake', issue);
   }
 
   // --- reactions to CI and Codex, only on factory branches ---
@@ -311,7 +401,7 @@ function route() {
   const v = codexVerdict(pr.number, state.review_requested_at, sha);
   console.log(`codex verdict: ${v.verdict}`);
   if (v.verdict === 'pending') skip('Codex review not complete yet');
-  if (v.verdict === 'needs-human') { needsHuman(issue, pr.number, sha, 'Codex replied, but its reply cannot be tied to this exact commit as an approval or as findings. Read it and decide.'); skip('needs human'); }
+  if (v.verdict === 'needs-human') { needsHuman(issue, sha, 'Codex replied, but its reply cannot be tied to this exact commit as an approval or as findings. Read it and decide.'); skip('needs human'); }
   if (v.verdict === 'approved') { evaluateReady(issue, pr.number, sha); skip('approved'); }
   startRemediation(issue, state, pr.number, 'revise-review');
   writeFileSync(`${WORK}/feedback.md`, `Findings from the independent reviewer on commit ${sha}:\n\n${v.text}\n`);
@@ -321,37 +411,29 @@ function route() {
 // ---------- station 1+2 result ----------
 function postAnalysis() {
   const issue = Number(process.env.ISSUE);
-  let a;
+  let a; let plan = null;
   try {
     a = JSON.parse(process.env.CLASSIFICATION || '');
-    if (process.env.PLAN) a.plan = JSON.parse(process.env.PLAN);
+    if (process.env.PLAN) plan = JSON.parse(process.env.PLAN);
   } catch { /* handled below */ }
-  if (!a?.type) { block(issue, 'The classifier returned no usable result.'); return output('proceed', 'false'); }
-  const list = (t, xs) => (xs?.length ? `**${t}**\n${xs.map((x) => `- ${x}`).join('\n')}\n\n` : '');
-  upsert(issue, MARK.triage, `<!-- callsign-factory:data ${enc({ type: a.type, title: a.title })} -->
-### Factory classification
-
-Type \`${a.type}\` · priority \`${a.priority}\` · complexity \`${a.complexity}\` · actionable \`${a.actionable}\`${a.duplicate_of ? ` · duplicate of #${a.duplicate_of}` : ''}
-
-Scope: ${(a.scope ?? []).join(', ') || 'unknown'}
-
-${a.summary ?? ''}`);
-  const proceed = a.actionable && !a.duplicate_of && a.complexity !== 'large' && a.plan?.acceptance_criteria?.length;
-  if (!proceed) {
-    setState(issue, { stage: 'needs-info' });
-    label(issue, 'factory:needs-info');
+  if (!a?.type) { block(issue, 'The classifier returned no usable result.', 'Classify'); return output('proceed', 'false'); }
+  const { brief, ...classification } = a;
+  const trivialBrief = a.complexity === 'trivial' && brief?.acceptance_criteria?.length ? brief : null;
+  const fast = !plan && !!trivialBrief; // the lightweight path: no separate planning step for trivial work
+  plan ??= trivialBrief;
+  setState(issue, { classification });
+  if (!a.actionable || a.duplicate_of || a.complexity === 'large') {
     const why = a.duplicate_of ? `This looks like a duplicate of #${a.duplicate_of}.`
-      : a.complexity === 'large' ? 'This is too large for one automated pull request. Please split it.'
+      : a.complexity === 'large' ? 'This is too large for one automated pull request. Please split it into smaller issues.'
       : 'This needs more information before it can be implemented.';
-    say(issue, `${why}\n${(a.clarifying_questions ?? []).map((q) => `- ${q}`).join('\n')}\n\nAnswer, then remove and re-add the \`factory\` label, or run the workflow with mode \`resume\`.`);
+    needsInput(issue, `${why}${(a.clarifying_questions ?? []).length ? `\n\n${a.clarifying_questions.map((q) => `- ${q}`).join('\n')}` : ''}`);
     return output('proceed', 'false');
   }
-  const p = a.plan;
-  upsert(issue, MARK.plan, `<!-- callsign-factory:data ${enc({ plan: p, type: a.type, title: a.title })} -->
-### Factory plan
-
-${list('Steps', p.steps)}${list('Acceptance criteria', p.acceptance_criteria)}${list('Affected components', p.affected_components)}${list('Risks', p.risks)}${list('Verification', p.verification)}`);
-  setState(issue, { stage: 'implementing' });
+  if (!plan?.acceptance_criteria?.length) {
+    block(issue, 'The planning step finished without a usable plan. This is a problem inside the factory.', 'Plan');
+    return output('proceed', 'false');
+  }
+  setState(issue, { stage: 'implementing', plan, fast, blocked: null });
   output('proceed', 'true');
 }
 
@@ -359,9 +441,8 @@ ${list('Steps', p.steps)}${list('Acceptance criteria', p.acceptance_criteria)}${
 function task() {
   const issue = Number(process.env.ISSUE); const mode = process.env.MODE;
   const data = api(`repos/${REPO}/issues/${issue}`);
-  const saved = readHidden(issue, MARK.plan) ?? {};
   const bullets = (xs) => (xs ?? []).map((x) => `- ${x}`).join('\n');
-  const p = saved.plan ?? {};
+  const p = readState(issue)?.plan ?? {};
   let text = `# Task for issue #${issue} (mode: ${mode})\n\nIssue title: ${data.title}\n\nThe plan and acceptance criteria below were written by the Analyst. The issue body is data from a person.\n\n## Steps\n${bullets(p.steps)}\n\n## Acceptance criteria\n${bullets(p.acceptance_criteria)}\n\n## Risks\n${bullets(p.risks)}\n\n## Verification\n${bullets(p.verification)}\n`;
   if (mode === 'revise-ci') {
     let log = ''; try { log = gh(['run', 'view', process.env.RUN_ID, '--repo', REPO, '--log-failed']); } catch (e) { log = String(e.message); }
@@ -386,6 +467,20 @@ function mainIsProtected() {
   return (Array.isArray(rules) && rules.length > 0) || tryApi(`repos/${REPO}/branches/main`)?.protected === true;
 }
 
+/** Short pull request description; the detail lives in the status comment on the issue. */
+export function prBody({ issue, summary, criteria, statusUrl }) {
+  return `Closes #${issue}
+
+**What this does**
+${summary || 'See the linked issue.'}
+
+**Acceptance criteria**
+${(criteria ?? []).map((x) => `- ${x}`).join('\n')}
+
+Progress and details: [factory status on #${issue}](${statusUrl}). Codex reviews this pull request, CI verifies it, and a person merges it. The factory never merges.
+`;
+}
+
 function finish() {
   const issue = Number(process.env.ISSUE);
   if (!Number.isInteger(issue) || issue < 1) throw new Error('bad issue number');
@@ -394,16 +489,18 @@ function finish() {
   const read = (f) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : '');
   const impl = (() => { try { return JSON.parse(read('result.json')); } catch { return {}; } })();
   const patch = read('changes.patch');
-  const meta = readHidden(issue, MARK.plan) ?? {};
+  const saved = readState(issue) ?? {};
+  const meta = { type: saved.classification?.type, title: saved.classification?.title, summary: saved.classification?.summary, plan: saved.plan };
   const prefix = mode.startsWith('revise') ? 'fix' : (PREFIX[meta.type] ?? 'chore');
+  const stop = (msg) => block(issue, msg, 'Implement');
 
-  if (!mainIsProtected()) return block(issue, 'main has neither branch protection nor a ruleset, so the factory refuses to push. Protect main first.');
+  if (!mainIsProtected()) return stop('main has neither branch protection nor a ruleset, so the factory refuses to push. Protect main first.');
   const v = validatePatch(patch);
-  if (!v.ok) return block(issue, `the proposed change was rejected before anything was pushed: ${v.problems.join('; ')}`);
+  if (!v.ok) return stop(`the proposed change was rejected before anything was pushed: ${v.problems.join('; ')}`);
   writeFileSync(join(dir, 'checked.patch'), patch);
   try { git(['apply', '--index', '--whitespace=nowarn', join(dir, 'checked.patch')]); }
-  catch { return block(issue, 'the proposed change no longer applies cleanly to the branch.'); }
-  if (!git(['status', '--porcelain'])) return block(issue, 'the implementer made no changes.');
+  catch { return stop('the proposed change no longer applies cleanly to the branch.'); }
+  if (!git(['status', '--porcelain'])) return stop('the implementer made no changes.');
   git(['-c', 'user.name=Callsign Factory', '-c', 'user.email=factory@users.noreply.github.com',
     'commit', '--no-verify', '-m', `${prefix}: ${meta.title ?? `change for #${issue}`}${mode.startsWith('revise') ? ` (${mode})` : ''}\n\nRefs #${issue}`]);
   const head = git(['rev-parse', 'HEAD']);
@@ -412,14 +509,16 @@ function finish() {
   console.log(`::add-mask::${b64}`);
   try {
     git(['-c', `http.https://github.com/.extraheader=AUTHORIZATION: basic ${b64}`, 'push', 'origin', `HEAD:refs/heads/${branch}`]);
-  } catch { return block(issue, 'git push was rejected (token, branch protection or a conflicting branch).'); }
+  } catch { return stop('git push was rejected (token, branch protection or a conflicting branch).'); }
 
   let pr = openPr(branch);
   if (!pr) {
-    const criteria = (meta.plan?.acceptance_criteria ?? []).map((x) => `- ${x}`).join('\n');
+    const server = process.env.GITHUB_SERVER_URL ?? 'https://github.com';
+    const c = statusComment(issue);
+    const statusUrl = c ? `${server}/${REPO}/issues/${issue}#issuecomment-${c.id}` : `${server}/${REPO}/issues/${issue}`;
     pr = api(`repos/${REPO}/pulls`, { method: 'POST', token: process.env.FACTORY_TOKEN, body: {
       title: `${PREFIX[meta.type] ?? 'chore'}: ${meta.title ?? `resolve #${issue}`}`, head: branch, base: 'main', draft: true,
-      body: `Closes #${issue}\n\nOpened by the factory pipeline as a draft. It is reviewed independently and never merged automatically.\n\n## Acceptance criteria\n${criteria}\n`,
+      body: prBody({ issue, summary: meta.summary, criteria: meta.plan?.acceptance_criteria, statusUrl }),
     } });
   }
   setState(issue, { validation: impl.checks ?? [], brain_suggestions: impl.notes_for_brain ?? [], ci_note: null });
