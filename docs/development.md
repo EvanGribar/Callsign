@@ -51,6 +51,11 @@ Inside the demo app, run the CLI with `pnpm callsign <command>`.
   the changelog entry from those titles, so don't edit `CHANGELOG.md` by hand.
 - If you edit a skill in `skills/`, run `pnpm plugins:sync`.
 
+## Automation
+
+Small, clear issues labeled `factory` can be turned into a draft PR automatically; see
+[the factory](factory.md).
+
 ## Releasing
 
 See [RELEASING.md](../RELEASING.md). Releases are GitHub Releases with package tarballs, cut by
