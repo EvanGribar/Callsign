@@ -77,9 +77,9 @@ Test files, stories and type declarations are skipped.
 It is a heuristic over the syntax tree: no type checker, no network, no AI. It is advisory: a
 candidate is a prompt to look, never proof of an actionable failure. We measured it against code
 from Outline, Immich, Dub, Excalidraw and Vercel Commerce. The labels were written by independent
-model labelers who saw only the code (never the tool's output), not by people. A person labeled 48
-of the sites and disagreed with the models in many cases, see the benchmark README: treat the model-label
-figures as optimistic. Rule changes were made against earlier samples. The figures below are
+model labelers who saw only the code (never the tool's output), not by people. The maintainer also
+labeled 48 of the sites; they are not a software engineer, so those labels are low-confidence, kept only as
+a caveated set and not used to measure or tune the tool (see the benchmark README). Rule changes were made against earlier samples. The figures below are
 from a **fresh sample of 172 sites drawn after the last rule change**.
 
 | Measure (fresh sample) | Result |
