@@ -8,7 +8,7 @@ Do not improvise or work around it. Upgrade first (see "Upgrade" in the `callsig
 or tell the user. Rows marked `unreleased` are on the main branch but in no release yet: do not
 rely on them, and do not install Callsign from anything but a release.
 
-Latest release this table knows: 0.4.0
+Latest release this table knows: 0.5.0
 
 | Command or option | First release |
 | --- | --- |
@@ -17,8 +17,8 @@ Latest release this table knows: 0.4.0
 | `callsign baseline --json` | 0.3.0 |
 | `callsign baseline --prune` | 0.3.0 |
 | `callsign check` | 0.2.0 |
-| `callsign check --allow-identifier-changes` | unreleased |
-| `callsign check --base` | unreleased |
+| `callsign check --allow-identifier-changes` | 0.5.0 |
+| `callsign check --base` | 0.5.0 |
 | `callsign check --baseline` | 0.3.0 |
 | `callsign check --changed` | 0.2.0 |
 | `callsign check --json` | 0.2.0 |
@@ -32,7 +32,7 @@ Latest release this table knows: 0.4.0
 | `callsign generate` | 0.2.0 |
 | `callsign generate --dry-run` | 0.2.0 |
 | `callsign generate --fix-duplicates` | 0.2.0 |
-| `callsign generate --fix-reused` | unreleased |
+| `callsign generate --fix-reused` | 0.5.0 |
 | `callsign generate --json` | 0.2.0 |
 | `callsign init` | 0.2.0 |
 | `callsign init --json` | 0.2.0 |
@@ -48,12 +48,12 @@ Latest release this table knows: 0.4.0
 | `callsign manifest --json` | 0.2.0 |
 | `callsign manifest --out` | 0.2.0 |
 | `callsign manifest --release` | 0.2.0 |
-| `callsign recover` | unreleased |
-| `callsign recover --dry-run` | unreleased |
-| `callsign recover --from` | unreleased |
-| `callsign recover --history` | unreleased |
-| `callsign recover --json` | unreleased |
-| `callsign recover --max-commits` | unreleased |
+| `callsign recover` | 0.5.0 |
+| `callsign recover --dry-run` | 0.5.0 |
+| `callsign recover --from` | 0.5.0 |
+| `callsign recover --history` | 0.5.0 |
+| `callsign recover --json` | 0.5.0 |
+| `callsign recover --max-commits` | 0.5.0 |
 | `callsign scan` | 0.2.0 |
 | `callsign scan --json` | 0.2.0 |
 | `callsign setup` | 0.4.0 |

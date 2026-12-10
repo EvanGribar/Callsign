@@ -6,6 +6,27 @@ After 0.1.0, [release-please](https://github.com/googleapis/release-please) writ
 from [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [RELEASING.md](RELEASING.md).
 
+## [0.5.0](https://github.com/EvanGribar/Callsign/compare/v0.4.0...v0.5.0) (2026-12-10)
+
+
+### Features
+
+* callsign recover rebuilds a lost or damaged registry without losing a code ([#63](https://github.com/EvanGribar/Callsign/issues/63)) ([18f771f](https://github.com/EvanGribar/Callsign/commit/18f771fa815ebcc34414a17cc1759321341eaa95))
+* compatibility policy, replay of every past release, and format-version handling ([#59](https://github.com/EvanGribar/Callsign/issues/59)) ([6690a2c](https://github.com/EvanGribar/Callsign/commit/6690a2cf7148313f21f6c06caada1842bcb55dd7))
+* protect registry history (check --base, retired-code reuse, generate --fix-reused) ([#58](https://github.com/EvanGribar/Callsign/issues/58)) ([c2f3071](https://github.com/EvanGribar/Callsign/commit/c2f3071d973e9c89880152edbaff0786c8886422))
+* **security:** SBOMs, provenance, pinned deps and hostile-input hardening ([#60](https://github.com/EvanGribar/Callsign/issues/60)) ([87efcfe](https://github.com/EvanGribar/Callsign/commit/87efcfe0687ac6b7f811ea56fdb8269a83664adf))
+
+
+### Bug Fixes
+
+* **action:** retry the CLI tarball download up to 3 times ([#55](https://github.com/EvanGribar/Callsign/issues/55)) ([3179ef5](https://github.com/EvanGribar/Callsign/commit/3179ef589926e7cf78c66a6033cfd7c1178a2c73))
+* address CodeQL findings and raise the test timeout for slow runners ([#67](https://github.com/EvanGribar/Callsign/issues/67)) ([94e29a6](https://github.com/EvanGribar/Callsign/commit/94e29a6b97762a75f60f51718d270b6b1b317370))
+
+
+### Performance Improvements
+
+* **cli:** CLI scale benchmark and fix quadratic first generate ([#62](https://github.com/EvanGribar/Callsign/issues/62)) ([221a0e1](https://github.com/EvanGribar/Callsign/commit/221a0e1ac55faabdde108f76fbf5129d2b97e5d2))
+
 ## [0.4.0](https://github.com/EvanGribar/Callsign/compare/v0.3.1...v0.4.0) (2026-12-09)
 
 
