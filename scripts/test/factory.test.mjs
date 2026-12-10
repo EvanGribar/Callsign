@@ -119,6 +119,15 @@ test("Codex approval counts only when attributable to this commit", () => {
   assert.equal(classifyCodex({ sha: SHA, reviews: [{ commit_id: SHA, body: "Some thoughts" }], notes: [], inline: [] }).verdict, "needs-human");
   assert.equal(classifyCodex({ sha: SHA, reviews: [], notes: [], inline: [] }).verdict, "pending");
 });
+test("Codex's status summary and receipt comments are read as the real bot writes them", () => {
+  const summary = (code_review) => ({ body: `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ${JSON.stringify({ code_review })} -->` });
+  const receipt = { body: "<!-- codex-review-receipt:v1 -->\nCodex Review: Didn't find any major issues. You're on a roll.\n\n**Reviewed commit:** `abcdef1234`" };
+  const running = summary({ commit_sha: null, has_any_findings: null, status: "in_progress" });
+  assert.equal(classifyCodex({ sha: SHA, reviews: [], notes: [running], inline: [] }).verdict, "pending", "a status-only summary is not a verdict");
+  assert.equal(classifyCodex({ sha: SHA, reviews: [], notes: [running, receipt], inline: [] }).verdict, "approved");
+  assert.equal(classifyCodex({ sha: SHA, reviews: [], notes: [summary({ commit_sha: SHA, has_any_findings: false, status: "completed" })], inline: [] }).verdict, "approved");
+  assert.equal(classifyCodex({ sha: SHA, reviews: [], notes: [summary({ commit_sha: OTHER, has_any_findings: false, status: "completed" })], inline: [] }).verdict, "pending", "approval of another commit does not count");
+});
 test("Codex findings count only when filed on this commit", () => {
   const f = classifyCodex({ sha: SHA, reviews: [{ commit_id: SHA, body: "Issues" }], notes: [], inline: [{ commit_id: SHA, path: "a.ts", line: 3, body: "bug" }] });
   assert.equal(f.verdict, "findings");

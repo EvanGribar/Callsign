@@ -145,11 +145,11 @@ Checked against current official documentation on 2026-12-10:
 
 **Not documented, so not assumed.** The first real run settles these; the factory fails closed on each:
 
-- Whether Codex reviews **draft** PRs. The factory opens drafts and asks with `@codex review`, posted
-  with your token so it appears as you. If Codex ignores drafts, mark the PR ready for review or comment
-  `@codex review` yourself. Nothing else changes.
-- Codex's exact reply formats. Approval is accepted only in the recognised wording and only when tied to
-  the commit; anything else stops as `needs-human-review`.
+- Codex's reply formats can change. Observed on the first live run (issue 78): Codex does review **draft**
+  PRs when asked with `@codex review`. It posts a status-only summary comment with a machine-readable
+  state block, then a receipt that says "Didn't find any major issues" and names the reviewed commit. The
+  factory reads those two, ignores the status-only part until it completes, and accepts approval only for
+  the exact commit. Anything else stops for a person to look.
 - The spelling `allowed_bots` accepts (both forms are listed).
 - That the action works when given only a read-only token, and that its structured output returns the
   whole classification. If either fails, the run stops as `blocked`. (The first live run showed the

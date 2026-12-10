@@ -73,6 +73,14 @@ export function classifyCodex({ reviews, notes, inline, sha }) {
       ...onSha.map((c) => `- ${c.path}${c.line ? `:${c.line}` : ''}: ${c.body}`)].join('\n\n');
     return { verdict: 'findings', text };
   }
+  // Codex also keeps a status-only summary comment up to date. It is not a verdict by itself: it counts
+  // only through its machine-readable state, and only for this exact commit once the review completed.
+  const SUMMARY = 'codex-pull-request-review-summary';
+  const stateOf = (b) => { try { return JSON.parse(/<!-- codex-review-state:v1 (\{.*?\}) -->/s.exec(b ?? '')?.[1])?.code_review; } catch { return null; } };
+  const isSummary = (c) => (c.body ?? '').includes(SUMMARY);
+  const done = notes.filter(isSummary).map((c) => stateOf(c.body)).filter((s) => s?.status === 'completed' && s.commit_sha === sha);
+  if (done.some((s) => s.has_any_findings === false)) return { verdict: 'approved' };
+  notes = notes.filter((c) => !isSummary(c));
   const approve = /didn'?t find any major issues|no major issues/i;
   // Approval counts only when it is tied to this commit: the review object was filed on it, or the
   // text names it. A bare issue comment cannot be attributed to a commit.
@@ -342,7 +350,7 @@ function route() {
     const answerable = state?.stage === 'needs-input'; // the person answered and re-applied the label
     if (!resume && (pr || remoteBranchExists(branch) || (state && !answerable))) skip('already started; use workflow_dispatch with mode resume');
     if (resume && pr) {
-      if (state?.stage !== 'awaiting-review') skip(`nothing to resume at stage ${state?.stage}`);
+      if (!['awaiting-review', 'needs-human-review'].includes(state?.stage)) skip(`nothing to resume at stage ${state?.stage}`);
       requestReview(issue, pr.number, pr.head.sha); // re-post the review request only
       skip('review requested again');
     }
