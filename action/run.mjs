@@ -110,6 +110,15 @@ if (flag("CHANGED_ONLY") && baseRef) {
     warn(`could not find ${baseRef}; checking the whole project (use actions/checkout with fetch-depth: 0)`);
   }
 }
+if (flag("REGISTRY_HISTORY") && baseRef) {
+  if (haveBase()) {
+    args.push("--base", baseRef);
+    if (flag("ALLOW_IDENTIFIER_CHANGES")) args.push("--allow-identifier-changes");
+    scope += `, registry history compared with ${baseRef}`;
+  } else {
+    warn(`could not find ${baseRef}, so the registry history was not compared (use actions/checkout with fetch-depth: 0)`);
+  }
+}
 const check = callsign(args, { stdio: ["ignore", "pipe", "pipe"] });
 process.stdout.write(check.stdout ?? "");
 process.stderr.write(check.stderr ?? "");

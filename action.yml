@@ -15,6 +15,12 @@ inputs:
   changed-only:
     description: "On pull requests, report only issues in files the pull request changed (`check --changed`). Pushes always check everything."
     default: "false"
+  registry-history:
+    description: "On pull requests, also compare the registry with the base branch (`check --base`) and fail if a code was removed, a retired record was rewritten or an identifier was replaced."
+    default: "true"
+  allow-identifier-changes:
+    description: "With registry-history, accept a deliberate replacement of an error's code (`--allow-identifier-changes`)."
+    default: "false"
   diff:
     description: "On pull requests, add `callsign diff` against the base branch to the job summary."
     default: "true"
@@ -40,6 +46,8 @@ runs:
         INPUT_WORKING_DIRECTORY: ${{ inputs.working-directory }}
         INPUT_ENFORCEMENT: ${{ inputs.enforcement }}
         INPUT_CHANGED_ONLY: ${{ inputs.changed-only }}
+        INPUT_REGISTRY_HISTORY: ${{ inputs.registry-history }}
+        INPUT_ALLOW_IDENTIFIER_CHANGES: ${{ inputs.allow-identifier-changes }}
         INPUT_DIFF: ${{ inputs.diff }}
         INPUT_COMMENT: ${{ inputs.comment }}
         # Only handed to the script when it will post a comment.
