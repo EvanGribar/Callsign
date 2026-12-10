@@ -162,7 +162,17 @@ test("docs state the zero-extra-cost claim honestly and cover overage settings",
 const base = { issue: 78, requested_by: "evan", branch: "factory/issue-78", run_url: "https://github.com/o/r/actions/runs/1", attempts: 0,
   classification: { type: "docs", priority: "low", complexity: "trivial", scope: ["docs"], title: "link factory docs", summary: "Add a link." },
   plan: { steps: ["Add link"], acceptance_criteria: ["Link works"] }, fast: true };
-const visible = (md) => md.replace(/<!--[\s\S]*?-->/g, "").replace(/<details>[\s\S]*?<\/details>/g, "");
+const visible = (md) => {
+  // Drops the hidden state line and every collapsed section, keeping what a reader sees at a glance.
+  const out = [];
+  let open = false;
+  for (const line of md.split("\n")) {
+    if (line.startsWith("<details>")) open = true;
+    else if (line.startsWith("</details>")) open = false;
+    else if (!open && !line.startsWith("<!--")) out.push(line);
+  }
+  return out.join("\n");
+};
 
 test("the status comment round-trips its state and hides details in collapsed sections", () => {
   const md = renderStatus({ ...base, stage: "implementing" });
