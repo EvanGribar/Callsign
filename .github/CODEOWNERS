@@ -1,0 +1,9 @@
+# Governing agent instructions and the factory itself need the owner's review.
+/.github/factory/   @EvanGribar
+/.github/workflows/factory.yml @EvanGribar
+/.claude/           @EvanGribar
+/skills/            @EvanGribar
+/plugins/           @EvanGribar
+/AGENTS.md          @EvanGribar
+/CLAUDE.md          @EvanGribar
+/docs/agents.md     @EvanGribar

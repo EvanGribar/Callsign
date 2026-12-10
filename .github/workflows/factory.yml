@@ -1,0 +1,157 @@
+name: factory
+
+# Issue-to-PR factory, modelled on Vercel's Foreman (eve-software-factory-template) but run by
+# GitHub Actions with the owner's Claude and ChatGPT subscriptions. See docs/factory.md.
+#
+#   label `factory` on an issue -> classify (Haiku) -> analyse (Sonnet subagent) -> plan comment
+#   -> implement (Sonnet) -> push + draft PR -> Codex review -> up to 2 fixes -> human merges.
+#
+# Orchestration is plain code (.github/factory/factory.mjs); models only do the thinking steps.
+# The factory never merges, tags, releases or deploys. It is off until the repository variable
+# FACTORY_ENABLED is "true".
+
+on:
+  issues:
+    types: [labeled]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  pull_request_review:
+    types: [submitted]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Issue number
+        required: true
+      mode:
+        description: resume (default) continues from GitHub state
+        default: resume
+
+# Nothing by default: the job asks for exactly what it needs.
+permissions: {}
+
+# One issue at a time. Queued runs wait; GitHub keeps only the newest waiting run, so if an event
+# is dropped, use workflow_dispatch (mode resume).
+concurrency:
+  group: factory
+  cancel-in-progress: false
+
+jobs:
+  factory:
+    if: >-
+      vars.FACTORY_ENABLED == 'true' && (
+        (github.event_name == 'issues' && github.event.label.name == 'factory') ||
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure' &&
+          startsWith(github.event.workflow_run.head_branch, 'factory/')) ||
+        (github.event_name == 'pull_request_review' && github.event.review.user.login == 'chatgpt-codex-connector[bot]' &&
+          startsWith(github.event.pull_request.head.ref, 'factory/')) ||
+        (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+          github.event.comment.user.login == 'chatgpt-codex-connector[bot]')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      actions: read
+      checks: read
+      id-token: write # required by claude-code-action's GitHub App authentication
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # Always start from the default branch: the helper and the station prompts come from there.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Authorization, duplicate prevention, retry budget, and which mode to run. No model.
+      - name: Route
+        id: route
+        run: node .github/factory/factory.mjs route
+
+      # Stations 1 and 2 in one run: Haiku classifies, then calls a Sonnet subagent to plan.
+      # Read-only tools, no shell, no GitHub credentials beyond the action's own.
+      - name: Classifier + Analyst
+        id: analysis
+        if: steps.route.outputs.mode == 'intake'
+        uses: anthropics/claude-code-action@74da8f1782ddf3949a4eb4625ff24645878bae2d # v1.0.296
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: Read .github/factory/classifier.md and follow it. Return only the structured result.
+          claude_args: |
+            --model haiku
+            --max-turns 12
+            --permission-mode acceptEdits
+            --allowedTools "Read,Grep,Glob,Task,Agent"
+            --disallowedTools "Edit,Write,Bash,WebFetch,WebSearch"
+            --json-schema '{"type":"object","required":["actionable","type","priority","complexity","scope","title","summary"],"properties":{"actionable":{"type":"boolean"},"type":{"enum":["bug","feature","docs","chore","question"]},"priority":{"enum":["low","medium","high"]},"complexity":{"enum":["trivial","small","medium","large"]},"scope":{"type":"array","items":{"type":"string"}},"duplicate_of":{"type":["integer","null"]},"clarifying_questions":{"type":"array","items":{"type":"string"}},"title":{"type":"string"},"summary":{"type":"string"},"plan":{"type":"object","properties":{"steps":{"type":"array","items":{"type":"string"}},"acceptance_criteria":{"type":"array","items":{"type":"string"}},"affected_components":{"type":"array","items":{"type":"string"}},"risks":{"type":"array","items":{"type":"string"}},"verification":{"type":"array","items":{"type":"string"}}}}}}'
+
+      # Persist classification and plan on the issue before any code is written.
+      - name: Save classification and plan
+        if: steps.route.outputs.mode == 'intake'
+        env:
+          ANALYSIS: ${{ steps.analysis.outputs.structured_output }}
+        run: node .github/factory/factory.mjs post-analysis
+
+      - name: Prepare branch
+        if: env.GO == 'true'
+        env:
+          BRANCH: ${{ steps.route.outputs.branch }}
+        run: |
+          if [ "$MODE" = revise-ci ] || [ "$MODE" = revise-review ]; then
+            git fetch origin "$BRANCH"
+            git checkout -B "$BRANCH" FETCH_HEAD
+          else
+            git checkout -B "$BRANCH" origin/main
+          fi
+          echo "START_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          node .github/factory/factory.mjs task
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: env.GO == 'true'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: env.GO == 'true'
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install dependencies (no install scripts)
+        if: env.GO == 'true'
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      # Station 3. Sonnet edits and tests on the factory branch. It cannot push, cannot call gh or
+      # the network, and the push token is not in this step's environment.
+      - name: Implementer
+        id: implement
+        if: env.GO == 'true'
+        uses: anthropics/claude-code-action@74da8f1782ddf3949a4eb4625ff24645878bae2d # v1.0.296
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Verify the accepted spelling in the pilot run (docs only say "bot names").
+          allowed_bots: chatgpt-codex-connector,chatgpt-codex-connector[bot]
+          prompt: Read .github/factory/implementer.md and follow it. The task is in .factory/task.md.
+          claude_args: |
+            --model sonnet
+            --max-turns 40
+            --permission-mode acceptEdits
+            --allowedTools "Read,Edit,Write,Grep,Glob,Bash(pnpm typecheck),Bash(pnpm test),Bash(pnpm build),Bash(pnpm skills:check),Bash(pnpm exec vitest run:*),Bash(git status:*),Bash(git diff:*),Bash(git add:*),Bash(git commit:*),Bash(git log:*)"
+            --disallowedTools "WebFetch,WebSearch"
+            --json-schema '{"type":"object","required":["summary","checks"],"properties":{"summary":{"type":"string"},"checks":{"type":"array","items":{"type":"object","required":["command","passed"],"properties":{"command":{"type":"string"},"passed":{"type":"boolean"}}}},"notes_for_brain":{"type":"array","maxItems":3,"items":{"type":"string"}}}}'
+
+      # Deterministic delivery: governed-path guard, push, draft PR, review request.
+      - name: Push, open draft PR, request Codex review
+        if: env.GO == 'true'
+        env:
+          IMPL: ${{ steps.implement.outputs.structured_output }}
+          FACTORY_TOKEN: ${{ secrets.FACTORY_TOKEN }}
+        run: node .github/factory/factory.mjs finish
+
+      # Usage limit, crash or timeout: record why and stop. Nothing retries by itself.
+      - name: Stop safely on failure
+        if: failure() && env.ISSUE != ''
+        run: node .github/factory/factory.mjs block "A station failed (for example the Claude subscription allowance may be used up). See the workflow run log."
