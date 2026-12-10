@@ -264,6 +264,7 @@ function task() {
   } else {
     text += `\n## Original issue body\n${data.body ?? ''}\n`;
   }
+  mkdirSync('.factory', { recursive: true });
   writeFileSync('.factory/task.md', text);
 }
 
