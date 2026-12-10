@@ -34,7 +34,8 @@ Needs Node.js 22.12 or newer on the runner (hence `setup-node`).
    itself, and stops without installing if the hash differs. The CLI's own small dependencies
    (parser, argument parsing) come from the npm registry, installed outside your project.
 2. Runs `callsign check` in your project. The job fails when the check fails, with the same exit
-   code and output as running it by hand.
+   code and output as running it by hand. On pull requests it also compares the registry with the
+   base branch, so a removed code or replaced identifier fails the check.
 3. On pull requests, runs `callsign diff` against the base branch and adds the result to the job
    summary (and, if you ask, as a pull request comment).
 
@@ -45,6 +46,8 @@ Needs Node.js 22.12 or newer on the runner (hence `setup-node`).
 | `working-directory` | `.` | Project folder, relative to the repository root. Use one step per app in a [monorepo](monorepos.md). |
 | `enforcement` | from `callsign.config.json` | `default`, `strict` or `baseline`: see [Enforcement levels](cli.md#enforcement-levels). |
 | `changed-only` | `false` | On pull requests, report only issues in files the pull request changed (like [`check --changed`](cli.md#checking-only-changed-files)). Pushes always check everything. |
+| `registry-history` | `true` | On pull requests, also run [`check --base`](cli.md#check) against the base branch: fail if a code was removed, a retired record was rewritten or an error's identifier was replaced. Needs `fetch-depth: 0`; without the base branch it warns and skips. |
+| `allow-identifier-changes` | `false` | With `registry-history`, accept a deliberate replacement of an error's code. |
 | `diff` | `true` | On pull requests, add `callsign diff` against the base branch to the job summary. |
 | `comment` | `false` | Also post the diff as a pull request comment, updated in place on each push. Needs `pull-requests: write`. |
 
