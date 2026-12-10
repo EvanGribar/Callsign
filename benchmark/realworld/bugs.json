@@ -1,0 +1,41 @@
+{
+  "$comment": "The four pilot bugs. `symptom` is the only authored text in an incident packet: one or two hedged sentences from a user's point of view, written from the commit title and the failing behavior before any run, never from the fix. It must not name files, functions or causes. `fix` is the real upstream fix commit; the workspace is its parent.",
+  "repo": "actualbudget/actual",
+  "bugs": [
+    {
+      "id": "RW1",
+      "category": "async-processing",
+      "fix": "ff26fbe94",
+      "symptom": "A few users who moved a budget with many years of history to a new sync server say syncing never completes and the app shows a sync failure. Smaller budgets sync fine for them.",
+      "reproDir": "packages/loot-core/src/server"
+    },
+    {
+      "id": "RW2",
+      "category": "configuration",
+      "fix": "7cd04aaf0",
+      "seed": [
+        {
+          "file": "packages/sync-server/src/app.ts",
+          "find": "\nfunction parseHTTPSConfig(",
+          "replace": "\nexport function parseHTTPSConfig("
+        }
+      ],
+      "symptom": "Self-hosters who give the server its HTTPS key and certificate through environment variables (for example in a container setup) say HTTPS does not work. Pointing the same settings at files on disk works.",
+      "reproDir": "packages/sync-server/src"
+    },
+    {
+      "id": "RW3",
+      "category": "downstream-api",
+      "fix": "a31cfe751",
+      "symptom": "Users of the desktop app say connecting a bank through GoCardless fails right at the start of the linking flow. The same thing works for people using the web version.",
+      "reproDir": "packages/sync-server/src/app-gocardless"
+    },
+    {
+      "id": "RW4",
+      "category": "data-state",
+      "fix": "1e68c8271",
+      "symptom": "After their sync server was migrated to new hardware, some users see a sync error in the app and nothing changes when they retry. Signing out and back in by hand fixes it.",
+      "reproDir": "packages/loot-core/src/server"
+    }
+  ]
+}

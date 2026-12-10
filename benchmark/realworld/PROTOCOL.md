@@ -51,3 +51,16 @@ One run per cell cannot establish a difference. The pilot decides only whether a
 - Anything in between is reported as inconclusive. We do not extend the pilot to chase a result.
 
 Whatever happens, the report includes every run, the packets, and the screening log.
+
+## Amendments made before any run (2026-12-10, after screening)
+
+These replace the matching parts above. They were made because the project's issue tracker was not reachable from the
+build environment and because the first packet design leaked test internals. No model run had happened.
+
+- **Incident packet** = one authored symptom sentence or two (`bugs.json`, hedged, no files/functions/causes, written from the commit title and failing behavior) plus **what the application logs** when the failure occurs. The log text is not written by us: a small repro test (`repros/RW*.test.ts`) drives the real application code on the buggy workspace and prints the error, its stack frames in application code, and anything the code itself logs. Test-runner frames are removed. Repro tests only trigger the failure; they assert nothing about the fix.
+- **Where a code appears:** the code is printed on a `code:` line when the thrown error object carries one, as a structured logger or error reporter that includes the identifier would print it. Applies to groups B and C equally. Actual's own logger does not print it today; that is an integration assumption favouring B and C. It is stated in the report. Where the error is raised by a library or the code logs only a message (RW2, RW3), no group sees a code.
+- **Locating** is graded as: the diagnosis names a file that the real fix changed. This is coarse (it rewards finding the right file, not the right line) and is applied identically to all groups.
+- **Resolving** is graded by the project's own regression tests, replaced by the fix's versions of those test files (hidden from the agent), plus whether the diff touches the same files as the real fix (reported only).
+- **Hidden-test accommodation:** RW2's hidden test imports `parseHTTPSConfig`, which the fix exports. The seeded workspace exports it already (one word, no behavior change).
+- **Group B** is built mechanically from Callsign's own scan: every thrown error that Callsign identifies in group C gets a unique, message-derived hand-style code through a `coded()` helper, plus `docs/error-codes.md`. That is generous to B (complete coverage, no typos).
+- **Run setup:** workspaces are outside the Callsign repository and the home directory, with the Claude Code sandbox on, subscription only, no network for the agent beyond the model API. The repository's own `AGENTS.md` and `CLAUDE.md` are left in place for every group.
