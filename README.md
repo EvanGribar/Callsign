@@ -19,7 +19,8 @@ its own while it works.
 It works on JavaScript and TypeScript projects. Everything runs on your own machine and lives in
 your own repository: no account, hosted service or AI model is involved.
 
-> **Status:** v0.1.0. Callsign is distributed through GitHub Releases and coding agent plugins,
+> **Status:** pre-1.0, in active use. Callsign is distributed through
+> [GitHub Releases](https://github.com/EvanGribar/Callsign/releases/latest) and coding agent plugins,
 > not the npm registry. See [Install](docs/install.md).
 
 ## Get started with your coding agent
@@ -140,7 +141,7 @@ works](docs/how-it-works.md) explains this in depth.
 ## Running it yourself
 
 Callsign does not need an agent: every command works the same for a person, a script or CI. Every
-release after v0.3.1 has a one-command installer that installs both packages and runs
+release has a one-command installer that installs both packages and runs
 `callsign setup` (config, codes, a CI check and agent instructions): see
 [Install](docs/install.md#option-2-one-command). To set it up by hand, install both packages from a GitHub release (Callsign is not on the npm
 registry), then run four commands:
