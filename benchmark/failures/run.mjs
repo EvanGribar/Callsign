@@ -11,60 +11,21 @@
  *
  * On demand, not in per-PR CI: it clones five repositories.
  */
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { loadConfig } from "../../packages/cli/dist/index.js";
-import { scanFailures } from "../../packages/cli/dist/failures.js";
-import { TEST_FILES } from "../compat/lib/measure.mjs";
+import { defaultCache, here, labels, repos, scanRepo } from "./lib.mjs";
 
-const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const flag = (n) => args.includes(n);
 const opt = (n) => (args.includes(n) ? args[args.indexOf(n) + 1] : null);
-const cache = opt("--cache") ?? join(tmpdir(), "callsign-failures-repos");
+const cache = opt("--cache") ?? defaultCache;
 const only = opt("--only");
-
-const { repos } = JSON.parse(readFileSync(join(here, "repos.json"), "utf8"));
-const { labels } = JSON.parse(readFileSync(join(here, "labels.json"), "utf8"));
-const git = (cwd, ...a) => execFileSync("git", a, { cwd, stdio: ["ignore", "pipe", "inherit"], encoding: "utf8" });
-
-function checkout(repo) {
-  const dir = join(cache, repo.name);
-  if (!existsSync(join(dir, ".git"))) {
-    mkdirSync(dir, { recursive: true });
-    git(dir, "init", "-q");
-    git(dir, "remote", "add", "origin", repo.url);
-  }
-  let head = "";
-  try {
-    head = git(dir, "rev-parse", "HEAD").trim();
-  } catch {}
-  if (head !== repo.commit) {
-    const dirs = [...new Set(repo.include.map((g) => g.split("/**")[0]))];
-    git(dir, "sparse-checkout", "init", "--cone");
-    git(dir, "sparse-checkout", "set", ...dirs);
-    git(dir, "fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", repo.commit);
-    git(dir, "checkout", "-q", "--force", "FETCH_HEAD");
-    const now = git(dir, "rev-parse", "HEAD").trim();
-    if (now !== repo.commit) throw new Error(`${repo.name}: expected ${repo.commit}, got ${now}`);
-  }
-  return dir;
-}
 
 const results = { repos: {}, labeled: {} };
 const bySite = new Map();
 for (const repo of repos) {
   if (only && repo.name !== only) continue;
-  const root = checkout(repo);
-  const loaded = loadConfig(root);
-  loaded.include = repo.include;
-  loaded.exclude.push(...TEST_FILES, "**/*.d.ts", "**/migrations/**", "**/*.stories.*");
-  const t0 = performance.now();
-  const report = await scanFailures(loaded);
-  const ms = Math.round(performance.now() - t0);
+  const { report, ms } = await scanRepo(repo, cache);
   const s = report.summary;
   results.repos[repo.name] = {
     commit: repo.commit.slice(0, 12),
@@ -83,7 +44,8 @@ for (const repo of repos) {
 
 // Confusion matrix: label (rows) against what the detector says now (columns).
 const COLS = ["candidate", "expected", "not reported"];
-for (const set of ["tuning", "holdout"]) {
+const sets = [...new Set(labels.map((l) => l.set))];
+for (const set of sets) {
   const m = {};
   const per = {};
   for (const l of labels) {
@@ -92,10 +54,11 @@ for (const set of ["tuning", "holdout"]) {
     const col = !site ? "not reported" : site.classification === "failure-candidate" ? "candidate" : "expected";
     (m[l.label] ??= Object.fromEntries(COLS.map((c) => [c, 0])))[col]++;
     if (site && site.classification === "failure-candidate") {
-      const k = site.pattern;
-      (per[k] ??= { reported: 0, realFailures: 0 });
-      per[k].reported++;
-      if (l.label === "failure-site") per[k].realFailures++;
+      for (const k of [site.pattern, `${site.pattern}/${site.confidence}`, `confidence/${site.confidence}`]) {
+        per[k] ??= { reported: 0, realFailures: 0 };
+        per[k].reported++;
+        if (l.label === "failure-site") per[k].realFailures++;
+      }
     }
   }
   const cand = COLS[0];

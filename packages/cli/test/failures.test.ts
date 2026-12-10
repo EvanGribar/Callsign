@@ -18,10 +18,10 @@ describe("failure sites: catch blocks", () => {
   });
 
   it("a default value around an outgoing request is a failure candidate", () => {
-    const s = only(`async function load() { try { const r = await fetch("/x"); return await r.json(); } catch (e) { return null; } }`);
+    const s = only(`async function save() { try { await api.post("/x", {}); return true; } catch (e) { return false; } }`);
     expect(brief(s)).toEqual(["catch-block", "default-value", "failure-candidate", "network"]);
-    expect(s.guarded).toBe("fetch");
-    expect(s.symbol).toBe("load");
+    expect(s.guarded).toBe("api.post");
+    expect(s.symbol).toBe("save");
   });
 
   it("logging and carrying on around a database call is a candidate, and says it is already logged", () => {
@@ -44,15 +44,39 @@ describe("failure sites: catch blocks", () => {
   });
 
   it("follows promise .catch handlers", () => {
-    const a = only(`function f() { fetch("/x").catch(() => {}); }`);
+    const a = only(`function f() { api.post("/x").catch(() => {}); }`);
     expect(brief(a)).toEqual(["catch-block", "empty", "failure-candidate", "network"]);
     const b = only(`function f() { stripe.charges.create({}).catch(console.error); }`);
     expect(brief(b)).toEqual(["catch-block", "log-only", "failure-candidate", "payment"]);
   });
 
+  it("treats a failed read answered with a default as expected, but not a failed write", () => {
+    const read = only(`async function f() { try { return await fetch("/x"); } catch { return null; } }`);
+    expect(read.classification).toBe("expected-outcome");
+    expect(read.reasons.join(" ")).toContain("failed read");
+    const write = only(`async function f() { try { await prisma.user.update({}); } catch { return null; } }`);
+    expect(write.classification).toBe("failure-candidate");
+  });
+
+  it("accepts documentation at the top of the file only when it names the function", () => {
+    const named = only(`// loadThing returns null if it can't load.
+// The page works without it.
+export async function loadThing() { try { await prisma.thing.update({}); } catch { return null; } }`);
+    expect(named.classification).toBe("expected-outcome");
+    expect(named.evidence).toContain("author-comment");
+    const other = only(`// loadThing returns null if it can't load.
+export async function loadThing() { return null; }
+const a = 1;
+const b = 2;
+const c = 3;
+export async function save() { try { await prisma.thing.update({}); } catch { return null; } }`);
+    expect(other.symbol).toBe("save");
+    expect(other.classification).toBe("failure-candidate");
+  });
+
   it("treats a documented fallback as an expected outcome", () => {
     const s = only(`async function f() {
-      try { return await fetch("/x"); } catch {
+      try { return await api.post("/x"); } catch {
         // best effort: the page works without it
         return null;
       }

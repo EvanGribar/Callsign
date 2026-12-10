@@ -29,7 +29,9 @@ Use the field, with a lazy version bump.
 
 - Registries that contain only errors stay `schemaVersion` 1 and byte-identical. Nobody who does
   not use failure sites changes anything.
-- The first failure site makes the CLI write `schemaVersion` 2. Older CLIs already answer that with
+- The first failure site makes the CLI write `schemaVersion` 2. A registry that is version 2 stays
+  version 2 for good, even after every failure site in it is retired: it is never downgraded, and
+  retired failure identities are kept like retired error codes, so history is never lost. Older CLIs already answer that with
   "written by a newer Callsign: upgrade" (`versionProblem`), the documented failure mode, instead of
   a confusing validation error or silent retirement.
 - `kind` keeps meaning "error class name", and `message` keeps meaning "static message". A failure

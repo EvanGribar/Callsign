@@ -732,7 +732,7 @@ function printFailures(io: Io, report: FailureReport, showExpected: boolean, dir
   io.out(`  ${summary.failureCandidates} candidates, ${summary.expectedOutcomes} expected outcomes, ${summary.handledCatches} of ${summary.catchBlocks} catch blocks handle the failure`);
   const show = (s: FailureReport["sites"][number]) => {
     const file = dir === undefined ? s.file : fromRoot(dir, s.file);
-    io.out(`  ${file}:${s.line}:${s.column}  ${s.pattern} / ${s.handling}  [${s.confidence}]${s.symbol ? `  in ${s.symbol}` : ""}`);
+    io.out(`  ${file}:${s.line}:${s.column}  ${s.pattern}${s.pattern === "failed-http-request" ? " (experimental)" : ""} / ${s.handling}  [${s.confidence}]${s.symbol ? `  in ${s.symbol}` : ""}`);
     for (const r of s.reasons) io.out(`      ${r}`);
     if (s.evidence.length > 0) io.out(`      evidence: ${s.evidence.join(", ")}`);
   };

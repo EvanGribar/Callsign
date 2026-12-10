@@ -1,59 +1,54 @@
 {
- "$comment": "Pinned open-source repositories for `pnpm bench:failures`. `unlabeled` repositories are scanned and counted but have no labels.",
+ "$comment": "Pinned open-source repositories for `pnpm bench:failures`. Each is scanned with Callsign's default configuration (every source file, test files excluded). `sparse` limits the checkout to those top-level folders; the labeled sites all live in them. `unlabeled` repositories are scanned and counted but have no labels.",
  "repos": [
   {
    "name": "outline",
    "url": "https://github.com/outline/outline.git",
    "commit": "5666e92d08282d2f5bd82e3d7d97ff7ed8192a00",
-   "include": [
-    "server/**/*.{ts,tsx}",
-    "app/**/*.{ts,tsx}",
-    "shared/**/*.{ts,tsx}"
+   "sparse": [
+    "app",
+    "plugins",
+    "server",
+    "shared"
    ]
   },
   {
    "name": "immich",
    "url": "https://github.com/immich-app/immich.git",
    "commit": "e8333e47b484816f6a6d1ce717851ada99421587",
-   "include": [
-    "server/src/**/*.ts"
+   "sparse": [
+    "server"
    ]
   },
   {
    "name": "dub",
    "url": "https://github.com/dubinc/dub.git",
    "commit": "d491d094ff6d0285916338ce9df27a21690df4e8",
-   "include": [
-    "apps/web/**/*.{ts,tsx}"
+   "sparse": [
+    "apps"
    ]
   },
   {
    "name": "excalidraw",
    "url": "https://github.com/excalidraw/excalidraw.git",
    "commit": "02fbf77ded170d9405ca7c4b94f30c4652d8278a",
-   "include": [
-    "packages/**/*.{ts,tsx}",
-    "excalidraw-app/**/*.{ts,tsx}"
+   "sparse": [
+    "packages",
+    "excalidraw-app"
    ]
   },
   {
    "name": "commerce",
    "url": "https://github.com/vercel/commerce.git",
    "commit": "f7521d57d29f0eb3d23c1399cf9bb299d61fcd21",
-   "include": [
-    "app/**/*.{ts,tsx}",
-    "components/**/*.{ts,tsx}",
-    "lib/**/*.{ts,tsx}"
-   ]
+   "sparse": null
   },
   {
    "name": "personal-website",
    "url": "https://github.com/EvanGribar/Personal-Website.git",
    "commit": "f846a53d1e86b8034c4097ceca146befade5d652",
-   "include": [
-    "src/**/*.{js,jsx,ts,tsx}"
-   ],
-   "unlabeled": true
+   "unlabeled": true,
+   "sparse": null
   }
  ]
 }

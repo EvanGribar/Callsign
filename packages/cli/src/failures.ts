@@ -93,6 +93,8 @@ export interface FailureReport {
 
 const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression", "ObjectMethod", "ClassMethod", "ClassPrivateMethod"]);
 const NON_SHIPPED = /(^|\/)(__tests__|__mocks__|tests?|e2e|cypress|fixtures|stories)\/|\.(test|spec|stories|d)\.[cm]?[jt]sx?$|\.d\.[cm]?ts$/;
+/** Prose that says a function returns nothing (or a default) when it cannot load: documented, intentional. */
+const DOCUMENTED_NULL = /\b(?:returns?|resolves? (?:to|with)|yields?)\s+(?:null|undefined|an empty|a default)\b|\bnull\b[^.\n]{0,50}\b(?:if|when)\b[^.\n]{0,40}(?:can'?t|cannot|fail|unavailable|unable|error|load)|\bcan be (?:missing|null|undefined)\b/i;
 const INTENT = /\b(best[- ]effort|fall(?:s|ing)?[- ]?back|graceful(?:ly)?|non-?critical|not critical|cosmetic|(?:just |safe to )?ignore[sd]?|swallow|no-?op|nothing to do|can be null|optional|expected|handled (?:below|elsewhere|by|in)|doesn't matter|does not matter)\b/i;
 
 const LOG = /^(?:console|logger|log|Logger|pino|winston|this\.logger|this\.log|[A-Za-z_]+\.logger|[A-Za-z_]+Logger)(?:\.|$)/;
@@ -223,6 +225,9 @@ function callsIn(root: Node | Node[] | null | undefined, src: string): Call[] {
 
 /** Cleanup calls: failing to release or remove something rarely matters to the caller. */
 const CLEANUP = /(?:^|\.)(?:unlink|unlinkSync|rm|rmSync|rmdir|rmdirSync|removeFile|removeDir|close|destroy|dispose|disconnect|kill|quit|cleanup|cleanUp|release|abort|cancel)$/;
+
+/** Reads: when one fails and the code carries on with a default, the data was usually optional. */
+const READ = /(?:^|\.)(?:get|mget|hget|read\w*|fetch\w*|load\w*|find\w*|list\w*|count|exists|has|query|select|lookup|resolve\w*|peek|ping|xrange|lrange|stat\w*|head)$/;
 
 const isProbe = (chain: string): boolean => PROBE.some((re) => re.test(chain));
 const isLog = (chain: string): boolean => LOG.test(chain);
@@ -392,7 +397,17 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
   const fatal = (ast.errors ?? []).find((e) => !RECOVERABLE.has(e.reasonCode ?? ""));
   if (fatal) throw fatal;
 
-  const comments: Comment[] = (ast.comments ?? []).map((c) => ({ value: c.value, start: c.start, end: c.end, startLine: c.loc.start.line, endLine: c.loc.end.line }));
+  // Consecutive `//` lines are one comment: a sentence can run across them.
+  const comments: Comment[] = [];
+  for (const c of ast.comments ?? []) {
+    const next: Comment = { value: c.value, start: c.start, end: c.end, startLine: c.loc.start.line, endLine: c.loc.end.line };
+    const prev = comments[comments.length - 1];
+    if (prev && next.startLine === prev.endLine + 1 && source.slice(prev.start, prev.start + 2) === "//" && source.slice(next.start, next.start + 2) === "//") {
+      prev.value += `\n${next.value}`;
+      prev.end = next.end;
+      prev.endLine = next.endLine;
+    } else comments.push(next);
+  }
   const ignoreLines = new Set<number>();
   for (const c of comments) if (/^\s*\*?\s*callsign-ignore\b/.test(c.value)) ignoreLines.add(c.endLine);
 
@@ -404,12 +419,20 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
   const seen = new Set<number>();
 
   /** Author comments that document intent, near a site: inside `range`, or just above `above` or the enclosing function. */
-  const intentNear = (range: Node, above: Node, fn: Node | undefined): string | null => {
+  const firstCode = (ast.program as Node).body.find((n: Node) => n.type !== "ImportDeclaration");
+  const intentNear = (range: Node, above: Node, fn: Node | undefined, symbol: string | null): string | null => {
     const lines = [above.loc.start.line, fn?.loc.start.line].filter((l): l is number => typeof l === "number");
+    const base = symbol ? symbol.split(".").pop()! : null;
+    const mentions = base ? new RegExp(`\\b${base.replace(/[$]/g, "\\$")}\\b`) : null;
     for (const c of comments) {
+      const said = INTENT.test(c.value) || DOCUMENTED_NULL.test(c.value);
+      if (!said) continue;
       const inside = c.start >= range.start && c.end <= range.end;
       const adjacent = lines.some((l) => c.endLine >= l - 2 && c.endLine < l);
-      if ((inside || adjacent) && INTENT.test(c.value)) return c.value.trim().replace(/\s+/g, " ").slice(0, 80);
+      // A comment at the top of the file counts only when it names this function: it is documentation
+      // of what the function does on failure, not a blanket exemption for the module.
+      const header = !!firstCode && c.end <= firstCode.start && !!mentions && mentions.test(c.value) && DOCUMENTED_NULL.test(c.value);
+      if (inside || adjacent || header) return c.value.trim().replace(/\s+/g, " ").slice(0, 80);
     }
     return null;
   };
@@ -445,7 +468,7 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
     const reasons: string[] = [];
     const evidence: FailureEvidence[] = [];
     if (h.logs) evidence.push("logs-error");
-    const intent = intentNear(rangeNode, aboveNode, fn);
+    const intent = intentNear(rangeNode, aboveNode, fn, symbol);
     let classification: FailureClassification = "failure-candidate";
     let confidence: FailureConfidence = "low";
     const handlingText = h.handling === "empty" ? "ignores the failure" : h.handling === "default-value" ? "continues with a default value" : "only logs the failure";
@@ -472,6 +495,17 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
       confidence = guard.dependency === "filesystem" || guard.dependency === "cache" ? "medium" : h.handling === "log-only" ? "medium" : "high";
       if (h.handling === "log-only") reasons.push("already visible in logs");
     }
+    if (classification === "failure-candidate" && intent) {
+      classification = "expected-outcome";
+      confidence = "medium";
+      reasons.push("the author documents this as intentional");
+      evidence.push("author-comment");
+    }
+    if (classification === "failure-candidate" && guard.guarded && READ.test(guard.guarded) && (h.handling === "default-value" || h.handling === "empty")) {
+      classification = "expected-outcome";
+      confidence = "low";
+      reasons.push("a failed read answered with a default: the data is usually optional");
+    }
     if (classification === "failure-candidate" && guard.guarded && CLEANUP.test(guard.guarded)) {
       classification = "expected-outcome";
       confidence = "medium";
@@ -481,12 +515,6 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
       classification = "expected-outcome";
       confidence = "medium";
       reasons.push(`${symbol} is a predicate: returning a default is its answer`);
-    }
-    if (classification === "failure-candidate" && intent) {
-      classification = "expected-outcome";
-      confidence = "medium";
-      reasons.push("the author documents this as intentional");
-      evidence.push("author-comment");
     }
     add(siteNode, ancestors, { pattern: "catch-block", handling: h.handling, classification, confidence, dependency: guard.dependency, guarded: guard.guarded, reasons, evidence });
     const added = sites[sites.length - 1];
@@ -572,7 +600,7 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
         });
         return returned;
       })();
-    const intent = intentNear(branch, siteNode, fn);
+    const intent = intentNear(branch, siteNode, fn, enclosingSymbol(ancestors));
 
     if (passesThrough) {
       classification = "expected-outcome";
@@ -593,6 +621,8 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
       confidence = "medium";
       reasons.push(`${subject} came back not ok and is handled without throwing`);
     }
+    // Experimental: not-ok candidates were not real failures in 0 of 3 hold-out samples, so they never rank above low.
+    if (classification === "failure-candidate") confidence = "low";
     add(siteNode, ancestors, { pattern: "failed-http-request", handling, classification, confidence, dependency: "network", guarded: subject, reasons, evidence });
   };
 
@@ -727,12 +757,12 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
           const branch = ok.failureWhen ? (n.consequent as Node) : (n.alternate as Node);
           if (isLiteralDefault(branch)) {
             const fn = enclosingFn(ancestors);
-            const intent = intentNear(n, n, fn);
+            const intent = intentNear(n, n, fn, enclosingSymbol([...ancestors, n]));
             add(n, [...ancestors, n], {
               pattern: "failed-http-request",
               handling: "not-ok-branch",
               classification: intent ? "expected-outcome" : "failure-candidate",
-              confidence: intent ? "medium" : "high",
+              confidence: intent ? "medium" : "low",
               dependency: "network",
               guarded: ok.subject,
               reasons: [`${ok.subject} not ok yields a default value instead of an error`, ...(intent ? ["the author documents this fallback as intentional"] : [])],
@@ -757,10 +787,6 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
     merged.add(s);
     host.site.reasons.push(`also checks ${s.guarded ?? "the response"} is ok and falls back to a default`);
     for (const e of s.evidence) if (!host.site.evidence.includes(e)) host.site.evidence.push(e);
-    if (s.classification === "failure-candidate" && host.site.classification === "expected-outcome") {
-      host.site.classification = "failure-candidate";
-      host.site.confidence = s.confidence;
-    }
   }
   return { sites: sites.filter((s) => !merged.has(s)), counts };
 }

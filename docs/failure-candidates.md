@@ -25,7 +25,7 @@ Three patterns, nothing else yet:
 | Pattern | What it is |
 | --- | --- |
 | `catch-block` | A `catch` block or `.catch()` handler that ignores the failure (`empty`), continues with a default (`default-value`), or only logs it (`log-only`). Handlers that rethrow, report to an error tracker (Sentry and similar) or do real work with the error are not failure sites |
-| `failed-http-request` | `if (!res.ok)` (or `res.ok ? … : null`) on a response, answered with a default or by logging and continuing. A not-ok branch that throws, shows the user a message or returns a failure result is handled, so it is not reported |
+| `failed-http-request` (experimental) | `if (!res.ok)` (or `res.ok ? … : null`) on a response, answered with a default or by logging and continuing. A not-ok branch that throws, shows the user a message or returns a failure result is handled, so it is not reported |
 | `server-5xx-response` | A server response with a literal 5xx status (`res.status(500)`, `NextResponse.json(…, { status: 503 })`, `new Response(…, { status: 502 })`, Hono `c.json(…, 500)`, Koa `ctx.status = 500`, Fastify `reply.code(500)`). 4xx responses are not reported |
 
 Returned failure objects (`{ success: false }`) and user-facing states (`toast.error`, `setError`)
@@ -44,8 +44,11 @@ For a catch block, it looks at what the guarded code calls:
 - **An unrecognized call**: if it only logs, a candidate; if it silently returns a default, an
   expected outcome with low confidence (usually a local parse or computation).
 - **Cleanup calls** (`unlink`, `close`, `destroy`, …), **predicate functions** (`isX`, `hasX`,
-  `supportsX` returning a default), and **code with a comment documenting the fallback**
-  ("best effort", "falls back", "ignore"): expected outcome.
+  `supportsX` returning a default), **reads that fall back to a default** (`get`, `fetch`, `load`,
+  `find`, … answered with `null` or `[]`: the data was usually optional), and **code with a comment
+  documenting the fallback** ("best effort", "falls back", "returns null if it can't load"):
+  expected outcome. A comment counts when it sits inside the handler, just above the code, or at the
+  top of the file *and names the function*; a file header alone never exempts every catch block.
 - A 5xx inside a **central error handler** or a **health or readiness endpoint**: expected outcome.
   A 5xx in a catch block says what failed.
 
@@ -71,23 +74,28 @@ Test files, stories and type declarations are skipped.
 
 ## How accurate it is
 
-It is a heuristic over the syntax tree: no type checker, no network, no AI. We measured it against
-code from Outline, Immich, Dub, Excalidraw and Vercel Commerce, with labels written by independent
-model labelers who saw only the code (never the tool's output), not by people. The numbers below
-are from a sample of 180 sites drawn after the rules were last changed (earlier tuning used a
-separate sample of 217). Treat them as indicative; the margin is roughly ±15 points on the candidate
-figure.
+It is a heuristic over the syntax tree: no type checker, no network, no AI. It is advisory: a
+candidate is a prompt to look, never proof of an actionable failure. We measured it against code
+from Outline, Immich, Dub, Excalidraw and Vercel Commerce. The labels were written by independent
+model labelers who saw only the code (never the tool's output), not by people; a human-reviewed
+subset is being collected. Rule changes were made against earlier samples. The figures below are
+from a **fresh sample of 172 sites drawn after the last rule change**.
 
-| Measure | Result |
+| Measure (fresh sample) | Result |
 | --- | --- |
-| Reported candidates that labelers called real failures | **50%** (21 of 42). 5xx responses: 4 of 4. Catch blocks: 17 of 35. Not-ok responses: 0 of 3 |
-| Reported expected outcomes that labelers agreed were expected | **87%** (46 of 53) |
-| Failures labelers found in catch blocks the tool did not report | 12 of 85 unreported catch blocks (the rest were handled properly or expected) |
+| Catch-block candidates that labelers called real failures | **60%** (25 of 42), roughly ±15 points |
+| ...by confidence | medium 25 of 40; high 0 of 2 (too few to say). Confidence does not yet predict precision |
+| Reported expected outcomes that labelers agreed were expected | **87%** (52 of 60) |
+| Swallowed failures among catch blocks the tool did not report | 7 of 70 (10%) |
 
-So a candidate is a prompt to look, not a verdict: about half are real. The main reason for a
-wrong candidate is best-effort work that the author did not label as such (prefetches, optional
-metadata, cache reads that fall back). Each repository's scan finishes in seconds (Outline, 2,037
-files, about 4 s). Details and how to rerun: [`benchmark/failures`](../benchmark/failures/README.md).
+The two other patterns had no unlabeled sites left to draw, so they come from the earlier samples,
+under the current rules: **5xx responses 8 of 11** real, **failed HTTP requests 1 of 4**. Treat
+failed-request detection as experimental: its candidates never rank above low confidence.
+
+So about six in ten catch-block candidates are real. The usual wrong candidate is best-effort work
+the author did not label as such (prefetches, optional metadata, cache reads). Each repository's scan
+takes seconds (Outline, 2,037 files, about 2 s). Method, per-pattern and per-confidence tables, and
+how to rerun: [`benchmark/failures`](../benchmark/failures/README.md).
 
 ## Limits
 
