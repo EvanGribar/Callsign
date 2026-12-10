@@ -220,6 +220,56 @@
         }
       }
     },
+    "human": {
+      "confusion": {
+        "failure-site": {
+          "candidate": 14,
+          "expected": 3,
+          "not reported": 9
+        },
+        "expected-outcome": {
+          "candidate": 1,
+          "expected": 3,
+          "not reported": 2
+        },
+        "not-silent": {
+          "candidate": 3,
+          "expected": 4,
+          "not reported": 3
+        },
+        "unclear": {
+          "candidate": 2,
+          "expected": 4,
+          "not reported": 0
+        }
+      },
+      "candidatePrecision": 0.7,
+      "expectedPrecision": 0.214,
+      "labeledSwallowedFailuresNotReported": 9,
+      "labeledNotReported": 14,
+      "candidatePrecisionByPattern": {
+        "catch-block": {
+          "reported": 20,
+          "realFailures": 14
+        },
+        "catch-block/high": {
+          "reported": 1,
+          "realFailures": 0
+        },
+        "confidence/high": {
+          "reported": 1,
+          "realFailures": 0
+        },
+        "catch-block/medium": {
+          "reported": 19,
+          "realFailures": 14
+        },
+        "confidence/medium": {
+          "reported": 19,
+          "realFailures": 14
+        }
+      }
+    },
     "tuning": {
       "confusion": {
         "failure-site": {
