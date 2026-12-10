@@ -101,12 +101,15 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
   }
 
   const candidates = new Map<string, Candidate[]>();
+  /** A registry once written as version 2 (it held failure sites) is never written back as version 1. */
+  let highestVersion: 1 | 2 = 1;
   const add = (kind: SourceKind, ref: string, registry: Registry) => {
     if (registry.namespace !== namespace) {
       result.skipped.push({ source: ref, reason: `its namespace is ${registry.namespace}, not ${namespace}` });
       return;
     }
     let n = 0;
+    if (registry.schemaVersion > highestVersion) highestVersion = registry.schemaVersion;
     for (const [code, entry] of Object.entries(registry.errors)) {
       if (!isValidCode(code, namespace)) continue;
       n++;
@@ -183,7 +186,8 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
       if (m.namespace !== namespace) throw new Error(`its namespace is ${m.namespace}, not ${namespace}`);
       const registry = emptyRegistry(namespace);
       for (const [code, e] of Object.entries(m.errors)) {
-        registry.errors[code] = { status: "active", file: e.file, symbol: e.symbol, kind: e.kind, message: e.message };
+        registry.errors[code] = { status: "active", ...(e.type ? { type: e.type } : {}), file: e.file, symbol: e.symbol, kind: e.kind, message: e.message };
+        if (e.type) registry.schemaVersion = 2;
       }
       add("manifest", file, registry);
     } catch (err) {
@@ -193,6 +197,7 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
 
   // Merge: for each code, the first (best) record. Whatever the status, the source decides it below.
   const merged = emptyRegistry(namespace);
+  merged.schemaVersion = highestVersion;
   for (const [code, list] of candidates) merged.errors[code] = list[0]!.entry;
 
   const { valid } = splitSites(scan, namespace);

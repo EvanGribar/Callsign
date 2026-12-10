@@ -112,7 +112,6 @@ how to rerun: [`benchmark/failures`](../benchmark/failures/README.md).
 
 ## What comes next
 
-Failure sites cannot get codes yet. After reviewing real reports, the plan is an explicit,
-reviewable annotation that gives a chosen site a code, with the registry design in
-[Failure sites: registry design](failure-sites-design.md). Expected outcomes will never need an
-annotation, and none of this will be required by `check` unless a project turns it on.
+A candidate can be given a permanent code with an explicit [failure annotation](failure-annotations.md):
+a `// callsign:failure` comment that you or your agent writes. The detector never writes one, and
+expected outcomes never need one. `check` does not require marks.

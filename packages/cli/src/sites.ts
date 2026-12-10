@@ -12,6 +12,8 @@ export interface SiteView {
   /** Fixed text of a template literal message, with `${…}` for each substitution; null when not applicable. */
   messagePattern: string | null;
   code: string | null;
+  /** `failure-site` for an explicit failure mark; absent for errors. */
+  type?: "failure-site";
 }
 
 export function viewSite(site: ErrorSite): SiteView {
@@ -24,6 +26,7 @@ export function viewSite(site: ErrorSite): SiteView {
     message: site.message,
     messagePattern: site.messagePattern,
     code: site.code,
+    ...(site.type ? { type: site.type } : {}),
   };
 }
 

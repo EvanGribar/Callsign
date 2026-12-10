@@ -114,6 +114,13 @@ change anything, make the smallest fix, and add or update a test that reproduces
 - **Deleting an error** is fine. Delete the whole `throw identify(...)`; step 3 retires the code.
 - **Splitting one error into two:** keep the existing code on the case that means the same thing as
   before, and write the other as a plain error.
+- **Failures that do not throw** (a `catch` that returns a default, a failed request that is only
+  logged, a 5xx response) get no code by themselves. When you find one that someone would need to
+  act on, and the user wants it tracked, mark it with a comment inside the failing function:
+  `// callsign:failure Short label of what failed`. Step 3 turns the comment into a permanent code,
+  like any other. Never write the code by hand, never mark harmless fallbacks (an optional prefetch,
+  an allowed parse failure), and never mark every `scan --failures` candidate in bulk: the report
+  is only a list of suggestions. Needs a Callsign release newer than 0.5.0.
 
 ## 3. Before you finish a task
 

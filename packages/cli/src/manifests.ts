@@ -10,13 +10,15 @@ import { emptyRegistry } from "./registry.js";
 import { formatIssues, versionProblem } from "./util.js";
 
 const manifestSchema = z.object({
-  schemaVersion: z.literal(1),
+  schemaVersion: z.union([z.literal(1), z.literal(2)]),
   namespace: z.string(),
   release: z.string(),
   commit: z.string().nullable(),
   errors: z.record(
     z.string().regex(CODE_PATTERN, "invalid identifier format"),
     z.object({
+      /** Absent for errors; `failure-site` for an explicit failure mark (manifest schemaVersion 2). */
+      type: z.literal("failure-site").optional(),
       file: z.string(),
       line: z.number().int().positive(),
       symbol: z.string().nullable(),
@@ -48,7 +50,7 @@ export async function manifest(loaded: LoadedConfig, release: string): Promise<M
   const errors: ManifestFile["errors"] = {};
   for (const s of [...scan.sites].sort((a, b) => a.code!.localeCompare(b.code!))) {
     const entry = registry.errors[s.code!]!;
-    errors[s.code!] = { file: s.file, line: s.line, symbol: entry.symbol, kind: entry.kind, message: entry.message };
+    errors[s.code!] = { ...(entry.type ? { type: entry.type } : {}), file: s.file, line: s.line, symbol: entry.symbol, kind: entry.kind, message: entry.message };
   }
   let commit: string | null;
   try {
@@ -56,7 +58,8 @@ export async function manifest(loaded: LoadedConfig, release: string): Promise<M
   } catch {
     commit = null;
   }
-  return { schemaVersion: 1, namespace: loaded.config.namespace, release, commit, errors };
+  const hasFailures = Object.values(errors).some((e) => e.type !== undefined);
+  return { schemaVersion: hasFailures ? 2 : 1, namespace: loaded.config.namespace, release, commit, errors };
 }
 
 export class ManifestFileError extends Error {
@@ -110,7 +113,7 @@ export function readManifest(path: string): ManifestFile {
   } catch (err) {
     throw new ManifestFileError("manifest-invalid", `Manifest ${path} is not valid JSON`, [(err as Error).message]);
   }
-  const stale = versionProblem(raw, "schemaVersion", 1);
+  const stale = versionProblem(raw, "schemaVersion", [1, 2]);
   if (stale) throw new ManifestFileError("manifest-invalid", `Manifest ${path} has an unsupported format version`, [stale]);
   const parsed = manifestSchema.safeParse(raw);
   if (!parsed.success) {

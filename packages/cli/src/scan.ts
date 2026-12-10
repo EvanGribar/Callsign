@@ -24,6 +24,7 @@ import {
   type WorkspaceHook,
 } from "./errors.js";
 import { packageErrors } from "./packages.js";
+import { ancestorsAt, collectMarks, FAILURE_SITE, MARK_KIND, type FailureMark } from "./failure-marks.js";
 import { toPosix } from "./util.js";
 import { workspaceModules } from "./workspaces.js";
 
@@ -48,6 +49,12 @@ export interface ErrorSite {
   messagePattern: string | null;
   /** Identifier embedded in source, or null if the site is not yet identified. */
   code: string | null;
+  /**
+   * `failure-site` for an explicit `// callsign:failure` mark (see failure-marks.ts); absent for errors, so
+   * every existing output is unchanged. For a mark, `start`/`end` cover the comment and `codeStart`/`codeEnd`
+   * the bare identifier inside it, not a string literal.
+   */
+  type?: "failure-site";
   /** Byte offsets of the error expression, e.g. `new X(...)` (for instrumentation). */
   start: number;
   end: number;
@@ -356,6 +363,8 @@ interface ParsedFile {
   constInits: Map<number, Node>;
   /** Lines with a `callsign-ignore` comment: an error location on that line or the next is skipped. */
   ignoreLines: Set<number>;
+  /** Explicit `// callsign:failure` marks. */
+  marks: FailureMark[];
 }
 
 const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression", "ObjectMethod", "ClassMethod", "ClassPrivateMethod"]);
@@ -389,6 +398,7 @@ function parseFile(file: string, source: string): ParsedFile {
     facts: collectFacts(program, scope, file, isRuntimeIdentify),
     constInits: constInitializers(program),
     ignoreLines,
+    marks: collectMarks(ast.comments ?? [], source),
   };
 }
 
@@ -483,7 +493,7 @@ function importInsertion(program: Node, source: string): { at: number; prefix: s
 const PRIMITIVE_NODES = new Set(["StringLiteral", "NumericLiteral", "BooleanLiteral", "NullLiteral", "BigIntLiteral", "TemplateLiteral", "BinaryExpression", "RegExpLiteral"]);
 
 function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
-  const { file, source, program, scope, identifyLocal, isRuntimeIdentify, constInits, ignoreLines } = parsed;
+  const { file, source, program, scope, identifyLocal, isRuntimeIdentify, constInits, ignoreLines, marks } = parsed;
 
   /** Does this expression create a new error object? */
   const classifyExpr = (raw: Node | undefined): Classified => {
@@ -700,6 +710,25 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
   let moduleKind: FileScan["moduleKind"] = "unknown";
   if (/\.(mjs|mts)$/.test(file) || hasEsmSyntax) moduleKind = "esm";
   else if (/\.(cjs|cts)$/.test(file) || hasRequire) moduleKind = "cjs";
+
+  for (const m of marks) {
+    sites.push({
+      file,
+      line: m.line,
+      column: m.column,
+      kind: MARK_KIND,
+      type: FAILURE_SITE,
+      symbol: enclosingSymbol(ancestorsAt(program, m.anchor)),
+      message: m.label,
+      messagePattern: null,
+      code: m.code,
+      start: m.start,
+      end: m.end,
+      identifyUsable: true,
+      codeStart: m.codeStart,
+      codeEnd: m.codeEnd,
+    });
+  }
 
   const insertion = importInsertion(program, source);
   sites.sort((a, b) => a.start - b.start);
