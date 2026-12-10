@@ -14,7 +14,7 @@ accounts. It stays off until you switch it on. It is modelled on Vercel's
 |---|---|---|
 | 1. Classifier | Claude Haiku | Reads only the issue and the list of open issues. Decides type, priority, complexity, scope, duplicates and whether it can be implemented. Asks questions instead when it can't. |
 | 2. Analyst | Claude Sonnet (subagent of station 1's run) | Reads the relevant code and writes steps, acceptance criteria, risks and verification commands. The plan is saved on the issue before any code is written. |
-| 3. Implementer | Claude Sonnet | Works on a copy of the repo, adds tests, runs `pnpm typecheck` and `pnpm test`. It cannot push. Its only output is a patch. |
+| 3. Implementer | Claude Sonnet | Reads and edits files only (no shell), including tests it writes. It cannot run, install or push anything. Its only output is a patch. CI then runs the tests on the PR, and failures go back to it as text. |
 | 4. Reviewer | Codex (ChatGPT) | Reviews the pushed draft PR against the issue's acceptance criteria. It never sees the implementer's reasoning. |
 
 Everything between the stations is plain code in [`.github/factory/factory.mjs`](../.github/factory/factory.mjs),
@@ -154,12 +154,14 @@ Checked against current official documentation on 2026-12-10:
   default branch. Model jobs, and the code they run, never see it.
 - **GitHub token in model jobs:** the job's own, read-only (`contents: read`). No write permission, and no
   Claude GitHub App token is created, because that app holds repository write access.
-- **Claude token exposure (residual risk).** The implementer runs repository code (the tests) on the
-  runner, and the token sits in that step's environment. Whether the action hides it from child processes
-  is not documented, so assume that agent-written test code could read it. The reach is limited to
-  using your Claude subscription (it cannot touch GitHub). Claude Code has a setting for scrubbing
-  credentials from child processes, but it is not in the official documentation I could read, so it is
-  not relied on. If you suspect misuse, generate a new token (`claude setup-token`) and replace the secret.
+- **Claude token exposure.** The model jobs have no shell, so nothing the agent writes executes in a
+  job that holds the Claude token: it can only read and edit files. Tests and builds run afterwards
+  on the pushed PR, in CI jobs that have no factory secrets, and failures return to the implementer
+  as text (one of the two fix attempts). The cost is that the implementer cannot run tests itself, so
+  expect a CI-driven fix round more often. What remains: the action itself and Claude Code's own tools
+  run in that job, so a flaw in them, or prompt injection steering the file tools, is still a risk.
+  The reach is limited to your Claude subscription. If you suspect misuse, run `claude setup-token`
+  again and replace the secret.
 - **Branch protection and the push token.** A fine-grained token acts with your rights. If you are an
   administrator and protection can be bypassed, the token could push to `main`. The patch checks and
   one-ref push stop the factory from doing that; setup step 3 stops anything else.

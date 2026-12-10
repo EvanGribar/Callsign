@@ -59,6 +59,21 @@ test("an oversized patch is rejected", () => {
   assert.equal(validatePatch(diff("a.ts", `+${"x".repeat(1_100_000)}\n`)).ok, false);
 });
 
+// 1b. No agent-written code runs in a job that holds the Claude token.
+test("the implementer has no shell and the job installs and runs nothing from the repository", () => {
+  const t = job("implement");
+  assert.match(t, /--allowedTools "Read,Edit,Write,Grep,Glob"\n/);
+  assert.match(t, /--disallowedTools "Bash,/);
+  assert.ok(!/Bash\(/.test(t), "no Bash(...) allow rule");
+  assert.ok(!/pnpm|setup-node|npm |node /.test(t.replace(/#.*$/gm, "")), "no package manager or node step in the job");
+  assert.ok(!/--dangerously-skip-permissions/.test(workflow));
+});
+test("only the analyse and implement jobs receive the Claude token, and nothing else runs repo code there", () => {
+  const holders = ["route", "analyse", "plan", "implement", "publish", "finalize"].filter((j) => job(j).includes("CLAUDE_CODE_OAUTH_TOKEN"));
+  assert.deepEqual(holders, ["analyse", "implement"]);
+  assert.match(workflow, /Tests run later, on the pushed PR, in CI|Tests run later/);
+});
+
 // 2. factory:ready needs every expected check green on the current head.
 test("CI gate: ready only when all required checks succeeded and nothing is pending or red", () => {
   const required = ["a", "b"];

@@ -15,13 +15,13 @@ Rules:
 - Do not edit the factory's own configuration or any governing agent instruction: `.github/`,
   `.claude/`, `skills/`, `plugins/`, `.agents/`, `.claude-plugin/`, `AGENTS.md`, `CLAUDE.md`,
   `docs/agents.md`. A guard rejects the whole run if you do. If the task needs that, stop and say so.
-- Run `pnpm typecheck` and `pnpm test` before you finish (and `pnpm skills:check` if you touched
-  docs about agents). Fix what fails. Do not skip or weaken tests to get green.
-- Commit with Conventional Commit messages (`fix: ...`, `feat: ...`, `docs: ...`, `test: ...`).
-  You cannot push; your changes are collected as a patch and a separate trusted job commits and pushes them.
+- You have no shell: you can read, search and edit files only. Reason carefully about types and
+  tests instead of running them. CI runs `pnpm typecheck` and `pnpm test` on the pushed branch, and
+  any failure comes back to you as text for a fix. Never skip or weaken tests to get green.
+- Do not commit. Your edits are collected as a patch, and a separate trusted job commits and pushes
+  them.
 - Do not change `package.json`, lockfiles or other dependency manifests, `.gitattributes`, file modes or symlinks, and do not add binary files or rename files. The patch is validated by trusted code and rejected as a whole if it does.
 - Never touch version numbers, tags, releases or `CHANGELOG.md`.
 
-Return the structured result: a short `summary` of what changed, the `checks` you ran with
-pass/fail, and `notes_for_brain`: at most 3 verified, repository-specific facts a later run would
+Return the structured result: a short `summary` of what changed, `checks` as an empty list (you ran nothing; CI does), and `notes_for_brain`: at most 3 verified, repository-specific facts a later run would
 want (commands, quirks, constraints). Leave it empty if there is nothing new.

@@ -4,7 +4,7 @@ name: factory
 # GitHub Actions with the owner's Claude and ChatGPT subscriptions. See docs/factory.md.
 #
 #   label `factory` on an issue -> classify (Haiku) -> analyse (Sonnet subagent) -> plan comment
-#   -> implement (Sonnet, produces a patch) -> trusted publish (validate, push, draft PR)
+#   -> implement (Sonnet, edits files only, produces a patch) -> trusted publish (validate, push, draft PR)
 #   -> Codex review -> up to 2 fixes -> CI gate -> human merges.
 #
 # Trust boundary. Jobs that run a model (analyse, implement) hold no push token and no write
@@ -166,9 +166,10 @@ jobs:
           path: factory-work/task.md
           retention-days: 3
 
-  # ---- station 3: Sonnet edits and tests. No push token, no write permission. ----
-  # Everything it produces is a patch file. Repository code (the tests) runs here, so the Claude
-  # token must be treated as reachable by that code; see docs/factory.md.
+  # ---- station 3: Sonnet edits files. No push token, no write permission, no shell. ----
+  # It can only read and edit files, so no agent-written code ever runs in this job, which holds
+  # the Claude token. Tests run later, on the pushed PR, in CI (no secrets); failures come back to
+  # the implementer as text through the revise-ci path. Everything it produces is a patch file.
   implement:
     needs: [route, plan]
     if: ${{ !failure() && !cancelled() && needs.plan.outputs.go == 'true' }}
@@ -199,13 +200,6 @@ jobs:
         with:
           name: factory-task
           path: factory-work
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: pnpm
-      - name: Install dependencies (no install scripts)
-        run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Implementer
         id: implement
         uses: anthropics/claude-code-action@74da8f1782ddf3949a4eb4625ff24645878bae2d # v1.0.296
@@ -219,8 +213,8 @@ jobs:
             --model sonnet
             --max-turns 40
             --permission-mode acceptEdits
-            --allowedTools "Read,Edit,Write,Grep,Glob,Bash(pnpm typecheck),Bash(pnpm test),Bash(pnpm build),Bash(pnpm skills:check),Bash(pnpm exec vitest run:*),Bash(git status:*),Bash(git diff:*),Bash(git add:*),Bash(git commit:*),Bash(git log:*)"
-            --disallowedTools "WebFetch,WebSearch"
+            --allowedTools "Read,Edit,Write,Grep,Glob"
+            --disallowedTools "Bash,WebFetch,WebSearch,Task,Agent"
             --json-schema '{"type":"object","required":["summary","checks"],"properties":{"summary":{"type":"string"},"checks":{"type":"array","items":{"type":"object","required":["command","passed"],"properties":{"command":{"type":"string"},"passed":{"type":"boolean"}}}},"notes_for_brain":{"type":"array","maxItems":3,"items":{"type":"string"}}}}'
       # Collect what changed as one patch. Nothing here is trusted: `publish` validates it.
       - name: Collect patch
