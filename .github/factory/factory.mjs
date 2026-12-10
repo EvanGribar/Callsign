@@ -63,15 +63,17 @@ const label = (issue, name) =>
   tryApi(`repos/${REPO}/issues/${issue}/labels`, { method: 'POST', body: { labels: [name] } });
 
 // ---------- state: one hidden-JSON comment on the issue ----------
+// Base64 keeps the JSON from ever containing a comment terminator.
+const enc = (o) => Buffer.from(JSON.stringify(o)).toString('base64');
 function readHidden(issue, mark) {
   const c = botComments(issue, mark)[0];
-  const m = c && /<!-- callsign-factory:data (.*?) -->/s.exec(c.body);
-  return m ? JSON.parse(m[1]) : null;
+  const m = c && /<!-- callsign-factory:data ([A-Za-z0-9+/=]*) -->/.exec(c.body);
+  return m ? JSON.parse(Buffer.from(m[1], 'base64').toString('utf8')) : null;
 }
 const readState = (issue) => readHidden(issue, MARK.state);
 function setState(issue, patch) {
   const s = { ...(readState(issue) ?? {}), ...patch, updated: new Date().toISOString() };
-  const hidden = JSON.stringify(s).replace(/-->/g, '--\\u003e');
+  const hidden = enc(s);
   const row = (k, v) => (v === undefined || v === null || v === '' ? '' : `| ${k} | ${v} |\n`);
   const checks = (s.validation ?? []).map((c) => `${c.passed ? 'passed' : 'FAILED'}: \`${c.command}\``).join('<br>');
   const body = `<!-- callsign-factory:data ${hidden} -->
@@ -218,7 +220,7 @@ function postAnalysis() {
   try { a = JSON.parse(process.env.ANALYSIS || ''); } catch { /* handled below */ }
   if (!a?.type) return block(issue, 'The classifier returned no usable result.');
   const list = (t, xs) => (xs?.length ? `**${t}**\n${xs.map((x) => `- ${x}`).join('\n')}\n\n` : '');
-  upsert(issue, MARK.triage, `<!-- callsign-factory:data ${JSON.stringify({ type: a.type, title: a.title }).replace(/-->/g, '--\\u003e')} -->
+  upsert(issue, MARK.triage, `<!-- callsign-factory:data ${enc({ type: a.type, title: a.title })} -->
 ### Factory classification
 
 Type \`${a.type}\` · priority \`${a.priority}\` · complexity \`${a.complexity}\` · actionable \`${a.actionable}\`${a.duplicate_of ? ` · duplicate of #${a.duplicate_of}` : ''}
@@ -237,7 +239,7 @@ ${a.summary ?? ''}`);
     return output('proceed', 'false');
   }
   const p = a.plan;
-  upsert(issue, MARK.plan, `<!-- callsign-factory:data ${JSON.stringify({ plan: p, type: a.type, title: a.title }).replace(/-->/g, '--\\u003e')} -->
+  upsert(issue, MARK.plan, `<!-- callsign-factory:data ${enc({ plan: p, type: a.type, title: a.title })} -->
 ### Factory plan
 
 ${list('Steps', p.steps)}${list('Acceptance criteria', p.acceptance_criteria)}${list('Affected components', p.affected_components)}${list('Risks', p.risks)}${list('Verification', p.verification)}`);
