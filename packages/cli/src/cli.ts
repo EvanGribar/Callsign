@@ -11,6 +11,7 @@ import { generate, type GenerateResult } from "./generate.js";
 import { doctor, type DoctorCheck, type DoctorResult } from "./doctor.js";
 import { CURRENT, DiffSourceError, diff, formatMarkdown, formatText } from "./diff.js";
 import { ManifestError, ManifestFileError, manifest } from "./manifests.js";
+import { context, eventCode, EventFileError, parseEvent, type ContextResult } from "./context.js";
 import { init, inspect, type InitAdvice, inspectRelease, list, scanSummary, type InspectResult, type ListEntry, type ReleaseInspectResult, type ScanSummary } from "./project.js";
 import { describeThrowSummary, notableSkips } from "./throws.js";
 import { RegistryError } from "./registry.js";
@@ -52,6 +53,7 @@ function errorType(err: unknown): string {
   if (err instanceof BoundaryError) return "outside-project";
   if (err instanceof BaselineError) return "baseline-invalid";
   if (err instanceof ManifestFileError) return err.type;
+  if (err instanceof EventFileError) return "event-invalid";
   if (err instanceof DiffSourceError) return err.type;
   if (err instanceof WorkspaceRootError) return "workspace-root";
   return "internal";
@@ -353,6 +355,41 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           if (owner) io.out(`Project: ${owner.dir === "." ? "workspace root" : owner.dir}`);
           printInspect(io, r);
         }
+        return EXIT.ok;
+      }),
+    );
+
+  program
+    .command("context")
+    .description("Everything needed to debug one code: location, source, history, release and (optionally) a Sentry event")
+    .argument("[code]", "error identifier, e.g. APP-8F29C2A1 (read from the event when omitted)")
+    .option("--event <file>", "a Sentry event as JSON (`-` reads stdin): supplies the code and release")
+    .option("--release <file|release>", "the release the failure came from, if not in the event")
+    .option("--lines <n>", "lines of source on each side of the location", "8")
+    .option("--json", "machine-readable output")
+    .action(
+      guard("context", async (rawCode: string | undefined, opts: { event?: string; release?: string; lines: string; json?: boolean }) => {
+        const radius = Number(opts.lines);
+        if (!Number.isInteger(radius) || radius < 0 || radius > 200) throw new ConfigError("--lines must be a whole number from 0 to 200");
+        const event = opts.event === undefined ? undefined : parseEvent(readFileSync(opts.event === "-" ? 0 : resolvePath(root(), opts.event), "utf8"));
+        const fail = (type: string, message: string) => {
+          if (opts.json) emitJson(io, "context", false, { error: { type, message } });
+          else io.err(message);
+          return EXIT.failed;
+        };
+        const code = (rawCode ?? (event ? eventCode(event) : null) ?? "").trim().toUpperCase();
+        if (code === "") {
+          return fail("no-code", event ? "The event has no callsign.code tag, so it did not come from a registered error. Read its stack trace instead." : "Give a code or an --event file.");
+        }
+        const ws = workspace();
+        const owner = ws?.find((p) => code.startsWith(`${p.loaded.config.namespace}-`));
+        const loaded = owner?.loaded ?? loadConfig(root());
+        if (!isValidCode(code)) return fail("invalid-identifier", `${code} is not a valid identifier (expected ${loaded.config.namespace}-XXXXXXXX)`);
+        if (ws && !owner) return fail("not-found", `No project in this workspace uses the namespace of ${code}`);
+        const r = await context(loaded, code, { release: opts.release, event, radius });
+        if (!r) return fail("not-found", `${code} is not in the registry${owner ? ` of ${owner.dir}` : ""}. It may belong to another project (check the namespace prefix) or was never registered.`);
+        if (opts.json) emitJson(io, "context", true, { ...(owner ? { workspace: owner.dir } : {}), ...r });
+        else printContext(io, r);
         return EXIT.ok;
       }),
     );
@@ -753,6 +790,30 @@ function printAmbiguous(io: Io, ambiguous: AmbiguousSite[]): void {
   if (ambiguous.length === 0) return;
   io.out(`\nAmbiguous (not transformed; wrap with identify() by hand if they should have identifiers):`);
   for (const a of ambiguous) io.out(`  ${a.file}:${a.line}:${a.column}  ${a.expression}\n      ${a.reason}`);
+}
+
+function printContext(io: Io, r: ContextResult): void {
+  printInspect(io, r.inspect);
+  if (r.type === "failure-site") io.out("Kind:     explicit failure mark");
+  if (r.event) {
+    const e = r.event;
+    io.out(`\nSentry event${e.eventId ? ` ${e.eventId}` : ""}: release ${e.release ?? "(none)"}, environment ${e.environment ?? "(none)"}`);
+    if (e.exception) io.out(`  ${e.exception.type ?? "Error"}: ${e.exception.value ?? ""}`);
+    for (const f of e.frames) io.out(`  at ${f.function ?? "(anonymous)"} (${f.file ?? "?"}${f.line === null ? "" : `:${f.line}`})${f.inApp === false ? " [library]" : ""}`);
+  }
+  if (r.release.status === "matched" && r.release.released && r.release.manifest) {
+    io.out(`\nIn release ${r.release.manifest.release}: ${r.release.released.file}:${r.release.released.line}`);
+    if (r.release.manifest.commit) io.out(`  Source: git show ${r.release.manifest.commit.slice(0, 12)}:${r.release.released.file}`);
+  }
+  if (r.excerpt) {
+    io.out(`\nSource now (${r.excerpt.file}):`);
+    for (const l of r.excerpt.lines) io.out(`${l.line === r.inspect.source.line ? ">" : " "} ${String(l.line).padStart(4)}  ${l.text}`);
+  }
+  if (r.history.length > 0) {
+    io.out("\nRecent commits touching the file:");
+    for (const h of r.history) io.out(`  ${h.commit}  ${h.date.slice(0, 10)}  ${h.subject}`);
+  }
+  for (const n of r.notes) io.out(`\nNote: ${n}`);
 }
 
 function printReleaseInspect(io: Io, r: ReleaseInspectResult): void {

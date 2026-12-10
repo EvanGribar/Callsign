@@ -141,3 +141,62 @@ export function pinoLogFormatter(
     }
   };
 }
+
+// ---------------------------------------------------------------------------
+// Failure sites (explicit `// callsign:failure` marks)
+
+/** The tag that tells a marked failure site apart from a thrown error: `callsign.type`. */
+export const TYPE_ATTRIBUTE = "callsign.type";
+
+/** The part of a Sentry client (`Sentry` itself, or a `Hub`/`Scope`-like object) `captureFailure` calls. */
+export interface SentryCaptureLike {
+  captureException(
+    exception: unknown,
+    hint?: { tags?: { [key: string]: string }; fingerprint?: string[]; level?: "error" | "warning" | "info" },
+  ): unknown;
+}
+
+export interface CaptureFailureOptions {
+  /** Group by code like `sentryIntegration({ groupByCode: true })`. Off by default. */
+  groupByCode?: boolean;
+  /** Sentry level for this report. Default is Sentry's own (`error`). */
+  level?: "error" | "warning" | "info";
+}
+
+const CODE_SHAPE = /^[A-Z][A-Z0-9]{1,9}-[0-9A-F]{8}$/;
+
+/**
+ * Report a marked failure site to Sentry with its code, for failures that do not throw.
+ * Use the code `callsign generate` wrote into the `// callsign:failure` comment.
+ *
+ * ```ts
+ * } catch (err) {
+ *   // callsign:failure APP-1A2B3C4D Invoice sync could not reach Stripe
+ *   captureFailure(Sentry, "APP-1A2B3C4D", err);
+ *   return [];
+ * }
+ * ```
+ *
+ * The event gets tags `callsign.code` and `callsign.type: failure-site`. Without an `error`, a
+ * plain `Error` carrying the code is created so Sentry has a stack trace to show. Does nothing
+ * for a value that is not a Callsign code, and never throws. Returns the code that was sent.
+ */
+export function captureFailure(
+  sentry: SentryCaptureLike,
+  code: string,
+  error?: unknown,
+  options: CaptureFailureOptions = {},
+): string | undefined {
+  if (typeof code !== "string" || !CODE_SHAPE.test(code)) return undefined;
+  try {
+    const exception = error === undefined ? new Error(`Failure site ${code}`) : error;
+    sentry.captureException(exception, {
+      tags: { [CODE_ATTRIBUTE]: code, [TYPE_ATTRIBUTE]: "failure-site" },
+      ...(options.groupByCode ? { fingerprint: ["callsign", code] } : {}),
+      ...(options.level ? { level: options.level } : {}),
+    });
+    return code;
+  } catch {
+    return undefined;
+  }
+}
