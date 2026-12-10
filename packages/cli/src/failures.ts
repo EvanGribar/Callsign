@@ -423,7 +423,7 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
   const intentNear = (range: Node, above: Node, fn: Node | undefined, symbol: string | null): string | null => {
     const lines = [above.loc.start.line, fn?.loc.start.line].filter((l): l is number => typeof l === "number");
     const base = symbol ? symbol.split(".").pop()! : null;
-    const mentions = base ? new RegExp(`\\b${base.replace(/[$]/g, "\\$")}\\b`) : null;
+    const mentions = base ? new RegExp(`\\b${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`) : null;
     for (const c of comments) {
       const said = INTENT.test(c.value) || DOCUMENTED_NULL.test(c.value);
       if (!said) continue;
