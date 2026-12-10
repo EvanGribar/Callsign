@@ -13,7 +13,7 @@ describe("a file written by a newer Callsign", () => {
   it("is refused in the registry, and generate leaves it untouched", async () => {
     fx = fixture(SRC);
     await fx.cli("generate");
-    const future = fx.read(".callsign/errors.json").replace('"schemaVersion": 1', '"schemaVersion": 2');
+    const future = fx.read(".callsign/errors.json").replace('"schemaVersion": 1', '"schemaVersion": 3');
     fx.write(".callsign/errors.json", future);
 
     const check = await fx.cli("check", "--json");
@@ -32,7 +32,7 @@ describe("a file written by a newer Callsign", () => {
     fx = fixture(SRC);
     await fx.cli("generate");
     await fx.cli("manifest", "--release", "1.0.0", "--out", "m.json");
-    fx.write("m.json", fx.read("m.json").replace('"schemaVersion": 1', '"schemaVersion": 2'));
+    fx.write("m.json", fx.read("m.json").replace('"schemaVersion": 1', '"schemaVersion": 3'));
     const r = await fx.cli("diff", "m.json", "current", "--json");
     expect(r.code).toBe(2);
     expect(JSON.stringify(r.json.error)).toMatch(/newer Callsign/);

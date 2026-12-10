@@ -46,8 +46,8 @@ These are not covered, and may change in any release:
   allowed. Older Callsign versions reject config options they do not know, so a project that uses a
   new option needs that release or later; the registry, manifest and baseline formats have their
   own version number, described next.
-- **Failure candidates** (`scan --failures` and its `failures` JSON object). Experimental and report
-  only until failure sites can get codes; the classification, fields and wording may change.
+- **Failure candidates** (`scan --failures` and its `failures` JSON object). The report is experimental: the classification, fields and wording may change. (Explicit
+  [failure annotations](failure-annotations.md) are stable once released.)
 - **The `@callsign/cli` library entry point** (`import ... from "@callsign/cli"`). It exists for this
   repository's own tests and tools, and is not a stable API. Use the command line with `--json`.
 - **Anything undocumented**, including internal file layouts under `.callsign/` that are not the
@@ -58,12 +58,18 @@ These are not covered, and may change in any release:
 ## Changing a file format
 
 The registry and the manifest carry `schemaVersion`, and the baseline carries `version`. They are
-all `1` today. The rules for changing them:
+`1` today, except a registry or manifest that holds an explicit [failure site](failure-annotations.md),
+which is `2` (see below). The rules for changing them:
 
 1. **Adding an optional field** to a command result needs no new version. Adding one to the
    registry, manifest or baseline (which reject unknown fields, on purpose) does need one, because
    an older Callsign would call the file invalid.
-2. **A version bump only comes with a major release.** The new major reads the previous format as
+2. **A version bump only comes with a major release,** with one exception: a format that is bumped
+   **lazily**, only for a project that turns on a new opt-in feature, may do so in a minor release.
+   Failure sites are that case: a registry or manifest with none stays `1` and byte-identical, the
+   first failure site makes it `2`, and it never goes back. Older releases refuse a `2` with
+   "written by a newer Callsign: upgrade".
+   Otherwise, a new major reads the previous format as
    well, for at least one full major version, so an upgrade never forces a project to convert first.
 3. **Conversion is a command, not a hand edit.** A release that introduces a new format version
    ships `callsign migrate`, which converts the files in place, is safe to repeat, and changes no

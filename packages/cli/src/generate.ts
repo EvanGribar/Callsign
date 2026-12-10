@@ -109,17 +109,20 @@ interface WrapPlan {
   needsImport: boolean;
   /** Unidentified sites that can be wrapped in identify(). */
   wrappable: ErrorSite[];
+  /** Unidentified `// callsign:failure` marks: the identifier is written into the comment. */
+  marks: ErrorSite[];
   skipped: Skipped[];
 }
 
 /** Which unidentified sites in a file can be wrapped, and under which identify() name. */
 function planWraps(fs: FileScan): WrapPlan {
-  const pending = fs.sites.filter((s) => s.code === null);
-  if (pending.length === 0) return { local: fs.identifyLocal, needsImport: false, wrappable: [], skipped: [] };
+  const marks = fs.sites.filter((s) => s.code === null && s.type === "failure-site");
+  const pending = fs.sites.filter((s) => s.code === null && s.type !== "failure-site");
+  if (pending.length === 0) return { local: fs.identifyLocal, needsImport: false, wrappable: [], marks, skipped: [] };
   const local = fs.identifyLocal ?? ["identify", "callsignIdentify", "__callsignIdentify"].find((n) => fs.isNameFree(n)) ?? null;
   if (!local) {
     const reason = "No unused name is available for identify() in this file";
-    return { local, needsImport: false, wrappable: [], skipped: pending.map((s) => ({ file: s.file, line: s.line, reason })) };
+    return { local, needsImport: false, wrappable: [], marks, skipped: pending.map((s) => ({ file: s.file, line: s.line, reason })) };
   }
   // Sites where the file's identify binding is shadowed by a local declaration
   // cannot be wrapped safely; report them instead.
@@ -131,7 +134,7 @@ function planWraps(fs: FileScan): WrapPlan {
       reason: `\`${local}\` is shadowed by a local declaration here; rename it or wrap this error by hand`,
     }));
   const wrappable = pending.filter((s) => s.identifyUsable);
-  return { local, needsImport: !fs.identifyLocal && wrappable.length > 0, wrappable, skipped };
+  return { local, needsImport: !fs.identifyLocal && wrappable.length > 0, wrappable, marks, skipped };
 }
 
 /** Copies whose code is a plain string literal can be recoded in place; others are reported. */
@@ -140,7 +143,9 @@ function splitCopies(fs: FileScan, copies: ErrorSite[]): { recodable: ErrorSite[
   const failed = new Map<ErrorSite, string>();
   for (const site of copies) {
     const raw = site.codeStart !== null && site.codeEnd !== null ? fs.source.slice(site.codeStart, site.codeEnd) : "";
-    if (raw.length === site.code!.length + 2 && raw.slice(1, -1) === site.code) recodable.push(site);
+    if (site.type === "failure-site" && raw === site.code) recodable.push(site);
+    else if (site.type === "failure-site") failed.set(site, "The identifier in the comment could not be located; change it by hand");
+    else if (raw.length === site.code!.length + 2 && raw.slice(1, -1) === site.code) recodable.push(site);
     else failed.set(site, "The code is not written as a plain string literal; change it by hand");
   }
   return { recodable, failed };
@@ -166,11 +171,16 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
       site,
       text: (code: string) => `${plan.local}(${fs.source.slice(site.start, site.end)}, "${code}")`,
     })),
+    ...plan.marks.map((site) => {
+      const insertAt = site.start + fs.source.slice(site.start, site.end).indexOf("callsign:failure") + "callsign:failure".length;
+      return { start: insertAt, end: insertAt, site, text: (code: string) => ` ${code}` };
+    }),
     ...recodable.map((site) => ({
       start: site.codeStart!,
       end: site.codeEnd!,
       site,
       text: (code: string) => {
+        if (site.type === "failure-site") return code;
         const quote = fs.source[site.codeStart!]!;
         return `${quote}${code}${quote}`;
       },
@@ -271,11 +281,11 @@ export async function generate(loaded: LoadedConfig, options: GenerateOptions = 
     result.skipped.push(...plan.skipped);
     const { recodable, failed } = splitCopies(fs, copiesByFile.get(fs.file) ?? []);
     for (const [site, reason] of failed) failedCopies.set(site, reason);
-    if (plan.wrappable.length === 0 && recodable.length === 0) continue;
+    if (plan.wrappable.length === 0 && plan.marks.length === 0 && recodable.length === 0) continue;
 
     const out = rewrite(fs, plan, recodable, mint, loaded.root);
     const undo = (reason: string) => {
-      for (const s of plan.wrappable) result.skipped.push({ file: s.file, line: s.line, reason });
+      for (const s of [...plan.wrappable, ...plan.marks]) result.skipped.push({ file: s.file, line: s.line, reason });
       for (const s of recodable) failedCopies.set(s, reason);
       for (const s of out.assigned) taken.delete(s.code!);
       for (const r of out.recoded) taken.delete(r.to.code!);

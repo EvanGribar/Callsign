@@ -34,11 +34,13 @@ export function describeSite(site: { file: string; line: number | null; symbol: 
  * not "invalid": it was written by a newer Callsign, and the fix is to upgrade, never to edit or
  * regenerate the file (see docs/compatibility.md).
  */
-export function versionProblem(raw: unknown, field: "schemaVersion" | "version", supported: number): string | null {
+export function versionProblem(raw: unknown, field: "schemaVersion" | "version", supportedVersions: number | readonly number[]): string | null {
+  const all = typeof supportedVersions === "number" ? [supportedVersions] : supportedVersions;
+  const supported = Math.max(...all);
   const v = raw !== null && typeof raw === "object" ? (raw as Record<string, unknown>)[field] : undefined;
-  if (typeof v !== "number" || !Number.isInteger(v) || v === supported) return null;
+  if (typeof v !== "number" || !Number.isInteger(v) || all.includes(v)) return null;
   return v > supported
-    ? `${field} is ${v}, but this Callsign only reads ${supported}. The file was written by a newer Callsign: upgrade Callsign instead of editing or regenerating the file.`
+    ? `${field} is ${v}, but this Callsign only reads ${all.length > 1 ? `up to ${supported}` : supported}. The file was written by a newer Callsign: upgrade Callsign instead of editing or regenerating the file.`
     : `${field} is ${v}, which this Callsign no longer reads. Use a Callsign release that still reads it, or see docs/compatibility.md.`;
 }
 

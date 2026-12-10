@@ -3,8 +3,9 @@
 **In short:** When failure sites can get codes, they will be stored in the registry as an optional
 `type` field on each entry (`"error"` by default, `"failure-site"` for the new kind), and a
 registry only moves to `schemaVersion` 2 once it contains a failure site. This page records why we
-chose that over reusing the `kind` field with a reserved prefix like `@failure/`. Nothing in this
-document is implemented yet: `scan --failures` is report only.
+chose that over reusing the `kind` field with a reserved prefix like `@failure/`. The registry field and lazy version
+bump are implemented for explicit marks (see [failure annotations](failure-annotations.md));
+`scan --failures` itself stays report only.
 
 ## The two options
 
@@ -47,6 +48,6 @@ that only the projects using the feature ever see.
 
 ## Not decided here
 
-How a site is marked for a code (a comment annotation is the leading idea), whether `check` can be
+How a site is marked: a `// callsign:failure` comment, see [failure annotations](failure-annotations.md). Still open: whether `check` can be
 configured to require review of unmarked candidates, and the manifest representation. Those wait
 for review of real `scan --failures` output.

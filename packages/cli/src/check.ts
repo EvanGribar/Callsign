@@ -208,7 +208,7 @@ function enforce(loaded: LoadedConfig, scan: ScanResult, enforcement: Enforcemen
 function sourceIssues(scan: ScanResult, { valid, invalid, missing }: ReturnType<typeof splitSites>, namespace: string): Issue[] {
   const issues: Issue[] = scan.problems.map((p) => ({ type: "parse-error", file: p.file, message: p.message }));
   for (const s of missing) {
-    issues.push({ type: "missing-identifier", file: s.file, line: s.line, message: "Missing error identifier" });
+    issues.push({ type: "missing-identifier", file: s.file, line: s.line, message: s.type === "failure-site" ? "Missing failure identifier: run generate to write it into the `callsign:failure` comment" : "Missing error identifier" });
   }
   for (const s of invalid) {
     issues.push({
