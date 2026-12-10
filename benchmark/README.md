@@ -13,6 +13,8 @@ not part of either package, adds no dependency to them, and is never published.
 > measured elsewhere: the deterministic [maintenance](maintenance/README.md) benchmark (code lifecycle
 > and CI enforcement) and the [compatibility](compat/README.md) benchmark (real projects).
 >
+> **Update (2026-12-10):** a protocol for a broader debugging benchmark (groups A control, B manual codes, C Callsign; incident reports with misleading suspects and logs) is in [`incident/PROTOCOL.md`](incident/PROTOCOL.md). Its 12-run pilot ([`results/pilot-incident-2026-12-10.md`](results/pilot-incident-2026-12-10.md)) hit the pre-registered ceiling gate again: no difference between groups, no full run, no claim.
+>
 > **Status:** an 8-run pilot (T01 and T15 in groups A, B, B2 and C) is in
 > [`results/pilot-2026-12-07.md`](results/pilot-2026-12-07.md). Every run found the exact location
 > and fixed the bug, in every group. The pilot shows that the harness works with a real model.
