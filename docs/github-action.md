@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - uses: EvanGribar/Callsign@v0.4.0
+      - uses: EvanGribar/Callsign@v0.5.0
 ```
 
 The tag you write after `@` is the Callsign release that runs. `@v0.3.1` runs CLI 0.3.1, always.
@@ -59,7 +59,7 @@ Output: `ok` is `true` when the check passed (useful with `if: always()` steps).
         with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
-      - uses: EvanGribar/Callsign@v0.4.0
+      - uses: EvanGribar/Callsign@v0.5.0
         with:
           enforcement: baseline
           changed-only: true
