@@ -24,6 +24,7 @@ import { candidateSites, validateTasks } from "./lib/validate.mjs";
 import { BENCH_DIR, DEFAULT_GROUPS, GROUPS, REPO_ROOT, prepareWorkspace, runScenario } from "./lib/workspace.mjs";
 import { TASKS } from "./tasks/tasks.mjs";
 import { HARD_TASKS } from "./tasks/hard.mjs";
+import { INCIDENT_TASKS } from "./tasks/incident.mjs";
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -55,7 +56,7 @@ const command = positionals[0];
 
 function selectTasks() {
   // `--suite core` (default): the original 30 tasks. `hard`: the harder suite. `all`: both.
-  const suites = { core: TASKS, hard: HARD_TASKS, all: [...TASKS, ...HARD_TASKS] };
+  const suites = { core: TASKS, hard: HARD_TASKS, incident: INCIDENT_TASKS, all: [...TASKS, ...HARD_TASKS, ...INCIDENT_TASKS] };
   const pool = suites[values.suite];
   if (!pool) die(`Unknown suite ${values.suite}. Suites: ${Object.keys(suites).join(", ")}`);
   if (!values.tasks) return pool;
@@ -265,7 +266,7 @@ async function main() {
       break;
     }
     case "prepare": {
-      const task = [...TASKS, ...HARD_TASKS].find((t) => t.id === values.task);
+      const task = [...TASKS, ...HARD_TASKS, ...INCIDENT_TASKS].find((t) => t.id === values.task);
       if (!task || !GROUPS[values.group] || !values.out) die("Usage: prepare --task T01 --group C --out <dir>");
       const dest = resolve(values.out);
       if (existsSync(dest)) die(`${dest} already exists`);
@@ -280,7 +281,7 @@ async function main() {
     case "grade": {
       // Grades a workspace prepared with `prepare` and worked on by an agent run by hand (or as a
       // subagent): node bench.mjs grade --task H01 --group A --out <workspace>
-      const task = [...TASKS, ...HARD_TASKS].find((t) => t.id === values.task);
+      const task = [...TASKS, ...HARD_TASKS, ...INCIDENT_TASKS].find((t) => t.id === values.task);
       if (!task || !GROUPS[values.group] || !values.out) die("Usage: grade --task H01 --group C --out <workspace> [--info <file>]");
       const ws = resolve(values.out);
       const info = JSON.parse(readFileSync(values.info ?? join(ws, "..", `${task.id}-${values.group}.info.json`), "utf8"));

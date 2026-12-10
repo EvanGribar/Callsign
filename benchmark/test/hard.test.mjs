@@ -57,3 +57,33 @@ test("candidate counts: a code narrows the hard tasks to one site (two for copie
     assert.ok(row.B2 <= 2);
   }
 });
+
+// Incident suite
+import { INCIDENT_TASKS } from "../tasks/incident.mjs";
+import { buildIncidentPrompt, incidentLogLine } from "../lib/prompt.mjs";
+import { publicCodeFor } from "../lib/workspace.mjs";
+
+test("incident notes never name files, functions or messages", () => {
+  for (const t of INCIDENT_TASKS) {
+    assert.ok(t.incident);
+    assert.ok(!t.note.includes(t.target.message), `${t.id} names the message`);
+    assert.ok(!/\.ts\b|src\//.test(t.note), `${t.id} names a file`);
+    if (t.target.symbol) assert.ok(!t.note.includes(t.target.symbol), `${t.id} names the function`);
+  }
+});
+
+test("the incident prompt differs between groups only by the code", () => {
+  const task = INCIDENT_TASKS[0];
+  const res = (code) => ({ status: 500, body: { title: "Internal Server Error", status: 500, incidentId: "inc_1", ...(code ? { code } : {}) } });
+  const a = buildIncidentPrompt({ task, response: res() });
+  const c = buildIncidentPrompt({ task, response: res("SHOP-0E547902") });
+  assert.ok(!a.includes("SHOP-") && c.includes("SHOP-0E547902"));
+  assert.equal(c.split("SHOP-0E547902").join("").replace(/,"code":""/g, ""), a.replace(/,"code":""/g, ""));
+  assert.ok(!/callsign/i.test(a + c));
+  assert.ok(JSON.parse(incidentLogLine({ task, response: res("X") })).error === task.target.message);
+});
+
+test("group M is B2 plus a catalog", () => {
+  const loc = { message: "Order not found", symbol: "f", dup: false };
+  assert.equal(publicCodeFor("M", loc), publicCodeFor("B2", loc));
+});

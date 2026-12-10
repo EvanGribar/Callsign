@@ -19,6 +19,7 @@ export const GROUPS = {
   B: "Conventional category code (e.g. NOT_FOUND) shared by every error of a kind; normal repo search",
   C: "Callsign identifier, registry, CLI and agent skill",
   B2: "(optional control) Hand-written unique code per error location (e.g. ORDER_NOT_FOUND); normal repo search",
+  M: "Manual error codes, best effort: B2's unique hand-written codes plus the error-code catalog a team would keep (docs/error-codes.md)",
 };
 export const DEFAULT_GROUPS = ["A", "B", "C"];
 
@@ -83,6 +84,7 @@ export function locationFor(target, suite = "core") {
 
 /** The error code an agent in `group` would see for `location`, or undefined. */
 export function publicCodeFor(group, location) {
+  if (group === "M") group = "B2";
   if (group === "A") return undefined;
   if (group === "B") return loadConventionalCodes()[location.message];
   if (group === "B2") return uniqueConventionalCode(location.message, location.dup ? location.symbol : undefined);
@@ -116,6 +118,7 @@ export function applyPatches(dir, patches, { reverse = false } = {}) {
 
 /** Rewrites Callsign-form source into group A or B form. */
 export function transformSource(source, group, dupMessages = new Set(), errorsModule = "./errors.ts") {
+  if (group === "M") group = "B2";
   if (group === "C") return source;
   const codes = group === "B" ? loadConventionalCodes() : undefined;
   let count = 0;
@@ -197,6 +200,19 @@ function installCallsign(ws, cacheDir) {
   cpSync(join(REPO_ROOT, "skills/callsign/SKILL.md"), join(skillDest, "SKILL.md"));
 }
 
+/** The hand-kept catalog of the manual group: one row per code with its meaning, as a team would document it. */
+function writeErrorCatalog(dest, locations) {
+  const rows = locations
+    .map((l) => ({ code: uniqueConventionalCode(l.message, l.dup ? l.symbol : undefined), meaning: l.message }))
+    .sort((a, b) => a.code.localeCompare(b.code))
+    .map((r) => `| \`${r.code}\` | ${r.meaning} |`);
+  mkdirSync(join(dest, "docs"), { recursive: true });
+  writeFileSync(
+    join(dest, "docs/error-codes.md"),
+    `# Error codes\n\nEvery error that reaches a client carries a unique \`code\`. Add a row here when you add a new error.\n\n| Code | Meaning |\n|---|---|\n${rows.join("\n")}\n`,
+  );
+}
+
 function git(ws, args) {
   execFileSync("git", args, {
     cwd: ws,
@@ -242,11 +258,12 @@ export function prepareWorkspace({ task, group, dest, cacheDir }) {
       const errorsModule = (depth ? "../".repeat(depth) : "./") + "errors.ts";
       writeFileSync(path, transformSource(readFileSync(path, "utf8"), group, dupMessages, errorsModule));
     }
-    cpSync(join(BENCH_DIR, "variants", group, "errors.ts"), join(dest, "src/errors.ts"));
+    cpSync(join(BENCH_DIR, "variants", group === "M" ? "B2" : group, "errors.ts"), join(dest, "src/errors.ts"));
+    if (group === "M") writeErrorCatalog(dest, locations);
   } else {
     installCallsign(dest, cacheDir);
   }
-  writeFileSync(join(dest, ".gitignore"), "node_modules/\n");
+  writeFileSync(join(dest, ".gitignore"), "node_modules/\n.bench-started\nBENCHMARK_DIAGNOSIS.json\n");
   git(dest, ["init", "-q", "-b", "main"]);
   git(dest, ["add", "-A"]);
   git(dest, ["commit", "-q", "-m", "shop-service 1.4.2"]);

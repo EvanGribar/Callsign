@@ -1,15 +1,15 @@
 // Grades one finished run. All checks are mechanical; nothing is judged by a model.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
-import { ANSWER_FILE } from "./prompt.mjs";
+import { ANSWER_FILE, DIAGNOSIS_FILE, STARTED_FILE } from "./prompt.mjs";
 import { gitDiffStat, callsignCheck, runAcceptance } from "./workspace.mjs";
 
 export const LINE_TOLERANCE = 3;
 
-export function readAnswer(ws) {
-  const path = join(ws, ANSWER_FILE);
+export function readAnswer(ws, file = ANSWER_FILE) {
+  const path = join(ws, file);
   if (!existsSync(path)) return { present: false };
   try {
     const raw = readFileSync(path, "utf8");
@@ -38,6 +38,28 @@ export function gradeLocation(ws, answer, info) {
   return { reportedFile: file, reportedLine: Number.isFinite(line) ? line : null, fileCorrect, lineCorrect, functionCorrect };
 }
 
+/**
+ * Incident runs only: the early diagnosis and timings from file timestamps. Seconds from the agent's
+ * first command (it records the time in ${STARTED_FILE}) to the diagnosis file and to the final answer.
+ */
+export function gradeIncident(ws, info) {
+  const diagnosis = readAnswer(ws, DIAGNOSIS_FILE);
+  const out = { diagnosisPresent: diagnosis.present, diagnosisLocationCorrect: false, secondsToDiagnosis: null, secondsToAnswer: null };
+  if (diagnosis.valid) {
+    const g = gradeLocation(ws, diagnosis, info);
+    out.diagnosisLocationCorrect = g.fileCorrect && g.lineCorrect;
+    out.diagnosisRootCause = diagnosis.rootCause;
+  }
+  const startedPath = join(ws, STARTED_FILE);
+  if (existsSync(startedPath)) {
+    const started = Number(readFileSync(startedPath, "utf8").trim());
+    const since = (file) => (existsSync(join(ws, file)) && Number.isFinite(started) ? Math.round((statSync(join(ws, file)).mtimeMs - started) / 1000) : null);
+    out.secondsToDiagnosis = since(DIAGNOSIS_FILE);
+    out.secondsToAnswer = since(ANSWER_FILE);
+  }
+  return out;
+}
+
 export function gradeRun({ ws, task, group, info }) {
   const answer = readAnswer(ws);
   const location = answer.valid ? gradeLocation(ws, answer, info) : { fileCorrect: false, lineCorrect: false, functionCorrect: false };
@@ -55,6 +77,7 @@ export function gradeRun({ ws, task, group, info }) {
     changedFiles,
     testsModified,
   };
+  if (task.incident) Object.assign(result, gradeIncident(ws, info));
   if (group === "C") {
     const check = callsignCheck(ws);
     result.callsignCheckPassed = check.ok;
