@@ -322,7 +322,10 @@ function route() {
 function postAnalysis() {
   const issue = Number(process.env.ISSUE);
   let a;
-  try { a = JSON.parse(process.env.ANALYSIS || ''); } catch { /* handled below */ }
+  try {
+    a = JSON.parse(process.env.CLASSIFICATION || '');
+    if (process.env.PLAN) a.plan = JSON.parse(process.env.PLAN);
+  } catch { /* handled below */ }
   if (!a?.type) { block(issue, 'The classifier returned no usable result.'); return output('proceed', 'false'); }
   const list = (t, xs) => (xs?.length ? `**${t}**\n${xs.map((x) => `- ${x}`).join('\n')}\n\n` : '');
   upsert(issue, MARK.triage, `<!-- callsign-factory:data ${enc({ type: a.type, title: a.title })} -->

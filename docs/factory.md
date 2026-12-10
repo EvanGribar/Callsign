@@ -13,7 +13,7 @@ accounts. It stays off until you switch it on. It is modelled on Vercel's
 | Station | Who | What it does |
 |---|---|---|
 | 1. Classifier | Claude Haiku | Reads only the issue and the list of open issues. Decides type, priority, complexity, scope, duplicates and whether it can be implemented. Asks questions instead when it can't. |
-| 2. Analyst | Claude Sonnet (subagent of station 1's run) | Reads the relevant code and writes steps, acceptance criteria, risks and verification commands. The plan is saved on the issue before any code is written. |
+| 2. Analyst | Claude Sonnet (its own step, only if the classifier says the issue is actionable) | Reads the relevant code and writes steps, acceptance criteria, risks and verification commands. The plan is saved on the issue before any code is written. |
 | 3. Implementer | Claude Sonnet | Reads and edits files only (no shell), including tests it writes. It cannot run, install or push anything. Its only output is a patch. CI then runs the tests on the PR, and failures go back to it as text. |
 | 4. Reviewer | Codex (ChatGPT) | Reviews the pushed draft PR against the issue's acceptance criteria. It never sees the implementer's reasoning. |
 
@@ -141,9 +141,10 @@ Checked against current official documentation on 2026-12-10:
 - Codex's exact reply formats. Approval is accepted only in the recognised wording and only when tied to
   the commit; anything else stops as `needs-human-review`.
 - The spelling `allowed_bots` accepts (both forms are listed).
-- That `.claude/agents/factory-analyst.md` loads as a subagent inside the action; that the action
-  works when given only a read-only token; and that its structured output returns the whole
-  classification. If any fails, the run stops as `blocked`.
+- That the action works when given only a read-only token, and that its structured output returns the
+  whole classification. If either fails, the run stops as `blocked`. (The first live run showed the
+  classifier works this way. A subagent for the analyst did not finish before the result came back, so
+  the analyst is now a separate sequential step.)
 - ChatGPT plan eligibility and Codex usage limits for code review.
 
 ## Security model and what an attacker can reach

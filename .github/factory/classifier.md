@@ -20,7 +20,4 @@ Decide:
 - `title`: an imperative summary of the change, at most 60 characters, lowercase start, no
   trailing period (it becomes the pull request title).
 
-If `actionable` is true and `complexity` is not `large`, call the `factory-analyst` subagent once
-with the issue text and your scope, and put its answer in `plan` (steps, acceptance_criteria,
-affected_components, risks, verification as arrays of short strings). Otherwise leave `plan` out.
-Return only the structured result.
+Return only the structured result. A separate Analyst station writes the plan; do not plan.

@@ -74,6 +74,15 @@ test("only the analyse and implement jobs receive the Claude token, and nothing 
   assert.match(workflow, /Tests run later, on the pushed PR, in CI|Tests run later/);
 });
 
+// Live-run regression: the plan must be produced by a step that finishes before the result is read.
+test("the analyst is a sequential step with its own structured output, not a background subagent", () => {
+  const t = job("analyse");
+  assert.match(t, /name: Classifier \(Haiku\)/);
+  assert.match(t, /name: Analyst \(Sonnet\)/);
+  assert.match(t, /plan: \$\{\{ steps\.analyst\.outputs\.structured_output \}\}/);
+  assert.ok(!/Task|Agent"/.test(t.replace(/--disallowedTools "[^"]*"/g, "")), "no subagent tools allowed");
+});
+
 // 2. factory:ready needs every expected check green on the current head.
 test("CI gate: ready only when all required checks succeeded and nothing is pending or red", () => {
   const required = ["a", "b"];
