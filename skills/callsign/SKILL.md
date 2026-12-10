@@ -121,6 +121,13 @@ change anything, make the smallest fix, and add or update a test that reproduces
   like any other. Never write the code by hand, never mark harmless fallbacks (an optional prefetch,
   an allowed parse failure), and never mark every `scan --failures` candidate in bulk: the report
   is only a list of suggestions. Needs a Callsign release newer than 0.5.0.
+- **Reviewing many candidates:** run `callsign annotate --plan`. It writes `.callsign/annotation-plan.json`
+  and changes no source. Read each entry's `snippet`, `reasons` and `guarded` call, and the code around it, then set
+  `decision` to `"accept"` only when a person would need to act on that failure (a real dependency
+  failed and the code carried on). Otherwise set `"reject"` with a short `note`. Edit `label` to say what
+  failed. Use `"pending"` for anything you cannot judge, and tell the user about those. Then
+  `callsign annotate --apply` previews, `--apply --write` adds the comments, and step 3
+  assigns the codes. Never edit `fileHash`, `file` or `line`.
 
 ## 3. Before you finish a task
 

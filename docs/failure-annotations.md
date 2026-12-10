@@ -74,7 +74,25 @@ reads, and cannot change behavior. The registry field (rather than a reserved pr
 fails closed with older tools. The reasoning, with measurements, is in
 [failure-sites-design.md](failure-sites-design.md).
 
+## Marking after review: `callsign annotate` (experimental, opt-in)
+
+**Experimental.** It is opt-in and nothing runs it for you. How accurate an agent's accept/reject decisions are has **not been measured**: the detector's own candidates are about 60% right for catch blocks, and review may or may not improve on that. Treat the accepted list as something a person can skim, not as verified.
+
+When there are many candidates, `callsign annotate --plan` writes a review file
+(`.callsign/annotation-plan.json`) listing the primary candidates with the code around each. It
+changes no source. For every entry, you or your agent set `decision` to `accept` or `reject`
+(reasons go in `note`) and may edit `label`. Then `callsign annotate --apply` shows what it would
+add, and `--apply --write` adds one `// callsign:failure <label>` comment per accepted entry,
+inside the `catch` handler or above the statement. `callsign generate` then assigns the codes.
+
+Safety: only accepted entries are written; only comments are added, never code; a file that
+changed since the plan was made is skipped; the result is re-parsed to confirm each new comment is a
+valid mark; paths outside the project are refused; labels are cleaned to one line. A decision belongs to the code it was made about: if the `try` statement or statement changed, `--plan` resets it to pending with a note. Rejected
+entries are remembered while their code is unchanged. A site that already has a mark (inside it or directly above it) is skipped. Comments that configure the next line (`@ts-expect-error`, `eslint-disable-next-line`, `prettier-ignore`, ...) stay attached to their line: the new comment goes above them, and `--apply` checks that the code and every such directive are unchanged. Expected outcomes, secondary candidates and
+the experimental failed-request pattern are not offered. Workspace roots: run it in one package
+(`--cwd <package>`).
+
 ## Not included
 
-No automatic marking, no CI rule that requires marks, and no runtime helper. A failure candidate
+No marking without an explicit accept, no CI rule that requires marks, and no runtime helper. A failure candidate
 reported by `scan --failures` stays a suggestion until someone marks it.
