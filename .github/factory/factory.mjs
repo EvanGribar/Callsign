@@ -528,7 +528,7 @@ function route() {
       actor = explicitlyDispatched ? ev.sender.login : labelEvent?.actor?.login;
       if (!explicitlyDispatched && labelEvent?.created_at) queuedAt = labelEvent.created_at;
       if (!actor || !isWriter(actor)) return;
-    } else if (state.stage !== 'queued' && !resume && !(state.stage === 'needs-input' && name === 'issues')) {
+    } else if (state.stage !== 'queued' && !resume) {
       if (['classifying', 'implementing', 'revising'].includes(state.stage) && state.run_id &&
         api(`repos/${REPO}/actions/runs/${state.run_id}`).status === 'completed')
         block(issue, 'The run stopped before it published. Comment `factory resume` to continue.');

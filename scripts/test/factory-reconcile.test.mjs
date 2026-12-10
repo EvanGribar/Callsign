@@ -229,10 +229,35 @@ test("a nontrivial report needs current evidence before the implementer can run"
   const analyze = (evidence) => f.run("issues", {}, "post-analysis", { ...env, PLAN: JSON.stringify({ ...plan, evidence }) });
   assert.equal(analyze([]).proceed, "false");
   assert.equal(f.state(1).stage, "needs-input");
+  assert.equal(f.run("issues", { issue: { number: 1 }, sender: WRITER }).mode, "skip");
 
   f.db.comments[1].push({ id: 6000, user: WRITER, body: "The root path produces false.", created_at: NOW });
   assert.equal(f.run("issue_comment", { issue: { number: 1 }, sender: WRITER }).mode, "intake");
   assert.equal(analyze([{ path: "src/path.js", line: 2, observation: "The current root path is always false." }]).proceed, "true");
   assert.equal(f.state(1).stage, "implementing");
   assert.equal(f.run("issues", {}, "task", { ISSUE: "1", MODE: "intake" }).proceed, "true");
+});
+
+test("a pending Codex review holds the next issue and a missing merge event is recovered", (t) => {
+  const f = fixture(t);
+  f.issue(1);
+  f.pr(11, 1);
+  f.set(1, { stage: "awaiting-review", pr: 11, sha: SHA, review_requested_at: NOW });
+  f.summary(11, SHA, "in_progress");
+  f.issue(2);
+  assert.equal(f.run("issues", { issue: { number: 2 }, sender: WRITER }).mode, "skip");
+  assert.equal(f.state(2).stage, "queued");
+
+  f.summary(11, SHA, "completed");
+  f.ci(SHA);
+  assert.equal(f.run("schedule").issue, "2");
+  assert.equal(f.state(1).stage, "ready-for-human");
+  assert.equal(f.state(2).stage, "classifying");
+
+  Object.assign(f.db.prs[11], { state: "closed", merged_at: NOW });
+  f.db.issues[1].state = "closed";
+  f.db.runs[55] = { status: "in_progress" };
+  f.run("schedule");
+  assert.equal(f.state(1).stage, "completed");
+  assert.deepEqual(f.db.issues[11].labels, []);
 });
