@@ -39,6 +39,11 @@ is handled properly) or `unclear`. The rubric is `RUBRIC.md`.
 - **Scope.** Each repository is scanned with Callsign's default configuration (every source file,
   tests excluded) at a pinned commit, from a sparse checkout of the folders in `repos.json`.
 
+Surfaced failures (wrapped and rethrown, reported, shown to the user) are `secondary` candidates and
+get their own column, `secondary`, in the confusion tables. Candidate precision counts primary
+(swallowed) candidates only, so it stays comparable with earlier figures. Labels predate the
+secondary tier; no precision claim is made for it. The tier has not been measured on a fresh hold-out.
+
 ## Results (Dec 10, 2026)
 
 See `results/results.json`, which has the confusion matrix per set and precision by pattern and by

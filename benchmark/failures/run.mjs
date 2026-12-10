@@ -43,7 +43,7 @@ for (const repo of repos) {
 }
 
 // Confusion matrix: label (rows) against what the detector says now (columns).
-const COLS = ["candidate", "expected", "not reported"];
+const COLS = ["candidate", "secondary", "expected", "not reported"];
 const sets = [...new Set(labels.map((l) => l.set))];
 for (const set of sets) {
   const m = {};
@@ -51,9 +51,9 @@ for (const set of sets) {
   for (const l of labels) {
     if (l.set !== set || (only && l.repo !== only)) continue;
     const site = bySite.get(`${l.repo}:${l.file}:${l.line}`);
-    const col = !site ? "not reported" : site.classification === "failure-candidate" ? "candidate" : "expected";
+    const col = !site ? "not reported" : site.classification === "failure-candidate" ? (site.priority === "secondary" ? "secondary" : "candidate") : "expected";
     (m[l.label] ??= Object.fromEntries(COLS.map((c) => [c, 0])))[col]++;
-    if (site && site.classification === "failure-candidate") {
+    if (site && site.classification === "failure-candidate" && site.priority !== "secondary") {
       for (const k of [site.pattern, `${site.pattern}/${site.confidence}`, `confidence/${site.confidence}`]) {
         per[k] ??= { reported: 0, realFailures: 0 };
         per[k].reported++;

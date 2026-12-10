@@ -61,14 +61,17 @@ Every site carries `reasons` in plain sentences, a `confidence`, the `guarded` c
 
 ```bash
 callsign scan --failures              # candidates, with reasons
+callsign scan --failures --secondary  # also list lower-priority candidates
 callsign scan --failures --expected   # also list expected outcomes
 callsign scan --failures --json       # adds a `failures` object to the scan output
 ```
 
-The `failures` object has `summary` (`failureCandidates`, `expectedOutcomes`, counts by pattern and
+The `failures` object has `summary` (`failureCandidates`, `secondaryCandidates` (of those, the lower-priority ones), `expectedOutcomes`, counts by pattern and
 confidence, `catchBlocks` and how many `handledCatches`), `sites` and `problems`. Each site:
 `file`, `line`, `column`, `symbol`, `pattern`, `handling`, `classification`
-(`failure-candidate` or `expected-outcome`), `confidence` (`high`, `medium`, `low`), `dependency`,
+(`failure-candidate` or `expected-outcome`), `priority` (`primary` for swallowed failures,
+`secondary` for failures that are surfaced, wrapped or reported rather than swallowed, and for
+expected outcomes), `confidence` (`high`, `medium`, `low`), `dependency`,
 `guarded`, `reasons`, `evidence`. Without `--failures`, `scan --json` is exactly what it was.
 Test files, stories and type declarations are skipped.
 

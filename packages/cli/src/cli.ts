@@ -150,11 +150,13 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .command("scan")
     .description("Report supported error locations without modifying anything")
     .option("--failures", "also report failure candidates: catch blocks, failed HTTP requests and 5xx responses that carry on after a failure (report only)")
+    .option("--secondary", "with --failures, also list lower-priority candidates (failures that are surfaced or rethrown rather than swallowed)")
     .option("--expected", "with --failures, also list expected outcomes (normal control flow that only looks like a failure)")
     .option("--json", "machine-readable output")
     .action(
-      guard("scan", async (opts: { json?: boolean; failures?: boolean; expected?: boolean }) => {
+      guard("scan", async (opts: { json?: boolean; failures?: boolean; expected?: boolean; secondary?: boolean }) => {
         if (opts.expected && !opts.failures) throw new ConfigError("--expected needs --failures");
+        if (opts.secondary && !opts.failures) throw new ConfigError("--secondary needs --failures");
         const ws = workspace();
         if (ws) {
           const results = await inOrder(ws, async (p) => ({
@@ -172,7 +174,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
               for (const site of s.sites) io.out(`  ${site.code ?? "(none)".padEnd(12)}  ${describe({ ...site, file: fromRoot(p.dir, site.file) })}`);
               printAmbiguous(io, s.ambiguous);
               printSkipped(io, s);
-              if (s.failures) printFailures(io, s.failures, !!opts.expected, p.dir);
+              if (s.failures) printFailures(io, s.failures, !!opts.expected, !!opts.secondary, p.dir);
             });
           }
           return ok ? EXIT.ok : EXIT.failed;
@@ -186,7 +188,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           for (const site of s.sites) io.out(`  ${site.code ?? "(none)".padEnd(12)}  ${describe(site)}`);
           printAmbiguous(io, s.ambiguous);
           printSkipped(io, s);
-          if (failures) printFailures(io, failures, !!opts.expected);
+          if (failures) printFailures(io, failures, !!opts.expected, !!opts.secondary);
         }
         return s.problems.length === 0 ? EXIT.ok : EXIT.failed;
       }),
@@ -726,17 +728,21 @@ function printSkipped(io: Io, s: ScanSummary): void {
   for (const t of skips) io.out(`  ${t.file}:${t.line}:${t.column}  throw ${t.expression}\n      ${t.reason}`);
 }
 
-function printFailures(io: Io, report: FailureReport, showExpected: boolean, dir?: string): void {
+function printFailures(io: Io, report: FailureReport, showExpected: boolean, showSecondary: boolean, dir?: string): void {
   const { summary } = report;
   io.out(`\nFailure candidates (report only; nothing was changed and check is unaffected):`);
-  io.out(`  ${summary.failureCandidates} candidates, ${summary.expectedOutcomes} expected outcomes, ${summary.handledCatches} of ${summary.catchBlocks} catch blocks handle the failure`);
+  io.out(`  ${summary.failureCandidates - summary.secondaryCandidates} candidates${summary.secondaryCandidates > 0 ? ` (+${summary.secondaryCandidates} lower priority)` : ""}, ${summary.expectedOutcomes} expected outcomes, ${summary.handledCatches} of ${summary.catchBlocks} catch blocks handle the failure`);
   const show = (s: FailureReport["sites"][number]) => {
     const file = dir === undefined ? s.file : fromRoot(dir, s.file);
     io.out(`  ${file}:${s.line}:${s.column}  ${s.pattern}${s.pattern === "failed-http-request" ? " (experimental)" : ""} / ${s.handling}  [${s.confidence}]${s.symbol ? `  in ${s.symbol}` : ""}`);
     for (const r of s.reasons) io.out(`      ${r}`);
     if (s.evidence.length > 0) io.out(`      evidence: ${s.evidence.join(", ")}`);
   };
-  for (const s of report.sites) if (s.classification === "failure-candidate") show(s);
+  for (const s of report.sites) if (s.classification === "failure-candidate" && s.priority === "primary") show(s);
+  if (showSecondary) {
+    io.out(`\nLower priority (surfaced or rethrown, not swallowed):`);
+    for (const s of report.sites) if (s.classification === "failure-candidate" && s.priority === "secondary") show(s);
+  } else if (summary.secondaryCandidates > 0) io.out(`  (${summary.secondaryCandidates} lower-priority candidates not listed; add --secondary to see them)`);
   if (showExpected) {
     io.out(`\nExpected outcomes (no code needed):`);
     for (const s of report.sites) if (s.classification === "expected-outcome") show(s);
