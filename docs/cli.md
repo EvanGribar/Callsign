@@ -199,6 +199,15 @@ JSON fields:
 
 Exit 1 if `problems` is not empty. Ambiguous locations are reported but never cause a failure.
 
+## annotate
+
+Add [failure annotations](failure-annotations.md#marking-after-review-callsign-annotate) after review. Exactly one of:
+
+- `callsign annotate --plan [--file F]` writes a review file (default `.callsign/annotation-plan.json`) of primary failure candidates. Changes no source. Existing decisions in the file are kept.
+- `callsign annotate --apply [--write] [--file F]` adds a `// callsign:failure <label>` comment for each entry with `decision: "accept"`. A dry run unless `--write`.
+
+`--json` output (`schemaVersion` 1, `command: "annotate"`): for plan, `mode`, `file`, `entries`, `pending`, `accepted`, `rejected`, `skippedExperimental`, `alreadyMarked`; for apply, `mode`, `write`, `pending`, `rejected`, `outcomes` (`{ key, file, line, label, status: annotated | would-annotate | skipped, reason? }`). Exit 0 on success, 2 for a bad plan or config.
+
 ## generate
 
 ```bash

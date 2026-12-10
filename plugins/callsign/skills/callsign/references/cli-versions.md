@@ -12,6 +12,12 @@ Latest release this table knows: 0.5.0
 
 | Command or option | First release |
 | --- | --- |
+| `callsign annotate` | unreleased |
+| `callsign annotate --apply` | unreleased |
+| `callsign annotate --file` | unreleased |
+| `callsign annotate --json` | unreleased |
+| `callsign annotate --plan` | unreleased |
+| `callsign annotate --write` | unreleased |
 | `callsign baseline` | 0.3.0 |
 | `callsign baseline --dry-run` | 0.3.0 |
 | `callsign baseline --json` | 0.3.0 |
