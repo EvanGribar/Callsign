@@ -70,6 +70,10 @@ function packets() {
 
 function validate() {
   let bad = 0;
+  // The project's own agent hooks (.claude/settings.json) run on every tool call and fail closed without these.
+  for (const tool of ["jq", "git", "openssl"]) {
+    if (spawnSync("sh", ["-c", `command -v ${tool}`]).status !== 0) { console.log(`FAIL missing required tool: ${tool}`); bad++; }
+  }
   for (const bug of selected()) {
     const facts = factsOf(bug.id);
     for (const g of groups) {
@@ -130,7 +134,7 @@ async function run() {
     const wallMs = Date.now() - t0;
     writeFileSync(join(out, "transcripts", `${id}.jsonl`), outcome.transcriptText ?? "");
     if (outcome.stderr) writeFileSync(join(out, "transcripts", `${id}.stderr.txt`), outcome.stderr);
-    const metrics = transcriptMetrics(parseStreamJson(outcome.transcriptText ?? ""), { targetFile: facts.src[0], forbiddenPaths: [root] });
+    const metrics = transcriptMetrics(parseStreamJson(outcome.transcriptText ?? ""), { targetFile: facts.src[0], forbiddenPaths: ["facts", "hidden", "base", "prompts"].map((d) => join(root, d)) });
     const grade = gradeRun({ ws, facts, hiddenDir: join(root, "hidden", bug.id) });
     const cls = classifyOutcome(outcome, metrics);
     appendFileSync(join(out, "runs.jsonl"), JSON.stringify({ runId: id, bug: bug.id, category: bug.category, group: g, wallMs, ...cls, metrics, grade }) + "\n");
