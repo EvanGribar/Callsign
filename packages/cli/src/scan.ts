@@ -277,7 +277,7 @@ function workspaceHook(projectRoot: string, cache: IndexCache): WorkspaceHook | 
   };
 }
 
-function pluginsFor(file: string): ParserPlugin[] {
+export function pluginsFor(file: string): ParserPlugin[] {
   // Decorators (NestJS, TypeORM, Angular, MobX) are common enough to always enable.
   if (/\.(ts|mts|cts)$/.test(file)) return ["typescript", "decorators"];
   if (/\.tsx$/.test(file)) return ["typescript", "jsx", "decorators"];
@@ -291,7 +291,7 @@ function pluginsFor(file: string): ParserPlugin[] {
  * which Babel flags for valid TypeScript such as a `declare global { var x }` beside
  * `export const x` (scope analysis already treats such names as unknown).
  */
-const RECOVERABLE = new Set(["UnsupportedParameterDecorator", "VarRedeclaration"]);
+export const RECOVERABLE = new Set(["UnsupportedParameterDecorator", "VarRedeclaration"]);
 
 function keyName(key: Node | undefined): string | null {
   if (!key) return null;
@@ -302,7 +302,7 @@ function keyName(key: Node | undefined): string | null {
 }
 
 /** Best-effort name of the function/method enclosing the node. */
-function enclosingSymbol(ancestors: Node[]): string | null {
+export function enclosingSymbol(ancestors: Node[]): string | null {
   for (let i = ancestors.length - 1; i >= 0; i--) {
     const node = ancestors[i]!;
     const parent = ancestors[i - 1];

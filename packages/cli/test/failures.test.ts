@@ -1,0 +1,246 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { scanFailureSource, type FailureSite } from "../src/failures.js";
+import { fixture, type Fixture } from "./helpers.js";
+
+const scan = (source: string, file = "src/a.ts") => scanFailureSource(file, source);
+const only = (source: string, file?: string): FailureSite => {
+  const { sites } = scan(source, file);
+  expect(sites).toHaveLength(1);
+  return sites[0]!;
+};
+const brief = (s: FailureSite) => [s.pattern, s.handling, s.classification, s.dependency];
+
+describe("failure sites: catch blocks", () => {
+  it("an empty catch around a parse probe is an expected outcome", () => {
+    const s = only(`function f(x: string) { try { return JSON.parse(x); } catch {} return null; }`);
+    expect(brief(s)).toEqual(["catch-block", "empty", "expected-outcome", "probe"]);
+    expect(s.confidence).toBe("high");
+  });
+
+  it("a default value around an outgoing request is a failure candidate", () => {
+    const s = only(`async function save() { try { await api.post("/x", {}); return true; } catch (e) { return false; } }`);
+    expect(brief(s)).toEqual(["catch-block", "default-value", "failure-candidate", "network"]);
+    expect(s.guarded).toBe("api.post");
+    expect(s.symbol).toBe("save");
+  });
+
+  it("logging and carrying on around a database call is a candidate, and says it is already logged", () => {
+    const s = only(`async function f() { try { await prisma.user.update({}); } catch (e) { console.error(e); } }`);
+    expect(brief(s)).toEqual(["catch-block", "log-only", "failure-candidate", "database"]);
+    expect(s.evidence).toContain("logs-error");
+    expect(s.confidence).toBe("medium");
+    expect(s.reasons.join(" ")).toContain("already visible in logs");
+  });
+
+  it("does not report catch blocks that rethrow, report to a tracker or do real work", () => {
+    const r = scan(`
+      async function a() { try { await fetch("/x"); } catch (e) { throw new Error("wrapped"); } }
+      async function b() { try { await fetch("/x"); } catch (e) { Sentry.captureException(e); } }
+      async function c() { try { await fetch("/x"); } catch (e) { setState({ error: e }); retry(); } }
+    `);
+    expect(r.sites).toEqual([]);
+    expect(r.counts.catchBlocks).toBe(3);
+    expect(r.counts.handledCatches).toBe(3);
+  });
+
+  it("follows promise .catch handlers", () => {
+    const a = only(`function f() { api.post("/x").catch(() => {}); }`);
+    expect(brief(a)).toEqual(["catch-block", "empty", "failure-candidate", "network"]);
+    const b = only(`function f() { stripe.charges.create({}).catch(console.error); }`);
+    expect(brief(b)).toEqual(["catch-block", "log-only", "failure-candidate", "payment"]);
+  });
+
+  it("treats a failed read answered with a default as expected, but not a failed write", () => {
+    const read = only(`async function f() { try { return await fetch("/x"); } catch { return null; } }`);
+    expect(read.classification).toBe("expected-outcome");
+    expect(read.reasons.join(" ")).toContain("failed read");
+    const write = only(`async function f() { try { await prisma.user.update({}); } catch { return null; } }`);
+    expect(write.classification).toBe("failure-candidate");
+  });
+
+  it("accepts documentation at the top of the file only when it names the function", () => {
+    const named = only(`// loadThing returns null if it can't load.
+// The page works without it.
+export async function loadThing() { try { await prisma.thing.update({}); } catch { return null; } }`);
+    expect(named.classification).toBe("expected-outcome");
+    expect(named.evidence).toContain("author-comment");
+    const other = only(`// loadThing returns null if it can't load.
+export async function loadThing() { return null; }
+const a = 1;
+const b = 2;
+const c = 3;
+export async function save() { try { await prisma.thing.update({}); } catch { return null; } }`);
+    expect(other.symbol).toBe("save");
+    expect(other.classification).toBe("failure-candidate");
+  });
+
+  it("treats a documented fallback as an expected outcome", () => {
+    const s = only(`async function f() {
+      try { return await api.post("/x"); } catch {
+        // best effort: the page works without it
+        return null;
+      }
+    }`);
+    expect(s.classification).toBe("expected-outcome");
+    expect(s.evidence).toContain("author-comment");
+  });
+
+  it("treats a predicate that answers false as expected", () => {
+    const s = only(`async function isReachable(url: string) { try { await fetch(url); return true; } catch { return false; } }`);
+    expect(s.classification).toBe("expected-outcome");
+  });
+
+  it("treats a failed cleanup as expected", () => {
+    const s = only(`async function f(p: string) { try { await fs.promises.unlink(p); } catch (e) { logger.warn("x", e); } }`);
+    expect(s.classification).toBe("expected-outcome");
+    expect(s.reasons.join(" ")).toContain("cleanup");
+  });
+
+  it("separates unknown calls: log-only is a candidate, a silent default is expected", () => {
+    const logged = only(`async function f() { try { await this.service.run(); } catch (e) { logger.error(e); } }`);
+    expect(brief(logged)).toEqual(["catch-block", "log-only", "failure-candidate", "unknown"]);
+    const silent = only(`function f(x: string) { try { return decode(x); } catch { return null; } }`);
+    expect(brief(silent)).toEqual(["catch-block", "default-value", "expected-outcome", "unknown"]);
+  });
+
+  it("honors callsign-ignore and counts it", () => {
+    const r = scan(`async function f() {
+      // callsign-ignore
+      try { await fetch("/x"); } catch { }
+    }`);
+    expect(r.sites).toEqual([]);
+    expect(r.counts.ignored).toBe(1);
+  });
+});
+
+describe("failure sites: failed HTTP requests", () => {
+  it("reports a not-ok response answered with a default", () => {
+    const s = only(`async function f() { const res = await fetch("/x"); if (!res.ok) return null; return res.json(); }`);
+    expect(brief(s)).toEqual(["failed-http-request", "not-ok-branch", "failure-candidate", "network"]);
+  });
+
+  it("reports the ternary form", () => {
+    const s = only(`async function f() { const res = await fetch("/x"); return res.ok ? await res.json() : null; }`);
+    expect(s.pattern).toBe("failed-http-request");
+  });
+
+  it("does not report not-ok branches that throw, or that show the user a message or return a failure result", () => {
+    const r = scan(`
+      async function a() { const res = await fetch("/x"); if (!res.ok) throw new Error("bad"); }
+      async function b() { const res = await fetch("/x"); if (!res.ok) { toast.error("Failed"); return; } }
+      async function c() { const res = await fetch("/x"); if (!res.ok) { return { success: false, error: "nope" }; } }
+    `);
+    expect(r.sites).toEqual([]);
+    expect(r.counts.throwingHttpChecks).toBe(1);
+  });
+
+  it("treats a wrapper that passes the response through as expected", () => {
+    const s = only(`async function request(url: string) {
+      const response = await fetch(url);
+      if (!response.ok) { logger.debug("failed", response.status); }
+      return response;
+    }`);
+    expect(s.classification).toBe("expected-outcome");
+  });
+
+  it("ignores .ok on things that are not responses", () => {
+    expect(scan(`function f(result) { if (!result.ok) return null; return result.value; }`).sites).toEqual([]);
+  });
+
+  it("reports an ok-check inside a swallowing try block once", () => {
+    const r = scan(`async function f() {
+      try { const res = await fetch("/x"); if (!res.ok) return null; return await res.json(); } catch { return null; }
+    }`);
+    expect(r.sites).toHaveLength(1);
+    expect(r.sites[0]!.pattern).toBe("catch-block");
+    expect(r.sites[0]!.reasons.join(" ")).toContain("also checks");
+  });
+});
+
+describe("failure sites: server 5xx responses", () => {
+  it("finds 5xx responses in the common frameworks", () => {
+    const r = scan(`
+      app.get("/a", (req, res) => { res.status(500).json({ error: "x" }); });
+      export async function GET() { return NextResponse.json({ error: "x" }, { status: 503 }); }
+      export async function POST() { return new Response("x", { status: 502 }); }
+      app.get("/b", (c) => c.json({ error: "x" }, 500));
+      app.use(async (ctx) => { ctx.status = 500; });
+      app.get("/c", (_req, reply) => reply.code(500).send());
+    `);
+    expect(r.sites.map((s) => s.pattern)).toEqual(Array(6).fill("server-5xx-response"));
+    expect(r.sites.every((s) => s.classification === "failure-candidate")).toBe(true);
+  });
+
+  it("does not report 4xx responses", () => {
+    expect(scan(`app.get("/a", (req, res) => { res.status(404).json({}); res.status(422).json({}); res.sendStatus(401); });`).sites).toEqual([]);
+  });
+
+  it("says what failed when the response is in a catch block", () => {
+    const s = only(`export async function GET() {
+      try { await stripe.invoices.list({}); } catch (e) { console.error(e); return NextResponse.json({ error: "x" }, { status: 500 }); }
+    }`);
+    expect(s.guarded).toBe("stripe.invoices.list");
+    expect(s.dependency).toBe("payment");
+    expect(s.evidence).toContain("logs-error");
+  });
+
+  it("treats central error handlers and health checks as expected outcomes", () => {
+    const handler = only(`app.use((err, req, res, next) => { res.status(500).json({ error: "x" }); });`);
+    expect(handler.classification).toBe("expected-outcome");
+    const honoHandler = only(`app.onError((err, c) => c.json({ error: "x" }, 500));`);
+    expect(honoHandler.classification).toBe("expected-outcome");
+    const health = only(`export async function GET() { try { await db.ping(); return Response.json({ ok: true }); } catch { return Response.json({ ok: false }, { status: 503 }); } }`, "src/app/api/health/route.ts");
+    expect(health.classification).toBe("expected-outcome");
+  });
+});
+
+describe("scan --failures", () => {
+  let f: Fixture;
+  afterEach(() => f?.cleanup());
+
+  const files = {
+    "src/load.ts": `export async function load() { try { return await (await fetch("/x")).json(); } catch { return null; } }\n`,
+    "src/parse.ts": `export function parse(s: string) { try { return JSON.parse(s); } catch { return null; } }\n`,
+    "src/load.test.ts": `export async function t() { try { await fetch("/x"); } catch {} }\n`,
+  };
+
+  it("adds a failures report and leaves the rest of scan --json as it was", async () => {
+    f = fixture(files);
+    const plain = await f.cli("scan", "--json");
+    expect(plain.json.failures).toBeUndefined();
+    const withFailures = await f.cli("scan", "--failures", "--json");
+    const { failures, ...rest } = withFailures.json;
+    expect(rest).toEqual(plain.json);
+    expect(failures.summary).toMatchObject({ failureCandidates: 1, expectedOutcomes: 1, filesAnalyzed: 2 });
+    expect(failures.sites.map((s: FailureSite) => [s.file, s.classification])).toEqual([
+      ["src/load.ts", "failure-candidate"],
+      ["src/parse.ts", "expected-outcome"],
+    ]);
+  });
+
+  it("is report only: check and the registry are unaffected, and no file changes", async () => {
+    f = fixture(files);
+    const before = f.read("src/load.ts");
+    const r = await f.cli("scan", "--failures");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("1 candidates, 1 expected outcomes");
+    expect(r.out).toContain("1 expected outcomes not listed");
+    expect(f.read("src/load.ts")).toBe(before);
+    const check = await f.cli("check", "--json");
+    expect(check.json.ok).toBe(true);
+  });
+
+  it("lists expected outcomes only on request", async () => {
+    f = fixture(files);
+    const r = await f.cli("scan", "--failures", "--expected");
+    expect(r.out).toContain("Expected outcomes (no code needed):");
+    expect(r.out).toContain("src/parse.ts");
+  });
+
+  it("rejects --expected without --failures", async () => {
+    f = fixture(files);
+    const r = await f.cli("scan", "--expected");
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain("--expected needs --failures");
+  });
+});

@@ -1,0 +1,242 @@
+[
+ {
+  "repo": "immich",
+  "file": "server/src/services/metadata.service.ts",
+  "line": 169
+ },
+ {
+  "repo": "outline",
+  "file": "server/queues/tasks/JSONAPIImportTask.ts",
+  "line": 217
+ },
+ {
+  "repo": "excalidraw",
+  "file": "packages/excalidraw/components/App.tsx",
+  "line": 10540
+ },
+ {
+  "repo": "dub",
+  "file": "apps/web/lib/analytics/verify-analytics-allowed-hostnames.ts",
+  "line": 7
+ },
+ {
+  "repo": "dub",
+  "file": "apps/web/app/api/workspaces/[idOrSlug]/billing/invoices/route.ts",
+  "line": 65
+ },
+ {
+  "repo": "outline",
+  "file": "server/collaboration/SessionExtension.ts",
+  "line": 62
+ },
+ {
+  "repo": "outline",
+  "file": "app/components/WebsocketProvider.tsx",
+  "line": 564
+ },
+ {
+  "repo": "outline",
+  "file": "server/models/helpers/ProsemirrorHelper.tsx",
+  "line": 1226
+ },
+ {
+  "repo": "outline",
+  "file": "plugins/webhooks/server/tasks/DeliverWebhookTask.ts",
+  "line": 871
+ },
+ {
+  "repo": "outline",
+  "file": "server/models/helpers/ProsemirrorHelper.tsx",
+  "line": 1338
+ },
+ {
+  "repo": "excalidraw",
+  "file": "packages/excalidraw/actions/manager.tsx",
+  "line": 46
+ },
+ {
+  "repo": "excalidraw",
+  "file": "packages/excalidraw/data/library.ts",
+  "line": 814
+ },
+ {
+  "repo": "dub",
+  "file": "apps/web/ui/support/chat-interface.tsx",
+  "line": 196
+ },
+ {
+  "repo": "dub",
+  "file": "apps/web/lib/stripe/cancel-subscription.ts",
+  "line": 29
+ },
+ {
+  "repo": "outline",
+  "file": "plugins/figma/server/api/figma.ts",
+  "line": 107
+ },
+ {
+  "repo": "dub",
+  "file": "apps/web/app/app.dub.co/(auth)/unsubscribe/[token]/unsubscribe-form.tsx",
+  "line": 106
+ },
+ {
+  "repo": "outline",
+  "file": "server/models/helpers/AttachmentHelper.ts",
+  "line": 134
+ },
+ {
+  "repo": "outline",
+  "file": "server/routes/assets.ts",
+  "line": 27
+ },
+ {
+  "repo": "dub",
+  "file": "apps/web/app/(ee)/api/cron/import/csv/route.ts",
+  "line": 247
+ },
+ {
+  "repo": "outline",
+  "file": "app/editor/extensions/PasteHandler.tsx",
+  "line": 371
+ },
+ {
+  "repo": "dub",
+  "file": "apps/web/app/api/og/analytics/route.tsx",
+  "line": 91
+ },
+ {
+  "repo": "dub",
+  "file": "apps/web/lib/analytics/utils/sanitize-timezone.ts",
+  "line": 7
+ },
+ {
+  "repo": "outline",
+  "file": "shared/utils/urls.ts",
+  "line": 397
+ },
+ {
+  "repo": "dub",
+  "file": "apps/web/app/(ee)/api/cron/streams/send-link-clicked-webhooks/route.ts",
+  "line": 274
+ },
+ {
+  "repo": "immich",
+  "file": "server/src/repositories/storage.repository.ts",
+  "line": 162
+ },
+ {
+  "repo": "dub",
+  "file": "apps/web/ui/modals/forward-dns-instructions-modal.tsx",
+  "line": 56
+ },
+ {
+  "repo": "outline",
+  "file": "server/models/helpers/ProsemirrorHelper.tsx",
+  "line": 1246
+ },
+ {
+  "repo": "outline",
+  "file": "app/components/WebsocketProvider.tsx",
+  "line": 390
+ },
+ {
+  "repo": "outline",
+  "file": "server/utils/passport.ts",
+  "line": 263
+ },
+ {
+  "repo": "outline",
+  "file": "server/scripts/20210716000000-backfill-revisions.ts",
+  "line": 39
+ },
+ {
+  "repo": "dub",
+  "file": "apps/web/app/(ee)/api/shopify/integration/callback/route.ts",
+  "line": 87
+ },
+ {
+  "repo": "dub",
+  "file": "apps/web/lib/cron/send-limit-alert.ts",
+  "line": 188
+ },
+ {
+  "repo": "dub",
+  "file": "apps/web/app/(ee)/api/stripe/integration/webhook/route.ts",
+  "line": 161
+ },
+ {
+  "repo": "outline",
+  "file": "shared/editor/lib/FileHelper.ts",
+  "line": 399
+ },
+ {
+  "repo": "outline",
+  "file": "server/utils/authentication.ts",
+  "line": 88
+ },
+ {
+  "repo": "immich",
+  "file": "server/src/repositories/machine-learning.repository.ts",
+  "line": 139
+ },
+ {
+  "repo": "outline",
+  "file": "plugins/gitea/server/GiteaIssueProvider.ts",
+  "line": 59
+ },
+ {
+  "repo": "outline",
+  "file": "server/collaboration/APIUpdateExtension.ts",
+  "line": 185
+ },
+ {
+  "repo": "outline",
+  "file": "server/collaboration/sessions.ts",
+  "line": 34
+ },
+ {
+  "repo": "dub",
+  "file": "apps/web/ui/support/embedded-chat.tsx",
+  "line": 15
+ },
+ {
+  "repo": "outline",
+  "file": "server/utils/CacheHelper.ts",
+  "line": 188
+ },
+ {
+  "repo": "outline",
+  "file": "server/logging/tracer.ts",
+  "line": 86
+ },
+ {
+  "repo": "outline",
+  "file": "server/utils/ssl.ts",
+  "line": 38
+ },
+ {
+  "repo": "immich",
+  "file": "server/src/commands/grant-admin.ts",
+  "line": 51
+ },
+ {
+  "repo": "outline",
+  "file": "app/stores/UiStore.ts",
+  "line": 199
+ },
+ {
+  "repo": "immich",
+  "file": "server/src/services/database-backup.service.ts",
+  "line": 265
+ },
+ {
+  "repo": "immich",
+  "file": "server/src/middleware/file-upload.interceptor.ts",
+  "line": 104
+ },
+ {
+  "repo": "outline",
+  "file": "app/scenes/TeamDelete.tsx",
+  "line": 59
+ }
+]

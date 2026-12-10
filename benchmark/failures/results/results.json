@@ -1,0 +1,364 @@
+{
+  "repos": {
+    "outline": {
+      "commit": "5666e92d0828",
+      "filesAnalyzed": 2037,
+      "catchBlocks": 618,
+      "handledCatches": 363,
+      "failureCandidates": 94,
+      "expectedOutcomes": 167,
+      "byPattern": {
+        "catch-block": {
+          "candidates": 89,
+          "expected": 166
+        },
+        "failed-http-request": {
+          "candidates": 1,
+          "expected": 1
+        },
+        "server-5xx-response": {
+          "candidates": 4,
+          "expected": 0
+        }
+      },
+      "byConfidence": {
+        "high": 5,
+        "medium": 88,
+        "low": 1
+      },
+      "parseProblems": 0
+    },
+    "immich": {
+      "commit": "e8333e47b484",
+      "filesAnalyzed": 377,
+      "catchBlocks": 157,
+      "handledCatches": 99,
+      "failureCandidates": 37,
+      "expectedOutcomes": 21,
+      "byPattern": {
+        "catch-block": {
+          "candidates": 37,
+          "expected": 21
+        },
+        "failed-http-request": {
+          "candidates": 0,
+          "expected": 0
+        },
+        "server-5xx-response": {
+          "candidates": 0,
+          "expected": 0
+        }
+      },
+      "byConfidence": {
+        "high": 1,
+        "medium": 36,
+        "low": 0
+      },
+      "parseProblems": 0
+    },
+    "dub": {
+      "commit": "d491d094ff6d",
+      "filesAnalyzed": 1463,
+      "catchBlocks": 345,
+      "handledCatches": 227,
+      "failureCandidates": 41,
+      "expectedOutcomes": 88,
+      "byPattern": {
+        "catch-block": {
+          "candidates": 31,
+          "expected": 87
+        },
+        "failed-http-request": {
+          "candidates": 3,
+          "expected": 1
+        },
+        "server-5xx-response": {
+          "candidates": 7,
+          "expected": 0
+        }
+      },
+      "byConfidence": {
+        "high": 14,
+        "medium": 24,
+        "low": 3
+      },
+      "parseProblems": 0
+    },
+    "excalidraw": {
+      "commit": "02fbf77ded17",
+      "filesAnalyzed": 586,
+      "catchBlocks": 230,
+      "handledCatches": 143,
+      "failureCandidates": 41,
+      "expectedOutcomes": 46,
+      "byPattern": {
+        "catch-block": {
+          "candidates": 41,
+          "expected": 46
+        },
+        "failed-http-request": {
+          "candidates": 0,
+          "expected": 0
+        },
+        "server-5xx-response": {
+          "candidates": 0,
+          "expected": 0
+        }
+      },
+      "byConfidence": {
+        "high": 0,
+        "medium": 41,
+        "low": 0
+      },
+      "parseProblems": 0
+    },
+    "commerce": {
+      "commit": "f7521d57d29f",
+      "filesAnalyzed": 66,
+      "catchBlocks": 5,
+      "handledCatches": 2,
+      "failureCandidates": 1,
+      "expectedOutcomes": 2,
+      "byPattern": {
+        "catch-block": {
+          "candidates": 1,
+          "expected": 2
+        },
+        "failed-http-request": {
+          "candidates": 0,
+          "expected": 0
+        },
+        "server-5xx-response": {
+          "candidates": 0,
+          "expected": 0
+        }
+      },
+      "byConfidence": {
+        "high": 0,
+        "medium": 1,
+        "low": 0
+      },
+      "parseProblems": 0
+    },
+    "personal-website": {
+      "commit": "f846a53d1e86",
+      "filesAnalyzed": 26,
+      "catchBlocks": 5,
+      "handledCatches": 1,
+      "failureCandidates": 0,
+      "expectedOutcomes": 4,
+      "byPattern": {
+        "catch-block": {
+          "candidates": 0,
+          "expected": 4
+        },
+        "failed-http-request": {
+          "candidates": 0,
+          "expected": 0
+        },
+        "server-5xx-response": {
+          "candidates": 0,
+          "expected": 0
+        }
+      },
+      "byConfidence": {
+        "high": 0,
+        "medium": 0,
+        "low": 0
+      },
+      "parseProblems": 0
+    }
+  },
+  "labeled": {
+    "holdout": {
+      "confusion": {
+        "failure-site": {
+          "candidate": 25,
+          "expected": 8,
+          "not reported": 7
+        },
+        "not-silent": {
+          "candidate": 5,
+          "expected": 0,
+          "not reported": 52
+        },
+        "expected-outcome": {
+          "candidate": 11,
+          "expected": 52,
+          "not reported": 10
+        },
+        "unclear": {
+          "candidate": 1,
+          "expected": 0,
+          "not reported": 1
+        }
+      },
+      "candidatePrecision": 0.595,
+      "expectedPrecision": 0.867,
+      "labeledSwallowedFailuresNotReported": 7,
+      "labeledNotReported": 70,
+      "candidatePrecisionByPattern": {
+        "catch-block": {
+          "reported": 42,
+          "realFailures": 25
+        },
+        "catch-block/medium": {
+          "reported": 40,
+          "realFailures": 25
+        },
+        "confidence/medium": {
+          "reported": 40,
+          "realFailures": 25
+        },
+        "catch-block/high": {
+          "reported": 2,
+          "realFailures": 0
+        },
+        "confidence/high": {
+          "reported": 2,
+          "realFailures": 0
+        }
+      }
+    },
+    "tuning": {
+      "confusion": {
+        "failure-site": {
+          "candidate": 25,
+          "expected": 13,
+          "not reported": 10
+        },
+        "not-silent": {
+          "candidate": 2,
+          "expected": 2,
+          "not reported": 83
+        },
+        "expected-outcome": {
+          "candidate": 12,
+          "expected": 60,
+          "not reported": 9
+        },
+        "unclear": {
+          "candidate": 1,
+          "expected": 0,
+          "not reported": 0
+        }
+      },
+      "candidatePrecision": 0.625,
+      "expectedPrecision": 0.8,
+      "labeledSwallowedFailuresNotReported": 10,
+      "labeledNotReported": 102,
+      "candidatePrecisionByPattern": {
+        "server-5xx-response": {
+          "reported": 7,
+          "realFailures": 4
+        },
+        "server-5xx-response/high": {
+          "reported": 7,
+          "realFailures": 4
+        },
+        "confidence/high": {
+          "reported": 10,
+          "realFailures": 5
+        },
+        "catch-block": {
+          "reported": 32,
+          "realFailures": 21
+        },
+        "catch-block/medium": {
+          "reported": 29,
+          "realFailures": 20
+        },
+        "confidence/medium": {
+          "reported": 29,
+          "realFailures": 20
+        },
+        "catch-block/high": {
+          "reported": 3,
+          "realFailures": 1
+        },
+        "failed-http-request": {
+          "reported": 1,
+          "realFailures": 0
+        },
+        "failed-http-request/low": {
+          "reported": 1,
+          "realFailures": 0
+        },
+        "confidence/low": {
+          "reported": 1,
+          "realFailures": 0
+        }
+      }
+    },
+    "tuning-2": {
+      "confusion": {
+        "not-silent": {
+          "candidate": 3,
+          "expected": 3,
+          "not reported": 65
+        },
+        "expected-outcome": {
+          "candidate": 12,
+          "expected": 54,
+          "not reported": 4
+        },
+        "failure-site": {
+          "candidate": 22,
+          "expected": 3,
+          "not reported": 11
+        },
+        "unclear": {
+          "candidate": 1,
+          "expected": 2,
+          "not reported": 0
+        }
+      },
+      "candidatePrecision": 0.579,
+      "expectedPrecision": 0.871,
+      "labeledSwallowedFailuresNotReported": 11,
+      "labeledNotReported": 80,
+      "candidatePrecisionByPattern": {
+        "server-5xx-response": {
+          "reported": 4,
+          "realFailures": 4
+        },
+        "server-5xx-response/high": {
+          "reported": 4,
+          "realFailures": 4
+        },
+        "confidence/high": {
+          "reported": 8,
+          "realFailures": 6
+        },
+        "catch-block": {
+          "reported": 31,
+          "realFailures": 17
+        },
+        "catch-block/high": {
+          "reported": 4,
+          "realFailures": 2
+        },
+        "failed-http-request": {
+          "reported": 3,
+          "realFailures": 1
+        },
+        "failed-http-request/low": {
+          "reported": 3,
+          "realFailures": 1
+        },
+        "confidence/low": {
+          "reported": 3,
+          "realFailures": 1
+        },
+        "catch-block/medium": {
+          "reported": 27,
+          "realFailures": 15
+        },
+        "confidence/medium": {
+          "reported": 27,
+          "realFailures": 15
+        }
+      }
+    }
+  }
+}

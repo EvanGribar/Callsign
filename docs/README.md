@@ -30,6 +30,8 @@ plain language. Each page below opens with a short summary, then goes into full 
 
 - [Supported patterns](supported-patterns.md): exactly which errors Callsign finds, and the
   limits of static analysis.
+- [Failure candidates](failure-candidates.md): the experimental report of swallowed failures, failed
+  requests and 5xx responses, and [the registry design](failure-sites-design.md) for giving them codes.
 - [CLI reference](cli.md): commands, flags, exit codes and `--json` output.
 - [Configuration and registry](configuration.md): `callsign.config.json`, the registry and
   release manifest formats.
