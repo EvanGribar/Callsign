@@ -42,6 +42,8 @@ export interface PlanEntry {
   reasons: string[];
   /** SHA-256 of the file the entry was planned from; `apply` refuses a file that changed. */
   fileHash: string;
+  /** SHA-256 of the site's own code (the whole `try` statement, or the statement). A decision is carried over a re-plan only while this is unchanged. */
+  siteHash: string;
   /** The code around the site, for the reviewer. */
   snippet: string;
   /** Edit this, or leave it. It becomes the text after `// callsign:failure`. */
@@ -58,6 +60,7 @@ export interface AnnotationPlan {
 }
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+const normalized = (text: string) => sha(text.replace(/\s+/g, " ").trim());
 
 /** One line, no comment terminators or control characters, bounded. Empty if nothing is left. */
 export function cleanLabel(raw: string): string {
@@ -92,7 +95,7 @@ export function readPlan(path: string): AnnotationPlan {
     throw new ConfigError(`${path} is not a Callsign annotation plan (schemaVersion 1)`);
   }
   for (const e of p.entries) {
-    if (typeof e?.file !== "string" || typeof e.line !== "number" || typeof e.column !== "number" || typeof e.fileHash !== "string" || typeof e.label !== "string" || !["pending", "accept", "reject"].includes(e.decision as string)) {
+    if (typeof e?.file !== "string" || typeof e.line !== "number" || typeof e.column !== "number" || typeof e.fileHash !== "string" || typeof e.siteHash !== "string" || typeof e.label !== "string" || !["pending", "accept", "reject"].includes(e.decision as string)) {
       throw new ConfigError(`${path} has a malformed entry; regenerate it with callsign annotate --plan`);
     }
   }
@@ -119,16 +122,21 @@ export async function planAnnotations(loaded: LoadedConfig, existing: Annotation
       source = readFileSync(resolveInside(loaded.root, s.file, "site file"), "utf8");
       cache.set(s.file, source);
     }
-    if (locate(s.file, source, s.line, s.column).kind === "marked") {
+    const at = locate(s.file, source, s.line, s.column);
+    if (at.kind === "marked") {
       alreadyMarked++;
       continue;
     }
+    const siteHash = at.kind === "insert" ? at.siteHash : normalized(snippetAt(source, s.line));
     const key = keyOf(s);
     // Two sites with the same key in one function would share a decision: keep them apart.
     let k = key;
     for (let n = 2; seen.has(k); n++) k = `${key}#${n}`;
     seen.add(k);
-    const prev = previous.get(k);
+    const found = previous.get(k);
+    // A decision belongs to the code it was made about: changed code needs a fresh review.
+    const prev = found && found.siteHash === siteHash ? found : undefined;
+    const changed = !!found && !prev && found.decision !== "pending";
     entries.push({
       key: k,
       file: s.file,
@@ -142,10 +150,12 @@ export async function planAnnotations(loaded: LoadedConfig, existing: Annotation
       guarded: s.guarded,
       reasons: s.reasons,
       fileHash: sha(source),
+      siteHash,
       snippet: snippetAt(source, s.line),
       label: prev && prev.decision !== "pending" && prev.label ? prev.label : suggestLabel(s),
       decision: prev?.decision ?? "pending",
       ...(prev?.note ? { note: prev.note } : {}),
+      ...(changed ? { note: `The code changed since it was marked ${found!.decision}; review again.` } : {}),
     });
   }
   // Remember rejections for sites the scan no longer reports, so a later change can't resurrect them silently.
@@ -163,9 +173,12 @@ export function writePlan(loaded: LoadedConfig, out: string, plan: AnnotationPla
 // ---------------------------------------------------------------- locating where to write
 
 type Located =
-  | { kind: "insert"; offset: number; indent: string; eol: string }
+  | { kind: "insert"; offset: number; indent: string; eol: string; siteHash: string }
   | { kind: "marked" }
   | { kind: "unsupported"; reason: string };
+
+/** Comments that configure the next line for a compiler, linter, formatter or coverage tool. */
+const DIRECTIVE = /^\s*(?:\/\/|\/\*)\s*(?:@ts-(?:expect-error|ignore|nocheck|check)|eslint-(?:disable|enable)|prettier-ignore|biome-ignore|istanbul\s|c8\s|v8\s|vitest-|NOSONAR|jshint|tslint:|@flow|@jsx|@vite-ignore|webpackIgnore|webpackChunkName|#__PURE__)/i;
 
 const isStatement = (n: Node) => n.type !== "BlockStatement" && /(Statement|Declaration)$/.test(n.type) && n.type !== "FunctionDeclaration" && n.type !== "ClassDeclaration";
 
@@ -214,34 +227,75 @@ export function locate(file: string, source: string, line: number, column: numbe
     if (/Function|Method/.test(n.type) && n.type !== "ArrowFunctionExpression") break;
   }
 
-  const marksIn = (a: number, b: number) => collectMarks((ast.comments ?? []) as Node[], source).some((m) => m.start >= a && m.end <= b);
+  const marks = collectMarks((ast.comments ?? []) as Node[], source);
+  /** A mark inside the range, or directly above it (only whitespace between): the site is already marked. */
+  const marked = (a: number, b: number) => marks.some((m) => (m.start >= a && m.end <= b) || (m.end <= a && source.slice(m.end, a).trim() === ""));
+  /**
+   * Comment lines directly above `line` that tools read as applying to the next line (`@ts-expect-error`,
+   * `eslint-disable-next-line`, ...). A new comment must go above them, or it would take their place.
+   */
+  const aboveDirectives = (line: number): number => {
+    let l = line;
+    while (l > 1 && DIRECTIVE.test(lineText(l - 1))) l--;
+    return l;
+  };
 
   if (clauseNode) {
     const body = clauseNode.body as Node;
-    if (marksIn(clauseNode.start, clauseNode.end)) return { kind: "marked" };
+    if (marked(clauseNode.start, clauseNode.end)) return { kind: "marked" };
+    const owner = found.ancestors[found.ancestors.length - 1];
+    const hashed = normalized(source.slice((owner?.type === "TryStatement" ? owner : clauseNode).start, (owner?.type === "TryStatement" ? owner : clauseNode).end));
     const bodyStart = body.loc.start.line;
     const bodyEnd = (body as unknown as { loc: { end: { line: number } } }).loc.end.line;
     if (bodyEnd === bodyStart) return { kind: "unsupported", reason: "the catch handler is on one line" };
     const first = (body.body as Node[])[0];
     if (first && first.loc.start.line > bodyStart) {
       // A comment right above the first statement keeps its own line.
-      return { kind: "insert", offset: lineStarts[first.loc.start.line - 1]!, indent: indentOf(first.loc.start.line), eol };
+      return { kind: "insert", offset: lineStarts[aboveDirectives(first.loc.start.line) - 1]!, indent: indentOf(first.loc.start.line), eol, siteHash: hashed };
     }
     if (!first) {
       const unit = indentOf(clauseNode.loc.start.line).includes("\t") ? "\t" : "  ";
-      return { kind: "insert", offset: lineStarts[bodyStart]!, indent: indentOf(bodyStart) + unit, eol };
+      return { kind: "insert", offset: lineStarts[bodyStart]!, indent: indentOf(bodyStart) + unit, eol, siteHash: hashed };
     }
     return { kind: "unsupported", reason: "the first statement shares a line with the opening brace" };
   }
   if (!stmt) return { kind: "unsupported", reason: "no enclosing statement to put the comment above" };
   const s = stmt.node;
-  if (marksIn(s.start, s.end)) return { kind: "marked" };
+  if (marked(s.start, s.end)) return { kind: "marked" };
   const sLine = s.loc.start.line;
   if (source.slice(lineStarts[sLine - 1]!, s.start).trim() !== "") return { kind: "unsupported", reason: "the statement does not start its line" };
-  return { kind: "insert", offset: lineStarts[sLine - 1]!, indent: indentOf(sLine), eol };
+  return { kind: "insert", offset: lineStarts[aboveDirectives(sLine) - 1]!, indent: indentOf(sLine), eol, siteHash: normalized(source.slice(s.start, s.end)) };
 }
 
 // ---------------------------------------------------------------- applying
+
+/** Code with every comment removed, whitespace collapsed. */
+function codeOnly(file: string, source: string): string {
+  const comments = ((parseSource(file, source).comments ?? []) as Node[]).slice().sort((a, b) => b.start - a.start);
+  let out = source;
+  for (const c of comments) out = `${out.slice(0, c.start)} ${out.slice(c.end)}`;
+  return out.replace(/\s+/g, " ").trim();
+}
+
+/** The line each directive comment applies to (the next line), in order. */
+function directiveTargets(file: string, source: string): string[] {
+  const lines = source.split(/\r?\n/);
+  const out: string[] = [];
+  for (const c of (parseSource(file, source).comments ?? []) as Node[]) {
+    const text = source.slice(c.start, c.end);
+    if (!DIRECTIVE.test(text)) continue;
+    out.push(lines[(c as unknown as { loc: { end: { line: number } } }).loc.end.line] ?? "");
+  }
+  return out;
+}
+
+/** The edit changed no code, and every directive still applies to the same line. */
+function sameCodeAndDirectives(file: string, before: string, after: string): boolean {
+  if (codeOnly(file, before) !== codeOnly(file, after)) return false;
+  const a = directiveTargets(file, before);
+  const b = directiveTargets(file, after);
+  return a.length === b.length && a.every((t, i) => t === b[i]);
+}
 
 export interface ApplyOutcome {
   key: string;
@@ -312,7 +366,7 @@ export function applyPlan(loaded: LoadedConfig, plan: AnnotationPlan, write: boo
     try {
       const before = collectMarks((parseSource(file, source).comments ?? []) as Node[], source).length;
       const after = collectMarks((parseSource(file, next).comments ?? []) as Node[], next).length;
-      ok = after === before + sorted.length;
+      ok = after === before + sorted.length && sameCodeAndDirectives(file, source, next);
     } catch {
       ok = false;
     }

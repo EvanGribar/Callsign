@@ -114,11 +114,62 @@ describe("callsign annotate", () => {
     await fx.cli("annotate", "--plan");
     const p = plan();
     const e = p.entries.find((x: any) => x.pattern === "server-5xx-response");
-    if (!e) return; // detector decides what is a candidate; the catch-block path is covered above
+    expect(e).toBeTruthy();
     e.decision = "accept";
     fx.write(PLAN, JSON.stringify(p));
     const w = await fx.cli("annotate", "--apply", "--write", "--json");
     expect(w.json.outcomes.some((o: any) => o.status === "annotated")).toBe(true);
     expect(fx.read("src/h.ts")).toMatch(/\n\s*\/\/ callsign:failure .*\n\s*res\.status\(500\)/);
+  });
+
+  it("does not carry an accepted decision onto code that changed", async () => {
+    fx = fixture({ "src/a.ts": SRC });
+    await fx.cli("annotate", "--plan");
+    decide((e) => {
+      e.decision = "accept";
+      e.label = "Invoice sync could not reach Stripe";
+    });
+    // same function and call, but the handler's code changed: needs a fresh review
+    fx.write("src/a.ts", SRC.replace('"sync failed"', '"sync failed, data may be stale"'));
+    const re = await fx.cli("annotate", "--plan", "--json");
+    expect(re.json.accepted).toBe(0);
+    expect(plan().entries[0]).toMatchObject({ decision: "pending" });
+    expect(plan().entries[0].note).toMatch(/changed since/);
+    // unchanged code keeps its decision
+    decide((e) => (e.decision = "accept"));
+    fx.write("src/a.ts", `// header\n${fx.read("src/a.ts")}`);
+    const same = await fx.cli("annotate", "--plan", "--json");
+    expect(same.json.accepted).toBe(1);
+  });
+
+  it("is idempotent for a statement annotation: applying, replanning and applying again adds one mark", async () => {
+    const src = `export function handler(req: any, res: any) {\n  try {\n    run();\n  } catch (e) {\n    res.status(500).json({ error: "x" });\n  }\n}\nfunction run() {}\n`;
+    fx = fixture({ "src/h.ts": src });
+    await fx.cli("annotate", "--plan");
+    const p = plan();
+    const e = p.entries.find((x: any) => x.pattern === "server-5xx-response");
+    e.decision = "accept";
+    fx.write(PLAN, JSON.stringify(p));
+    await fx.cli("annotate", "--apply", "--write");
+    const once = fx.read("src/h.ts");
+    expect((once.match(/callsign:failure/g) ?? []).length).toBe(1);
+    // stale plan (file hash differs) and a fresh plan both leave it alone
+    await fx.cli("annotate", "--apply", "--write");
+    const re = await fx.cli("annotate", "--plan", "--json");
+    expect(re.json.alreadyMarked).toBeGreaterThan(0);
+    decide((x) => (x.decision = "accept"));
+    await fx.cli("annotate", "--apply", "--write");
+    expect(fx.read("src/h.ts")).toBe(once);
+  });
+
+  it("keeps @ts-expect-error and eslint directives attached to their line", async () => {
+    const src = `export async function sync(client: any) {\n  try {\n    await client.send();\n  } catch (err) {\n    // @ts-expect-error err is unknown here\n    console.log(err.nope);\n    return [];\n  }\n}\n`;
+    fx = fixture({ "src/d.ts": src });
+    await fx.cli("annotate", "--plan");
+    decide((e) => (e.decision = "accept"));
+    const w = await fx.cli("annotate", "--apply", "--write", "--json");
+    expect(w.json.outcomes[0].status).toBe("annotated");
+    const out = fx.read("src/d.ts");
+    expect(out).toMatch(/\/\/ callsign:failure [^\n]*\n\s*\/\/ @ts-expect-error err is unknown here\n\s*console\.log\(err\.nope\);/);
   });
 });
