@@ -171,14 +171,14 @@ Exit 1 when identifiers could not be generated or the final check fails. JSON fi
 ## scan
 
 ```bash
-callsign scan [--failures [--expected]] [--json]
+callsign scan [--failures [--secondary] [--expected]] [--json]
 ```
 
 Lists every supported error location and its code, if any. Changes nothing.
 
 `--failures` also reports [failure candidates](failure-candidates.md): catch blocks that swallow a
 failure, failed HTTP requests and 5xx responses, classified as failure candidates or expected
-outcomes. It is report only and experimental. `--expected` lists the expected outcomes too. With
+outcomes. It is report only and experimental. Swallowed failures are the main list; failures that are only wrapped, reported or shown to the user are a lower-priority tier, listed with `--secondary`. `--expected` lists the expected outcomes too. With
 `--json` the output gains a `failures` object; without `--failures` the output is unchanged.
 
 JSON fields:

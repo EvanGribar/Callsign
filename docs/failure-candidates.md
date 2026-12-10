@@ -61,14 +61,17 @@ Every site carries `reasons` in plain sentences, a `confidence`, the `guarded` c
 
 ```bash
 callsign scan --failures              # candidates, with reasons
+callsign scan --failures --secondary  # also list lower-priority candidates
 callsign scan --failures --expected   # also list expected outcomes
 callsign scan --failures --json       # adds a `failures` object to the scan output
 ```
 
-The `failures` object has `summary` (`failureCandidates`, `expectedOutcomes`, counts by pattern and
+The `failures` object has `summary` (`failureCandidates`, `secondaryCandidates` (of those, the lower-priority ones), `expectedOutcomes`, counts by pattern and
 confidence, `catchBlocks` and how many `handledCatches`), `sites` and `problems`. Each site:
 `file`, `line`, `column`, `symbol`, `pattern`, `handling`, `classification`
-(`failure-candidate` or `expected-outcome`), `confidence` (`high`, `medium`, `low`), `dependency`,
+(`failure-candidate` or `expected-outcome`), `priority` (`primary` for swallowed failures,
+`secondary` for failures that are surfaced, wrapped or reported rather than swallowed, and for
+expected outcomes), `confidence` (`high`, `medium`, `low`), `dependency`,
 `guarded`, `reasons`, `evidence`. Without `--failures`, `scan --json` is exactly what it was.
 Test files, stories and type declarations are skipped.
 
@@ -77,8 +80,9 @@ Test files, stories and type declarations are skipped.
 It is a heuristic over the syntax tree: no type checker, no network, no AI. It is advisory: a
 candidate is a prompt to look, never proof of an actionable failure. We measured it against code
 from Outline, Immich, Dub, Excalidraw and Vercel Commerce. The labels were written by independent
-model labelers who saw only the code (never the tool's output), not by people; a human-reviewed
-subset is being collected. Rule changes were made against earlier samples. The figures below are
+model labelers who saw only the code (never the tool's output), not by people. The maintainer also
+labeled 48 of the sites; they are not a software engineer, so those labels are low-confidence, kept only as
+a caveated set and not used to measure or tune the tool (see the benchmark README). Rule changes were made against earlier samples. The figures below are
 from a **fresh sample of 172 sites drawn after the last rule change**.
 
 | Measure (fresh sample) | Result |

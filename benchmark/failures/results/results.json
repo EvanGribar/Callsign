@@ -5,11 +5,11 @@
       "filesAnalyzed": 2037,
       "catchBlocks": 618,
       "handledCatches": 363,
-      "failureCandidates": 94,
+      "failureCandidates": 109,
       "expectedOutcomes": 167,
       "byPattern": {
         "catch-block": {
-          "candidates": 89,
+          "candidates": 104,
           "expected": 166
         },
         "failed-http-request": {
@@ -24,7 +24,7 @@
       "byConfidence": {
         "high": 5,
         "medium": 88,
-        "low": 1
+        "low": 16
       },
       "parseProblems": 0
     },
@@ -33,11 +33,11 @@
       "filesAnalyzed": 377,
       "catchBlocks": 157,
       "handledCatches": 99,
-      "failureCandidates": 37,
+      "failureCandidates": 56,
       "expectedOutcomes": 21,
       "byPattern": {
         "catch-block": {
-          "candidates": 37,
+          "candidates": 56,
           "expected": 21
         },
         "failed-http-request": {
@@ -52,7 +52,7 @@
       "byConfidence": {
         "high": 1,
         "medium": 36,
-        "low": 0
+        "low": 19
       },
       "parseProblems": 0
     },
@@ -61,11 +61,11 @@
       "filesAnalyzed": 1463,
       "catchBlocks": 345,
       "handledCatches": 227,
-      "failureCandidates": 41,
+      "failureCandidates": 99,
       "expectedOutcomes": 88,
       "byPattern": {
         "catch-block": {
-          "candidates": 31,
+          "candidates": 89,
           "expected": 87
         },
         "failed-http-request": {
@@ -80,7 +80,7 @@
       "byConfidence": {
         "high": 14,
         "medium": 24,
-        "low": 3
+        "low": 61
       },
       "parseProblems": 0
     },
@@ -89,11 +89,11 @@
       "filesAnalyzed": 586,
       "catchBlocks": 230,
       "handledCatches": 143,
-      "failureCandidates": 41,
+      "failureCandidates": 45,
       "expectedOutcomes": 46,
       "byPattern": {
         "catch-block": {
-          "candidates": 41,
+          "candidates": 45,
           "expected": 46
         },
         "failed-http-request": {
@@ -108,7 +108,7 @@
       "byConfidence": {
         "high": 0,
         "medium": 41,
-        "low": 0
+        "low": 4
       },
       "parseProblems": 0
     },
@@ -117,11 +117,11 @@
       "filesAnalyzed": 66,
       "catchBlocks": 5,
       "handledCatches": 2,
-      "failureCandidates": 1,
+      "failureCandidates": 2,
       "expectedOutcomes": 2,
       "byPattern": {
         "catch-block": {
-          "candidates": 1,
+          "candidates": 2,
           "expected": 2
         },
         "failed-http-request": {
@@ -136,7 +136,7 @@
       "byConfidence": {
         "high": 0,
         "medium": 1,
-        "low": 0
+        "low": 1
       },
       "parseProblems": 0
     },
@@ -174,21 +174,25 @@
       "confusion": {
         "failure-site": {
           "candidate": 25,
+          "secondary": 0,
           "expected": 8,
           "not reported": 7
         },
         "not-silent": {
           "candidate": 5,
+          "secondary": 11,
           "expected": 0,
-          "not reported": 52
+          "not reported": 41
         },
         "expected-outcome": {
           "candidate": 11,
+          "secondary": 0,
           "expected": 52,
           "not reported": 10
         },
         "unclear": {
           "candidate": 1,
+          "secondary": 0,
           "expected": 0,
           "not reported": 1
         }
@@ -196,7 +200,7 @@
       "candidatePrecision": 0.595,
       "expectedPrecision": 0.867,
       "labeledSwallowedFailuresNotReported": 7,
-      "labeledNotReported": 70,
+      "labeledNotReported": 59,
       "candidatePrecisionByPattern": {
         "catch-block": {
           "reported": 42,
@@ -220,25 +224,83 @@
         }
       }
     },
+    "human": {
+      "confusion": {
+        "failure-site": {
+          "candidate": 14,
+          "secondary": 3,
+          "expected": 3,
+          "not reported": 6
+        },
+        "expected-outcome": {
+          "candidate": 1,
+          "secondary": 0,
+          "expected": 3,
+          "not reported": 2
+        },
+        "not-silent": {
+          "candidate": 3,
+          "secondary": 1,
+          "expected": 4,
+          "not reported": 2
+        },
+        "unclear": {
+          "candidate": 2,
+          "secondary": 0,
+          "expected": 4,
+          "not reported": 0
+        }
+      },
+      "candidatePrecision": 0.7,
+      "expectedPrecision": 0.214,
+      "labeledSwallowedFailuresNotReported": 6,
+      "labeledNotReported": 10,
+      "candidatePrecisionByPattern": {
+        "catch-block": {
+          "reported": 20,
+          "realFailures": 14
+        },
+        "catch-block/high": {
+          "reported": 1,
+          "realFailures": 0
+        },
+        "confidence/high": {
+          "reported": 1,
+          "realFailures": 0
+        },
+        "catch-block/medium": {
+          "reported": 19,
+          "realFailures": 14
+        },
+        "confidence/medium": {
+          "reported": 19,
+          "realFailures": 14
+        }
+      }
+    },
     "tuning": {
       "confusion": {
         "failure-site": {
           "candidate": 25,
+          "secondary": 0,
           "expected": 13,
           "not reported": 10
         },
         "not-silent": {
           "candidate": 2,
+          "secondary": 7,
           "expected": 2,
-          "not reported": 83
+          "not reported": 76
         },
         "expected-outcome": {
           "candidate": 12,
+          "secondary": 0,
           "expected": 60,
           "not reported": 9
         },
         "unclear": {
           "candidate": 1,
+          "secondary": 0,
           "expected": 0,
           "not reported": 0
         }
@@ -246,7 +308,7 @@
       "candidatePrecision": 0.625,
       "expectedPrecision": 0.8,
       "labeledSwallowedFailuresNotReported": 10,
-      "labeledNotReported": 102,
+      "labeledNotReported": 95,
       "candidatePrecisionByPattern": {
         "server-5xx-response": {
           "reported": 7,
@@ -294,21 +356,25 @@
       "confusion": {
         "not-silent": {
           "candidate": 3,
+          "secondary": 11,
           "expected": 3,
-          "not reported": 65
+          "not reported": 54
         },
         "expected-outcome": {
           "candidate": 12,
+          "secondary": 0,
           "expected": 54,
           "not reported": 4
         },
         "failure-site": {
           "candidate": 22,
+          "secondary": 0,
           "expected": 3,
           "not reported": 11
         },
         "unclear": {
           "candidate": 1,
+          "secondary": 0,
           "expected": 2,
           "not reported": 0
         }
@@ -316,7 +382,7 @@
       "candidatePrecision": 0.579,
       "expectedPrecision": 0.871,
       "labeledSwallowedFailuresNotReported": 11,
-      "labeledNotReported": 80,
+      "labeledNotReported": 69,
       "candidatePrecisionByPattern": {
         "server-5xx-response": {
           "reported": 4,

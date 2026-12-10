@@ -32,15 +32,24 @@ describe("failure sites: catch blocks", () => {
     expect(s.reasons.join(" ")).toContain("already visible in logs");
   });
 
-  it("does not report catch blocks that rethrow, report to a tracker or do real work", () => {
+  it("lists surfaced failures as secondary candidates and ignores bare rethrows", () => {
     const r = scan(`
       async function a() { try { await fetch("/x"); } catch (e) { throw new Error("wrapped"); } }
       async function b() { try { await fetch("/x"); } catch (e) { Sentry.captureException(e); } }
-      async function c() { try { await fetch("/x"); } catch (e) { setState({ error: e }); retry(); } }
+      async function c() { try { await fetch("/x"); } catch (e) { throw e; } }
+      async function d() { try { await fetch("/x"); } catch (e) { setState({ error: e }); retry(); } }
     `);
-    expect(r.sites).toEqual([]);
-    expect(r.counts.catchBlocks).toBe(3);
-    expect(r.counts.handledCatches).toBe(3);
+    expect(r.sites.map((s) => [s.handling, s.priority, s.confidence])).toEqual([
+      ["surfaced", "secondary", "low"],
+      ["surfaced", "secondary", "low"],
+    ]);
+    expect(r.counts.catchBlocks).toBe(4);
+    expect(r.counts.handledCatches).toBe(4);
+  });
+
+  it("marks swallowed failures primary", () => {
+    const a = only(`function f() { api.post("/x").catch(() => {}); }`);
+    expect(a.priority).toBe("primary");
   });
 
   it("follows promise .catch handlers", () => {

@@ -26,7 +26,13 @@ import type { LoadedConfig } from "./config.js";
 import { discoverFiles, enclosingSymbol, pluginsFor, RECOVERABLE } from "./scan.js";
 
 export type FailurePattern = "catch-block" | "failed-http-request" | "server-5xx-response";
-export type FailureHandling = "empty" | "default-value" | "log-only" | "not-ok-branch" | "5xx-response";
+export type FailureHandling = "empty" | "default-value" | "log-only" | "surfaced" | "not-ok-branch" | "5xx-response";
+/**
+ * How soon a candidate deserves a look. `primary`: the failure is swallowed (ignored, defaulted or only
+ * logged) around a recognized dependency. `secondary`: it is surfaced (wrapped and rethrown, shown to the
+ * user, reported to a tracker) or swallowed where it may well be optional. A failure site either way.
+ */
+export type FailurePriority = "primary" | "secondary";
 export type FailureClassification = "failure-candidate" | "expected-outcome";
 export type FailureConfidence = "high" | "medium" | "low";
 export type FailureDependency =
@@ -57,6 +63,8 @@ export interface FailureSite {
   pattern: FailurePattern;
   handling: FailureHandling;
   classification: FailureClassification;
+  /** Review priority; expected outcomes are always `secondary`. */
+  priority: FailurePriority;
   confidence: FailureConfidence;
   /** What the guarded code talks to, as far as the syntax shows. */
   dependency: FailureDependency;
@@ -78,6 +86,8 @@ export interface FailureSummary {
   /** Sites on a line with `// callsign-ignore`. */
   ignored: number;
   failureCandidates: number;
+  /** Of the candidates, how many are secondary priority. */
+  secondaryCandidates: number;
   expectedOutcomes: number;
   byPattern: Record<FailurePattern, { candidates: number; expected: number }>;
   byConfidence: Record<FailureConfidence, number>;
@@ -288,13 +298,17 @@ function guardOf(root: Node | Node[] | null | undefined, src: string): Guard {
 
 type Handling = "rethrows" | "empty" | "default-value" | "log-only" | "handled";
 
-function blockHandling(stmts: Node[], src: string): { handling: Handling; logs: boolean; userMessage: boolean } {
+function blockHandling(stmts: Node[], src: string): { handling: Handling; logs: boolean; userMessage: boolean; wraps: boolean; reports: boolean } {
   let logs = false;
   let userMessage = false;
   let tracker = false;
   let throws = false;
+  let wraps = false;
   visit(stmts, (n) => {
-    if (n.type === "ThrowStatement") throws = true;
+    if (n.type === "ThrowStatement") {
+      throws = true;
+      if (n.argument && unwrapTs(n.argument).type !== "Identifier") wraps = true;
+    }
     if (n.type === "CallExpression" || n.type === "OptionalCallExpression") {
       const c = chainOf(n.callee, src);
       if (isLog(c)) logs = true;
@@ -302,9 +316,9 @@ function blockHandling(stmts: Node[], src: string): { handling: Handling; logs: 
       if (isUserMessage(c)) userMessage = true;
     }
   });
-  if (throws) return { handling: "rethrows", logs, userMessage };
-  if (tracker) return { handling: "handled", logs, userMessage };
-  if (stmts.length === 0) return { handling: "empty", logs, userMessage };
+  if (throws) return { handling: "rethrows", logs, userMessage, wraps, reports: tracker };
+  if (tracker) return { handling: "handled", logs, userMessage, wraps, reports: true };
+  if (stmts.length === 0) return { handling: "empty", logs, userMessage, wraps, reports: false };
   let onlyLogsAndDefaults = true;
   for (const s of stmts) {
     const ok =
@@ -317,8 +331,8 @@ function blockHandling(stmts: Node[], src: string): { handling: Handling; logs: 
           (s.expression.type === "AssignmentExpression" && s.expression.left.type === "Identifier" && isLiteralDefault(s.expression.right))));
     if (!ok) onlyLogsAndDefaults = false;
   }
-  if (!onlyLogsAndDefaults) return { handling: "handled", logs, userMessage };
-  return { handling: logs ? "log-only" : "default-value", logs, userMessage };
+  if (!onlyLogsAndDefaults) return { handling: "handled", logs, userMessage, wraps, reports: false };
+  return { handling: logs ? "log-only" : "default-value", logs, userMessage, wraps, reports: false };
 }
 
 const isFunctionNode = (n: Node | undefined): boolean => !!n && FUNCTIONS.has(n.type);
@@ -388,7 +402,7 @@ interface Comment {
   endLine: number;
 }
 
-export function scanFailureSource(file: string, source: string): { sites: FailureSite[]; counts: Omit<FailureSummary, "filesAnalyzed" | "failureCandidates" | "expectedOutcomes" | "byPattern" | "byConfidence"> } {
+export function scanFailureSource(file: string, source: string): { sites: FailureSite[]; counts: Omit<FailureSummary, "filesAnalyzed" | "failureCandidates" | "secondaryCandidates" | "expectedOutcomes" | "byPattern" | "byConfidence"> } {
   const ast = parse(source, { sourceType: "unambiguous", plugins: pluginsFor(file), errorRecovery: true }) as unknown as {
     program: Node;
     errors?: { reasonCode?: string }[];
@@ -458,11 +472,29 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
   const classifyCatch = (handlerBody: Node[], guardRoot: Node | Node[] | null, siteNode: Node, rangeNode: Node, aboveNode: Node, ancestors: Node[]): void => {
     counts.catchBlocks++;
     const h = blockHandling(handlerBody, source);
+    const guard = guardOf(guardRoot, source);
     if (h.handling === "rethrows" || h.handling === "handled") {
       counts.handledCatches++;
+      // Surfaced, not swallowed: a secondary failure site when it wraps and rethrows, shows the user an error
+      // or reports to a tracker around a recognized dependency. A bare `throw err` adds nothing.
+      const surfaced = h.wraps || h.reports || h.userMessage;
+      const recognized = guard.dependency !== "probe" && guard.dependency !== "none" && guard.dependency !== "unknown";
+      if (surfaced && recognized) {
+        const how = h.wraps ? "wraps the failure and throws" : h.reports ? "reports the failure to an error tracker" : "shows the user an error";
+        add(siteNode, ancestors, {
+          pattern: "catch-block",
+          handling: "surfaced",
+          classification: "failure-candidate",
+          priority: "secondary",
+          confidence: "low",
+          dependency: guard.dependency,
+          guarded: guard.guarded,
+          reasons: [`${how} around ${guard.guarded} (${guard.dependency}): surfaced, not swallowed`],
+          evidence: h.logs ? ["logs-error"] : [],
+        });
+      }
       return;
     }
-    const guard = guardOf(guardRoot, source);
     const fn = enclosingFn(ancestors);
     const symbol = enclosingSymbol(ancestors);
     const reasons: string[] = [];
@@ -471,6 +503,7 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
     const intent = intentNear(rangeNode, aboveNode, fn, symbol);
     let classification: FailureClassification = "failure-candidate";
     let confidence: FailureConfidence = "low";
+    let priority: FailurePriority = "primary";
     const handlingText = h.handling === "empty" ? "ignores the failure" : h.handling === "default-value" ? "continues with a default value" : "only logs the failure";
 
     if (guard.dependency === "probe") {
@@ -516,7 +549,8 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
       confidence = "medium";
       reasons.push(`${symbol} is a predicate: returning a default is its answer`);
     }
-    add(siteNode, ancestors, { pattern: "catch-block", handling: h.handling, classification, confidence, dependency: guard.dependency, guarded: guard.guarded, reasons, evidence });
+    if (classification === "expected-outcome") priority = "secondary";
+    add(siteNode, ancestors, { pattern: "catch-block", handling: h.handling, classification, priority, confidence, dependency: guard.dependency, guarded: guard.guarded, reasons, evidence });
     const added = sites[sites.length - 1];
     const guardNode = Array.isArray(guardRoot) ? null : guardRoot;
     if (added && startOf.has(added) && guardNode && guardNode.type === "BlockStatement") tryBlocks.push({ site: added, start: guardNode.start, end: guardNode.end, fn });
@@ -623,7 +657,7 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
     }
     // Experimental: not-ok candidates were not real failures in 0 of 3 hold-out samples, so they never rank above low.
     if (classification === "failure-candidate") confidence = "low";
-    add(siteNode, ancestors, { pattern: "failed-http-request", handling, classification, confidence, dependency: "network", guarded: subject, reasons, evidence });
+    add(siteNode, ancestors, { pattern: "failed-http-request", handling, classification, priority: classification === "failure-candidate" ? "primary" : "secondary", confidence, dependency: "network", guarded: subject, reasons, evidence });
   };
 
   const failureObject = (o: Node): boolean => {
@@ -696,6 +730,7 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
     }
     add(node, ancestors, {
       pattern: "server-5xx-response",
+      priority: classification === "failure-candidate" ? "primary" : "secondary",
       handling: "5xx-response",
       classification,
       confidence,
@@ -760,6 +795,7 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
             const intent = intentNear(n, n, fn, enclosingSymbol([...ancestors, n]));
             add(n, [...ancestors, n], {
               pattern: "failed-http-request",
+              priority: intent ? "secondary" : "primary",
               handling: "not-ok-branch",
               classification: intent ? "expected-outcome" : "failure-candidate",
               confidence: intent ? "medium" : "low",
@@ -802,6 +838,7 @@ export async function scanFailures(loaded: LoadedConfig): Promise<FailureReport>
     handledCatches: 0,
     throwingHttpChecks: 0,
     ignored: 0,
+    secondaryCandidates: 0,
     failureCandidates: 0,
     expectedOutcomes: 0,
     byPattern: {
@@ -836,6 +873,7 @@ export async function scanFailures(loaded: LoadedConfig): Promise<FailureReport>
     const bucket = summary.byPattern[s.pattern];
     if (s.classification === "failure-candidate") {
       summary.failureCandidates++;
+      if (s.priority === "secondary") summary.secondaryCandidates++;
       bucket.candidates++;
       summary.byConfidence[s.confidence]++;
     } else {

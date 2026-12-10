@@ -1,5 +1,5 @@
 {
- "$comment": "Labels written by independent model labelers from code excerpts only (they never saw detector output). Not human labels: a human-reviewed subset is being collected (set `human`). Sets: tuning (rule fixes), tuning-2 (was a hold-out; its errors then informed rules, so it is tuning now), holdout (drawn after the last rule change).",
+ "$comment": "Labels written by independent model labelers from code excerpts only (they never saw detector output). Not human labels: set `human` is 48 sites from `holdout` labeled by a person (Evan), not by a model. Sets: tuning (rule fixes), tuning-2 (was a hold-out; its errors then informed rules, so it is tuning now), holdout (drawn after the last rule change).",
  "rubric": "RUBRIC.md",
  "labels": [
   {
@@ -1377,6 +1377,390 @@
    "set": "holdout",
    "label": "expected-outcome",
    "why": "URL parse probe"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/(ee)/api/cron/import/csv/route.ts",
+   "line": 247,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/(ee)/api/cron/streams/send-link-clicked-webhooks/route.ts",
+   "line": 274,
+   "set": "human",
+   "label": "expected-outcome",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/(ee)/api/shopify/integration/callback/route.ts",
+   "line": 87,
+   "set": "human",
+   "label": "not-silent",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/(ee)/api/stripe/integration/webhook/route.ts",
+   "line": 161,
+   "set": "human",
+   "label": "not-silent",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/api/og/analytics/route.tsx",
+   "line": 91,
+   "set": "human",
+   "label": "unclear",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/api/workspaces/[idOrSlug]/billing/invoices/route.ts",
+   "line": 65,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/app.dub.co/(auth)/unsubscribe/[token]/unsubscribe-form.tsx",
+   "line": 106,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/analytics/utils/sanitize-timezone.ts",
+   "line": 7,
+   "set": "human",
+   "label": "not-silent",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/analytics/verify-analytics-allowed-hostnames.ts",
+   "line": 7,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/cron/send-limit-alert.ts",
+   "line": 188,
+   "set": "human",
+   "label": "not-silent",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/stripe/cancel-subscription.ts",
+   "line": 29,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/modals/forward-dns-instructions-modal.tsx",
+   "line": 56,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/support/chat-interface.tsx",
+   "line": 196,
+   "set": "human",
+   "label": "not-silent",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/support/embedded-chat.tsx",
+   "line": 15,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/actions/manager.tsx",
+   "line": 46,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/components/App.tsx",
+   "line": 10540,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/data/library.ts",
+   "line": 814,
+   "set": "human",
+   "label": "not-silent",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/commands/grant-admin.ts",
+   "line": 51,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/middleware/file-upload.interceptor.ts",
+   "line": 104,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/repositories/machine-learning.repository.ts",
+   "line": 139,
+   "set": "human",
+   "label": "unclear",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/repositories/storage.repository.ts",
+   "line": 162,
+   "set": "human",
+   "label": "unclear",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/services/database-backup.service.ts",
+   "line": 265,
+   "set": "human",
+   "label": "not-silent",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/services/metadata.service.ts",
+   "line": 169,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "app/components/WebsocketProvider.tsx",
+   "line": 390,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "app/components/WebsocketProvider.tsx",
+   "line": 564,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "app/editor/extensions/PasteHandler.tsx",
+   "line": 371,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "app/scenes/TeamDelete.tsx",
+   "line": 59,
+   "set": "human",
+   "label": "expected-outcome",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "app/stores/UiStore.ts",
+   "line": 199,
+   "set": "human",
+   "label": "expected-outcome",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "plugins/figma/server/api/figma.ts",
+   "line": 107,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "plugins/gitea/server/GiteaIssueProvider.ts",
+   "line": 59,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "plugins/webhooks/server/tasks/DeliverWebhookTask.ts",
+   "line": 871,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "server/collaboration/APIUpdateExtension.ts",
+   "line": 185,
+   "set": "human",
+   "label": "expected-outcome",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "server/collaboration/SessionExtension.ts",
+   "line": 62,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "server/collaboration/sessions.ts",
+   "line": 34,
+   "set": "human",
+   "label": "unclear",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "server/logging/tracer.ts",
+   "line": 86,
+   "set": "human",
+   "label": "expected-outcome",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "server/models/helpers/AttachmentHelper.ts",
+   "line": 134,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "server/models/helpers/ProsemirrorHelper.tsx",
+   "line": 1226,
+   "set": "human",
+   "label": "unclear",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "server/models/helpers/ProsemirrorHelper.tsx",
+   "line": 1246,
+   "set": "human",
+   "label": "expected-outcome",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "server/models/helpers/ProsemirrorHelper.tsx",
+   "line": 1338,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "server/queues/tasks/JSONAPIImportTask.ts",
+   "line": 217,
+   "set": "human",
+   "label": "not-silent",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "server/routes/assets.ts",
+   "line": 27,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "server/scripts/20210716000000-backfill-revisions.ts",
+   "line": 39,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "server/utils/CacheHelper.ts",
+   "line": 188,
+   "set": "human",
+   "label": "not-silent",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "server/utils/authentication.ts",
+   "line": 88,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "server/utils/passport.ts",
+   "line": 263,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "server/utils/ssl.ts",
+   "line": 38,
+   "set": "human",
+   "label": "not-silent",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/editor/lib/FileHelper.ts",
+   "line": 399,
+   "set": "human",
+   "label": "failure-site",
+   "why": "human review (Evan)"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/utils/urls.ts",
+   "line": 397,
+   "set": "human",
+   "label": "unclear",
+   "why": "human review (Evan)"
   },
   {
    "repo": "dub",
