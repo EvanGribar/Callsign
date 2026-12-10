@@ -26,11 +26,6 @@ plain language. Each page below opens with a short summary, then goes into full 
 - [Security](security.md): what Callsign touches, how it handles hostile input, how releases are
   built and verified, and [how to report a vulnerability](../SECURITY.md).
 
-**Contribute**
-
-- [The issue-to-PR factory](factory.md): turn a labeled issue into a reviewed draft PR with your
-  Claude and ChatGPT subscriptions.
-
 **Reference**
 
 - [Supported patterns](supported-patterns.md): exactly which errors Callsign finds, and the
