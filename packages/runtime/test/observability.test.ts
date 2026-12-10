@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { identify } from "../src/index.js";
 import {
   CODE_ATTRIBUTE,
+  captureFailure,
   errorAttributes,
   pinoLogFormatter,
   recordSpanError,
@@ -118,5 +119,41 @@ describe("pinoLogFormatter (with real pino)", () => {
   it("respects a custom errorKey", () => {
     const [line] = logLines({ errorKey: "error" }, (logger) => logger.error(registered()));
     expect(line).toMatchObject({ "callsign.code": "APP-8F29C2A1", error: { message: "card declined" } });
+  });
+});
+
+describe("captureFailure", () => {
+  const fakeSentry = () => {
+    const calls: { exception: unknown; hint: unknown }[] = [];
+    return { calls, captureException: (exception: unknown, hint?: unknown) => void calls.push({ exception, hint }) };
+  };
+
+  it("sends the original error with the code and type tags", () => {
+    const s = fakeSentry();
+    const err = new Error("stripe down");
+    expect(captureFailure(s, "APP-1A2B3C4D", err)).toBe("APP-1A2B3C4D");
+    expect(s.calls).toEqual([{ exception: err, hint: { tags: { "callsign.code": "APP-1A2B3C4D", "callsign.type": "failure-site" } } }]);
+  });
+
+  it("creates an error when none is given, and can group and set a level", () => {
+    const s = fakeSentry();
+    captureFailure(s, "APP-1A2B3C4D", undefined, { groupByCode: true, level: "warning" });
+    expect((s.calls[0]!.exception as Error).message).toBe("Failure site APP-1A2B3C4D");
+    expect(s.calls[0]!.hint).toMatchObject({ fingerprint: ["callsign", "APP-1A2B3C4D"], level: "warning" });
+  });
+
+  it("keeps the failure site's code when the error already has one, through sentryIntegration", () => {
+    const s = { event: undefined as any, captureException(e: unknown, hint: any) { this.event = sentryIntegration({ groupByCode: true }).processEvent({ tags: hint.tags, fingerprint: hint.fingerprint }, { originalException: e }); } };
+    captureFailure(s, "APP-1A2B3C4D", registered());
+    expect(s.event.tags["callsign.code"]).toBe("APP-1A2B3C4D");
+    expect(s.event.fingerprint).toEqual(["callsign", "APP-1A2B3C4D"]);
+  });
+
+  it("ignores anything that is not a code and never throws", () => {
+    const s = fakeSentry();
+    expect(captureFailure(s, "nope", new Error("x"))).toBeUndefined();
+    expect(captureFailure(s, undefined as never)).toBeUndefined();
+    expect(s.calls).toHaveLength(0);
+    expect(captureFailure({ captureException: () => { throw new Error("sdk"); } }, "APP-1A2B3C4D")).toBeUndefined();
   });
 });

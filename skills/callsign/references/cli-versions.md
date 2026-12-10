@@ -29,6 +29,11 @@ Latest release this table knows: 0.5.0
 | `callsign check --changed` | 0.2.0 |
 | `callsign check --json` | 0.2.0 |
 | `callsign check --strict` | 0.3.0 |
+| `callsign context` | unreleased |
+| `callsign context --event` | unreleased |
+| `callsign context --json` | unreleased |
+| `callsign context --lines` | unreleased |
+| `callsign context --release` | unreleased |
 | `callsign diff` | 0.3.0 |
 | `callsign diff --json` | 0.3.0 |
 | `callsign diff --markdown` | 0.3.0 |

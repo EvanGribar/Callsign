@@ -200,8 +200,9 @@ export async function inspectRelease(
   loaded: LoadedConfig,
   code: string,
   manifestRef: string,
+  options: { versionOnly?: boolean } = {},
 ): Promise<{ result: ReleaseInspectResult | null; manifest: ReleaseInspectResult["manifest"] }> {
-  const path = locateManifest(loaded.root, manifestRef);
+  const path = locateManifest(loaded.root, manifestRef, options);
   const m = readManifest(path);
   const rel = relative(loaded.root, path).split(sep).join("/");
   const shownPath = rel.startsWith("..") || isAbsolute(rel) ? path : rel;

@@ -73,6 +73,9 @@ export class ManifestFileError extends Error {
   }
 }
 
+/** A release name an event may supply: no separators, no leading dash. */
+const VERSION_NAME = /^[A-Za-z0-9][A-Za-z0-9._+@-]{0,127}$/;
+
 /** Where `callsign manifest --out` files are usually kept, relative to the project root. */
 function manifestCandidates(release: string): string[] {
   const versions = [...new Set([release, release.replace(/^v/, ""), release.startsWith("v") ? release : `v${release}`])];
@@ -92,9 +95,16 @@ function isFile(path: string): boolean {
  * existing file (relative to the project root, or absolute) is read directly.
  * Otherwise it is treated as a release and looked up in the usual places.
  */
-export function locateManifest(root: string, value: string): string {
-  const direct = isAbsolute(value) ? value : resolvePath(root, value);
-  if (isFile(direct)) return direct;
+export function locateManifest(root: string, value: string, options: { versionOnly?: boolean } = {}): string {
+  if (options.versionOnly) {
+    // The value came from outside (for example a Sentry event): it names a release, never a path.
+    if (!VERSION_NAME.test(value)) {
+      throw new ManifestFileError("manifest-not-found", `"${value.slice(0, 80)}" is not a usable release name`, ["Only letters, digits and . _ + @ - are accepted when the release comes from an event."]);
+    }
+  } else {
+    const direct = isAbsolute(value) ? value : resolvePath(root, value);
+    if (isFile(direct)) return direct;
+  }
   const tried = manifestCandidates(value);
   for (const rel of tried) {
     const path = join(root, rel);

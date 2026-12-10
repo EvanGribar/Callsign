@@ -16,6 +16,7 @@ print JSON for scripts and coding agents.
 | [`callsign baseline`](#baseline) | Record existing ambiguous locations so only new ones fail ([baseline enforcement](#enforcement-levels)) | Yes (not with `--dry-run`) |
 | [`callsign recover`](#recover) | Rebuild a lost or damaged registry from git history and release manifests, losing no code | Yes (not with `--dry-run`) |
 | [`callsign inspect <code>`](#inspect) | Look up one code | No |
+| [`callsign context [code]`](#context) | Everything to debug one code in one answer: location, source, history, release and a Sentry event | No |
 | [`callsign list`](#list) | List registered codes | No |
 | [`callsign manifest`](#manifest) | Snapshot codes and their lines for a release | Only with `--out` |
 | [`callsign diff <from> [to]`](#diff) | Show codes added, retired, relocated or modified between releases or branches | No |
@@ -729,6 +730,44 @@ the project for `callsign-manifest-<version>.json`, `.callsign/manifests/<versio
 `null` if the code is not in the current registry; a code removed since the release shows
 `status: "retired"`. Exit 1 when the code is not in that manifest (`not-in-manifest`); exit 2 when
 the manifest cannot be found (`manifest-not-found`) or read (`manifest-invalid`).
+
+## context
+
+**In short:** `inspect` tells you where a code lives. `context` is the same lookup plus everything
+an agent would otherwise fetch with five more commands: the surrounding source, the last commits
+on that file, where the code was in the release the failure came from, and a short summary of the
+Sentry event. It works offline. Nothing is sent anywhere and no Sentry token is needed.
+
+```bash
+callsign context <code> [--release <file|release>] [--lines <n>] [--json]
+callsign context --event <file|-> [--release <file|release>] [--lines <n>] [--json]
+```
+
+`--event` takes a Sentry event as JSON (saved from the Sentry UI, fetched from the Sentry API, or
+returned by a Sentry tool the agent already has; `-` reads standard input). Callsign reads the
+`callsign.code` tag (an object, `[key, value]` pairs or `{ key, value }` objects all work) and the
+event's `release`. Give a `<code>` as well to override the event's. `--release` names a release
+(or a manifest file) when the event has none. `--lines` is how many lines of source to show on each
+side of the location (default 8).
+
+A release read from an event is treated only as a release name (letters, digits and `. _ + @ -`),
+never as a file path; only `--release` can point at a manifest file.
+
+`--json` prints `{ code, type, inspect, excerpt, history, release, event, notes }`:
+
+| Field | Meaning |
+|---|---|
+| `type` | `error`, or `failure-site` for an explicit [`// callsign:failure`](failure-annotations.md) mark |
+| `inspect` | The same object `callsign inspect --json` prints (status, kind, message, source, `sourceVerified`) |
+| `excerpt` | `{ file, lines: [{ line, text }] }` around the current location; `null` for a retired code |
+| `history` | Up to 5 recent commits touching the file: `{ commit, date, subject }`; empty outside a git checkout |
+| `release` | `reported` (the release asked for or read from the event), `status` (`not-reported`, `no-manifest`, `not-in-manifest` or `matched`), `manifest`, `released` (file, line and function in that release) and `releasedExcerpt` (that release's source, when its manifest commit is in this checkout) |
+| `event` | `eventId`, `release`, `environment`, `level`, `exception` (`type`, `value`) and the top 5 stack `frames`; `null` without `--event` |
+| `notes` | Plain-language warnings: the code moved since that release, no manifest was found, the code is retired, or it is a failure mark and not a thrown error |
+
+Errors (exit 1): `no-code` (no argument and the event has no `callsign.code`: it did not come from
+a registered error, so read its stack trace), `invalid-identifier`, `not-found`. A file that is not
+a JSON object is `event-invalid` (exit 2).
 
 ## list
 
