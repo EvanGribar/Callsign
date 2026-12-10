@@ -267,7 +267,7 @@ export function reconcile(
     } else if (old.status === "retired") {
       changes.push({ code: site.code, change: "reactivated" });
     } else {
-      const fields = (["file", "symbol", "kind", "message"] as const).filter((k) => old[k] !== entry[k]);
+      const fields = (["type", "file", "symbol", "kind", "message"] as const).filter((k) => old[k] !== entry[k]);
       if (fields.length > 0) changes.push({ code: site.code, change: "updated", fields });
     }
   }

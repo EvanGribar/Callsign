@@ -196,3 +196,44 @@ describe("check message for an unmarked failure site", () => {
     expect(r.json.issues.find((i: any) => i.type === "missing-identifier").message).toMatch(/failure identifier/);
   });
 });
+
+describe("version rules for failure sites", () => {
+  it("refuses a version 1 manifest that holds a failure site", async () => {
+    fx = fixture({ "src/a.ts": SYNC });
+    await fx.cli("generate");
+    await fx.cli("manifest", "--release", "1.0.0", "--out", "m.json");
+    const m = JSON.parse(fx.read("m.json"));
+    m.schemaVersion = 1;
+    fx.write("m.json", JSON.stringify(m, null, 2));
+    const r = await fx.cli("inspect", Object.keys(m.errors)[0]!, "--manifest", "m.json", "--json");
+    expect(r.code).not.toBe(0);
+    expect(JSON.stringify(r.json)).toMatch(/failure sites need schemaVersion 2/);
+  });
+
+  it("the published schemas also refuse version 1 with a type", async () => {
+    const { readFileSync } = await import("node:fs");
+    const Ajv = (await import("ajv/dist/2020.js")).default;
+    for (const [name, doc] of [
+      ["registry", { schemaVersion: 1, namespace: "APP", errors: { "APP-0000000A": { status: "active", type: "failure-site", file: "a.ts", symbol: null, kind: "annotation", message: null } } }],
+      ["manifest", { schemaVersion: 1, namespace: "APP", release: "1", commit: null, errors: { "APP-0000000A": { type: "failure-site", file: "a.ts", line: 1, symbol: null, kind: "annotation", message: null } } }],
+    ] as const) {
+      const schema = JSON.parse(readFileSync(new URL(`../../../spec/schemas/${name}.schema.json`, import.meta.url), "utf8"));
+      const validate = new Ajv({ strict: false }).compile(schema);
+      expect(validate(doc), name).toBe(false);
+      expect(validate({ ...doc, schemaVersion: 2 }), name).toBe(true);
+    }
+  });
+
+  it("generate updates the registry when a failure site's type differs", async () => {
+    fx = fixture({ "src/a.ts": SYNC });
+    await fx.cli("generate");
+    const reg = registry();
+    const code = Object.keys(reg.errors)[0]!;
+    delete reg.errors[code].type;
+    fx.write(REGISTRY, JSON.stringify(reg, null, 2) + "\n");
+    const check = await fx.cli("check", "--json");
+    expect(check.json.issues.map((i: any) => i.type)).toContain("registry-out-of-date");
+    await fx.cli("generate");
+    expect(registry().errors[code].type).toBe("failure-site");
+  });
+});

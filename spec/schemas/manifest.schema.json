@@ -6,6 +6,8 @@
   "type": "object",
   "required": ["schemaVersion", "namespace", "release", "commit", "errors"],
   "additionalProperties": false,
+  "if": { "properties": { "schemaVersion": { "const": 1 } } },
+  "then": { "properties": { "errors": { "type": "object", "additionalProperties": { "type": "object", "properties": { "type": false } } } } },
   "properties": {
     "schemaVersion": { "enum": [1, 2], "description": "1 unless the manifest records a failure site, then 2." },
     "namespace": { "type": "string", "pattern": "^[A-Z][A-Z0-9]{1,9}$" },

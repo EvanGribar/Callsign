@@ -6,6 +6,8 @@
   "type": "object",
   "required": ["schemaVersion", "namespace", "errors"],
   "additionalProperties": false,
+  "if": { "properties": { "schemaVersion": { "const": 1 } } },
+  "then": { "properties": { "errors": { "type": "object", "additionalProperties": { "type": "object", "properties": { "type": false } } } } },
   "properties": {
     "$schema": { "type": "string" },
     "schemaVersion": { "enum": [1, 2], "description": "1 until the registry holds a failure site; 2 from then on, and never downgraded." },

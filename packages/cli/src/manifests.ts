@@ -123,5 +123,11 @@ export function readManifest(path: string): ManifestFile {
       formatIssues(parsed.error.issues),
     );
   }
+  if (parsed.data.schemaVersion < 2) {
+    const typed = Object.entries(parsed.data.errors).find(([, e]) => e.type !== undefined);
+    if (typed) {
+      throw new ManifestFileError("manifest-invalid", `Manifest ${path} failed validation`, [`errors.${typed[0]}.type: failure sites need schemaVersion 2`]);
+    }
+  }
   return parsed.data;
 }
