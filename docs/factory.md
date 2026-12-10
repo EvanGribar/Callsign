@@ -13,7 +13,7 @@ accounts. It stays off until you switch it on. It is modelled on Vercel's
 | Station | Who | What it does |
 |---|---|---|
 | 1. Classifier | Claude Haiku | Reads only the issue and the list of open issues. Decides type, priority, complexity, scope, duplicates and whether it can be implemented. Asks questions instead when it can't. |
-| 2. Analyst | Claude Sonnet (subagent of station 1's run) | Reads the relevant code and writes steps, acceptance criteria, risks and verification commands. The plan is saved on the issue before any code is written. |
+| 2. Analyst | Claude Sonnet (its own step, only if the classifier says the issue is actionable) | Reads the relevant code and writes steps, acceptance criteria, risks and verification commands. The plan is saved on the issue before any code is written. |
 | 3. Implementer | Claude Sonnet | Reads and edits files only (no shell), including tests it writes. It cannot run, install or push anything. Its only output is a patch. CI then runs the tests on the PR, and failures go back to it as text. |
 | 4. Reviewer | Codex (ChatGPT) | Reviews the pushed draft PR against the issue's acceptance criteria. It never sees the implementer's reasoning. |
 
@@ -39,18 +39,27 @@ files; no symlinks, executable files, renames, binaries or path tricks. Git hook
 while it applies, commits and pushes, and it pushes exactly one ref, `factory/issue-N`. It also
 refuses to push at all unless `main` has branch protection or a ruleset.
 
-**State lives in GitHub.** Three comments on the issue hold the classification, the plan and a status
-table (stage, branch, PR, commit, fix attempts, blocked reason). The PR is the delivery. There is no
-database.
+**What you see.** One status comment on the issue, edited in place, shows the four stations as a
+short progress list, what is happening now and what happens next. The classification, plan and run
+details are in collapsed sections under it. A new comment (which pings you) appears only when you are
+needed: the issue needs an answer, the factory hit an internal error, a person must look at a review,
+or the pull request is ready. The text is produced by plain code from the saved state, never by a model.
+
+**Trivial work takes a fast path.** For a trivial task the classifier also writes a short brief, and
+the separate Sonnet planning step is skipped.
+
+**State lives in GitHub.** The status comment also carries the machine-readable state (classification,
+plan, stage, branch, PR, commit, fix attempts, blocker) in a hidden block. The PR is the delivery. There
+is no database.
 
 **Fixes and the budget.** If Codex reports problems, or CI fails on a `factory/*` branch, the
 implementer gets only those findings. Review fixes and CI fixes share **2** attempts. An attempt is
 spent *before* the fix starts, so a crash, timeout or usage-limit stop still counts. After that the run
-stops as `blocked` and waits for you.
+stops and waits for you.
 
 **When it is called ready.** `factory:ready` is added only when all of these hold for the PR's
 *current* head commit: Codex approved that exact commit (a review filed on it, or a reply that names
-it; anything it cannot attribute stops the run as `needs-human-review`), every check listed in
+it; anything it cannot attribute stops the run for a person to look), every check listed in
 [`required-checks.json`](../.github/factory/required-checks.json) succeeded, and no check is red or
 still running. CI finishing (green or red) re-triggers this check, so the label never depends on timing.
 If you rename or add CI jobs, update that file; until then the factory fails closed and never labels.
@@ -89,10 +98,11 @@ notes in the status comment, and you decide what goes in.
 
 1. Open a small, clear issue and add the label `factory`. Only people with write access can start it;
    the factory re-checks that the labeler has write access.
-2. Watch the status comment on the issue. If it needs information it says so and adds
-   `factory:needs-info`.
+2. Watch the status comment on the issue. If the issue needs an answer, the comment asks, and you
+   re-apply the `factory` label after replying. An internal error is worded as the factory's problem,
+   not yours, and says how to retry.
 3. When the draft PR carries `factory:ready`, mark it ready for review, read it, and merge it yourself
-   like any other PR. If the status says `blocked` or `needs-human-review`, read why.
+   like any other PR. If the status says a person needs to look, read why.
 
 **Recovering a stopped or interrupted run.** Actions > factory > Run workflow, enter the issue number,
 keep mode `resume`. The factory looks at what already exists on GitHub and continues from there. It
@@ -141,9 +151,10 @@ Checked against current official documentation on 2026-12-10:
 - Codex's exact reply formats. Approval is accepted only in the recognised wording and only when tied to
   the commit; anything else stops as `needs-human-review`.
 - The spelling `allowed_bots` accepts (both forms are listed).
-- That `.claude/agents/factory-analyst.md` loads as a subagent inside the action; that the action
-  works when given only a read-only token; and that its structured output returns the whole
-  classification. If any fails, the run stops as `blocked`.
+- That the action works when given only a read-only token, and that its structured output returns the
+  whole classification. If either fails, the run stops as `blocked`. (The first live run showed the
+  classifier works this way. A subagent for the analyst did not finish before the result came back, so
+  the analyst is now a separate sequential step.)
 - ChatGPT plan eligibility and Codex usage limits for code review.
 
 ## Security model and what an attacker can reach
