@@ -1,0 +1,50 @@
+# Failure sites: registry design
+
+**In short:** When failure sites can get codes, they will be stored in the registry as an optional
+`type` field on each entry (`"error"` by default, `"failure-site"` for the new kind), and a
+registry only moves to `schemaVersion` 2 once it contains a failure site. This page records why we
+chose that over reusing the `kind` field with a reserved prefix like `@failure/`. Nothing in this
+document is implemented yet: `scan --failures` is report only.
+
+## The two options
+
+1. **Prefix.** Keep the registry format as is and store failure sites with `kind: "@failure/swallowed-catch"`.
+2. **Field.** Add an optional `type` to each registry entry, and bump `schemaVersion` to 2 when a
+   registry holds one.
+
+## What we measured
+
+Using the current CLI on a one-error project:
+
+- A registry entry with an unknown field is refused: `Registry failed validation; errors.APP-…:
+  Unrecognized key: "type"`. The registry entry schema is strict, and has been in every release.
+  So an older CLI **stops** on a registry with a new field. It loses nothing, and fails closed.
+- A registry entry whose `kind` is `@failure/swallowed-catch` is accepted by the same CLI. But it
+  is not an error location in source, so `check` reports `registry-out-of-date` and `generate`
+  would **retire** the code. An older CLI would silently retire real identities.
+
+## Decision
+
+Use the field, with a lazy version bump.
+
+- Registries that contain only errors stay `schemaVersion` 1 and byte-identical. Nobody who does
+  not use failure sites changes anything.
+- The first failure site makes the CLI write `schemaVersion` 2. Older CLIs already answer that with
+  "written by a newer Callsign: upgrade" (`versionProblem`), the documented failure mode, instead of
+  a confusing validation error or silent retirement.
+- `kind` keeps meaning "error class name", and `message` keeps meaning "static message". A failure
+  site gets `type: "failure-site"`, `kind` set to its pattern (`catch-block`, `server-5xx-response`,
+  …) and `message` set to a stable text for the guarded call (for example `stripe.invoices.list`), so
+  the existing identity matching (kind plus symbol plus message) can tell two sites in one function apart.
+- Release manifests, baselines, `diff`, `recover` and `check --base` read the same `type` field.
+  Each needs a schema update, a spec section and a compatibility record when this ships.
+
+Why not the prefix: it is smaller today, but it puts a second meaning into `kind` that every
+future reader must remember, and it fails open with older CLIs. The field costs one version bump
+that only the projects using the feature ever see.
+
+## Not decided here
+
+How a site is marked for a code (a comment annotation is the leading idea), whether `check` can be
+configured to require review of unmarked candidates, and the manifest representation. Those wait
+for review of real `scan --failures` output.

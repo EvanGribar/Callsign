@@ -46,6 +46,8 @@ These are not covered, and may change in any release:
   allowed. Older Callsign versions reject config options they do not know, so a project that uses a
   new option needs that release or later; the registry, manifest and baseline formats have their
   own version number, described next.
+- **Failure candidates** (`scan --failures` and its `failures` JSON object). Experimental and report
+  only until failure sites can get codes; the classification, fields and wording may change.
 - **The `@callsign/cli` library entry point** (`import ... from "@callsign/cli"`). It exists for this
   repository's own tests and tools, and is not a stable API. Use the command line with `--json`.
 - **Anything undocumented**, including internal file layouts under `.callsign/` that are not the

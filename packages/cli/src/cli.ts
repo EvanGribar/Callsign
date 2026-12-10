@@ -16,6 +16,7 @@ import { describeThrowSummary, notableSkips } from "./throws.js";
 import { RegistryError } from "./registry.js";
 import { setup, type SetupResult } from "./setup.js";
 import type { AmbiguousSite } from "./scan.js";
+import { scanFailures, type FailureReport } from "./failures.js";
 import { describeSite as describe, stripControls } from "./util.js";
 import { checkWorkspace, describeProject, fromRoot, loadProjects, WorkspaceRootError, type LoadedProject, type WorkspaceCheckResult } from "./workspace-run.js";
 import { clearWorkspaceCache, listProjects } from "./workspaces.js";
@@ -148,12 +149,19 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
   program
     .command("scan")
     .description("Report supported error locations without modifying anything")
+    .option("--failures", "also report failure candidates: catch blocks, failed HTTP requests and 5xx responses that carry on after a failure (report only)")
+    .option("--expected", "with --failures, also list expected outcomes (normal control flow that only looks like a failure)")
     .option("--json", "machine-readable output")
     .action(
-      guard("scan", async (opts: { json?: boolean }) => {
+      guard("scan", async (opts: { json?: boolean; failures?: boolean; expected?: boolean }) => {
+        if (opts.expected && !opts.failures) throw new ConfigError("--expected needs --failures");
         const ws = workspace();
         if (ws) {
-          const results = await inOrder(ws, async (p) => ({ ...describeProject(p), ...(await scanSummary(p.loaded)) }));
+          const results = await inOrder(ws, async (p) => ({
+            ...describeProject(p),
+            ...(await scanSummary(p.loaded)),
+            ...(opts.failures ? { failures: await scanFailures(p.loaded) } : {}),
+          }));
           const ok = results.every((r) => r.problems.length === 0);
           if (opts.json) emitJson(io, "scan", ok, { workspaces: results });
           else {
@@ -164,17 +172,21 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
               for (const site of s.sites) io.out(`  ${site.code ?? "(none)".padEnd(12)}  ${describe({ ...site, file: fromRoot(p.dir, site.file) })}`);
               printAmbiguous(io, s.ambiguous);
               printSkipped(io, s);
+              if (s.failures) printFailures(io, s.failures, !!opts.expected, p.dir);
             });
           }
           return ok ? EXIT.ok : EXIT.failed;
         }
-        const s = await scanSummary(loadConfig(root()));
-        if (opts.json) emitJson(io, "scan", s.problems.length === 0, s);
+        const loaded = loadConfig(root());
+        const s = await scanSummary(loaded);
+        const failures = opts.failures ? await scanFailures(loaded) : null;
+        if (opts.json) emitJson(io, "scan", s.problems.length === 0, failures ? { ...s, failures } : s);
         else {
           printSummary(io, s);
           for (const site of s.sites) io.out(`  ${site.code ?? "(none)".padEnd(12)}  ${describe(site)}`);
           printAmbiguous(io, s.ambiguous);
           printSkipped(io, s);
+          if (failures) printFailures(io, failures, !!opts.expected);
         }
         return s.problems.length === 0 ? EXIT.ok : EXIT.failed;
       }),
@@ -712,6 +724,23 @@ function printSkipped(io: Io, s: ScanSummary): void {
   if (skips.length === 0) return;
   io.out(`\nSkipped on purpose (not new errors, so no code; rethrows are not listed):`);
   for (const t of skips) io.out(`  ${t.file}:${t.line}:${t.column}  throw ${t.expression}\n      ${t.reason}`);
+}
+
+function printFailures(io: Io, report: FailureReport, showExpected: boolean, dir?: string): void {
+  const { summary } = report;
+  io.out(`\nFailure candidates (report only; nothing was changed and check is unaffected):`);
+  io.out(`  ${summary.failureCandidates} candidates, ${summary.expectedOutcomes} expected outcomes, ${summary.handledCatches} of ${summary.catchBlocks} catch blocks handle the failure`);
+  const show = (s: FailureReport["sites"][number]) => {
+    const file = dir === undefined ? s.file : fromRoot(dir, s.file);
+    io.out(`  ${file}:${s.line}:${s.column}  ${s.pattern} / ${s.handling}  [${s.confidence}]${s.symbol ? `  in ${s.symbol}` : ""}`);
+    for (const r of s.reasons) io.out(`      ${r}`);
+    if (s.evidence.length > 0) io.out(`      evidence: ${s.evidence.join(", ")}`);
+  };
+  for (const s of report.sites) if (s.classification === "failure-candidate") show(s);
+  if (showExpected) {
+    io.out(`\nExpected outcomes (no code needed):`);
+    for (const s of report.sites) if (s.classification === "expected-outcome") show(s);
+  } else if (summary.expectedOutcomes > 0) io.out(`  (${summary.expectedOutcomes} expected outcomes not listed; add --expected to see them)`);
 }
 
 function printAmbiguous(io: Io, ambiguous: AmbiguousSite[]): void {

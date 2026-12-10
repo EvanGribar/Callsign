@@ -1,0 +1,3182 @@
+{
+ "$comment": "Labels written by independent model labelers from code excerpts only (they never saw detector output). Not human labels: spot check before relying on them. See README.",
+ "rubric": "RUBRIC.md",
+ "labels": [
+  {
+   "repo": "commerce",
+   "file": "app/sitemap.ts",
+   "line": 47,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "rethrows"
+  },
+  {
+   "repo": "commerce",
+   "file": "lib/shopify/index.ts",
+   "line": 108,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "rethrows wrapped Shopify error"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/(ee)/api/cron/cleanup/link-retention/route.ts",
+   "line": 51,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "returns error response to caller"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/(ee)/api/cron/import/bitly/route.ts",
+   "line": 91,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "wraps and throws API error"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/(ee)/api/cron/import/bitly/utils.ts",
+   "line": 120,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "URL parse probe, skip invalid"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/(ee)/api/cron/send-batch-email/route.ts",
+   "line": 132,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "5xx when all emails failed"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/(ee)/api/cron/send-batch-email/route.ts",
+   "line": 158,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "Resend failure returns 500, logged"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/(ee)/api/cron/streams/update-click-stats/route.ts",
+   "line": 181,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "DB update failure logged, batch continues"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/(ee)/api/customers/route.ts",
+   "line": 110,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "maps and throws API error"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/(ee)/api/scim/v2.0/[...directory]/route.ts",
+   "line": 27,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "body parse probe defaults to empty"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/(ee)/api/shopify/integration/callback/route.ts",
+   "line": 83,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "uninstall delete failure swallowed, success returned"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/(ee)/api/shopify/integration/webhook/customers-redact.ts",
+   "line": 45,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "returns failure reason to caller"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/(ee)/api/track/open/route.ts",
+   "line": 84,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "cache miss fallback on redis failure"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/(ee)/api/track/open/route.ts",
+   "line": 177,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "central handler returns error response"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/(ee)/api/track/visit/route.ts",
+   "line": 42,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "optional cache read falls back to null"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/api/ai/support-chat/upload/route.ts",
+   "line": 90,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "5xx caused by upstream API failure"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/api/ai/sync-embeddings/route.ts",
+   "line": 17,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "URL parse probe"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/api/domains/[domain]/validate/route.ts",
+   "line": 68,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "site probe, failure continues to next URL"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/api/links/exists/route.ts",
+   "line": 59,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "central handler returns error response"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/api/providers/route.ts",
+   "line": 45,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "provider detection probe fallback"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/api/providers/route.ts",
+   "line": 77,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "central handler returns error response"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/api/tags/route.ts",
+   "line": 133,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "conflict mapped, else rethrown"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/api/workspaces/[idOrSlug]/route.ts",
+   "line": 271,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "wraps and throws API error"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/api/workspaces/[idOrSlug]/support/slack-invite/route.ts",
+   "line": 44,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "optional body parse defaults to empty"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/app.dub.co/(dashboard)/[slug]/(ee)/settings/tracking/add-sitemap-modal.tsx",
+   "line": 22,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "new URL validation probe"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/app.dub.co/(dashboard)/account/settings/security/update-password.tsx",
+   "line": 39,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "shows error toast"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/actions/folders/update-folder-user-role.ts",
+   "line": 75,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "delete failure only logged, work continues"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/api/utils/with-prisma-retry.ts",
+   "line": 36,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "retry logic rethrows"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/auth/confirm-email-change.ts",
+   "line": 43,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "token deletion failure swallowed silently"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/domain-connect/discover.ts",
+   "line": 108,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "not-ok means no domain connect support"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/domain-connect/discover.ts",
+   "line": 124,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "URL parse probe"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/encryption.ts",
+   "line": 57,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "decrypt failure masked, ciphertext passed through, only warned"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/http/base-client.ts",
+   "line": 263,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "body read failure on error status is tolerable"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/http/base-client.ts",
+   "line": 275,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "JSON.parse probe"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/integrations/google-ads/upload-conversion.ts",
+   "line": 229,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "retries, logs, returns failed status"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/integrations/shopify/verify-store-ownership.ts",
+   "line": 31,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "converted to explicit forbidden error"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/sitemaps/import-tracked-sitemaps.ts",
+   "line": 181,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "sitemap crawl failure only logged"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/tinybird/get-lead-event.ts",
+   "line": 32,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "optional cache read with DB fallback"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/scripts/dev/seed.ts",
+   "line": 257,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "errors collected and reported"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/analytics/analytics-export-button.tsx",
+   "line": 33,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "optional JSON body parse"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/domains/add-edit-domain-form.tsx",
+   "line": 218,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "shows user-facing error message"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/guides/markdown.tsx",
+   "line": 91,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "shows user specific error toast"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/modals/start-paid-plan-modal.tsx",
+   "line": 64,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "shows specific error toast"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/modals/trial-limit-activate-modal.tsx",
+   "line": 56,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "shows error toast on failure"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/support/chat-interface.tsx",
+   "line": 209,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "localStorage persistence best-effort"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/webhooks/webhook-event-details-sheet.tsx",
+   "line": 71,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "JSON parse probe with fallback"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "excalidraw-app/App.tsx",
+   "line": 318,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "shows invalid scene URL error"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "excalidraw-app/collab/Portal.tsx",
+   "line": 119,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "shows error to user, ignores abort"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "excalidraw-app/collab/Portal.tsx",
+   "line": 245,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "chain-keeping catch; original promise returned to caller"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "excalidraw-app/data/localStorage.ts",
+   "line": 44,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "localStorage access probe"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "excalidraw-app/data/localStorage.ts",
+   "line": 53,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "JSON.parse probe of local storage"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "excalidraw-app/data/tabSync.ts",
+   "line": 22,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "localStorage access may be blocked"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "excalidraw-app/data/tabSync.ts",
+   "line": 36,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "localStorage access may be blocked"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/common/src/url.ts",
+   "line": 31,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "URL validation probe"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/common/src/utils.ts",
+   "line": 1219,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "localStorage may be blocked"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/actions/actionClipboard.tsx",
+   "line": 71,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "abort ignored, others reported to user"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/actions/actionClipboard.tsx",
+   "line": 252,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "logs and shows error message to user"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/actions/actionProperties.tsx",
+   "line": 1517,
+   "set": "holdout",
+   "label": "unclear",
+   "why": "font load promise; catch not visible"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/clipboard.ts",
+   "line": 246,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "HTML paste parse probe"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/clipboard.ts",
+   "line": 552,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "JSON.parse probe"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/clipboard.ts",
+   "line": 673,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "clipboard copy feature probe, returns false"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/components/App.tsx",
+   "line": 3536,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "error surfaced to user via appState"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/components/TTDDialog/hooks/useTextGeneration.ts",
+   "line": 66,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "sets user-visible error"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/data/EditorLocalStorage.ts",
+   "line": 24,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "localStorage read probe"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/data/EditorLocalStorage.ts",
+   "line": 48,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "localStorage access may be blocked"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/data/library.ts",
+   "line": 380,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "rejects promise"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/data/library.ts",
+   "line": 558,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "rejects promise with error"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/data/restore.ts",
+   "line": 479,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "binding repair failure logged, returns null"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/fonts/ExcalidrawFontFace.ts",
+   "line": 279,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "URL parse probe"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/fonts/Fonts.ts",
+   "line": 968,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "font face conversion fails, logged, lost"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/renderer/staticScene.ts",
+   "line": 587,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "render error logged, loop continues"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/subset/subset-main.ts",
+   "line": 49,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "falls back to main thread with logging"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/subset/subset-shared.chunk.ts",
+   "line": 32,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "subsetting failure logged, falls back silently"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/subset/woff2/woff2-bindings.ts",
+   "line": 1066,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "stack trace probe"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/subset/woff2/woff2-bindings.ts",
+   "line": 1251,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "aborts on unexpected errors"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/history/src/store.ts",
+   "line": 267,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "scheduled action failure logged, continues"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/commands/reset-admin-password.command.ts",
+   "line": 39,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "reports error to operator"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/cores/storage.core.ts",
+   "line": 245,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "file rename failure warned then move abandoned"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/maintenance/maintenance-health.repository.ts",
+   "line": 48,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "health ping poll; failure means retry"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/middleware/file-upload.interceptor.ts",
+   "line": 141,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "passes error to callback"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/repositories/job.repository.ts",
+   "line": 122,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "queue worker check failure swallowed"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/repositories/plugin.repository.ts",
+   "line": 239,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "wraps and throws"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/repositories/process.repository.ts",
+   "line": 18,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "predicate access check"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/repositories/server-info.repository.ts",
+   "line": 102,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "optional lockfile read with fallback"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/repositories/telemetry.repository.ts",
+   "line": 184,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "best-effort metric recording"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/repositories/websocket.repository.ts",
+   "line": 98,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "logs, emits error, disconnects client"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/services/auth.service.ts",
+   "line": 144,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "logs and throws BadRequest"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/services/database-backup.service.ts",
+   "line": 100,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "rethrows or returns Failed status"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/services/library.service.ts",
+   "line": 296,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "watch failure logged, loop continues"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/services/library.service.ts",
+   "line": 375,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "asset import errors only logged, work lost"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/services/memory.service.ts",
+   "line": 55,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "memory creation failure logged only"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/services/metadata.service.ts",
+   "line": 244,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "optional RAW dimension metadata fallback"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/services/notification.service.ts",
+   "line": 175,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "logs and rethrows"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/services/passkey.service.ts",
+   "line": 104,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "logs and throws BadRequest"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/services/person.service.ts",
+   "line": 827,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "merge failure logged, loop continues"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/services/smart-info.service.ts",
+   "line": 26,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "rethrows with specific error"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/services/storage-template.service.ts",
+   "line": 283,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "file move failure only logged"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/services/storage.service.ts",
+   "line": 71,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "rethrows unless explicitly ignored by config"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/services/user.service.ts",
+   "line": 112,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "wraps and throws BadRequest"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/services/workflow-execution.service.ts",
+   "line": 185,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "error returned to plugin and logged"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/services/workflow-execution.service.ts",
+   "line": 276,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "plugin import failure only warned, continues"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/services/workflow-execution.service.ts",
+   "line": 293,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "logs and throws Unauthorized"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/utils/misc.ts",
+   "line": 105,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "promise errors only logged"
+  },
+  {
+   "repo": "outline",
+   "file": "app/components/CommentDeleteDialog.tsx",
+   "line": 24,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "user sees specific error"
+  },
+  {
+   "repo": "outline",
+   "file": "app/components/ErrorBoundary.tsx",
+   "line": 92,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "parse of stored tracking data probe"
+  },
+  {
+   "repo": "outline",
+   "file": "app/components/IconPicker/components/EmojiPanel.tsx",
+   "line": 123,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "skip missing emojis"
+  },
+  {
+   "repo": "outline",
+   "file": "app/components/Notifications/AccessRequestActions.tsx",
+   "line": 66,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "specific error toast shown"
+  },
+  {
+   "repo": "outline",
+   "file": "app/components/Reactions/ReactionList.tsx",
+   "line": 44,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "optional prefetch on hover"
+  },
+  {
+   "repo": "outline",
+   "file": "app/components/Sharing/Document/PublicAccess.tsx",
+   "line": 92,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "error toast shown"
+  },
+  {
+   "repo": "outline",
+   "file": "app/components/Sharing/components/ShareSettingsPopover.tsx",
+   "line": 109,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "shows error toast"
+  },
+  {
+   "repo": "outline",
+   "file": "app/components/Sharing/components/ShareSettingsPopover.tsx",
+   "line": 147,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "shows error toast"
+  },
+  {
+   "repo": "outline",
+   "file": "app/components/Sharing/components/ShareSettingsPopover.tsx",
+   "line": 159,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "error toast shown"
+  },
+  {
+   "repo": "outline",
+   "file": "app/components/Sharing/components/ShareSettingsPopover.tsx",
+   "line": 171,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "shows error toast"
+  },
+  {
+   "repo": "outline",
+   "file": "app/components/Sidebar/components/Version.tsx",
+   "line": 23,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "version info request failed, only logged"
+  },
+  {
+   "repo": "outline",
+   "file": "app/components/WebsocketProvider.tsx",
+   "line": 505,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "fetch failure logged, code continues"
+  },
+  {
+   "repo": "outline",
+   "file": "app/editor/components/EmojiMenu.tsx",
+   "line": 55,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "best-effort prefetch of recent emojis"
+  },
+  {
+   "repo": "outline",
+   "file": "app/editor/extensions/FindAndReplace.tsx",
+   "line": 483,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "DOM range not available, harmless"
+  },
+  {
+   "repo": "outline",
+   "file": "app/editor/extensions/PasteHandler.tsx",
+   "line": 732,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "HTML parse probe"
+  },
+  {
+   "repo": "outline",
+   "file": "app/index.tsx",
+   "line": 128,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "service worker registration optional, debug logged"
+  },
+  {
+   "repo": "outline",
+   "file": "app/models/Comment.ts",
+   "line": 163,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "optimistic reaction rolled back silently"
+  },
+  {
+   "repo": "outline",
+   "file": "app/models/User.ts",
+   "line": 191,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "locale/timezone formatting probe"
+  },
+  {
+   "repo": "outline",
+   "file": "app/models/base/CoalescedFetch.ts",
+   "line": 31,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "swallow to sequence; original caller gets error"
+  },
+  {
+   "repo": "outline",
+   "file": "app/models/base/Model.ts",
+   "line": 328,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "attribute set failure only warned"
+  },
+  {
+   "repo": "outline",
+   "file": "app/scenes/Document/components/PresentationMode.tsx",
+   "line": 187,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "ignored fullscreen failure"
+  },
+  {
+   "repo": "outline",
+   "file": "app/scenes/DocumentPublish.tsx",
+   "line": 58,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "shows error toast to user"
+  },
+  {
+   "repo": "outline",
+   "file": "app/scenes/Errors/Error403.tsx",
+   "line": 40,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "absent request treated as not requested"
+  },
+  {
+   "repo": "outline",
+   "file": "app/scenes/Invite.tsx",
+   "line": 69,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "shows specific error toast"
+  },
+  {
+   "repo": "outline",
+   "file": "app/scenes/Login/components/PasskeyAuthenticationProvider.tsx",
+   "line": 146,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "shows error to user and resets"
+  },
+  {
+   "repo": "outline",
+   "file": "app/scenes/Settings/Authentication.tsx",
+   "line": 431,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "shows specific error toast"
+  },
+  {
+   "repo": "outline",
+   "file": "app/scenes/Settings/components/ExportCSV.tsx",
+   "line": 65,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "error toast shown to user"
+  },
+  {
+   "repo": "outline",
+   "file": "app/scenes/Settings/components/ImageUpload.tsx",
+   "line": 60,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "reports error to onError"
+  },
+  {
+   "repo": "outline",
+   "file": "app/stores/SubscriptionsStore.ts",
+   "line": 42,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "expected auth/notfound handled, else rethrown"
+  },
+  {
+   "repo": "outline",
+   "file": "app/stores/base/StorePersistence.ts",
+   "line": 211,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "rethrows after resetting handle"
+  },
+  {
+   "repo": "outline",
+   "file": "app/utils/ApiClient.ts",
+   "line": 238,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "wrapped and thrown"
+  },
+  {
+   "repo": "outline",
+   "file": "app/utils/ModelContext.ts",
+   "line": 101,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "optional browser API registration"
+  },
+  {
+   "repo": "outline",
+   "file": "plugins/figma/shared/FigmaUtils.ts",
+   "line": 25,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "JSON.parse probe"
+  },
+  {
+   "repo": "outline",
+   "file": "plugins/gitea/shared/GiteaUtils.ts",
+   "line": 163,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "JSON parse probe"
+  },
+  {
+   "repo": "outline",
+   "file": "plugins/granola/client/Settings.tsx",
+   "line": 307,
+   "set": "holdout",
+   "label": "unclear",
+   "why": "save may report errors internally"
+  },
+  {
+   "repo": "outline",
+   "file": "plugins/slab/server/tasks/SlabAPIImportTask.ts",
+   "line": 52,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "decodeURIComponent probe"
+  },
+  {
+   "repo": "outline",
+   "file": "plugins/webhooks/server/tasks/DeliverWebhookTask.ts",
+   "line": 850,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "webhook delivery failure only recorded and logged"
+  },
+  {
+   "repo": "outline",
+   "file": "server/commands/accountProvisioner.ts",
+   "line": 154,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "recovery fallback handling"
+  },
+  {
+   "repo": "outline",
+   "file": "server/commands/userProvisioner.ts",
+   "line": 322,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "rollback and rethrow"
+  },
+  {
+   "repo": "outline",
+   "file": "server/converters/DocxConverter.ts",
+   "line": 136,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "wraps and throws import error"
+  },
+  {
+   "repo": "outline",
+   "file": "server/editor/nodeViews.tsx",
+   "line": 69,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "render failure logged, degraded fallback"
+  },
+  {
+   "repo": "outline",
+   "file": "server/emails/snippets.ts",
+   "line": 219,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "best-effort window close"
+  },
+  {
+   "repo": "outline",
+   "file": "server/mcp/tools/documents.ts",
+   "line": 880,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "returns error result to caller"
+  },
+  {
+   "repo": "outline",
+   "file": "server/mcp/tools/documents.ts",
+   "line": 951,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "returns error to MCP caller"
+  },
+  {
+   "repo": "outline",
+   "file": "server/models/oauth/OAuthClient.ts",
+   "line": 271,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "best-effort cleanup of logo file"
+  },
+  {
+   "repo": "outline",
+   "file": "server/queues/queue.ts",
+   "line": 73,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "best-effort metrics gauge, transient"
+  },
+  {
+   "repo": "outline",
+   "file": "server/queues/tasks/APIImportTask.ts",
+   "line": 479,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "attachment upload scheduling fails, logged, continues"
+  },
+  {
+   "repo": "outline",
+   "file": "server/queues/tasks/ExportTask.ts",
+   "line": 86,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "records error state and rethrows"
+  },
+  {
+   "repo": "outline",
+   "file": "server/queues/tasks/JSONAPIImportTask.ts",
+   "line": 249,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "wrapped and thrown"
+  },
+  {
+   "repo": "outline",
+   "file": "server/queues/tasks/MarkdownAPIImportTask.ts",
+   "line": 251,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "rethrows except benign duplicate"
+  },
+  {
+   "repo": "outline",
+   "file": "server/queues/tasks/UpdateDocumentsPopularityScoreTask.ts",
+   "line": 139,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "batch failure only logged, skipped"
+  },
+  {
+   "repo": "outline",
+   "file": "server/routes/mcp/index.ts",
+   "line": 222,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "5xx from unexpected MCP failure"
+  },
+  {
+   "repo": "outline",
+   "file": "server/scripts/install-local-ssl.js",
+   "line": 15,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "prints specific guidance for dev script"
+  },
+  {
+   "repo": "outline",
+   "file": "server/scripts/reset-encrypted-data.ts",
+   "line": 67,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "secret rotation failure logged, skipped"
+  },
+  {
+   "repo": "outline",
+   "file": "server/services/worker.ts",
+   "line": 103,
+   "set": "holdout",
+   "label": "unclear",
+   "why": "no catch visible; queue processor setup"
+  },
+  {
+   "repo": "outline",
+   "file": "server/storage/files/S3Storage.ts",
+   "line": 241,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "logs and recovers via S3 fallback"
+  },
+  {
+   "repo": "outline",
+   "file": "server/utils/MutexLock.ts",
+   "line": 198,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "best-effort lock release"
+  },
+  {
+   "repo": "outline",
+   "file": "server/utils/MutexLock.ts",
+   "line": 328,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "best-effort lock cleanup"
+  },
+  {
+   "repo": "outline",
+   "file": "server/utils/RateLimiter.ts",
+   "line": 134,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "best-effort cache write, documented fallback"
+  },
+  {
+   "repo": "outline",
+   "file": "server/utils/ShutdownHelper.ts",
+   "line": 101,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "shutdown handler failure only logged"
+  },
+  {
+   "repo": "outline",
+   "file": "server/utils/jwt.ts",
+   "line": 161,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "throws authentication error"
+  },
+  {
+   "repo": "outline",
+   "file": "server/utils/oauth/ClientMetadataHelper.ts",
+   "line": 200,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "URL parse probe"
+  },
+  {
+   "repo": "outline",
+   "file": "server/utils/readManifestFile.ts",
+   "line": 28,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "manifest read failure only warned, continues"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/components/Icon.tsx",
+   "line": 71,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "icon render failure ignored, renders nothing"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/editor/commands/link.ts",
+   "line": 113,
+   "set": "holdout",
+   "label": "not-silent",
+   "why": "shows user notice"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/editor/embeds/Spotify.tsx",
+   "line": 11,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "URL parse probe"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/editor/embeds/YouTube.tsx",
+   "line": 31,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "URL parse probe"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/editor/extensions/ColorSwatchPreview.ts",
+   "line": 92,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "color validation probe"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/editor/extensions/Diagrams.ts",
+   "line": 179,
+   "set": "holdout",
+   "label": "failure-site",
+   "why": "diagram export failure only logged"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/editor/extensions/Mermaid.ts",
+   "line": 155,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "type detection probe returns undefined"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/editor/lib/ChangesetHelper.ts",
+   "line": 424,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "local diff heuristic fallback"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/editor/marks/Link.tsx",
+   "line": 192,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "selection failure fallback, harmless"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/utils/Storage.ts",
+   "line": 114,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "storage access may fail"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/utils/color.ts",
+   "line": 82,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "color parse probe"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/utils/domains.ts",
+   "line": 61,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "URL parse probe, ignored"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/utils/urls.ts",
+   "line": 167,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "URL validation probe"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/utils/urls.ts",
+   "line": 236,
+   "set": "holdout",
+   "label": "expected-outcome",
+   "why": "URL parse probe"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/(ee)/api/cloudflare/webhook/r2-object-created/route.ts",
+   "line": 55,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "5xx response from failed R2 webhook processing"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/(ee)/api/cron/import/bitly/fetch-utils.ts",
+   "line": 96,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Logs then throws wrapped error"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/(ee)/api/cron/import/csv/route.ts",
+   "line": 126,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Logs and returns error response"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/(ee)/api/cron/workspaces/delete/delete-workspace.ts",
+   "line": 54,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "R2 logo delete failure logged, deletion continues"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/(ee)/api/customers/[id]/route.ts",
+   "line": 145,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Wraps and throws API error"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/(ee)/api/hubspot/webhook/route.ts",
+   "line": 70,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Returns error response to webhook caller"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/(ee)/api/track/click/route.ts",
+   "line": 142,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "central handler returns error response"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/api/ai/completion/route.ts",
+   "line": 56,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Rethrows, wraps, or reports specific error to user/caller"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/api/ai/support-chat/upload/route.ts",
+   "line": 78,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "500 returned when Plain customer upsert fails"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/api/ai/sync-embeddings/fetch-plausible-pageviews.ts",
+   "line": 36,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Plausible API error logged, empty map returned"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/api/analytics/dashboard/route.ts",
+   "line": 199,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Routes error to central error response"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/api/jobs/process/[jobName]/route.ts",
+   "line": 99,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Job failure returns 500 after logging"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/api/links/metatags/utils.ts",
+   "line": 54,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Best-effort stream cancel"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/api/links/route.ts",
+   "line": 103,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "wraps and throws API error"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/api/misc/check-favicon/route.ts",
+   "line": 32,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "500 returned when favicon fetch fails"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/api/og/load-google-font.ts",
+   "line": 18,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Cleans cache and rethrows"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/api/tags/[id]/route.ts",
+   "line": 41,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Rethrows, wraps, or reports specific error to user/caller"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/api/workspaces/[idOrSlug]/billing/payment-methods/route.ts",
+   "line": 68,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Stripe failure swallowed, returns empty defaults"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/api/workspaces/[idOrSlug]/billing/retry-payment/route.ts",
+   "line": 61,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Wraps and throws API error"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/api/workspaces/[idOrSlug]/import/rebrandly/route.ts",
+   "line": 70,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Real dependency failure swallowed or only logged; execution continues"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/app.dub.co/(dashboard)/[slug]/(ee)/settings/billing/plan-usage.tsx",
+   "line": 156,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "failed request answered with default toast"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/app.dub.co/(dashboard)/[slug]/(ee)/settings/logs/[logId]/page-client.tsx",
+   "line": 132,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "JSON.parse probe"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/app.dub.co/(dashboard)/[slug]/(ee)/settings/tracking/configure-tracking-section.tsx",
+   "line": 176,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Rethrows, wraps, or reports specific error to user/caller"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/app.dub.co/(dashboard)/[slug]/(ee)/settings/tracking/configure-tracking-section.tsx",
+   "line": 217,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "generic crawl-failed toast after failed import request"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/app.dub.co/(dashboard)/[slug]/(ee)/settings/tracking/site-visit-tracking-field.tsx",
+   "line": 118,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Shows server or network error to user"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/app/app.dub.co/(dashboard)/[slug]/links/utm/template-card.tsx",
+   "line": 54,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Error toast shown to user"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/ai/upsert-docs-embedding.ts",
+   "line": 182,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Probe, feature detection, or ordinary control flow"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/ai/upsert-docs-embedding.ts",
+   "line": 206,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Doc fetch failure warned and skipped, embedding lost"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/api-logs/capture-request-log.ts",
+   "line": 82,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Probe, feature detection, or ordinary control flow"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/api-logs/capture-request-log.ts",
+   "line": 86,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Optional body parse for logging"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/api/domains/verify-domain.ts",
+   "line": 33,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Rethrows, wraps, or reports specific error to user/caller"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/api/safe-fetch.ts",
+   "line": 54,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Returns error result, caller fails closed"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/domain-connect/discover.ts",
+   "line": 89,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "DNS TXT lookup miss means no provider"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/domain-connect/discover.ts",
+   "line": 104,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Provider fetch failure silently returns null"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/domain-connect/discover.ts",
+   "line": 164,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Optional lookup documented as inconclusive"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/edge-config/is-blacklisted-key.ts",
+   "line": 11,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Real dependency failure swallowed or only logged; execution continues"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/edge-config/is-blacklisted-referrer.ts",
+   "line": 13,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Edge config failure silently defaults to empty list"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/integrations/common/ui/configure-webhook.tsx",
+   "line": 89,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Shows specific API error toast and returns"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/integrations/google-ads/api.ts",
+   "line": 118,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Logs and throws descriptive error"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/integrations/google-ads/api.ts",
+   "line": 355,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Real dependency failure swallowed or only logged; execution continues"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/integrations/google-ads/api.ts",
+   "line": 403,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Real dependency failure swallowed or only logged; execution continues"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/integrations/hubspot/api.ts",
+   "line": 63,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Real dependency failure swallowed or only logged; execution continues"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/integrations/hubspot/api.ts",
+   "line": 130,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "HubSpot API failure logged, null returned"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/integrations/shopify/checkout-cache.ts",
+   "line": 114,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Rethrows, wraps, or reports specific error to user/caller"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/integrations/singular/track-lead.ts",
+   "line": 14,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "rethrows with clear error"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/integrations/singular/track-sale.ts",
+   "line": 21,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Rethrows, wraps, or reports specific error to user/caller"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/middleware/utils/is-google-play-store-url.ts",
+   "line": 9,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Probe, feature detection, or ordinary control flow"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/middleware/utils/is-ip-in-range.ts",
+   "line": 46,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "IP parse predicate returns false"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/upstash/redis-streams/client.ts",
+   "line": 121,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Probe, feature detection, or ordinary control flow"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/lib/zod/schemas/images.ts",
+   "line": 47,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Validation refine returns false"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/domains/register-domain-form.tsx",
+   "line": 60,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Error toast shown to user"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/folders/edit-folder-sheet.tsx",
+   "line": 79,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Server error shown to user via toast"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/folders/rename-folder-form.tsx",
+   "line": 36,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "shows server error message to user"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/links/link-builder/use-metatags.ts",
+   "line": 60,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "URL validity probe"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/modals/add-customer-modal.tsx",
+   "line": 139,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Specific error shown to user and handled"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/modals/add-edit-token-modal.tsx",
+   "line": 117,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Shows error toast on failure"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/modals/delete-workspace-modal.tsx",
+   "line": 46,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "rejects with server error message"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/modals/export-customers-modal.tsx",
+   "line": 116,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Shows specific error toast"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/modals/link-builder/utm-templates-combo.tsx",
+   "line": 107,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "shows server error message to user"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/modals/share-dashboard-modal.tsx",
+   "line": 189,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Failed save answered with generic toast only"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/modals/transfer-domain-modal.tsx",
+   "line": 70,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Shows error toast"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/oauth-apps/add-edit-app-form.tsx",
+   "line": 152,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Shows server error message to user"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/oauth-apps/add-edit-app-form.tsx",
+   "line": 195,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Shows error toast and removes pending item"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/oauth-apps/add-edit-app-form.tsx",
+   "line": 227,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Rethrows, wraps, or reports specific error to user/caller"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/support/chat-bubble.tsx",
+   "line": 23,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Probe, feature detection, or ordinary control flow"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/support/chat-interface.tsx",
+   "line": 233,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "localStorage access may be blocked"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/support/code-block.tsx",
+   "line": 49,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Optional syntax highlighting falls back to null"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/support/ticket-upload.tsx",
+   "line": 39,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "failed upload-URL request returns generic error"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/webhooks/add-edit-webhook-form.tsx",
+   "line": 100,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Shows API error message toast"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/workspaces/create-workspace-form.tsx",
+   "line": 50,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Optional favicon prefill, loss harmless"
+  },
+  {
+   "repo": "dub",
+   "file": "apps/web/ui/workspaces/slack-support-invite-modal.tsx",
+   "line": 81,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "shows server-provided error and handles conflict"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "excalidraw-app/ExcalidrawPlusIframeExport.tsx",
+   "line": 173,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Logs and throws wrapped error"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "excalidraw-app/data/TTDStorage.ts",
+   "line": 33,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "IndexedDB read may be blocked, empty fallback"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "excalidraw-app/data/TTDStorage.ts",
+   "line": 46,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Logs and rethrows"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "excalidraw-app/data/cacheMermaidChunks.ts",
+   "line": 28,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Offline prefetch best-effort, retried later"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "excalidraw-app/data/firebase.ts",
+   "line": 40,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "JSON.parse probe of config with fallback"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "excalidraw-app/data/index.ts",
+   "line": 207,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Alerts user on failed import"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/common/src/editorInterface.ts",
+   "line": 217,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Probe, feature detection, or ordinary control flow"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/common/src/utils.ts",
+   "line": 692,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Probe, feature detection, or ordinary control flow"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/element/src/embeddable.ts",
+   "line": 72,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "URL parse probe with regex fallback"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/actions/actionClipboard.tsx",
+   "line": 44,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Error message shown to user"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/actions/actionDuplicateSelection.tsx",
+   "line": 63,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Local invariant failure returns no-op false"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/clipboard.ts",
+   "line": 117,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Rethrows error"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/clipboard.ts",
+   "line": 134,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "wraps and throws"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/clipboard.ts",
+   "line": 572,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Retries with fallback, else rethrows"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/components/App.bucketFill.ts",
+   "line": 173,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Local computation result not ok, handled as normal"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/components/App.tsx",
+   "line": 1036,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Probe, feature detection, or ordinary control flow"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/components/IconButton.tsx",
+   "line": 88,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Rethrows, wraps, or reports specific error to user/caller"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/components/LibraryMenuHeaderContent.tsx",
+   "line": 172,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Abort handled; other errors shown to user"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/components/Minimap/minimap-controller.chunk.ts",
+   "line": 157,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Falls back to main-thread rendering with warning"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/components/TTDDialog/MermaidToExcalidraw.tsx",
+   "line": 233,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Auto-fix probe errors intentionally ignored"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/components/TTDDialog/common.ts",
+   "line": 81,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "returns error to caller"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/components/TTDDialog/common.ts",
+   "line": 94,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "returns error to caller after fallback attempt"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/data/blob.ts",
+   "line": 196,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Rethrows, wraps, or reports specific error to user/caller"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/data/encode.ts",
+   "line": 407,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "logs and rethrows"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/data/encode.ts",
+   "line": 467,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Logs and rethrows"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/data/library.ts",
+   "line": 875,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Real dependency failure swallowed or only logged; execution continues"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/data/restore.ts",
+   "line": 1035,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Element restore failure logged, element dropped"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/fonts/google/index.ts",
+   "line": 123,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "resets cache to allow retry"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/reactUtils.ts",
+   "line": 45,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Probe, feature detection, or ordinary control flow"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/renderer/staticSvgScene.ts",
+   "line": 937,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Render failure only console-logged, continues"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/scene/export.ts",
+   "line": 1107,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Scene embed failure only console logged, export continues"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/subset/woff2/woff2-bindings.ts",
+   "line": 920,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "aborts with error"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/subset/woff2/woff2-bindings.ts",
+   "line": 1040,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Probe, feature detection, or ordinary control flow"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/subset/woff2/woff2-loader.ts",
+   "line": 64,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Rethrows, wraps, or reports specific error to user/caller"
+  },
+  {
+   "repo": "excalidraw",
+   "file": "packages/excalidraw/subset/woff2/woff2-loader.ts",
+   "line": 69,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Rejects promise with error"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/commands/list-users.command.ts",
+   "line": 17,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "DB/service failure only logged, command continues"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/commands/media-location.command.ts",
+   "line": 73,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "DB path update failure only logged"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/commands/schema-check.ts",
+   "line": 59,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "CLI debug command reports error to operator"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/commands/version.command.ts",
+   "line": 17,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "local version read, trivial logging"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/cores/storage.core.ts",
+   "line": 266,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Old file delete failure leaves untracked file, only warned"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/cores/storage.core.ts",
+   "line": 367,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Device probe for /dev/dri absence"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/maintenance/maintenance-worker.service.ts",
+   "line": 377,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Error logged and surfaced via status"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/repositories/apprise.repository.ts",
+   "line": 38,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Probe, feature detection, or ordinary control flow"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/repositories/config.repository.ts",
+   "line": 186,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Wraps and throws"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/repositories/oauth.repository.ts",
+   "line": 227,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Rethrows, wraps, or reports specific error to user/caller"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/services/integrity.service.ts",
+   "line": 734,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "best-effort file unlink cleanup"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/services/shared-link.service.ts",
+   "line": 118,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Rethrows, wraps, or reports specific error to user/caller"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/services/storage-template.service.ts",
+   "line": 418,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Error logged, falls back to original path"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/services/storage.service.ts",
+   "line": 132,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "File unlink failure only logged; job reports success"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/utils/config.ts",
+   "line": 249,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "JSON.parse probe"
+  },
+  {
+   "repo": "immich",
+   "file": "server/src/utils/maintenance.ts",
+   "line": 50,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "storage readable/writable probe"
+  },
+  {
+   "repo": "outline",
+   "file": "app/components/Collection/CollectionEdit.tsx",
+   "line": 26,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Rethrows, wraps, or reports specific error to user/caller"
+  },
+  {
+   "repo": "outline",
+   "file": "app/components/ErrorBoundary.tsx",
+   "line": 112,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Storage access in error boundary, best-effort"
+  },
+  {
+   "repo": "outline",
+   "file": "app/components/Sharing/Collection/PublicAccess.tsx",
+   "line": 116,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Real dependency failure swallowed or only logged; execution continues"
+  },
+  {
+   "repo": "outline",
+   "file": "app/components/Sharing/components/ShareSettingsPopover.tsx",
+   "line": 135,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Shows error toast"
+  },
+  {
+   "repo": "outline",
+   "file": "app/components/Sidebar/hooks/useDragAndDrop.tsx",
+   "line": 387,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "shows specific error and handles it"
+  },
+  {
+   "repo": "outline",
+   "file": "app/components/WebsocketProvider.tsx",
+   "line": 754,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Fetch failure only logged, state stale"
+  },
+  {
+   "repo": "outline",
+   "file": "app/editor/extensions/DragHandle.ts",
+   "line": 488,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "DOM coordinate probe returns null"
+  },
+  {
+   "repo": "outline",
+   "file": "app/editor/extensions/FindAndReplace.tsx",
+   "line": 403,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "invalid regex probe"
+  },
+  {
+   "repo": "outline",
+   "file": "app/editor/index.tsx",
+   "line": 697,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Invalid selector hash probe"
+  },
+  {
+   "repo": "outline",
+   "file": "app/hooks/useOwners.ts",
+   "line": 17,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Real dependency failure swallowed or only logged; execution continues"
+  },
+  {
+   "repo": "outline",
+   "file": "app/index.tsx",
+   "line": 104,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "optional chunk preload, fallback harmless"
+  },
+  {
+   "repo": "outline",
+   "file": "app/models/helpers/ProsemirrorHelper.ts",
+   "line": 72,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Schema parse probe returns undefined"
+  },
+  {
+   "repo": "outline",
+   "file": "app/scenes/ApiKeyNew/index.tsx",
+   "line": 100,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Rethrows, wraps, or reports specific error to user/caller"
+  },
+  {
+   "repo": "outline",
+   "file": "app/scenes/Document/components/PresentationMode.tsx",
+   "line": 232,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Best-effort exitFullscreen on cleanup"
+  },
+  {
+   "repo": "outline",
+   "file": "app/scenes/DocumentNew.tsx",
+   "line": 78,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Shows user error toast and navigates back"
+  },
+  {
+   "repo": "outline",
+   "file": "app/scenes/Login/components/PasskeyAuthenticationProvider.tsx",
+   "line": 70,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "throws with server message"
+  },
+  {
+   "repo": "outline",
+   "file": "app/scenes/Settings/Authentication.tsx",
+   "line": 147,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Shows error toast to user"
+  },
+  {
+   "repo": "outline",
+   "file": "app/scenes/Settings/Details.tsx",
+   "line": 103,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "shows error and returns false"
+  },
+  {
+   "repo": "outline",
+   "file": "app/utils/ApiClient.ts",
+   "line": 558,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Rejects request with proper error"
+  },
+  {
+   "repo": "outline",
+   "file": "app/utils/Desktop.ts",
+   "line": 60,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Feature detection returns false"
+  },
+  {
+   "repo": "outline",
+   "file": "app/utils/ImageHelper.ts",
+   "line": 67,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Browser decoder support probe, caller handles undefined"
+  },
+  {
+   "repo": "outline",
+   "file": "app/utils/multiplayer/IndexeddbPersistence.ts",
+   "line": 148,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Stops persistence with error; deliberate handling"
+  },
+  {
+   "repo": "outline",
+   "file": "plugins/figma/server/figma.ts",
+   "line": 173,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Real dependency failure swallowed or only logged; execution continues"
+  },
+  {
+   "repo": "outline",
+   "file": "plugins/gitea/server/gitea.ts",
+   "line": 176,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "optional issues list, documented fallback"
+  },
+  {
+   "repo": "outline",
+   "file": "plugins/gitea/shared/GiteaUtils.ts",
+   "line": 195,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "URL parse probe"
+  },
+  {
+   "repo": "outline",
+   "file": "plugins/notion/shared/NotionUtils.ts",
+   "line": 22,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "JSON.parse probe"
+  },
+  {
+   "repo": "outline",
+   "file": "plugins/slab/server/tasks/SlabAPIImportTask.ts",
+   "line": 87,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "URL parse probe"
+  },
+  {
+   "repo": "outline",
+   "file": "plugins/slack/shared/SlackUtils.ts",
+   "line": 42,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "JSON.parse probe"
+  },
+  {
+   "repo": "outline",
+   "file": "server/collaboration/PersistenceExtension.ts",
+   "line": 219,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Redis failure only logged, save continues"
+  },
+  {
+   "repo": "outline",
+   "file": "server/collaboration/SessionExtension.ts",
+   "line": 132,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Redis failure only warned, continues"
+  },
+  {
+   "repo": "outline",
+   "file": "server/commands/documentCollaborativeUpdater.ts",
+   "line": 212,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "event scheduling failure only logged"
+  },
+  {
+   "repo": "outline",
+   "file": "server/converters/BaseConverter.ts",
+   "line": 39,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "YAML parse probe"
+  },
+  {
+   "repo": "outline",
+   "file": "server/converters/DocxConverter.ts",
+   "line": 103,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Throws FileImportError"
+  },
+  {
+   "repo": "outline",
+   "file": "server/converters/PdfConverter.ts",
+   "line": 34,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "wraps and throws FileImportError"
+  },
+  {
+   "repo": "outline",
+   "file": "server/converters/TextPackConverter.ts",
+   "line": 320,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "JSON.parse probe with extension fallback"
+  },
+  {
+   "repo": "outline",
+   "file": "server/emails/mailer.tsx",
+   "line": 236,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Logs and rethrows for retry"
+  },
+  {
+   "repo": "outline",
+   "file": "server/main.ts",
+   "line": 90,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "health endpoint reports unhealthy"
+  },
+  {
+   "repo": "outline",
+   "file": "server/main.ts",
+   "line": 98,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Health endpoint reporting unhealthy"
+  },
+  {
+   "repo": "outline",
+   "file": "server/mcp/tools/comments.ts",
+   "line": 147,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Returns error to tool caller"
+  },
+  {
+   "repo": "outline",
+   "file": "server/mcp/tools/comments.ts",
+   "line": 271,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Returns error to MCP caller"
+  },
+  {
+   "repo": "outline",
+   "file": "server/mcp/tools/templates.ts",
+   "line": 122,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Returns error result to caller"
+  },
+  {
+   "repo": "outline",
+   "file": "server/middlewares/authentication.ts",
+   "line": 203,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Rethrows, wraps, or reports specific error to user/caller"
+  },
+  {
+   "repo": "outline",
+   "file": "server/middlewares/csp.ts",
+   "line": 46,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "URL parse probe"
+  },
+  {
+   "repo": "outline",
+   "file": "server/middlewares/validate.ts",
+   "line": 17,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Rethrows, wraps, or reports specific error to user/caller"
+  },
+  {
+   "repo": "outline",
+   "file": "server/models/Attachment.ts",
+   "line": 196,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Storage delete failure logged, orphaned file"
+  },
+  {
+   "repo": "outline",
+   "file": "server/models/helpers/DocumentHelper.tsx",
+   "line": 292,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "decodeURIComponent probe, keeps raw"
+  },
+  {
+   "repo": "outline",
+   "file": "server/models/helpers/IntegrationHelper.ts",
+   "line": 44,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "new URL probe, empty fallback"
+  },
+  {
+   "repo": "outline",
+   "file": "server/models/helpers/ProsemirrorHelper.tsx",
+   "line": 372,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "URL parse probe, returns href unchanged"
+  },
+  {
+   "repo": "outline",
+   "file": "server/models/helpers/ProsemirrorHelper.tsx",
+   "line": 520,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "URL parse probe returns undefined"
+  },
+  {
+   "repo": "outline",
+   "file": "server/models/helpers/ProsemirrorHelper.tsx",
+   "line": 693,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Render failure logged, continues with missing styles"
+  },
+  {
+   "repo": "outline",
+   "file": "server/models/helpers/ProsemirrorHelper.tsx",
+   "line": 831,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Invalid diagram falls back to code block"
+  },
+  {
+   "repo": "outline",
+   "file": "server/models/helpers/ProsemirrorHelper.tsx",
+   "line": 1469,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Comment mark failure logged, returns null"
+  },
+  {
+   "repo": "outline",
+   "file": "server/models/helpers/ProsemirrorHelper.tsx",
+   "line": 1533,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "failure logged, returns null silently"
+  },
+  {
+   "repo": "outline",
+   "file": "server/onerror.ts",
+   "line": 186,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "JSON.stringify probe in error handler"
+  },
+  {
+   "repo": "outline",
+   "file": "server/queues/processors/ImportsProcessor.ts",
+   "line": 117,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "records error and rethrows for retry"
+  },
+  {
+   "repo": "outline",
+   "file": "server/queues/processors/ImportsProcessor.ts",
+   "line": 136,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "attachment delete failure only logged"
+  },
+  {
+   "repo": "outline",
+   "file": "server/queues/tasks/ExportDocumentTreeTask.ts",
+   "line": 156,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Storage read failure logged; export continues without image"
+  },
+  {
+   "repo": "outline",
+   "file": "server/queues/tasks/UpdateDocumentsPopularityScoreTask.ts",
+   "line": 526,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Best-effort temp table cleanup"
+  },
+  {
+   "repo": "outline",
+   "file": "server/queues/tasks/UploadAttachmentsForImportTask.ts",
+   "line": 57,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Logs and rethrows"
+  },
+  {
+   "repo": "outline",
+   "file": "server/queues/tasks/base/BaseTask.ts",
+   "line": 46,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Real dependency failure swallowed or only logged; execution continues"
+  },
+  {
+   "repo": "outline",
+   "file": "server/routes/api/auth/auth.ts",
+   "line": 156,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Duplicate job id on enqueue ignored intentionally"
+  },
+  {
+   "repo": "outline",
+   "file": "server/routes/api/urls/urls.ts",
+   "line": 307,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Throws specific errors"
+  },
+  {
+   "repo": "outline",
+   "file": "server/routes/errors.ts",
+   "line": 5,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Deliberate test error route"
+  },
+  {
+   "repo": "outline",
+   "file": "server/scripts/release.js",
+   "line": 97,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Reports error and exits nonzero"
+  },
+  {
+   "repo": "outline",
+   "file": "server/scripts/reset-encrypted-data.ts",
+   "line": 102,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Real dependency failure swallowed or only logged; execution continues"
+  },
+  {
+   "repo": "outline",
+   "file": "server/storage/files/LocalStorage.ts",
+   "line": 96,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "File delete failure only warned"
+  },
+  {
+   "repo": "outline",
+   "file": "server/storage/files/LocalStorage.ts",
+   "line": 104,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Best-effort empty directory cleanup"
+  },
+  {
+   "repo": "outline",
+   "file": "server/utils/CacheHelper.ts",
+   "line": 234,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Redis cache clear failure only logged, stale data"
+  },
+  {
+   "repo": "outline",
+   "file": "server/utils/LogoutTokenStore.ts",
+   "line": 58,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Redis write failure only warned, logout hint lost"
+  },
+  {
+   "repo": "outline",
+   "file": "server/utils/RateLimiter.ts",
+   "line": 149,
+   "set": "tuning",
+   "label": "failure-site",
+   "why": "Real dependency failure swallowed or only logged; execution continues"
+  },
+  {
+   "repo": "outline",
+   "file": "server/utils/fetch.ts",
+   "line": 191,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Probe, feature detection, or ordinary control flow"
+  },
+  {
+   "repo": "outline",
+   "file": "server/utils/jwt.ts",
+   "line": 214,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Wraps and throws AuthenticationError"
+  },
+  {
+   "repo": "outline",
+   "file": "server/utils/koa.ts",
+   "line": 97,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "emits error and destroys response"
+  },
+  {
+   "repo": "outline",
+   "file": "server/utils/oauth/ClientMetadataHelper.ts",
+   "line": 327,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Rethrows, wraps, or reports specific error to user/caller"
+  },
+  {
+   "repo": "outline",
+   "file": "server/utils/oauth/OAuthHelper.ts",
+   "line": 123,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "URL parse probe"
+  },
+  {
+   "repo": "outline",
+   "file": "server/utils/permissions.ts",
+   "line": 42,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Predicate returning false on authorize failure"
+  },
+  {
+   "repo": "outline",
+   "file": "server/utils/requestFilteringAgent/index.ts",
+   "line": 148,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Returns error to lookup caller"
+  },
+  {
+   "repo": "outline",
+   "file": "server/utils/ssl.ts",
+   "line": 16,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Probe, feature detection, or ordinary control flow"
+  },
+  {
+   "repo": "outline",
+   "file": "server/utils/url.ts",
+   "line": 137,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Rethrows, wraps, or reports specific error to user/caller"
+  },
+  {
+   "repo": "outline",
+   "file": "server/utils/validators.ts",
+   "line": 105,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Probe, feature detection, or ordinary control flow"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/editor/components/ColorPreview.tsx",
+   "line": 33,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "color parse probe"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/editor/lib/ChangesetHelper.ts",
+   "line": 88,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Local doc slice probe with conservative fallback"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/editor/lib/FileHelper.ts",
+   "line": 289,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "File content probe returns false"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/editor/marks/Highlight.ts",
+   "line": 78,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Color parse probe"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/editor/nodes/Image.tsx",
+   "line": 107,
+   "set": "tuning",
+   "label": "not-silent",
+   "why": "Retries with reload then falls back to opening image"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/editor/plugins/UploadPlugin.ts",
+   "line": 113,
+   "set": "tuning",
+   "label": "unclear",
+   "why": "No catch visible for dropped image fetch"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/utils/color.ts",
+   "line": 118,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "color parse probe returns null"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/utils/emoji.ts",
+   "line": 95,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Emoji feature detection probe"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/utils/files.ts",
+   "line": 144,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "URL/decode probe with fallback"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/utils/language.ts",
+   "line": 15,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Intl formatting fallback"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/utils/language.ts",
+   "line": 37,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Locale canonicalization probe"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/utils/urls.ts",
+   "line": 60,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "URL parse predicate returns false"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/utils/urls.ts",
+   "line": 206,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "URL parse predicate"
+  },
+  {
+   "repo": "outline",
+   "file": "shared/utils/urls.ts",
+   "line": 481,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "URL parse probe with fallback"
+  },
+  {
+   "repo": "outline",
+   "file": "vite.config.mts",
+   "line": 29,
+   "set": "tuning",
+   "label": "expected-outcome",
+   "why": "Optional dev SSL certs missing, warning only"
+  }
+ ]
+}

@@ -55,6 +55,8 @@ Latest release this table knows: 0.5.0
 | `callsign recover --json` | 0.5.0 |
 | `callsign recover --max-commits` | 0.5.0 |
 | `callsign scan` | 0.2.0 |
+| `callsign scan --expected` | unreleased |
+| `callsign scan --failures` | unreleased |
 | `callsign scan --json` | 0.2.0 |
 | `callsign setup` | 0.4.0 |
 | `callsign setup --ci` | 0.4.0 |
