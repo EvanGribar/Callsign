@@ -1,0 +1,189 @@
+# The issue-to-PR factory
+
+**In short:** Label a GitHub issue `factory` and GitHub Actions turns it into a draft pull request:
+Claude classifies the issue, plans the change and implements it, then Codex reviews the result
+independently. Claude fixes valid findings at most twice. You get a reviewed draft and do the
+merging yourself. It is built to run on your Claude and ChatGPT subscriptions with no extra spend,
+which is a target that [still needs checking](#cost-what-is-confirmed-and-what-is-not) on your
+accounts. It stays off until you switch it on. It is modelled on Vercel's
+[Foreman](https://github.com/vercel-labs/eve-software-factory-template), without the hosting.
+
+## How it works
+
+| Station | Who | What it does |
+|---|---|---|
+| 1. Classifier | Claude Haiku | Reads only the issue and the list of open issues. Decides type, priority, complexity, scope, duplicates and whether it can be implemented. Asks questions instead when it can't. |
+| 2. Analyst | Claude Sonnet (subagent of station 1's run) | Reads the relevant code and writes steps, acceptance criteria, risks and verification commands. The plan is saved on the issue before any code is written. |
+| 3. Implementer | Claude Sonnet | Reads and edits files only (no shell), including tests it writes. It cannot run, install or push anything. Its only output is a patch. CI then runs the tests on the PR, and failures go back to it as text. |
+| 4. Reviewer | Codex (ChatGPT) | Reviews the pushed draft PR against the issue's acceptance criteria. It never sees the implementer's reasoning. |
+
+Everything between the stations is plain code in [`.github/factory/factory.mjs`](../.github/factory/factory.mjs),
+not a model: who may start a run, duplicate checks, the retry budget, validating the patch, pushing,
+opening the PR and judging whether the review and CI really finished.
+
+**Jobs and who can touch what** (see [`factory.yml`](../.github/workflows/factory.yml)):
+
+| Job | Runs | Holds |
+|---|---|---|
+| `route` | trusted code, no model | issue/PR write; the push token (only to post the review request as you) |
+| `analyse`, `implement` | **the models** | read-only repository token and the Claude token. **No** push token, no write permission, no GitHub App token |
+| `plan`, `finalize` | trusted code, no model | issue write |
+| `publish` | trusted code, no model | the push token, issue/PR write |
+
+The trusted jobs always start from a fresh checkout of the default branch and run a copy of the
+helper made before anything the model produced is on disk. The model never gets to edit code that
+later receives the push token. `publish` accepts the implementer's patch only after checking it:
+at most 1 MB and 40 files, no changes to `.github/`, `.claude/`, `skills/`, `plugins/`, `AGENTS.md`,
+`CLAUDE.md`, `package.json`, lockfiles, `.gitattributes`, git internals, or the changelog and release
+files; no symlinks, executable files, renames, binaries or path tricks. Git hooks are switched off
+while it applies, commits and pushes, and it pushes exactly one ref, `factory/issue-N`. It also
+refuses to push at all unless `main` has branch protection or a ruleset.
+
+**State lives in GitHub.** Three comments on the issue hold the classification, the plan and a status
+table (stage, branch, PR, commit, fix attempts, blocked reason). The PR is the delivery. There is no
+database.
+
+**Fixes and the budget.** If Codex reports problems, or CI fails on a `factory/*` branch, the
+implementer gets only those findings. Review fixes and CI fixes share **2** attempts. An attempt is
+spent *before* the fix starts, so a crash, timeout or usage-limit stop still counts. After that the run
+stops as `blocked` and waits for you.
+
+**When it is called ready.** `factory:ready` is added only when all of these hold for the PR's
+*current* head commit: Codex approved that exact commit (a review filed on it, or a reply that names
+it; anything it cannot attribute stops the run as `needs-human-review`), every check listed in
+[`required-checks.json`](../.github/factory/required-checks.json) succeeded, and no check is red or
+still running. CI finishing (green or red) re-triggers this check, so the label never depends on timing.
+If you rename or add CI jobs, update that file; until then the factory fails closed and never labels.
+
+**Never automatic:** merging, releases, tags, deploys, or changes to governing files. The factory's
+shared notes live in [`.github/factory/BRAIN.md`](../.github/factory/BRAIN.md). Stations only *suggest*
+notes in the status comment, and you decide what goes in.
+
+## One-time setup
+
+1. **Create the Claude token.** In a terminal on your computer run `claude setup-token`, sign in in
+   the browser, copy the token. In the repository: Settings > Secrets and variables > Actions > New
+   repository secret, name `CLAUDE_CODE_OAUTH_TOKEN`. **Never add `ANTHROPIC_API_KEY`**: that would
+   switch to paid API billing. (The Claude GitHub App is not needed: the workflow gives the action only
+   its own read-only token. This path is [unverified](#what-is-not-verified-yet); if the action refuses
+   to start without the app, install <https://github.com/apps/claude> and tell me.)
+2. **Create a push token.** GitHub does not start CI for commits pushed with the built-in token, so the
+   factory needs one that acts as you. Settings (your profile) > Developer settings > Fine-grained
+   tokens > Generate. Repository access: **only** `Callsign`. Permissions: Contents, Pull requests,
+   Issues (each read and write), nothing else. Expiry: 30 to 90 days. Save it as the repository secret
+   `FACTORY_TOKEN`.
+3. **Protect `main`, with no bypass.** Settings > Branches (or Rules) > protect `main`: require a pull
+   request and the CI checks, and turn on **Do not allow bypassing the above settings** (called
+   "Include administrators" in older screens). Without that last box, a token that acts as you, an
+   administrator, could push straight to `main`. The factory checks that *some* protection exists, but
+   GitHub only shows the bypass setting to an administrator, so this one you confirm by eye.
+4. **Turn on Codex review.** At <https://chatgpt.com/codex> connect GitHub, enable the Codex GitHub app
+   for this repository and its code review. Codex also asked for a cloud environment for the repo; it
+   is not known whether review needs one.
+5. **Switch off paid overages** (see the cost section): Claude "extra usage" off; ChatGPT/Codex credit
+   purchases and auto top-up off.
+6. **Switch it on.** Variables > New variable `FACTORY_ENABLED` = `true`. Any other value turns the
+   factory off again.
+
+## Using it
+
+1. Open a small, clear issue and add the label `factory`. Only people with write access can start it;
+   the factory re-checks that the labeler has write access.
+2. Watch the status comment on the issue. If it needs information it says so and adds
+   `factory:needs-info`.
+3. When the draft PR carries `factory:ready`, mark it ready for review, read it, and merge it yourself
+   like any other PR. If the status says `blocked` or `needs-human-review`, read why.
+
+**Recovering a stopped or interrupted run.** Actions > factory > Run workflow, enter the issue number,
+keep mode `resume`. The factory looks at what already exists on GitHub and continues from there. It
+never opens a second PR for the same issue. Only one issue runs at a time; if you label several, GitHub
+may drop all but the newest waiting run, so resume the rest.
+
+**When your allowance runs out.** A station fails, the factory records `blocked` with the reason and
+stops. Nothing retries by itself. Resume after your limit resets.
+
+## Cost: what is confirmed and what is not
+
+**The goal** is zero extra spending. What the setup guarantees by construction, and what it cannot:
+
+- *Confirmed in the design:* no API key is used or accepted anywhere; model calls use only the Claude
+  subscription token (official docs: with an OAuth token, runs use your subscription instead of API
+  billing). Codex is used only through its GitHub integration. There is no paid hosting, database or service.
+- *Per GitHub's own pricing:* standard GitHub-hosted runners are free for public repositories. This
+  repository is public. If it ever became private, Actions minutes would count against your plan.
+- *Not confirmed, because it is an account setting I cannot see:* whether your Claude plan lets you
+  buy usage beyond the included allowance ("extra usage") and whether it is switched on, and whether
+  ChatGPT credits can be bought or auto-topped-up for Codex. Turn both off (setup step 5), or a busy
+  day could bill you. With them off, hitting a limit stops the factory instead.
+- *Not confirmed:* how much of your allowance a Codex review or an implementer run uses, and whether
+  a code review counts against a Codex limit. Watch the first runs.
+
+Treat "no extra cost" as verified only after setup step 5 is done and a first run has been observed.
+
+## What is not verified yet
+
+Checked against current official documentation on 2026-12-10:
+
+- Claude Code's GitHub Action can run on a Claude Pro, Max, Ultra, Team or Enterprise subscription
+  through `claude_code_oauth_token` (from `claude setup-token`) and accepts `--model`.
+  [Docs](https://code.claude.com/docs/en/github-actions).
+- The action refuses bot-triggered runs unless the bot is listed in `allowed_bots`.
+- Commits pushed with the default `GITHUB_TOKEN` do not start other workflows, which is why
+  `FACTORY_TOKEN` exists.
+- Codex code review on GitHub can be started with a `@codex review` comment and reads review rules from
+  `AGENTS.md`. [Docs](https://learn.chatgpt.com/docs/third-party/github).
+
+**Not documented, so not assumed.** The first real run settles these; the factory fails closed on each:
+
+- Whether Codex reviews **draft** PRs. The factory opens drafts and asks with `@codex review`, posted
+  with your token so it appears as you. If Codex ignores drafts, mark the PR ready for review or comment
+  `@codex review` yourself. Nothing else changes.
+- Codex's exact reply formats. Approval is accepted only in the recognised wording and only when tied to
+  the commit; anything else stops as `needs-human-review`.
+- The spelling `allowed_bots` accepts (both forms are listed).
+- That `.claude/agents/factory-analyst.md` loads as a subagent inside the action; that the action
+  works when given only a read-only token; and that its structured output returns the whole
+  classification. If any fails, the run stops as `blocked`.
+- ChatGPT plan eligibility and Codex usage limits for code review.
+
+## Security model and what an attacker can reach
+
+- Only repository writers can start it; you labeling an issue is the approval. Issue text, CI logs and
+  review comments are treated as data. Model steps have no network tools and no `gh`.
+- **FACTORY_TOKEN** (acts as you) exists only in `route` and `publish`, which run only code from the
+  default branch. Model jobs, and the code they run, never see it.
+- **GitHub token in model jobs:** the job's own, read-only (`contents: read`). No write permission, and no
+  Claude GitHub App token is created, because that app holds repository write access.
+- **Claude token exposure.** The model jobs have no shell, so nothing the agent writes executes in a
+  job that holds the Claude token: it can only read and edit files. Tests and builds run afterwards
+  on the pushed PR, in CI jobs that have no factory secrets, and failures return to the implementer
+  as text (one of the two fix attempts). The cost is that the implementer cannot run tests itself, so
+  expect a CI-driven fix round more often. What remains: the action itself and Claude Code's own tools
+  run in that job, so a flaw in them, or prompt injection steering the file tools, is still a risk.
+  The reach is limited to your Claude subscription. If you suspect misuse, run `claude setup-token`
+  again and replace the secret.
+- **Branch protection and the push token.** A fine-grained token acts with your rights. If you are an
+  administrator and protection can be bypassed, the token could push to `main`. The patch checks and
+  one-ref push stop the factory from doing that; setup step 3 stops anything else.
+- All actions are pinned by commit SHA; Dependabot keeps them current.
+
+## Tests
+
+[`scripts/test/factory.test.mjs`](../scripts/test/factory.test.mjs) runs in CI and guards each of these
+properties: the push token is confined to trusted jobs; model jobs are read-only; patches touching the
+helper, workflows, hooks or dependency files are rejected; the CI gate; commit-bound Codex results; the
+attempt budget; the protection check; and this page's cost wording.
+
+## Optional: review rules for Codex
+
+Codex reads a `## Code Review Rules` section from `AGENTS.md`. This repository has no root `AGENTS.md`,
+and adding one changes governing agent instructions, so it is deliberately not part of this setup. If
+you want Codex to follow project rules, add one yourself, for example:
+
+```markdown
+## Code Review Rules
+
+- Flag changes that break the registry or manifest formats without updating `spec/` and `docs/spec.md`.
+- Flag behaviour changes without a matching `docs/` update, and new behaviour without tests.
+- Flag any claim that Callsign improves debugging speed or accuracy.
+```
