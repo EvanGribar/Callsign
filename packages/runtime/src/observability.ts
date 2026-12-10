@@ -58,9 +58,12 @@ export function sentryIntegration(options: SentryIntegrationOptions = {}): {
     name: "Callsign",
     processEvent(event, hint) {
       try {
-        const code = findErrorCode(hint?.originalException);
+        // A code already on the event (set by `captureFailure`, or by the app) wins over the
+        // exception's own, so the tag and the grouping always name the same code.
+        const existing = event.tags?.[CODE_ATTRIBUTE];
+        const code = typeof existing === "string" && existing.length > 0 ? existing : findErrorCode(hint?.originalException);
         if (code === undefined) return event;
-        if (event.tags?.[CODE_ATTRIBUTE] === undefined) event.tags = { ...event.tags, [CODE_ATTRIBUTE]: code };
+        if (existing === undefined) event.tags = { ...event.tags, [CODE_ATTRIBUTE]: code };
         if (options.groupByCode && !(event.fingerprint && event.fingerprint.length > 0)) {
           event.fingerprint = ["callsign", code];
         }
@@ -177,7 +180,9 @@ const CODE_SHAPE = /^[A-Z][A-Z0-9]{1,9}-[0-9A-F]{8}$/;
  * }
  * ```
  *
- * The event gets tags `callsign.code` and `callsign.type: failure-site`. Without an `error`, a
+ * The event gets tags `callsign.code` and `callsign.type: failure-site`. If `error` already carries
+ * another code, the failure site's code is the one tagged and grouped (with `sentryIntegration`'s
+ * `groupByCode`, which honors a code already on the event). Without an `error`, a
  * plain `Error` carrying the code is created so Sentry has a stack trace to show. Does nothing
  * for a value that is not a Callsign code, and never throws. Returns the code that was sent.
  */

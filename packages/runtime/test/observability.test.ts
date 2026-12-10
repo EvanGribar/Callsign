@@ -142,6 +142,13 @@ describe("captureFailure", () => {
     expect(s.calls[0]!.hint).toMatchObject({ fingerprint: ["callsign", "APP-1A2B3C4D"], level: "warning" });
   });
 
+  it("keeps the failure site's code when the error already has one, through sentryIntegration", () => {
+    const s = { event: undefined as any, captureException(e: unknown, hint: any) { this.event = sentryIntegration({ groupByCode: true }).processEvent({ tags: hint.tags, fingerprint: hint.fingerprint }, { originalException: e }); } };
+    captureFailure(s, "APP-1A2B3C4D", registered());
+    expect(s.event.tags["callsign.code"]).toBe("APP-1A2B3C4D");
+    expect(s.event.fingerprint).toEqual(["callsign", "APP-1A2B3C4D"]);
+  });
+
   it("ignores anything that is not a code and never throws", () => {
     const s = fakeSentry();
     expect(captureFailure(s, "nope", new Error("x"))).toBeUndefined();

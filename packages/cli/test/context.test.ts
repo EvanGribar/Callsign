@@ -41,7 +41,7 @@ describe("callsign context", () => {
     git(fx.root, "commit", "-qm", "release");
     const m = await fx.cli("manifest", "--release", "1.0.0", "--out", "callsign-manifest-1.0.0.json");
     expect(m.code).toBe(0);
-    fx.write("src/pay.ts", `// moved\n${SRC}`);
+    fx.write("src/pay.ts", `// moved\n${fx.read("src/pay.ts")}`);
     for (const tags of [{ "callsign.code": code }, [["callsign.code", code]], [{ key: "callsign.code", value: code }]]) {
       writeFileSync(join(fx.root, "event.json"), JSON.stringify({
         event_id: "abc", release: "1.0.0", environment: "prod", tags,
@@ -51,11 +51,37 @@ describe("callsign context", () => {
       expect(r.code).toBe(0);
       expect(r.json.code).toBe(code);
       expect(r.json.release).toMatchObject({ status: "matched", reported: "1.0.0" });
-      expect(r.json.release.released.line).toBeGreaterThan(0);
-      expect(r.json.release.releasedExcerpt.lines.some((l: { text: string }) => l.text.includes("card declined"))).toBe(true);
+      // The manifest was written before the "// moved" line was added, so the released location
+      // is one line above where the code is now, and the released excerpt is the old source.
+      const released = JSON.parse(fx.read("callsign-manifest-1.0.0.json")).errors[code];
+      expect(r.json.release.released.line).toBe(released.line);
+      const at = (lines: { line: number; text: string }[], n: number) => lines.find((l) => l.line === n)?.text;
+      expect(at(r.json.release.releasedExcerpt.lines, released.line)).toContain("card declined");
+      expect(r.json.release.releasedExcerpt.lines.some((l: { text: string }) => l.text.includes("// moved"))).toBe(false);
+      expect(at(r.json.excerpt.lines, r.json.inspect.source.line)).toContain("card declined");
+      expect(r.json.inspect.source.line).toBe(released.line + 1);
+      expect(r.json.excerpt.lines.some((l: { text: string }) => l.text.includes("// moved"))).toBe(true);
       expect(r.json.event).toMatchObject({ eventId: "abc", environment: "prod", exception: { type: "Error" } });
       expect(r.json.event.frames[0]).toMatchObject({ function: "pay", line: 2 });
     }
+  });
+
+  it("never treats an event's release as a file path", async () => {
+    const code = await setup();
+    git(fx.root, "init", "-q");
+    git(fx.root, "add", "-A");
+    git(fx.root, "commit", "-qm", "release");
+    await fx.cli("manifest", "--release", "1.0.0", "--out", "callsign-manifest-1.0.0.json");
+    for (const release of ["callsign-manifest-1.0.0.json", "./callsign-manifest-1.0.0.json", "../x", "/etc/passwd"]) {
+      writeFileSync(join(fx.root, "event.json"), JSON.stringify({ release, tags: { "callsign.code": code } }));
+      const r = await fx.cli("context", "--event", "event.json", "--json");
+      expect(r.code, release).toBe(0);
+      expect(r.json.release.status, release).toBe("no-manifest");
+      expect(r.json.release.manifest).toBeNull();
+    }
+    // An explicit --release may still name a file.
+    const explicit = await fx.cli("context", code, "--release", "callsign-manifest-1.0.0.json", "--json");
+    expect(explicit.json.release.status).toBe("matched");
   });
 
   it("explains a missing manifest, a missing tag and an unknown code", async () => {

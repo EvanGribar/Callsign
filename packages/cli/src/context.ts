@@ -214,7 +214,7 @@ export async function context(loaded: LoadedConfig, code: string, options: Conte
   const release: ContextResult["release"] = { reported, status: "not-reported", manifest: null, released: null, releasedExcerpt: null };
   if (reported !== null) {
     try {
-      const { result, manifest } = await inspectRelease(loaded, code, reported);
+      const { result, manifest } = await inspectRelease(loaded, code, reported, { versionOnly: options.release === undefined });
       release.manifest = manifest;
       if (!result) {
         release.status = "not-in-manifest";

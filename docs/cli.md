@@ -741,6 +741,9 @@ event's `release`. Give a `<code>` as well to override the event's. `--release` 
 (or a manifest file) when the event has none. `--lines` is how many lines of source to show on each
 side of the location (default 8).
 
+A release read from an event is treated only as a release name (letters, digits and `. _ + @ -`),
+never as a file path; only `--release` can point at a manifest file.
+
 `--json` prints `{ code, type, inspect, excerpt, history, release, event, notes }`:
 
 | Field | Meaning |
