@@ -11,7 +11,8 @@
     "scope",
     "summary",
     "findings",
-    "problems"
+    "problems",
+    "diagnostics"
   ],
   "properties": {
     "schemaVersion": {
@@ -110,6 +111,35 @@
       "type": "array",
       "items": {
         "$ref": "#/$defs/finding"
+      }
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "file",
+          "line",
+          "type",
+          "message"
+        ],
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "type": {
+            "enum": [
+              "invalid-intent"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
       }
     },
     "problems": {

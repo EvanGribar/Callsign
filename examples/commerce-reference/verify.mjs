@@ -228,12 +228,25 @@ try {
   cs(app, ["generate"]); // removeItem's code is retired
   write(app, target, read(app, target).replace(shownArg(cAdd), shownArg(cRemove)));
   const c = findingFor(cAdd);
-  check("7c a retired code instead of its own is a stale reference", c?.status === "stale-reference" && c.severity === "violation");
-  check("7c check passes by default", JSON.parse(cs(app, ["check", "--json"])).ok === true);
+  check("7c another failure's retired code is only a warning: it may be a historical mapping", c?.status === "ambiguous" && c.severity === "warning");
   const cfg = JSON.parse(read(app, "callsign.config.json"));
   write(app, "callsign.config.json", JSON.stringify({ ...cfg, exposure: "strict" }));
+  check("7c strict mode does not fail on it", JSON.parse(cs(app, ["check", "--json"])).ok === true);
+  restore();
+  git("clean", "-fdq", "--", ".callsign");
+
+  // c2. the registry records an older, retired code of this very failure, and the message shows it
+  const regPath = ".callsign/errors.json";
+  const rgs = JSON.parse(read(app, regPath));
+  rgs.errors["SHOP-EEEEEEEE"] = { ...rgs.errors[cAdd], status: "retired" };
+  write(app, regPath, JSON.stringify(rgs, null, 2) + "\n");
+  write(app, target, pristine.replace(shownArg(cAdd), '"SHOP-EEEEEEEE", e)'));
+  const c2 = findingFor(cAdd);
+  check("7c2 an older retired code of the same failure is a stale reference", c2?.status === "stale-reference" && c2.severity === "violation");
+  check("7c2 check passes by default", JSON.parse(cs(app, ["check", "--json"])).ok === true);
+  write(app, "callsign.config.json", JSON.stringify({ ...cfg, exposure: "strict" }));
   const strict = JSON.parse(cs(app, ["check", "--json"], { expect: 1 }));
-  check("7c strict mode fails on it, and on nothing else", strict.issues.length === 1 && strict.issues[0].type === "stale-code-reference");
+  check("7c2 strict mode fails on it, and on nothing else", strict.issues.length === 1 && strict.issues[0].type === "stale-code-reference");
   restore();
   git("clean", "-fdq", "--", ".callsign");
 

@@ -7,6 +7,7 @@ vi.setConfig({ testTimeout: 30_000 });
 const OWN = "APP-AAAAAAAA";
 const OTHER = "APP-BBBBBBBB";
 const GONE = "APP-CCCCCCCC";
+const PRED = "APP-EEEEEEEE"; // retired, and recorded for this very failure site (a.ts, f)
 const NEW = "APP-DDDDDDDD"; // in the namespace, not in the registry
 const registry = {
   schemaVersion: 1,
@@ -15,6 +16,7 @@ const registry = {
     [OWN]: { status: "active", file: "a.ts", symbol: "f", kind: "annotation", message: "x" },
     [OTHER]: { status: "active", file: "a.ts", symbol: "g", kind: "annotation", message: "y" },
     [GONE]: { status: "retired", file: "a.ts", symbol: "h", kind: "annotation", message: "z" },
+    [PRED]: { status: "retired", type: "failure-site", file: "src/a.ts", symbol: "f", kind: "annotation", message: "w" },
   },
 } as never;
 
@@ -56,9 +58,17 @@ describe("exposure: intent decides how a missing code is described, never whethe
     expect(one(fn(body, `// callsign:failure[user-facing] ${OWN} Save failed`))).toMatchObject({ intent: "user-facing", severity: "warning" });
   });
 
-  it("an unknown bracket is not intent: it stays part of the label, as before", () => {
-    const f = one(fn("    return null;", `// callsign:failure[urgent] ${OWN} Save failed`));
-    expect(f.intent).toBe("unspecified");
+  it("an unknown bracket is not intent: it stays part of the label, but is reported, never silently ignored", () => {
+    const r = analyzeSource("src/a.ts", fn("    return null;", `// callsign:failure[internl] ${OWN} Save failed`), registry, "APP");
+    expect(r.findings[0]!.intent).toBe("unspecified");
+    expect(r.findings[0]!.severity).not.toBe("violation");
+    expect(r.diagnostics).toHaveLength(1);
+    expect(r.diagnostics[0]).toMatchObject({ type: "invalid-intent", line: 3 });
+    expect(r.diagnostics[0]!.message).toContain("[internl]");
+    // Valid intent, no bracket, and a bracket in the label after a space raise nothing.
+    for (const mark of [`// callsign:failure[internal] ${OWN} x`, `// callsign:failure ${OWN} x`, `// callsign:failure ${OWN} [see docs]`]) {
+      expect(analyzeSource("src/a.ts", fn("    return null;", mark), registry, "APP").diagnostics).toEqual([]);
+    }
   });
 });
 
@@ -84,10 +94,15 @@ describe("exposure: other codes are not mistakes by themselves", () => {
     expect(ext.severity).toBe("info");
   });
 
-  it("a retired code is the only violation, and only when the code itself is absent", () => {
-    expect(one(fn(`    return show("${GONE}");`))).toMatchObject({ status: "stale-reference", severity: "violation" });
+  it("a retired code is a violation only when the registry says it was this failure's own earlier code", () => {
+    expect(one(fn(`    return show("${PRED}");`))).toMatchObject({ status: "stale-reference", severity: "violation" });
     // A legacy mapping that also shows the current code is not stale.
-    expect(one(fn(`    return show("${OWN}", { legacy: "${GONE}" });`))).toMatchObject({ status: "referenced", severity: "warning" });
+    expect(one(fn(`    return show("${OWN}", { legacy: "${PRED}" });`))).toMatchObject({ status: "referenced", severity: "warning" });
+  });
+
+  it("any other retired code may be a historical mapping, comparison or recovery path: a warning only", () => {
+    expect(one(fn(`    return show("${GONE}");`))).toMatchObject({ status: "ambiguous", severity: "warning" });
+    expect(one(fn(`    if (e.code === "${GONE}") return recover();\n    return null;`))).toMatchObject({ status: "ambiguous", severity: "warning" });
   });
 });
 
@@ -114,6 +129,23 @@ describe("exposure: ambiguity is reported, never guessed", () => {
     expect(one(fn(`    return show("APP-" + suffix);`)).status).toBe("not-referenced");
     const shadow = one(fn("    return show(CODE);", undefined, `const CODE = "${OWN}";\n`).replace("(e: unknown)", "(CODE: string)"));
     expect(shadow.status).toBe("not-referenced"); // CODE here is the parameter
+  });
+
+  it("a catch parameter, a nested function's parameter and a local variable shadow a module constant", () => {
+    const head = `const CODE = "${OWN}";\n`;
+    const viaCatch = `${head}export function f() {\n  try { run(); } catch (CODE) {\n    // callsign:failure ${OWN} Save failed\n    return show(CODE);\n  }\n}\n`;
+    expect(one(viaCatch).status).toBe("not-referenced");
+    const viaInner = `${head}export function f() {\n  try { run(); } catch {\n    // callsign:failure ${OWN} Save failed\n    return [1].map((CODE) => show(CODE));\n  }\n}\n`;
+    expect(one(viaInner).status).toBe("not-referenced");
+    const viaLocal = `${head}export function f() {\n  try { run(); } catch {\n    // callsign:failure ${OWN} Save failed\n    const CODE = compute();\n    return show(CODE);\n  }\n}\n`;
+    expect(one(viaLocal).status).toBe("not-referenced");
+  });
+
+  it("a name declared in an enclosing function shadows the module constant", () => {
+    const src = `const CODE = "${OWN}";\nexport function outer(CODE: string) {\n  return function f() {\n    try { run(); } catch {\n      // callsign:failure ${OWN} Save failed\n      return show(CODE);\n    }\n  };\n}\n`;
+    expect(one(src).status).toBe("not-referenced");
+    const outerLocal = `const CODE = "${OWN}";\nexport function outer() {\n  const CODE = pick();\n  return () => {\n    try { run(); } catch {\n      // callsign:failure ${OWN} Save failed\n      return show(CODE);\n    }\n  };\n}\n`;
+    expect(one(outerLocal).status).toBe("not-referenced");
   });
 
   it("a mark outside any function, and a mark with no code yet", () => {
@@ -146,12 +178,12 @@ describe("callsign exposure and check", () => {
     fx = fixture({ "src/a.ts": MARKED('"Could not save"') });
     await fx.cli("generate");
     const code = /APP-[0-9A-F]{8}/.exec(fx.read("src/a.ts"))![0];
-    // Retire a code that the message still shows.
-    fx.write("src/b.ts", `export function old() {\n  // callsign:failure Old\n  return 1;\n}\n`);
-    await fx.cli("generate");
-    const oldCode = /APP-[0-9A-F]{8}/.exec(fx.read("src/b.ts"))![0];
-    fx.write("src/b.ts", `export function old() {\n  return 1;\n}\n`);
-    await fx.cli("generate"); // oldCode is retired now
+    // The registry records an older, retired code of this very failure (same file and function).
+    const oldCode = "APP-EEEEEEEE";
+    const reg = JSON.parse(fx.read(".callsign/errors.json"));
+    const mine = reg.errors[code];
+    reg.errors[oldCode] = { ...mine, status: "retired" };
+    fx.write(".callsign/errors.json", `${JSON.stringify(reg, null, 2)}\n`);
     fx.write("src/a.ts", fx.read("src/a.ts").replace('"Could not save"', `"Could not save (${oldCode})"`));
 
     const rep = await fx.cli("exposure", "--json");

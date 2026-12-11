@@ -864,6 +864,8 @@ function printExposure(io: Io, r: ExposureReport): void {
     io.out(`      ${f.reason}`);
     for (const ref of f.references.filter((x) => x.kind !== "own")) io.out(`      mentions ${ref.code} (${ref.kind.replace("-", " ")}) on line ${ref.line}`);
   }
+  for (const d of r.diagnostics) io.out(`\n  NOTE  ${d.file}:${d.line}  ${d.message}`);
+  if (r.problems.length > 0) io.err("\nThis report is incomplete: some files could not be read or parsed.");
   for (const p of r.problems) io.err(`  ${p.file}: ${p.message}`);
 }
 

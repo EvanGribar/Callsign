@@ -142,7 +142,7 @@ export async function checkProject(
     for (const f of (await exposureReport(loaded)).findings) {
       if (f.severity !== "violation") continue;
       const stale = f.references.filter((r) => r.kind === "retired").map((r) => r.code).join(", ");
-      issues.push({ type: "stale-code-reference", file: f.file, line: f.line, code: f.code ?? undefined, symbol: f.symbol, message: `This failure's function shows the retired code ${stale} and not its own code ${f.code}` });
+      issues.push({ type: "stale-code-reference", file: f.file, line: f.line, code: f.code ?? undefined, symbol: f.symbol, message: `This failure's function shows its older, retired code ${stale} and not its current code ${f.code}` });
     }
   }
 

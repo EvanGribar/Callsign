@@ -7,7 +7,9 @@
  * it, so every finding says `visibility: "unverified"`.
  *
  * Principle: an honest "ambiguous" is better than a wrong definitive answer. Only one finding is
- * ever a `violation`, and it is narrow: the function shows a *retired* code and not its own. A
+ * ever a `violation`, and it is narrow: the function shows a *retired* code that the registry
+ * records for this very failure site (same file and function) and not its current one. A retired
+ * code of anything else may be a legitimate historical mapping, so it is only a warning. A
  * reference to another registered code is not an error by itself (an error page may legitimately
  * mention several), and an unknown code is only a warning.
  *
@@ -29,7 +31,7 @@ export type ExposureStatus =
   | "referenced"
   /** No string in the function holds the code. Static analysis cannot see codes built at runtime or kept elsewhere. */
   | "not-referenced"
-  /** The function shows a retired code and not its own: provably out of date. The only `violation`. */
+  /** The function shows an older, retired code of this same failure site and not its current one. The only `violation`. */
   | "stale-reference"
   /** Callsign cannot tell, and says why. */
   | "ambiguous"
@@ -63,6 +65,13 @@ export interface ExposureFinding {
   visibility: "unverified";
 }
 
+export interface ExposureDiagnostic {
+  file: string;
+  line: number;
+  type: "invalid-intent";
+  message: string;
+}
+
 export interface ExposureSummary {
   failureAnnotations: number;
   byStatus: Record<ExposureStatus, number>;
@@ -74,7 +83,10 @@ export interface ExposureSummary {
 export interface ExposureReport {
   summary: ExposureSummary;
   findings: ExposureFinding[];
+  /** Files that could not be read or parsed: the report does not cover them, so it is incomplete. */
   problems: { file: string; message: string }[];
+  /** Non-blocking notes about how a mark is written (never an error, never fails `check`). */
+  diagnostics: ExposureDiagnostic[];
   scope: "failure-annotations";
 }
 
@@ -106,7 +118,11 @@ function moduleConstants(program: Node): Map<string, string> {
   return out;
 }
 
-/** Names declared inside `fn` (parameters and variables): an identifier with one of these names is not the module constant. */
+/**
+ * Names declared in `fn` or in a function around it (parameters, variables, catch parameters, inner
+ * functions and classes): an identifier with one of these names may not be the module constant, so
+ * it is not resolved. This over-approximates on purpose; the cost is an honest "not referenced".
+ */
 function localNames(fn: Node): Set<string> {
   const names = new Set<string>();
   const add = (p: Node | null | undefined): void => {
@@ -120,6 +136,9 @@ function localNames(fn: Node): Set<string> {
   for (const p of (fn.params ?? []) as Node[]) add(p);
   const visit = (n: Node): void => {
     if (n.type === "VariableDeclarator") add(n.id);
+    else if (n.type === "CatchClause") add(n.param);
+    else if ((n.type === "FunctionDeclaration" || n.type === "ClassDeclaration") && n.id) add(n.id);
+    else if (n !== fn && FUNCTIONS.has(n.type)) for (const p of (n.params ?? []) as Node[]) add(p);
     forEachChild(n, visit);
   };
   forEachChild(fn, visit);
@@ -134,9 +153,10 @@ interface Found {
 }
 
 /** Code-shaped strings in `fn`, split into the function's own code and its nested functions. */
-function codesIn(fn: Node, consts: Map<string, string>): Found[] {
+function codesIn(fn: Node, consts: Map<string, string>, enclosing: Node[]): Found[] {
   const found: Found[] = [];
-  const locals = localNames(fn);
+  const locals = new Set<string>();
+  for (const f of [fn, ...enclosing]) for (const name of localNames(f)) locals.add(name);
   const scan = (text: string, line: number, via: Found["via"], nested: boolean): void => {
     for (const m of text.matchAll(CODE_IN_TEXT)) found.push({ code: m[1]!, line, via, nested });
   };
@@ -168,19 +188,23 @@ function kindOf(code: string, own: string, registry: Registry | null, namespace:
 }
 
 /** Findings for the marks of one parsed file. */
-export function analyzeSource(file: string, source: string, registry: Registry | null, namespace: string): { findings: ExposureFinding[] } {
+export function analyzeSource(file: string, source: string, registry: Registry | null, namespace: string): { findings: ExposureFinding[]; diagnostics: ExposureDiagnostic[] } {
   const ast = parse(source, { sourceType: "unambiguous", plugins: pluginsFor(file), errorRecovery: true }) as unknown as { program: Node; errors?: { reasonCode?: string }[]; comments?: Node[] };
   const fatal = (ast.errors ?? []).find((e) => !RECOVERABLE.has(e.reasonCode ?? ""));
   if (fatal) throw fatal;
   const marks: FailureMark[] = collectMarks((ast.comments ?? []) as never, source);
-  if (marks.length === 0) return { findings: [] };
+  if (marks.length === 0) return { findings: [], diagnostics: [] };
   const consts = moduleConstants(ast.program);
 
   const fnOf = new Map<FailureMark, Node | undefined>();
   for (const m of marks) fnOf.set(m, innermostFunction(ancestorsAt(ast.program, m.anchor)));
 
   const findings: ExposureFinding[] = [];
+  const diagnostics: ExposureDiagnostic[] = [];
   for (const m of marks) {
+    if (m.invalidIntent !== null) {
+      diagnostics.push({ file, line: m.line, type: "invalid-intent", message: `${m.invalidIntent} is not a known intent, so it is read as part of the label and the mark counts as unspecified; use [user-facing] or [internal]` });
+    }
     const fn = fnOf.get(m);
     const path = ancestorsAt(ast.program, m.anchor);
     const symbolFn = fn;
@@ -197,7 +221,7 @@ export function analyzeSource(file: string, source: string, registry: Registry |
       continue;
     }
     const sameFunction = marks.filter((o) => fnOf.get(o) === fn);
-    const found = codesIn(fn, consts);
+    const found = codesIn(fn, consts, path.filter((n) => FUNCTIONS.has(n.type) && n !== fn));
     const direct = found.filter((f) => !f.nested);
     const references: ExposureReference[] = direct.map((f) => ({ code: f.code, kind: kindOf(f.code, m.code!, registry, namespace), line: f.line, via: f.via }));
     const has = (k: ReferenceKind): boolean => references.some((r) => r.kind === k);
@@ -211,7 +235,14 @@ export function analyzeSource(file: string, source: string, registry: Registry |
     } else if (ownNested) {
       done("ambiguous", "warning", "the code appears only inside a nested function, so it is unclear whether it is shown for this failure", references);
     } else if (has("retired")) {
-      done("stale-reference", "violation", "the function shows a retired code and not its own code", references);
+      // Only proof that the retired code belonged to this very failure site counts as a violation.
+      // Otherwise it may be a legitimate historical mapping, comparison or recovery path.
+      const predecessor = base.symbol !== null && references.some((r) => {
+        const e = r.kind === "retired" ? registry?.errors[r.code] : undefined;
+        return e !== undefined && e.type === "failure-site" && e.file === file && e.symbol === base.symbol;
+      });
+      if (predecessor) done("stale-reference", "violation", "the function shows an older, retired code of this same failure and not its current code", references);
+      else done("ambiguous", "warning", "the function shows a retired code and not its own: it may be a deliberate historical mapping, so Callsign does not call it wrong", references);
     } else if (has("other-registered")) {
       done("ambiguous", "warning", "the function shows another registered code and not its own: this may be a copy-paste mistake or a deliberate reference", references);
     } else {
@@ -226,7 +257,7 @@ export function analyzeSource(file: string, source: string, registry: Registry |
       done("not-referenced", sev, `${why}${unknown}`, references);
     }
   }
-  return { findings };
+  return { findings, diagnostics };
 }
 
 function symbolName(path: Node[], fn: Node | undefined): string | null {
@@ -243,6 +274,7 @@ export async function exposureReport(loaded: LoadedConfig): Promise<ExposureRepo
   const registry = loadRegistry(registryPath(loaded.root, loaded.config.registry));
   const findings: ExposureFinding[] = [];
   const problems: ExposureReport["problems"] = [];
+  const diagnostics: ExposureDiagnostic[] = [];
   for (const file of await discoverFiles(loaded)) {
     if (file.endsWith(".d.ts")) continue;
     let source: string;
@@ -255,7 +287,9 @@ export async function exposureReport(loaded: LoadedConfig): Promise<ExposureRepo
     if (!source.includes("callsign:failure")) continue;
     if (GENERATED.test(source.slice(0, 400))) continue;
     try {
-      findings.push(...analyzeSource(file, source, registry, loaded.config.namespace).findings);
+      const r = analyzeSource(file, source, registry, loaded.config.namespace);
+      findings.push(...r.findings);
+      diagnostics.push(...r.diagnostics);
     } catch (err) {
       problems.push({ file, message: `Parse error: ${(err as Error).message}` });
     }
@@ -278,5 +312,6 @@ export async function exposureReport(loaded: LoadedConfig): Promise<ExposureRepo
     },
     findings,
     problems,
+    diagnostics,
   };
 }

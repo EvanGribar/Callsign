@@ -20,9 +20,10 @@ export const MARK_KIND = "annotation";
 /** Who is meant to see the failure's code. A mark without a bracket is `unspecified`. */
 export type FailureIntent = "user-facing" | "internal" | "unspecified";
 
-// `callsign:failure[internal] CODE label`. Only the two exact words are intent; any other bracket
-// (`callsign:failure[x]`) is read as the start of the label, as before intent existed.
-const MARK = /^(\s*\*?\s*)callsign:failure(?:\[(user-facing|internal)\]|\b)(?:[ \t]+([A-Z][A-Z0-9]{1,9}-[0-9A-F]{8})\b)?[ \t]*(.*)$/;
+// `callsign:failure[internal] CODE label`. Only the two exact words are intent. Any other bracket
+// stuck to the marker (`callsign:failure[internl]`) is kept out of the label, counts as
+// `unspecified`, and is reported by `callsign exposure` as an invalid intent.
+const MARK = /^(\s*\*?\s*)callsign:failure(?:\[([^\]\n]*)\]|\b)(?:[ \t]+([A-Z][A-Z0-9]{1,9}-[0-9A-F]{8})\b)?[ \t]*(.*)$/;
 const MAX_LABEL = 120;
 
 export interface FailureMark {
@@ -42,6 +43,8 @@ export interface FailureMark {
   anchor: number;
   /** Stated in the comment (`callsign:failure[internal]`); `unspecified` when it says nothing. Never stored in the registry. */
   intent: FailureIntent;
+  /** The text of a bracket right after the marker that is not a valid intent (`[internl]`), else null. */
+  invalidIntent: string | null;
 }
 
 /**
@@ -57,7 +60,7 @@ export function collectMarks(comments: Node[], source: string): FailureMark[] {
     const m = MARK.exec(firstLine);
     if (!m) continue;
     const markerAt = bodyStart + m[1]!.length;
-    const markerEnd = markerAt + "callsign:failure".length + (m[2] ? m[2].length + 2 : 0);
+    const markerEnd = markerAt + "callsign:failure".length + (m[2] !== undefined ? m[2].length + 2 : 0);
     let codeStart: number | null = null;
     let codeEnd: number | null = null;
     if (m[3]) {
@@ -77,7 +80,8 @@ export function collectMarks(comments: Node[], source: string): FailureMark[] {
       insertAt: markerEnd,
       label: label === "" ? null : label,
       anchor: c.start,
-      intent: (m[2] as FailureIntent | undefined) ?? "unspecified",
+      intent: m[2] === "user-facing" || m[2] === "internal" ? m[2] : "unspecified",
+      invalidIntent: m[2] === undefined || m[2] === "user-facing" || m[2] === "internal" ? null : `[${m[2]}]`,
     });
   }
   return out;

@@ -30,7 +30,7 @@ set `CALLSIGN_CHROMIUM` to its path, or install Playwright's (`npx playwright in
 | 4 | `callsign inspect`, `callsign context` | The code leads to the file, function and surrounding code |
 | 5 | Move the file, rename the function, reword the message | The same code points at the new place after `generate`, with no hand edit to the code, and the shopper still sees the same code. (The unit test is re-run; the browser test is not.) |
 | 6 | Copy-paste the failing function | `check` catches the duplicate and `generate --fix-duplicates` gives the copy a new code in its comment and in the message |
-| 7 | `callsign exposure` after deliberate breakages | Delete the shown code: reported `not-referenced`. Show another registered code instead: `ambiguous`, and `check` is unaffected. Show a retired code: `stale-reference`, which `check` ignores by default and fails on only with `exposure: "strict"`. Code only in a nested function: `ambiguous`. Mark it `[internal]`: fine, and `generate` keeps the bracket and code. Every finding stays `visibility: unverified` |
+| 7 | `callsign exposure` after deliberate breakages | Delete the shown code: reported `not-referenced`. Show another registered code instead: `ambiguous`, and `check` is unaffected. Show another failure's retired code: `ambiguous` (it may be a historical mapping), and strict `check` still passes. Show an older retired code that the registry records for this same failure: `stale-reference`, which `check` ignores by default and fails on only with `exposure: "strict"`. Code only in a nested function: `ambiguous`. Mark it `[internal]`: fine, and `generate` keeps the bracket and code. Every finding stays `visibility: unverified` |
 
 ## What it does not show
 

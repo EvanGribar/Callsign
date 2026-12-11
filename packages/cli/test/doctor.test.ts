@@ -225,4 +225,37 @@ describe("doctor: exposure", () => {
       fx.cleanup();
     }
   });
+
+  it("does not say the analysis is complete when a file with annotations cannot be parsed", async () => {
+    const fx = fixture({
+      "src/a.ts": `export function a() {\n  try { run(); } catch {\n    // callsign:failure[user-facing] Save failed\n    return "x";\n  }\n}\n`,
+      "src/broken.ts": `// callsign:failure Broken\nexport function b( {\n`,
+    });
+    try {
+      const r = await fx.cli("doctor", "--json");
+      const c = r.json.checks.find((x: any) => x.id === "exposure");
+      expect(c.status).toBe("warn");
+      expect(c.message).toContain("incomplete");
+      expect(JSON.stringify(c)).toContain("src/broken.ts");
+      expect(c.message).not.toMatch(/consistent/);
+    } finally {
+      fx.cleanup();
+    }
+  });
+
+  it("notes a misspelled intent without failing", async () => {
+    const fx = fixture({ "src/a.ts": `export function a() {\n  try { run(); } catch {\n    // callsign:failure[internl] Save failed\n    return "x";\n  }\n}\n` });
+    try {
+      await fx.cli("generate");
+      const rep = await fx.cli("exposure", "--json");
+      expect(rep.code).toBe(0);
+      expect(rep.json.diagnostics[0]).toMatchObject({ type: "invalid-intent" });
+      const r = await fx.cli("doctor", "--json");
+      const c = r.json.checks.find((x: any) => x.id === "exposure");
+      expect(c.status).toBe("warn");
+      expect(JSON.stringify(c)).toContain("[internl]");
+    } finally {
+      fx.cleanup();
+    }
+  });
 });

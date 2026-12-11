@@ -65,10 +65,17 @@ A mark can say whether its code is meant to be shown to people:
 ```
 
 The bracket comes right after `callsign:failure`, before the code. Only `[user-facing]` and
-`[internal]` are intent; any other bracket is read as the start of the label, exactly as before.
-A mark without a bracket is `unspecified`, so existing marks keep working. `generate` writes the
+`[internal]` are intent. A misspelled one such as `[internl]` is **not** silently treated as intent:
+the mark counts as `unspecified` and `callsign exposure` (and `doctor`) report a non-blocking
+`invalid-intent` note naming it. A mark without a bracket is `unspecified`, so existing marks keep working. `generate` writes the
 code after the bracket. Intent lives in the source comment only; it is not stored in the registry,
 so no file format changed.
+
+**Older versions.** The bracket syntax needs a Callsign release newer than 0.5.0. A version that
+does not know it reads `[internal] CODE label` as plain label text, sees a mark with no code, and
+`generate` then writes a **new** code in front of the bracket and retires the old one. So do not
+add brackets until every place that runs `generate` (laptops, CI, the Action) uses a release that
+supports them. Marks without a bracket are read the same by every version.
 
 Intent only changes how a missing code is described by [`callsign exposure`](cli.md#exposure): an
 `[internal]` failure with no code in its message is fine, a `[user-facing]` one is a warning.

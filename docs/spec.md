@@ -277,7 +277,7 @@ Issue kinds (`type`):
 | `registry-history-modified` | (compared with a base) A retired record, or the namespace, differs from the base |
 | `identifier-changed` | (compared with a base) A code that was active at the base was replaced by a new code on the same error |
 | `integrity-base-unavailable` | A base was requested but its registry could not be read |
-| `stale-code-reference` | (exposure `strict` only) A failure annotation's function shows a retired code and not its own |
+| `stale-code-reference` | (exposure `strict` only) A failure annotation's function shows an older, retired code of the same failure and not its current one |
 
 A check passes (`ok: true`) only when it reports no issues. Every issue carries a **fix hint**:
 

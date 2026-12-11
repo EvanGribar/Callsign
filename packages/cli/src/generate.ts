@@ -232,7 +232,7 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
     })),
     ...plan.marks.map((site) => {
       const comment = fs.source.slice(site.start, site.end);
-      const marker = /callsign:failure(?:\[(?:user-facing|internal)\])?/.exec(comment)!;
+      const marker = /callsign:failure(?:\[[^\]\n]*\])?/.exec(comment)!;
       const insertAt = site.start + marker.index + marker[0].length;
       return { start: insertAt, end: insertAt, site, text: (code: string) => ` ${code}` };
     }),

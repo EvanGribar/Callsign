@@ -452,16 +452,20 @@ function checkAmbiguous(r: CheckResult): DoctorCheck {
 /** Reference integrity of failure annotations. It never claims that a person sees a code. */
 function checkExposure(r: ExposureReport): DoctorCheck {
   const n = r.summary.failureAnnotations;
-  if (n === 0) return { id: "exposure", status: "skip", message: "No failure annotations (// callsign:failure) to check", details: [], fix: null };
+  const incomplete = r.problems.length > 0;
+  if (n === 0 && !incomplete) return { id: "exposure", status: "skip", message: "No failure annotations (// callsign:failure) to check", details: [], fix: null };
   const s = r.summary.byStatus;
   const details = [`Source check only; visibility is unverified. Covers failure annotations, not every error.`, `${s.referenced} write their code in their function, ${s["not-referenced"]} do not, ${s.ambiguous} unclear, ${s["stale-reference"]} stale, ${s.unassigned} without a code`];
-  if (r.summary.violations === 0 && r.summary.warnings === 0) return { id: "exposure", status: "pass", message: `${n} failure annotations have consistent code references`, details, fix: null };
+  if (incomplete) details.unshift(`Incomplete: ${r.problems.length} file(s) could not be read or parsed (${r.problems.map((p) => p.file).join(", ")}), so their annotations were not checked`);
+  for (const dg of r.diagnostics) details.push(`${dg.file}:${dg.line}: ${dg.message}`);
+  if (incomplete) return { id: "exposure", status: "warn", message: `Exposure analysis is incomplete: ${r.problems.length} file(s) could not be parsed`, details, fix: { action: "fix-check-issues", command: "callsign exposure --json", autoFixable: false, instructions: "Fix the syntax errors in the listed files, then run `callsign exposure` again." } };
+  if (r.summary.violations === 0 && r.summary.warnings === 0 && r.diagnostics.length === 0) return { id: "exposure", status: "pass", message: `${n} failure annotations have consistent code references`, details, fix: null };
   return {
     id: "exposure",
     status: "warn",
-    message: `${r.summary.violations + r.summary.warnings} of ${n} failure annotations need a look (code references)`,
+    message: `${r.summary.violations + r.summary.warnings + r.diagnostics.length} note(s) on ${n} failure annotations (code references)`,
     details,
-    fix: { action: "fix-check-issues", command: "callsign exposure --json", autoFixable: false, instructions: "Run `callsign exposure` to see each one with its reason. A stale reference (a retired code shown instead of the current one) should be fixed; a missing code is expected for failures marked `[internal]`." },
+    fix: { action: "fix-check-issues", command: "callsign exposure --json", autoFixable: false, instructions: "Run `callsign exposure` to see each one with its reason. A stale reference (an older code of the same failure shown instead of the current one) should be fixed; a misspelled intent such as `[internl]` is read as unspecified; a missing code is expected for failures marked `[internal]`." },
   };
 }
 
