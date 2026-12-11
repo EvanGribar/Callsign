@@ -105,7 +105,7 @@ export interface BaseFinding {
 /** Most codes listed individually per finding type; the rest are summed up in one finding. */
 const LIST_LIMIT = 20;
 
-const FIELDS = ["file", "symbol", "kind", "message"] as const;
+const FIELDS = ["type", "file", "symbol", "kind", "message"] as const;
 
 function key(e: Location): string {
   return JSON.stringify([e.file, e.symbol, e.kind, e.message]);
@@ -138,6 +138,13 @@ export function compareWithBase(
         message: `The namespace changed from ${base.namespace} (at the base) to ${namespace}. Every code issued so far starts with ${base.namespace}-, so changing it abandons them all`,
       },
     ];
+  }
+
+  if (current && base.schemaVersion > current.schemaVersion) {
+    findings.push({
+      type: "registry-history-modified",
+      message: `The registry's schemaVersion went from ${base.schemaVersion} (at the base) to ${current.schemaVersion}. A registry that held failure sites stays at version ${base.schemaVersion}, even after they are retired`,
+    });
   }
 
   const now = current?.errors ?? {};

@@ -184,5 +184,3 @@ export function listReleases(root) {
 export function tempDir(label) {
   return mkdtempSync(join(tmpdir(), `callsign-compat-${label}-`));
 }
-
-export { cpSync, rmSync, existsSync, readFileSync, writeFileSync };

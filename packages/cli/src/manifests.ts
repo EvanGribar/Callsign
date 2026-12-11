@@ -10,13 +10,15 @@ import { emptyRegistry } from "./registry.js";
 import { formatIssues, versionProblem } from "./util.js";
 
 const manifestSchema = z.object({
-  schemaVersion: z.literal(1),
+  schemaVersion: z.union([z.literal(1), z.literal(2)]),
   namespace: z.string(),
   release: z.string(),
   commit: z.string().nullable(),
   errors: z.record(
     z.string().regex(CODE_PATTERN, "invalid identifier format"),
     z.object({
+      /** Absent for errors; `failure-site` for an explicit failure mark (manifest schemaVersion 2). */
+      type: z.literal("failure-site").optional(),
       file: z.string(),
       line: z.number().int().positive(),
       symbol: z.string().nullable(),
@@ -48,7 +50,7 @@ export async function manifest(loaded: LoadedConfig, release: string): Promise<M
   const errors: ManifestFile["errors"] = {};
   for (const s of [...scan.sites].sort((a, b) => a.code!.localeCompare(b.code!))) {
     const entry = registry.errors[s.code!]!;
-    errors[s.code!] = { file: s.file, line: s.line, symbol: entry.symbol, kind: entry.kind, message: entry.message };
+    errors[s.code!] = { ...(entry.type ? { type: entry.type } : {}), file: s.file, line: s.line, symbol: entry.symbol, kind: entry.kind, message: entry.message };
   }
   let commit: string | null;
   try {
@@ -56,7 +58,8 @@ export async function manifest(loaded: LoadedConfig, release: string): Promise<M
   } catch {
     commit = null;
   }
-  return { schemaVersion: 1, namespace: loaded.config.namespace, release, commit, errors };
+  const hasFailures = Object.values(errors).some((e) => e.type !== undefined);
+  return { schemaVersion: hasFailures ? 2 : 1, namespace: loaded.config.namespace, release, commit, errors };
 }
 
 export class ManifestFileError extends Error {
@@ -69,6 +72,9 @@ export class ManifestFileError extends Error {
     this.name = "ManifestFileError";
   }
 }
+
+/** A release name an event may supply: no separators, no leading dash. */
+const VERSION_NAME = /^[A-Za-z0-9][A-Za-z0-9._+@-]{0,127}$/;
 
 /** Where `callsign manifest --out` files are usually kept, relative to the project root. */
 function manifestCandidates(release: string): string[] {
@@ -89,9 +95,16 @@ function isFile(path: string): boolean {
  * existing file (relative to the project root, or absolute) is read directly.
  * Otherwise it is treated as a release and looked up in the usual places.
  */
-export function locateManifest(root: string, value: string): string {
-  const direct = isAbsolute(value) ? value : resolvePath(root, value);
-  if (isFile(direct)) return direct;
+export function locateManifest(root: string, value: string, options: { versionOnly?: boolean } = {}): string {
+  if (options.versionOnly) {
+    // The value came from outside (for example a Sentry event): it names a release, never a path.
+    if (!VERSION_NAME.test(value)) {
+      throw new ManifestFileError("manifest-not-found", `"${value.slice(0, 80)}" is not a usable release name`, ["Only letters, digits and . _ + @ - are accepted when the release comes from an event."]);
+    }
+  } else {
+    const direct = isAbsolute(value) ? value : resolvePath(root, value);
+    if (isFile(direct)) return direct;
+  }
   const tried = manifestCandidates(value);
   for (const rel of tried) {
     const path = join(root, rel);
@@ -110,7 +123,7 @@ export function readManifest(path: string): ManifestFile {
   } catch (err) {
     throw new ManifestFileError("manifest-invalid", `Manifest ${path} is not valid JSON`, [(err as Error).message]);
   }
-  const stale = versionProblem(raw, "schemaVersion", 1);
+  const stale = versionProblem(raw, "schemaVersion", [1, 2]);
   if (stale) throw new ManifestFileError("manifest-invalid", `Manifest ${path} has an unsupported format version`, [stale]);
   const parsed = manifestSchema.safeParse(raw);
   if (!parsed.success) {
@@ -119,6 +132,12 @@ export function readManifest(path: string): ManifestFile {
       `Manifest ${path} failed validation`,
       formatIssues(parsed.error.issues),
     );
+  }
+  if (parsed.data.schemaVersion < 2) {
+    const typed = Object.entries(parsed.data.errors).find(([, e]) => e.type !== undefined);
+    if (typed) {
+      throw new ManifestFileError("manifest-invalid", `Manifest ${path} failed validation`, [`errors.${typed[0]}.type: failure sites need schemaVersion 2`]);
+    }
   }
   return parsed.data;
 }

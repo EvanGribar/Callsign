@@ -73,10 +73,17 @@ PostHog exception. When you are given a Sentry issue (or a trace, log or PostHog
 for the message or guessing from file names:
 
 ```bash
-callsign inspect APP-8F29C2A1 --json
+callsign context APP-8F29C2A1 --json
 ```
 
-The result gives `status`, `source.file`, `source.line`, `source.symbol` (enclosing function),
+When you have a Sentry event (a saved JSON file, or one fetched with a Sentry tool you already
+have), let Callsign read the code and the release from it: `callsign context --event event.json
+--json` (`--event -` reads standard input). If it answers `no-code`, the event did not come from a
+registered error: read its stack trace. `context` is `inspect` plus the surrounding source, recent
+commits, where the code was in the event's release, and a summary of the event (needs a Callsign
+release newer than 0.5.0). On an older CLI use `callsign inspect APP-8F29C2A1 --json`.
+
+The `inspect` part of the result (`context` puts it under `inspect`) gives `status`, `source.file`, `source.line`, `source.symbol` (enclosing function),
 `kind` (error class), and `message` or, when `message` is `null`, `messagePattern`. Then:
 
 1. Open that file and line, and read the code path that leads to it.
@@ -114,6 +121,20 @@ change anything, make the smallest fix, and add or update a test that reproduces
 - **Deleting an error** is fine. Delete the whole `throw identify(...)`; step 3 retires the code.
 - **Splitting one error into two:** keep the existing code on the case that means the same thing as
   before, and write the other as a plain error.
+- **Failures that do not throw** (a `catch` that returns a default, a failed request that is only
+  logged, a 5xx response) get no code by themselves. When you find one that someone would need to
+  act on, and the user wants it tracked, mark it with a comment inside the failing function:
+  `// callsign:failure Short label of what failed`. Step 3 turns the comment into a permanent code,
+  like any other. Never write the code by hand, never mark harmless fallbacks (an optional prefetch,
+  an allowed parse failure), and never mark every `scan --failures` candidate in bulk: the report
+  is only a list of suggestions. Needs a Callsign release newer than 0.5.0.
+- **Reviewing many candidates:** run `callsign annotate --plan`. It writes `.callsign/annotation-plan.json`
+  and changes no source. Read each entry's `snippet`, `reasons` and `guarded` call, and the code around it, then set
+  `decision` to `"accept"` only when a person would need to act on that failure (a real dependency
+  failed and the code carried on). Otherwise set `"reject"` with a short `note`. Edit `label` to say what
+  failed. Use `"pending"` for anything you cannot judge, and tell the user about those. Then
+  `callsign annotate --apply` previews, `--apply --write` adds the comments, and step 3
+  assigns the codes. Never edit `fileHash`, `file` or `line`.
 
 ## 3. Before you finish a task
 

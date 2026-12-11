@@ -340,12 +340,44 @@ It reads Pino's error key (`err`). If you set Pino's `errorKey` option, pass the
 otherwise, so it can be spread into any properties object: PostHog, a custom logger, an analytics
 event. The constant `CODE_ATTRIBUTE` holds the name `"callsign.code"`.
 
+### Failures that do not throw
+
+**A comment alone sends nothing to Sentry.** `// callsign:failure` only gives the place a code. To get an
+event in Sentry you add the `captureFailure` call yourself; it is runtime code in your app.
+
+A place marked with [`// callsign:failure`](failure-annotations.md) has a code but no error to
+carry it. Report it to Sentry with `captureFailure`, using the code `callsign generate` wrote into
+the comment:
+
+```ts
+import * as Sentry from "@sentry/node";
+import { captureFailure } from "@callsign/runtime/observability";
+
+try {
+  await stripe.invoices.list();
+} catch (err) {
+  // callsign:failure APP-1A2B3C4D Invoice sync could not reach Stripe
+  captureFailure(Sentry, "APP-1A2B3C4D", err);
+  return [];
+}
+```
+
+The event gets the tag `callsign.code` as usual, plus `callsign.type: failure-site`, so you can
+tell it apart from a thrown error. Pass `{ groupByCode: true }` to make the code one issue, and
+`{ level: "warning" }` to change the severity. Without an error argument it creates a plain
+`Error` so Sentry has a stack trace. If the error you pass already has its own code, the event still carries the failure site's code (tag and, with `groupByCode`, grouping). A value that is not a Callsign code is ignored, and the
+helper never throws. The code in the call is not checked against the registry at run time, so
+copy it from the comment `callsign generate` wrote.
+
 ### From a monitoring alert back to the source
 
 1. Open the Sentry issue (or trace, log line or PostHog event) and read `callsign.code`.
-2. Run `callsign inspect APP-8F29C2A1 --json` in the repository. It gives the file, line, function
-   and error class.
-3. For an error from an older release, add `--manifest <version>`. See [CLI](cli.md).
+2. Run `callsign context APP-8F29C2A1 --json` in the repository. It gives the file, line,
+   function, error class, the surrounding source, recent commits and, for an older release, where
+   the code was then. With a saved Sentry event, run `callsign context --event event.json --json`
+   and Callsign reads the code and release itself.
+3. `callsign inspect APP-8F29C2A1 --json` is the shorter lookup, and `--manifest <version>` adds the
+   old-release location. See [CLI](cli.md#context).
 
 The `callsign` agent skill tells coding agents to do this whenever they are handed a Sentry issue or
 a log with a code in it.

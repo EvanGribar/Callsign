@@ -6,8 +6,10 @@
   "type": "object",
   "required": ["schemaVersion", "namespace", "release", "commit", "errors"],
   "additionalProperties": false,
+  "if": { "properties": { "schemaVersion": { "const": 1 } } },
+  "then": { "properties": { "errors": { "type": "object", "additionalProperties": { "type": "object", "properties": { "type": false } } } } },
   "properties": {
-    "schemaVersion": { "const": 1 },
+    "schemaVersion": { "enum": [1, 2], "description": "1 unless the manifest records a failure site, then 2." },
     "namespace": { "type": "string", "pattern": "^[A-Z][A-Z0-9]{1,9}$" },
     "release": { "type": "string", "minLength": 1 },
     "commit": { "type": ["string", "null"] },
@@ -19,6 +21,7 @@
         "required": ["file", "line", "symbol", "kind", "message"],
         "additionalProperties": false,
         "properties": {
+          "type": { "const": "failure-site", "description": "Absent for errors; present only in schemaVersion 2." },
           "file": { "type": "string" },
           "line": { "type": "integer", "minimum": 1 },
           "symbol": { "type": ["string", "null"] },

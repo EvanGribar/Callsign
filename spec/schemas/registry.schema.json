@@ -6,9 +6,11 @@
   "type": "object",
   "required": ["schemaVersion", "namespace", "errors"],
   "additionalProperties": false,
+  "if": { "properties": { "schemaVersion": { "const": 1 } } },
+  "then": { "properties": { "errors": { "type": "object", "additionalProperties": { "type": "object", "properties": { "type": false } } } } },
   "properties": {
     "$schema": { "type": "string" },
-    "schemaVersion": { "const": 1 },
+    "schemaVersion": { "enum": [1, 2], "description": "1 until the registry holds a failure site; 2 from then on, and never downgraded." },
     "namespace": { "$ref": "#/$defs/namespace" },
     "errors": {
       "type": "object",
@@ -25,6 +27,7 @@
       "additionalProperties": false,
       "properties": {
         "status": { "enum": ["active", "retired"] },
+        "type": { "const": "failure-site", "description": "Absent for errors. Present only in schemaVersion 2: an explicitly marked failure site." },
         "file": { "type": "string", "description": "Project-relative path, forward slashes." },
         "symbol": { "type": ["string", "null"], "description": "Enclosing function or method, if known." },
         "kind": { "type": ["string", "null"], "description": "Error class name, e.g. Error or PaymentDeclined." },

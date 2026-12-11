@@ -20,3 +20,8 @@ export const options: LoggerOptions = { formatters: { log: pinoLogFormatter() } 
 express().use(expressHandler({ problem: (_error, info) => ({ extensions: { path: info.request.originalUrl } }) }));
 new Hono().onError(honoHandler());
 Fastify().setErrorHandler(fastifyHandler());
+
+// captureFailure accepts the real Sentry client.
+import * as Sentry from "@sentry/core";
+import { captureFailure } from "../src/observability.js";
+export const reported: string | undefined = captureFailure(Sentry, "APP-1A2B3C4D", new Error("x"), { groupByCode: true });

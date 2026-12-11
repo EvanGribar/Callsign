@@ -6,11 +6,16 @@ import { compareSites, formatIssues, groupBy, versionProblem } from "./util.js";
 import { CODE_PATTERN } from "./ids.js";
 import type { ErrorSite } from "./scan.js";
 
-const SCHEMA_VERSION = 1;
+/** What a registry without failure sites is written as: byte-identical to every earlier release. */
+const BASE_VERSION = 1;
+/** Written once a registry holds a failure site, and kept for good (never downgraded). */
+const FAILURE_VERSION = 2;
 
 const entrySchema = z
   .object({
     status: z.enum(["active", "retired"]),
+    /** Absent for errors. `failure-site` for an explicit failure mark (schemaVersion 2). */
+    type: z.literal("failure-site").optional(),
     file: z.string(),
     symbol: z.string().nullable(),
     kind: z.string().nullable(),
@@ -20,7 +25,7 @@ const entrySchema = z
 
 const registrySchema = z
   .object({
-    schemaVersion: z.literal(SCHEMA_VERSION),
+    schemaVersion: z.union([z.literal(BASE_VERSION), z.literal(FAILURE_VERSION)]),
     namespace: z.string(),
     errors: z.record(z.string().regex(CODE_PATTERN, "invalid identifier format"), entrySchema),
   })
@@ -40,7 +45,7 @@ export class RegistryError extends Error {
 }
 
 export function emptyRegistry(namespace: string): Registry {
-  return { schemaVersion: SCHEMA_VERSION, namespace, errors: {} };
+  return { schemaVersion: BASE_VERSION, namespace, errors: {} };
 }
 
 /** Absolute registry path; throws BoundaryError if it would leave the project root. */
@@ -62,7 +67,7 @@ function parseRegistry(text: string, label = ""): Registry {
   if (typeof errorsKey === "object" && errorsKey !== null && Object.prototype.hasOwnProperty.call(errorsKey, "__proto__")) {
     throw new RegistryError(`Registry${label} failed validation`, ["errors.__proto__: invalid identifier format"]);
   }
-  const stale = versionProblem(raw, "schemaVersion", SCHEMA_VERSION);
+  const stale = versionProblem(raw, "schemaVersion", [BASE_VERSION, FAILURE_VERSION]);
   if (stale) throw new RegistryError(`Registry${label} has an unsupported format version`, [stale]);
   const parsed = registrySchema.safeParse(raw);
   if (!parsed.success) {
@@ -71,7 +76,19 @@ function parseRegistry(text: string, label = ""): Registry {
       formatIssues(parsed.error.issues),
     );
   }
+  if (parsed.data.schemaVersion < FAILURE_VERSION) {
+    const typed = Object.entries(parsed.data.errors).find(([, e]) => e.type !== undefined);
+    if (typed) {
+      throw new RegistryError(`Registry${label} failed validation`, [`errors.${typed[0]}.type: failure sites need schemaVersion ${FAILURE_VERSION}`]);
+    }
+  }
   return parsed.data;
+}
+
+/** The version a registry is written with: 2 once it holds a failure site or already was 2, else 1. */
+function versionFor(registry: Pick<Registry, "schemaVersion" | "errors">): 1 | 2 {
+  if (registry.schemaVersion >= FAILURE_VERSION) return FAILURE_VERSION;
+  return Object.values(registry.errors).some((e) => e.type !== undefined) ? FAILURE_VERSION : BASE_VERSION;
 }
 
 /**
@@ -115,7 +132,7 @@ function mergeSides(ours: Registry, theirs: Registry): Registry {
     const other = errors[code];
     if (!other || entry.status === "active" || other.status === "retired") errors[code] = entry;
   }
-  return { schemaVersion: SCHEMA_VERSION, namespace: ours.namespace, errors };
+  return { schemaVersion: versionFor({ schemaVersion: Math.max(ours.schemaVersion, theirs.schemaVersion) as 1 | 2, errors }), namespace: ours.namespace, errors };
 }
 
 export interface ReadRegistry {
@@ -153,10 +170,10 @@ export function serializeRegistry(registry: Registry): string {
   const errors: Record<string, RegistryEntry> = {};
   for (const code of Object.keys(registry.errors).sort()) {
     const e = registry.errors[code]!;
-    errors[code] = { status: e.status, file: e.file, symbol: e.symbol, kind: e.kind, message: e.message };
+    errors[code] = { status: e.status, ...(e.type ? { type: e.type } : {}), file: e.file, symbol: e.symbol, kind: e.kind, message: e.message };
   }
   return (
-    JSON.stringify({ schemaVersion: SCHEMA_VERSION, namespace: registry.namespace, errors }, null, 2) + "\n"
+    JSON.stringify({ schemaVersion: versionFor(registry), namespace: registry.namespace, errors }, null, 2) + "\n"
   );
 }
 
@@ -237,6 +254,7 @@ export function reconcile(
     }
     const entry: RegistryEntry = {
       status: "active",
+      ...(site.type ? { type: site.type } : {}),
       file: site.file,
       symbol: site.symbol,
       kind: site.kind,
@@ -249,7 +267,7 @@ export function reconcile(
     } else if (old.status === "retired") {
       changes.push({ code: site.code, change: "reactivated" });
     } else {
-      const fields = (["file", "symbol", "kind", "message"] as const).filter((k) => old[k] !== entry[k]);
+      const fields = (["type", "file", "symbol", "kind", "message"] as const).filter((k) => old[k] !== entry[k]);
       if (fields.length > 0) changes.push({ code: site.code, change: "updated", fields });
     }
   }
@@ -261,5 +279,5 @@ export function reconcile(
   }
 
   changes.sort((a, b) => a.code.localeCompare(b.code));
-  return { registry: { schemaVersion: SCHEMA_VERSION, namespace, errors: next }, changes };
+  return { registry: { schemaVersion: versionFor({ schemaVersion: previous?.schemaVersion ?? BASE_VERSION, errors: next }), namespace, errors: next }, changes };
 }

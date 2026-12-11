@@ -79,14 +79,25 @@ Schema: [`registry.schema.json`](../spec/schemas/registry.schema.json).
 
 | Field | Meaning |
 |---|---|
-| `schemaVersion` | `1` |
+| `schemaVersion` | `1`, or `2` once the registry holds a failure site (see below) |
 | `namespace` | The project's namespace. Every code must start with it (see the monorepo note below). |
 | `errors` | Object keyed by code |
 | `status` | `active` (the code is in the source) or `retired` (it is not) |
+| `type` | Optional. Absent for errors; `failure-site` for an explicitly marked failure site. Only in `schemaVersion` 2 |
 | `file` | Project-relative path, forward slashes |
 | `symbol` | The enclosing function or method name, or `null` |
 | `kind` | The error class name, such as `Error` or `PaymentDeclined`, or `null` |
 | `message` | The message when it is plain static text, else `null` |
+
+**Failure sites and version 2.** A registry whose entries are all errors is `schemaVersion` 1 and
+is byte-identical to what earlier releases wrote. The first failure site (an explicit
+`// callsign:failure` mark, see [Failure annotations](failure-annotations.md)) makes a writer use
+`schemaVersion` 2 and set `type: "failure-site"` on that entry. A registry that is version 2 stays
+version 2 for good, even after every failure site is retired: it is never downgraded, and retired
+failure sites are kept like retired error codes. A version 1 file with a `type` is invalid. A reader
+that only knows version 1 stops with "written by a newer Callsign: upgrade". Failure sites use the
+same code format, lifecycle and rules as errors; their `kind` is `annotation` and `message` is the
+label text of the mark.
 
 **Line independence.** The registry must not contain line numbers or character offsets.
 Inserting a line above an error must not change the file. This keeps merges clean and keeps the
@@ -316,7 +327,7 @@ A **release manifest** is a frozen snapshot of the active codes at one release. 
 }
 ```
 
-A manifest adds `line` to each entry, because a manifest is written once and never edited, so line
+A manifest is `schemaVersion` 1, or 2 when it records a failure site (then those entries carry `type: "failure-site"`). A manifest adds `line` to each entry, because a manifest is written once and never edited, so line
 numbers cannot cause merge conflicts and are useful when someone later asks "where was this code in
 1.4.0?". A tool must refuse to write a manifest unless the check passes, so a manifest never
 records an unregistered, duplicated or stale code. `commit` is the source revision, or `null` when

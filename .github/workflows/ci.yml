@@ -89,23 +89,6 @@ jobs:
       - name: The action reported success
         run: test "${{ steps.callsign.outputs.ok }}" = "true"
 
-  benchmark:
-    name: Agent benchmark (validate tasks, no model)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm bench:validate
-      - name: Pipeline smoke test (oracle agent)
-        run: node benchmark/bench.mjs run --agent oracle --reps 1 --tasks T01,T15,T27 --out "$RUNNER_TEMP/bench-oracle"
-
   maintenance-benchmark:
     name: Maintenance benchmark (deterministic, no model)
     runs-on: ubuntu-latest

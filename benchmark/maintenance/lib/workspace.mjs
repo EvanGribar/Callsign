@@ -1,10 +1,10 @@
 // Workspaces, git and source scanning for the maintenance benchmark.
 //
-// Both forms of the project start from the agent benchmark's fixture (benchmark/fixture), which
+// Both forms of the project start from the shared fixture (benchmark/fixture), which
 // is stored in Callsign form with codes produced by the real `callsign generate`:
 //   - "callsign": the fixture as is, with callsign.config.json and .callsign/errors.json.
 //   - "manual":   the same code with hand-written unique codes (coded(err, "ORDER_NOT_FOUND")),
-//                 derived exactly as the agent benchmark's group B2, plus a hand-kept catalog,
+//                 derived exactly as the former agent pilot's group B2, plus a hand-kept catalog,
 //                 error-codes.json, holding the same fields as Callsign's registry.
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
