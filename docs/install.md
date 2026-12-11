@@ -150,6 +150,15 @@ Install the new release's two URLs the same way. Then run `callsign generate` on
 version may recognize more errors or record more detail in the registry, and commit any changes.
 The [changelog](../CHANGELOG.md) lists what changed in each release.
 
+**Minimum version for failure annotations.** `// callsign:failure` marks (with or without the
+`[user-facing]` / `[internal]` bracket) need **0.6.0 or newer**. 0.5.0 and older do not know them:
+they ignore a mark that has no code and refuse a project whose registry holds a failure site, with
+"upgrade Callsign", changing nothing. Do not run them on such a project, do not delete or regenerate
+the registry to get past the message, and do not install a build from `main`. Upgrading never
+changes a code a project already has; CI proves this against the published previous release on every
+change (`scripts/verify-upgrade.mjs`). Pin the version in CI by pinning the release: the setup
+installer and `uses: EvanGribar/Callsign@v<version>` both run exactly that release.
+
 The agent plugin and skills update separately: they are read from this repository's default branch,
 and your agent picks up a new plugin version through its usual plugin update mechanism.
 

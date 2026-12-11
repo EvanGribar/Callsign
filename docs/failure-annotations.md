@@ -71,11 +71,13 @@ the mark counts as `unspecified` and `callsign exposure` (and `doctor`) report a
 code after the bracket. Intent lives in the source comment only; it is not stored in the registry,
 so no file format changed.
 
-**Older versions.** The bracket syntax needs a Callsign release newer than 0.5.0. A version that
-does not know it reads `[internal] CODE label` as plain label text, sees a mark with no code, and
-`generate` then writes a **new** code in front of the bracket and retires the old one. So do not
-add brackets until every place that runs `generate` (laptops, CI, the Action) uses a release that
-supports them. Marks without a bracket are read the same by every version.
+**Older versions.** Failure annotations need Callsign **0.6.0 or newer**. Releases up to 0.5.0 do
+not know them, and fail safe: they ignore a mark that has no code yet, and they refuse a project
+whose registry holds a failure site (`schemaVersion 2`, "upgrade Callsign"), changing nothing. This
+is tested on every change against the published 0.5.0 (`scripts/verify-upgrade.mjs`), together
+with the other direction: upgrading a project keeps every code it already has. Never delete or
+regenerate the registry to get around that message; upgrade Callsign instead. (Builds taken from
+`main` between the annotation work and 0.6.0 are not releases: do not run them on a real project.)
 
 Intent only changes how a missing code is described by [`callsign exposure`](cli.md#exposure): an
 `[internal]` failure with no code in its message is fine, a `[user-facing]` one is a warning.
