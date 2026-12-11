@@ -66,6 +66,38 @@ describe("callsign context", () => {
     }
   });
 
+  it("reads the released excerpt relative to the configured project", async () => {
+    const file = "src/pay.ts";
+    const nested = `apps/billing/${file}`;
+    fx = fixture({
+      [file]: SRC.replace("card declined", "root decoy"),
+      [nested]: SRC,
+      "apps/billing/callsign.config.json": JSON.stringify({ namespace: "BILL" }),
+    }, null);
+    const cli = (...args: string[]) => fx.cli("--cwd", join(fx.root, "apps/billing"), ...args);
+    const generated = await cli("generate", "--json");
+    expect(generated.code).toBe(0);
+    const code = generated.json.assigned[0].code;
+    git(fx.root, "init", "-q");
+    git(fx.root, "add", "-A");
+    git(fx.root, "commit", "-qm", "release billing");
+    const manifest = await cli("manifest", "--release", "1.0.0", "--out", "callsign-manifest-1.0.0.json");
+    expect(manifest.code).toBe(0);
+    fx.write(nested, `// after release\n${fx.read(nested).replace("card declined", "card blocked")}`);
+
+    const r = await cli("context", code, "--release", "1.0.0", "--json");
+    expect(r.code).toBe(0);
+    expect(r.json.release).toMatchObject({ status: "matched", released: { file }, releasedExcerpt: { file } });
+    expect(r.json.excerpt.file).toBe(file);
+    const live = r.json.excerpt.lines.map((line: { text: string }) => line.text).join("\n");
+    const released = r.json.release.releasedExcerpt.lines.map((line: { text: string }) => line.text).join("\n");
+    expect(live).toContain("card blocked");
+    expect(live).toContain("// after release");
+    expect(released).toContain("card declined");
+    expect(released).not.toMatch(/root decoy|card blocked|after release/);
+    expect(r.json.inspect.source.line).toBe(r.json.release.released.line + 1);
+  });
+
   it("never treats an event's release as a file path", async () => {
     const code = await setup();
     git(fx.root, "init", "-q");
