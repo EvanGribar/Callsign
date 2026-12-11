@@ -180,7 +180,7 @@ with fewer tokens. Two small pilots (16 runs in total, on a 30-task suite and a 
 found no difference between groups: every run located the error and fixed it, with or without a
 code. They show the harness works; they don't show an advantage for Callsign, and we don't claim
 one. Larger multi-service codebases and log-only incidents are possible future research, not planned
-work. See the [benchmark README](../benchmark/README.md) for the method, results and limitations.
+work. See the [benchmark README](../benchmark/README.md) for the pilot results and limitations.
 
 A second, deterministic benchmark needs no model. It replays a scripted development history (new,
 copied, renamed, moved, reworded, removed and reverted errors, parallel branches, releases) and
