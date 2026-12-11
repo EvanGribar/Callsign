@@ -128,6 +128,21 @@ change anything, make the smallest fix, and add or update a test that reproduces
   like any other. Never write the code by hand, never mark harmless fallbacks (an optional prefetch,
   an allowed parse failure), and never mark every `scan --failures` candidate in bulk: the report
   is only a list of suggestions. Needs a Callsign release newer than 0.5.0.
+- **Failures a person sees.** The ones that matter most are where the app shows a message to a user
+  (a server action that returns "Error adding item to cart", an API error response, an error page).
+  Mark that failure, run step 3, then show the code **and** a per-occurrence reference next to the
+  message: `return reportFailure("Error adding item to cart", "APP-1A2B3C4D", e)`, where the helper
+  builds `"... (code APP-1A2B3C4D, ref <createIncidentId()>)"`. The code is the same every time; the
+  reference is new every time. Check that the message is actually **visible** to a person (a
+  screen-reader-only element is not). Log only the code, the reference and the kind of failure: never
+  log the raw error by default, because its message, query or cause can hold tokens or personal data;
+  send the error itself to the project's error tracker, which scrubs it. Never put internal detail in
+  what the user sees. Do **not** code validation messages ("Please enter a valid email") or normal
+  business outcomes ("Item not found in cart" when the item was removed): they are answers, not
+  failures. Keep the code string in the same function as its mark: when a copy gets a new code,
+  `generate --fix-duplicates` updates the string there only if that is unambiguous, and otherwise
+  reports "Shown code not updated" for you to fix by hand. Callsign does not yet verify that a mark's
+  code is shown anywhere. A worked example is in `examples/commerce-reference`.
 - **Reviewing many candidates:** run `callsign annotate --plan`. It writes `.callsign/annotation-plan.json`
   and changes no source. Read each entry's `snippet`, `reasons` and `guarded` call, and the code around it, then set
   `decision` to `"accept"` only when a person would need to act on that failure (a real dependency

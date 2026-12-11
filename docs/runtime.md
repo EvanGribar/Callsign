@@ -265,6 +265,8 @@ these hooks.
 has a code carries it as `callsign.code`. Whoever picks up the report (a person or a coding agent)
 copies the code and runs `callsign inspect <code>` to get the exact file and line.
 
+**Status:** Sentry is the flagship integration and gets new work. The OpenTelemetry, Pino and PostHog helpers are frozen: they keep working and are tested for compatibility, but get no new features.
+
 ```ts
 import {
   sentryIntegration,

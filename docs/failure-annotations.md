@@ -54,6 +54,48 @@ Rules:
   duplicate: `check` reports it and `generate --fix-duplicates` gives the copy its own code.
 - To stop tracking a failure site, delete the comment. The code is retired, never reused.
 
+## Showing the code to the person who sees the failure
+
+A code only helps if it reaches the person who reports the failure. Callsign does **not** do this
+step for you and does not yet check that it was done: an agent or a person has to put the code in
+the message. When the failing place shows a message to a user, put the **code** and a **reference**
+next to it:
+
+```ts
+} catch (e) {
+  // callsign:failure SHOP-8681E9C0 addItem: addToCart failed and the user sees a message
+  return reportFailure("Error adding item to cart", "SHOP-8681E9C0", e);
+}
+```
+
+where `reportFailure` (about ten lines in your own app) makes the message
+`Error adding item to cart (code SHOP-8681E9C0, ref 01M98Y1JXQXC2Y72EZ8C)`:
+
+| | What it is | Changes |
+|---|---|---|
+| **Code** | Names the failure: this place in your software | Never. It survives moves, renames and rewording |
+| **Reference** (incident id, `createIncidentId()`) | Names this one occurrence | Every time |
+
+- **Make sure the message is visible.** In the Commerce reference app the message sat in a
+  screen-reader-only element, so a sighted shopper would have seen nothing. That needed a separate edit.
+- **Do not log the raw error by default.** An error's message, query or cause can hold tokens,
+  addresses or personal data. Log the code, the reference and the kind of failure, and send the
+  error itself to an error tracker that scrubs and restricts data. (`withCallsign`'s default log
+  line does include the error; replace it with `onError` if your errors can carry secrets.)
+- **Never put internal detail in what the user sees.**
+- **Do not code validation messages** (`"Please enter a valid email"`) **or normal business
+  outcomes** (`"Item not found in cart"`): they answer the user's input; they are not a failure of
+  the software.
+
+Keep the code string in the same function as its mark. When a copy of the function gets a new code
+(`generate --fix-duplicates`), Callsign updates that string too, but only when it is unambiguous:
+exact matches inside strings and templates of the innermost function around the mark. If the function
+holds several marks, or the code appears inside a nested function, nothing is rewritten and
+`generate` reports "Shown code not updated" so you can fix it by hand.
+
+The [`examples/commerce-reference`](../examples/commerce-reference/README.md) run does all of this on
+the Vercel Commerce storefront and tests it in a browser.
+
 ## What it changes in your files
 
 - Source: only the comment text gains the code.

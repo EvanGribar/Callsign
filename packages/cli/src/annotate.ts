@@ -72,7 +72,7 @@ export function cleanLabel(raw: string): string {
 
 function suggestLabel(s: FailureSite): string {
   const what = s.guarded ?? (s.dependency === "unknown" ? "a call" : s.dependency);
-  const how = s.pattern === "server-5xx-response" ? "answered with a 5xx" : s.handling === "log-only" ? "failed and was only logged" : "failed and was swallowed";
+  const how = s.pattern === "server-5xx-response" ? "answered with a 5xx" : s.evidence.includes("returns-message") ? "failed and returns a message to the caller" : s.handling === "log-only" ? "failed and was only logged" : "failed and was swallowed";
   return cleanLabel(s.pattern === "server-5xx-response" ? `${s.symbol ?? "Handler"} ${how}` : `${s.symbol ?? "Code"}: ${what} ${how}`);
 }
 

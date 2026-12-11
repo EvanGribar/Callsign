@@ -22,6 +22,7 @@ const SYNC = `export async function sync() {
 }
 `;
 const THROWS = `export function f() {\n  throw new Error("boom");\n}\n`;
+const CODE_ANY = /callsign:failure (APP-[0-9A-F]{8})/;
 const CODE = /callsign:failure (APP-[0-9A-F]{8}) Invoice sync could not reach Stripe/;
 
 describe("explicit failure annotations", () => {
@@ -120,6 +121,72 @@ describe("explicit failure annotations", () => {
     const copy = /callsign:failure (APP-[0-9A-F]{8})/.exec(fx.read("src/b.ts"))![1]!;
     expect(copy).not.toBe(code);
     expect((await fx.cli("check")).code).toBe(0);
+  });
+
+  it("a copy of a failure that shows its code to the user shows its own new code", async () => {
+    const SHOWN = `export async function save() {
+  try {
+    await fetch("/x");
+  } catch (e) {
+    // callsign:failure Save failed
+    return show("We could not save", "CODE", e);
+  }
+}
+`;
+    fx = fixture({ "src/a.ts": SHOWN.replace(/CODE/, "APP-00000000") });
+    await fx.cli("generate");
+    const code = CODE_ANY.exec(fx.read("src/a.ts"))![1]!;
+    fx.write("src/a.ts", fx.read("src/a.ts").replace("APP-00000000", code));
+    fx.write("src/b.ts", fx.read("src/a.ts").replace("function save(", "function save2(") + `// "${code}" in a comment elsewhere is left alone\n`);
+    const fixed = await fx.cli("generate", "--fix-duplicates");
+    expect(fixed.code).toBe(0);
+    const b = fx.read("src/b.ts");
+    const copy = CODE_ANY.exec(b)![1]!;
+    expect(copy).not.toBe(code);
+    expect(b).toContain(`show("We could not save", "${copy}", e)`);
+    expect(b).toContain(`// "${code}" in a comment elsewhere is left alone`);
+    expect(fx.read("src/a.ts")).toContain(`"${code}"`);
+    expect((await fx.cli("check")).code).toBe(0);
+  });
+
+  describe("shown codes in a copied failure", () => {
+    const body = (inner: string) => `export async function save() {\n  try {\n    await fetch("/x");\n  } catch (e) {\n    // callsign:failure Save failed\n${inner}\n  }\n}\n`;
+    const setup = async (original: string, copy: string) => {
+      fx = fixture({ "src/a.ts": body(original.replace("CODE", "APP-00000000")) });
+      await fx.cli("generate");
+      const code = CODE_ANY.exec(fx.read("src/a.ts"))![1]!;
+      fx.write("src/a.ts", fx.read("src/a.ts").replaceAll("APP-00000000", code));
+      fx.write("src/b.ts", body(copy.replaceAll("CODE", code)).replace("callsign:failure Save failed", `callsign:failure ${code} Save failed`).replace("function save(", "function save2("));
+      return code;
+    };
+
+    it("leaves other strings, substrings and other functions alone", async () => {
+      const code = await setup('    return show("x", "CODE", e);', '    log("see CODE-extra and X-CODE");\n    return show("x", "CODE", e);\n  }\n}\nexport function other() {\n  return "CODE";\n  if (true) {');
+      const fixed = await fx.cli("generate", "--fix-duplicates");
+      expect(fixed.code, JSON.stringify(fixed)).toBe(0);
+      const b = fx.read("src/b.ts");
+      const copy = CODE_ANY.exec(b)![1]!;
+      expect(copy).not.toBe(code);
+      expect(b).toContain(`show("x", "${copy}", e)`);
+      expect(b).toContain(`"see ${code}-extra and X-${code}"`);
+      expect(b).toContain(`return "${code}";`); // another function's reference
+    });
+
+    it("refuses when the function holds two failure marks, and says so", async () => {
+      const two = (code: string) => `    // callsign:failure Other thing\n    log("${code}");\n    return show("x", "${code}", e);`;
+      const code = await setup('    return show("x", "CODE", e);', two("CODE"));
+      const fixed = await fx.cli("generate", "--fix-duplicates", "--json");
+      const b = fx.read("src/b.ts");
+      expect(b).toContain(`show("x", "${code}", e)`); // untouched: ambiguous
+      expect(JSON.stringify(fixed.json.skipped)).toContain("Shown code not updated");
+    });
+
+    it("refuses a code inside a nested function", async () => {
+      const code = await setup('    return show("x", "CODE", e);', '    const render = () => show("x", "CODE", e);\n    return render();');
+      const fixed = await fx.cli("generate", "--fix-duplicates", "--json");
+      expect(fx.read("src/b.ts")).toContain(`show("x", "${code}", e)`);
+      expect(JSON.stringify(fixed.json.skipped)).toContain("nested function");
+    });
   });
 
   it("records failure sites in release manifests, lazily at version 2", async () => {

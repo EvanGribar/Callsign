@@ -51,6 +51,7 @@ export type FailureDependency =
 export type FailureEvidence =
   | "logs-error"
   | "shows-user-message"
+  | "returns-message"
   | "returns-failure-result"
   | "responds-with-5xx"
   | "author-comment";
@@ -237,6 +238,8 @@ function callsIn(root: Node | Node[] | null | undefined, src: string): Call[] {
 const CLEANUP = /(?:^|\.)(?:unlink|unlinkSync|rm|rmSync|rmdir|rmdirSync|removeFile|removeDir|close|destroy|dispose|disconnect|kill|quit|cleanup|cleanUp|release|abort|cancel)$/;
 
 /** Reads: when one fails and the code carries on with a default, the data was usually optional. */
+/** Calls that often check input. The name alone does not make a failure expected, so this only lowers the priority. */
+const VALIDATION = /(?:^|\.)(?:safeParse\w*|parse\w*|validate\w*|verify\w*|assert\w*|check\w*|coerce|decode|cast)$/i;
 const READ = /(?:^|\.)(?:get|mget|hget|read\w*|fetch\w*|load\w*|find\w*|list\w*|count|exists|has|query|select|lookup|resolve\w*|peek|ping|xrange|lrange|stat\w*|head)$/;
 
 const isProbe = (chain: string): boolean => PROBE.some((re) => re.test(chain));
@@ -298,13 +301,36 @@ function guardOf(root: Node | Node[] | null | undefined, src: string): Guard {
 
 type Handling = "rethrows" | "empty" | "default-value" | "log-only" | "handled";
 
-function blockHandling(stmts: Node[], src: string): { handling: Handling; logs: boolean; userMessage: boolean; wraps: boolean; reports: boolean } {
+/** The text of a plain message a handler hands back (`return "Error adding item"`, `{ error: "..." }`), or null. */
+function returnedMessage(arg: Node | null | undefined): string | null {
+  if (!arg) return null;
+  const n = unwrapTs(arg);
+  if (n.type === "StringLiteral") return n.value.trim() ? n.value : null;
+  if (n.type === "TemplateLiteral") {
+    const text = n.quasis.map((q: Node) => q.value.cooked ?? "").join("");
+    return text.trim() ? text : null;
+  }
+  if (n.type === "ObjectExpression") {
+    for (const prop of n.properties as Node[]) {
+      const key = prop.type === "ObjectProperty" && prop.key?.type === "Identifier" ? (prop.key.name as string) : null;
+      if (key && /^(?:error|message|errorMessage|err)$/i.test(key)) {
+        const m = returnedMessage(prop.value);
+        if (m) return m;
+      }
+    }
+  }
+  return null;
+}
+
+function blockHandling(stmts: Node[], src: string): { handling: Handling; logs: boolean; userMessage: boolean; wraps: boolean; reports: boolean; returnsMessage: string | null } {
+  let returnsMessage: string | null = null;
   let logs = false;
   let userMessage = false;
   let tracker = false;
   let throws = false;
   let wraps = false;
   visit(stmts, (n) => {
+    if (n.type === "ReturnStatement" && returnsMessage === null) returnsMessage = returnedMessage(n.argument);
     if (n.type === "ThrowStatement") {
       throws = true;
       if (n.argument && unwrapTs(n.argument).type !== "Identifier") wraps = true;
@@ -316,9 +342,9 @@ function blockHandling(stmts: Node[], src: string): { handling: Handling; logs: 
       if (isUserMessage(c)) userMessage = true;
     }
   });
-  if (throws) return { handling: "rethrows", logs, userMessage, wraps, reports: tracker };
-  if (tracker) return { handling: "handled", logs, userMessage, wraps, reports: true };
-  if (stmts.length === 0) return { handling: "empty", logs, userMessage, wraps, reports: false };
+  if (throws) return { handling: "rethrows", logs, userMessage, wraps, reports: tracker, returnsMessage };
+  if (tracker) return { handling: "handled", logs, userMessage, wraps, reports: true, returnsMessage };
+  if (stmts.length === 0) return { handling: "empty", logs, userMessage, wraps, reports: false, returnsMessage };
   let onlyLogsAndDefaults = true;
   for (const s of stmts) {
     const ok =
@@ -331,8 +357,8 @@ function blockHandling(stmts: Node[], src: string): { handling: Handling; logs: 
           (s.expression.type === "AssignmentExpression" && s.expression.left.type === "Identifier" && isLiteralDefault(s.expression.right))));
     if (!ok) onlyLogsAndDefaults = false;
   }
-  if (!onlyLogsAndDefaults) return { handling: "handled", logs, userMessage, wraps, reports: false };
-  return { handling: logs ? "log-only" : "default-value", logs, userMessage, wraps, reports: false };
+  if (!onlyLogsAndDefaults) return { handling: "handled", logs, userMessage, wraps, reports: false, returnsMessage };
+  return { handling: logs ? "log-only" : "default-value", logs, userMessage, wraps, reports: false, returnsMessage };
 }
 
 const isFunctionNode = (n: Node | undefined): boolean => !!n && FUNCTIONS.has(n.type);
@@ -451,6 +477,10 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
     return null;
   };
 
+  /** A server action: marked `"use server"` itself or by its file. The caller of one renders what it returns. */
+  const fileUseServer = ((ast.program.directives ?? []) as Node[]).some((d) => d.value?.value === "use server");
+  const serverAction = (fn: Node | undefined): boolean => fileUseServer || (!!fn && ((fn.body?.directives ?? []) as Node[]).some((d) => d.value?.value === "use server"));
+
   const enclosingFn = (ancestors: Node[]): Node | undefined => [...ancestors].reverse().find(isFunctionNode);
 
   const add = (node: Node, ancestors: Node[], s: Omit<FailureSite, "file" | "line" | "column" | "symbol">): void => {
@@ -473,6 +503,34 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
     counts.catchBlocks++;
     const h = blockHandling(handlerBody, source);
     const guard = guardOf(guardRoot, source);
+    // A handler that returns a message is only evidence, not proof, that a person sees the failure. It is
+    // promoted to a reportable failure when something corroborates it: a server action ("use server"),
+    // whose return value the caller renders. A validation-looking call does not make it expected (the name
+    // proves nothing), but it lowers the priority, because the message may be the answer to bad input.
+    if (h.returnsMessage && h.handling !== "rethrows" && guard.dependency !== "probe" && guard.dependency !== "none" && serverAction(enclosingFn(ancestors))) {
+      const validation = !!guard.guarded && VALIDATION.test(guard.guarded);
+      const symbol = enclosingSymbol(ancestors);
+      const intent = intentNear(rangeNode, aboveNode, enclosingFn(ancestors), symbol);
+      const quoted = h.returnsMessage.length > 60 ? `${h.returnsMessage.slice(0, 57)}...` : h.returnsMessage;
+      if (!(h.handling === "default-value" || h.handling === "log-only")) counts.handledCatches++;
+      add(siteNode, ancestors, {
+        pattern: "catch-block",
+        handling: h.handling === "default-value" || h.handling === "log-only" ? h.handling : "surfaced",
+        classification: intent ? "expected-outcome" : "failure-candidate",
+        priority: intent || validation ? "secondary" : "primary",
+        confidence: intent ? "medium" : validation || guard.dependency === "unknown" ? "low" : "medium",
+        dependency: guard.dependency,
+        guarded: guard.guarded,
+        reasons: intent
+          ? ["the author documents this as intentional"]
+          : [
+              `returns the message "${quoted}" from a server action around ${guard.guarded ?? "a call"}: the caller probably shows it to a person (not verified)`,
+              ...(validation ? [`${guard.guarded} may be input validation; if so this message is an expected outcome, not a failure`] : []),
+            ],
+        evidence: intent ? ["author-comment"] : h.logs ? ["returns-message", "logs-error"] : ["returns-message"],
+      });
+      return;
+    }
     if (h.handling === "rethrows" || h.handling === "handled") {
       counts.handledCatches++;
       // Surfaced, not swallowed: a secondary failure site when it wraps and rethrows, shows the user an error
