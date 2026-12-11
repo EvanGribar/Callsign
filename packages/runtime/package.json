@@ -61,6 +61,16 @@
         "default": "./dist/cjs/next.js"
       }
     },
+    "./next/client": {
+      "import": {
+        "types": "./dist/esm/next-client.d.ts",
+        "default": "./dist/esm/next-client.js"
+      },
+      "require": {
+        "types": "./dist/cjs/next-client.d.ts",
+        "default": "./dist/cjs/next-client.js"
+      }
+    },
     "./observability": {
       "import": {
         "types": "./dist/esm/observability.d.ts",

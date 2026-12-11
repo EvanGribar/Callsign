@@ -77,6 +77,14 @@ function importedName(spec: Node): string {
   return spec.type === "ImportDefaultSpecifier" ? "default" : "*";
 }
 
+/**
+ * The module identify() comes from: the core runtime, or its Next.js entry, whose `identify` is the
+ * same function plus a digest. Moving an import between the two never changes a code.
+ */
+function isRuntimeSource(source: unknown, runtimeModule: string): boolean {
+  return source === runtimeModule || source === `${runtimeModule}/next`;
+}
+
 export function collectBindings(program: Node, runtimeModule: string): Binding[] {
   const bindings: Binding[] = [];
   /** Bindings from a destructured `require(...)`, with the position of that `require` reference. */
@@ -93,7 +101,7 @@ export function collectBindings(program: Node, runtimeModule: string): Binding[]
 
   const addImport = (node: Node) => {
     if (node.importKind === "type" || node.importKind === "typeof") return;
-    const fromRuntime = node.source?.value === runtimeModule;
+    const fromRuntime = isRuntimeSource(node.source?.value, runtimeModule);
     for (const spec of node.specifiers as Node[]) {
       if (spec.importKind === "type" || spec.importKind === "typeof") continue;
       const imported = importedName(spec);
@@ -141,7 +149,7 @@ export function collectBindings(program: Node, runtimeModule: string): Binding[]
         }
         const key = keyOf(prop);
         if (prop.value.type === "Identifier" && key !== null) {
-          const binding = add(prop.value, scope, required === runtimeModule && key === "identify", { source: required!, imported: key });
+          const binding = add(prop.value, scope, isRuntimeSource(required, runtimeModule) && key === "identify", { source: required!, imported: key });
           fromRequire.push({ binding, requireAt: decl.init.callee.start });
         } else {
           for (const id of patternNames(prop.value)) add(id, scope);

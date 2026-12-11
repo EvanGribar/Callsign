@@ -96,11 +96,27 @@ function moduleStyle(root: string, fs: FileScan): "esm" | "cjs" {
   return findPackageType(root, fs.file) === "module" ? "esm" : "cjs";
 }
 
-function importStatement(style: "esm" | "cjs", local: string): string {
+/**
+ * Where a new `identify` import comes from: the runtime's Next.js entry when the project depends on
+ * `next` (its `identify` also lets the code reach `error.tsx` in production), else the core runtime.
+ * Both `identify`s are the same to Callsign, so a project can change the import later without any
+ * code changing.
+ */
+function runtimeModuleFor(root: string): string {
+  try {
+    const path = join(root, "package.json");
+    if (!existsSync(path)) return RUNTIME_MODULE;
+    const pkg = JSON.parse(readFileSync(path, "utf8")) as Record<string, Record<string, string> | undefined>;
+    const uses = ["dependencies", "devDependencies", "peerDependencies"].some((f) => pkg[f]?.next !== undefined);
+    return uses ? `${RUNTIME_MODULE}/next` : RUNTIME_MODULE;
+  } catch {
+    return RUNTIME_MODULE;
+  }
+}
+
+function importStatement(style: "esm" | "cjs", local: string, module: string): string {
   const spec = local === "identify" ? "identify" : style === "esm" ? `identify as ${local}` : `identify: ${local}`;
-  return style === "esm"
-    ? `import { ${spec} } from "${RUNTIME_MODULE}";`
-    : `const { ${spec} } = require("${RUNTIME_MODULE}");`;
+  return style === "esm" ? `import { ${spec} } from "${module}";` : `const { ${spec} } = require("${module}");`;
 }
 
 // ---------------------------------------------------------------- planning one file
@@ -272,7 +288,7 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
     else recoded.unshift({ from: edit.site, to: { ...edit.site, code } });
   }
   if (plan.needsImport) {
-    const stmt = importStatement(moduleStyle(root, fs), plan.local!);
+    const stmt = importStatement(moduleStyle(root, fs), plan.local!, runtimeModuleFor(root));
     // Import goes before all sites (or after directives/imports, which precede them).
     text = text.slice(0, fs.importInsertAt) + fs.importInsertPrefix + stmt + fs.importInsertSuffix + text.slice(fs.importInsertAt);
   }

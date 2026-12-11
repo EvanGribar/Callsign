@@ -47,7 +47,8 @@ async function until(fn, label, ms = 120000) {
 let browser;
 try {
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", `${certDir}/key.pem`, "-out", `${certDir}/cert.pem`, "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1"], { stdio: "ignore" });
-  start("node", [stubPath, String(STUB), `${certDir}/key.pem`, `${certDir}/cert.pem`], {});
+  const failFlag = `${certDir}/fail-products`;
+  start("node", [stubPath, String(STUB), `${certDir}/key.pem`, `${certDir}/cert.pem`, failFlag], {});
   await until(() => log.text.includes("stub ready"), "the Shopify stub");
   start("npx", ["next", "dev", "-p", String(PORT)], {
     cwd: appDir,
@@ -89,6 +90,20 @@ try {
   const others = log.text.split("\n").filter((l) => !l.includes("[callsign]") && (l.includes(SECRET) || l.includes("Access denied")));
   console.log(`     note (not a check): the app's own uncoded createCart failure logs the raw error in ${others.length} line(s); Callsign did not touch that path`);
   check("the code is a registered, active code", JSON.parse(readFileSync(`${appDir}/.callsign/errors.json`, "utf8")).errors?.[m?.[2]]?.status === "active" || JSON.stringify(JSON.parse(readFileSync(`${appDir}/.callsign/errors.json`, "utf8"))).includes(m?.[2] ?? "?"));
+  // The app's own error page, on a real failure the app has no code for (a page, not an action):
+  // it must show no code (none is invented) and nothing internal. In `next dev` messages are not
+  // redacted, so this checks what the page renders; redaction is tested on production builds.
+  {
+    const { writeFileSync: touch } = await import("node:fs");
+    touch(failFlag, "1");
+    await page.goto(`http://127.0.0.1:${PORT}/search`);
+    const heading = page.getByRole("heading", { name: "Oh no!" });
+    await heading.waitFor({ timeout: 60000 });
+    const text = await page.locator("body").innerText();
+    check("the app's own error page renders for an outage on a page", await heading.isVisible());
+    check("an error with no code shows no code and no reference (none is invented)", !/Error code|SHOP-[0-9A-F]{8}|ref [0-9A-Z]{20}/.test(text), text.slice(0, 200));
+    check("the error page shows nothing internal", ![SECRET, "internal-store-7", "10.0.0.5", "localhost:" + STUB, "query"].some((x) => text.includes(x)));
+  }
   if (outFile) {
     const { writeFileSync } = await import("node:fs");
     writeFileSync(outFile, JSON.stringify({ code: m?.[2] }));

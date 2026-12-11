@@ -102,6 +102,8 @@ try {
   const ui = read(app, addToCart);
   check("3 the original message element is screen-reader-only (sr-only)", ui.includes('className="sr-only"'));
   write(app, addToCart, ui.replace('className="sr-only"', 'className="mt-2 text-center text-sm text-red-600"'));
+  // Commerce's own error page, now reading the code and reference when the error has them.
+  write(app, "app/error.tsx", readFileSync(join(HERE, "browser/error-page.tsx"), "utf8"));
   sh("mkdir", ["-p", join(app, "app/callsign-test")]);
   write(app, "app/callsign-test/page.tsx", readFileSync(join(HERE, "browser/test-page.tsx"), "utf8"));
   write(app, "vitest.config.ts", readFileSync(join(HERE, "vitest.config.ts"), "utf8"));
@@ -261,6 +263,29 @@ try {
   check("7e an internal failure with no shown code is fine", e7?.intent === "internal" && e7.severity === "ok");
   cs(app, ["generate"]);
   check("7e generate keeps the code and the intent", read(app, target).includes(`callsign:failure[internal] ${cGift}`));
+  restore();
+
+  // ---- 8. migrating to the Next.js entry of the runtime changes no code
+  // `identify` from "@callsign/runtime/next" is the same function plus a digest, so an instrumented
+  // project can switch the import without any code changing. New code from `generate` uses it.
+  restore();
+  git("clean", "-fdq", "--", ".callsign");
+  const registryBefore = read(app, ".callsign/errors.json");
+  const listBefore = cs(app, ["list", "--json"]);
+  const importers = sh("git", ["grep", "-l", 'from "@callsign/runtime/next"', "--", "app", "lib", "components"], app).split("\n").filter((f) => f && !/\.test\.|callsign-test/.test(f));
+  check("8 generate imported identify from the Next.js entry (Commerce depends on next)", importers.length > 0, `${importers.length} files`);
+  const swap = (from, to) => { for (const f of importers) write(app, f, read(app, f).replaceAll(`from "${from}"`, `from "${to}"`)); };
+  // A project instrumented before this entry existed imports identify from the core runtime.
+  swap("@callsign/runtime/next", "@callsign/runtime");
+  check("8 with the core import, check passes and the registry is the same", JSON.parse(cs(app, ["check", "--json"])).ok === true && read(app, ".callsign/errors.json") === registryBefore);
+  cs(app, ["generate"]);
+  check("8 generate changes no code with the core import", read(app, ".callsign/errors.json") === registryBefore);
+  swap("@callsign/runtime", "@callsign/runtime/next");
+  check("8 after moving to the Next.js entry, check passes", JSON.parse(cs(app, ["check", "--json"])).ok === true);
+  cs(app, ["generate"]);
+  check("8 generate changes no code: the registry is byte-identical", read(app, ".callsign/errors.json") === registryBefore);
+  check("8 the list of codes is identical", cs(app, ["list", "--json"]) === listBefore);
+  check("8 both runtime entries resolve in the installed package", (() => { try { sh("node", ["-e", "require.resolve('@callsign/runtime/next');require.resolve('@callsign/runtime/next/client')"], app); return true; } catch { return false; } })());
   restore();
 
   // ---- overhead, measured

@@ -72,6 +72,17 @@ export interface ExposureDiagnostic {
   message: string;
 }
 
+/** A Next.js `error` or `global-error` file: whether it reads a Callsign code. Report only, never a failure. */
+export interface BoundaryFinding {
+  file: string;
+  kind: "error" | "global-error";
+  status: "reads-code" | "does-not-read-code" | "unclear";
+  severity: "ok" | "info";
+  reason: string;
+  /** Always `unverified`: reading a code is not showing it. */
+  visibility: "unverified";
+}
+
 export interface ExposureSummary {
   failureAnnotations: number;
   byStatus: Record<ExposureStatus, number>;
@@ -83,6 +94,8 @@ export interface ExposureSummary {
 export interface ExposureReport {
   summary: ExposureSummary;
   findings: ExposureFinding[];
+  /** Next.js error pages (`error.*`, `global-error.*` under `app/`) and whether each reads a code. */
+  boundaries: BoundaryFinding[];
   /** Files that could not be read or parsed: the report does not cover them, so it is incomplete. */
   problems: { file: string; message: string }[];
   /** Non-blocking notes about how a mark is written (never an error, never fails `check`). */
@@ -270,11 +283,68 @@ function symbolName(path: Node[], fn: Node | undefined): string | null {
   return null;
 }
 
+const BOUNDARY_FILE = /(?:^|\/)app\/(?:.*\/)?(error|global-error)\.(?:[cm]?[jt]sx?)$/;
+const RUNTIME_SOURCES = new Set(["@callsign/runtime", "@callsign/runtime/next", "@callsign/runtime/next/client"]);
+const READERS = new Set(["readErrorReport", "parseErrorDigest", "findErrorCode", "getErrorCode"]);
+
+/**
+ * Whether a Next.js error page reads a Callsign code from the error it receives. Conservative: it
+ * counts only a real call to a reader imported from the runtime. A comment, a string, an unused
+ * import, a namespace import or a `require` is never taken as reading; and when the file cannot be
+ * parsed, or reaches the runtime in a way this cannot follow, the answer is `unclear`. It cannot tell
+ * whether the code is shown: reading is not showing.
+ */
+export function analyzeBoundary(file: string, source: string): BoundaryFinding | null {
+  const kind = BOUNDARY_FILE.exec(file)?.[1] as BoundaryFinding["kind"] | undefined;
+  if (!kind) return null;
+  const base = { file, kind, visibility: "unverified" as const };
+  const unclear = (why: string): BoundaryFinding => ({ ...base, status: "unclear", severity: "info", reason: `Callsign cannot tell whether this error page reads a code: ${why}` });
+  let program: Node;
+  try {
+    const ast = parse(source, { sourceType: "unambiguous", plugins: pluginsFor(file), errorRecovery: true }) as unknown as { program: Node; errors?: { reasonCode?: string }[] };
+    if ((ast.errors ?? []).some((e) => !RECOVERABLE.has(e.reasonCode ?? ""))) return unclear("the file could not be parsed");
+    program = ast.program;
+  } catch {
+    return unclear("the file could not be parsed");
+  }
+  const locals = new Set<string>();
+  let followable = true;
+  for (const stmt of program.body as Node[]) {
+    if (stmt.type !== "ImportDeclaration" || !RUNTIME_SOURCES.has(stmt.source?.value)) continue;
+    for (const spec of stmt.specifiers as Node[]) {
+      if (spec.type === "ImportNamespaceSpecifier") followable = false;
+      else if (spec.type === "ImportSpecifier") {
+        const imported = (spec.imported?.name ?? spec.imported?.value) as string;
+        if (READERS.has(imported)) locals.add(spec.local.name);
+      }
+    }
+  }
+  let called = false;
+  const visit = (n: Node): void => {
+    if (n.type === "ImportDeclaration") return;
+    if (n.type === "CallExpression" && n.callee?.type === "Identifier" && locals.has(n.callee.name)) called = true;
+    if (n.type === "CallExpression" && n.callee?.type === "Identifier" && n.callee.name === "require" && /@callsign\/runtime/.test(String(n.arguments?.[0]?.value ?? ""))) followable = false;
+    forEachChild(n, visit);
+  };
+  visit(program);
+  if (called) {
+    return { ...base, status: "reads-code", severity: "ok", reason: "this error page calls a Callsign reader on the error; whether it shows the result to a person is not checked" };
+  }
+  if (!followable) return unclear("it reaches the runtime through a namespace import or require, which this check does not follow");
+  return {
+    ...base,
+    status: "does-not-read-code",
+    severity: "info",
+    reason: "this error page does not call a Callsign reader (readErrorReport from @callsign/runtime/next/client), so it does not use the code. Next.js's own default page would print the digest. Leave it as it is if that is intended",
+  };
+}
+
 export async function exposureReport(loaded: LoadedConfig): Promise<ExposureReport> {
   const registry = loadRegistry(registryPath(loaded.root, loaded.config.registry));
   const findings: ExposureFinding[] = [];
   const problems: ExposureReport["problems"] = [];
   const diagnostics: ExposureDiagnostic[] = [];
+  const boundaries: BoundaryFinding[] = [];
   for (const file of await discoverFiles(loaded)) {
     if (file.endsWith(".d.ts")) continue;
     let source: string;
@@ -284,6 +354,8 @@ export async function exposureReport(loaded: LoadedConfig): Promise<ExposureRepo
       problems.push({ file, message: `Unreadable file: ${(err as Error).message}` });
       continue;
     }
+    const boundary = analyzeBoundary(file, source);
+    if (boundary) boundaries.push(boundary);
     if (!source.includes("callsign:failure")) continue;
     if (GENERATED.test(source.slice(0, 400))) continue;
     try {
@@ -311,6 +383,7 @@ export async function exposureReport(loaded: LoadedConfig): Promise<ExposureRepo
       warnings: findings.filter((f) => f.severity === "warning").length,
     },
     findings,
+    boundaries,
     problems,
     diagnostics,
   };

@@ -171,6 +171,33 @@ jobs:
       - run: node scripts/verify-upgrade.mjs --new release
         if: matrix.pm == 'npm'
 
+  next-error-pages:
+    name: Next.js error pages (production build, Next ${{ matrix.next }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { next: "14.2.35", react: "18.3.1" }
+          - { next: "15.5.29", react: "19.3.1" }
+          - { next: "16.5.1", react: "19.3.1" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm pack:release
+      # A real production build per Next.js version with the packed runtime: what every kind of error
+      # page receives (server errors, server actions, root layout, default page), that nothing
+      # internal leaks, and that occurrences stay distinct. Next.js does not document a custom
+      # digest as a contract, so this is what keeps it true.
+      - run: node scripts/verify-next-boundaries.mjs --runtime release --next ${{ matrix.next }} --react ${{ matrix.react }} --browser-required
+
   workflows:
     name: Workflow security checks (pinned actions, least privilege)
     runs-on: ubuntu-latest
