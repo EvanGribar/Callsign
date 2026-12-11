@@ -54,6 +54,34 @@ Rules:
   duplicate: `check` reports it and `generate --fix-duplicates` gives the copy its own code.
 - To stop tracking a failure site, delete the comment. The code is retired, never reused.
 
+## Who should see the code: intent
+
+A mark can say whether its code is meant to be shown to people:
+
+```ts
+// callsign:failure[user-facing] SHOP-8681E9C0 Add to cart failed   (a person is meant to see the code)
+// callsign:failure[internal] SHOP-1A2B3C4D Retry queue is full     (logs and tools only)
+// callsign:failure SHOP-9F8E7D6C Invoice sync failed               (unspecified: nothing stated)
+```
+
+The bracket comes right after `callsign:failure`, before the code. Only `[user-facing]` and
+`[internal]` are intent; any other bracket is read as the start of the label, exactly as before.
+A mark without a bracket is `unspecified`, so existing marks keep working. `generate` writes the
+code after the bracket. Intent lives in the source comment only; it is not stored in the registry,
+so no file format changed.
+
+Intent only changes how a missing code is described by [`callsign exposure`](cli.md#exposure): an
+`[internal]` failure with no code in its message is fine, a `[user-facing]` one is a warning.
+It never makes anything fail.
+
+## Checking that the code is still shown
+
+`callsign exposure` checks, in source only, whether each mark's code is written in its own
+function, and reports ambiguity instead of guessing. It covers **failure annotations only**, not
+every error Callsign manages, and it cannot prove that a person sees a code (a hidden element, a
+condition or a build step is invisible to it). Every result says `visibility: "unverified"`.
+See [`exposure`](cli.md#exposure).
+
 ## Showing the code to the person who sees the failure
 
 A code only helps if it reaches the person who reports the failure. Callsign does **not** do this

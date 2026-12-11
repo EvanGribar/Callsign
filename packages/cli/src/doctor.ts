@@ -1,3 +1,4 @@
+import { exposureReport, type ExposureReport } from "./exposure.js";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { AGENTS_SNIPPET } from "./agents-snippet.js";
@@ -23,7 +24,7 @@ import { findWorkspace, listProjects, type Workspace } from "./workspaces.js";
 
 export type DoctorStatus = "pass" | "warn" | "fail" | "skip";
 
-export type DoctorCheckId = "config" | "workspace" | "cli" | "runtime" | "check" | "ambiguous" | "ci" | "agents" | "monitoring" | "framework";
+export type DoctorCheckId = "config" | "workspace" | "cli" | "runtime" | "check" | "ambiguous" | "ci" | "agents" | "monitoring" | "framework" | "exposure";
 
 export interface DoctorFix {
   action:
@@ -171,6 +172,7 @@ async function diagnose(root: string, version: string): Promise<{ loaded: Loaded
     checks.push(skipped("check", "Skipped: the configuration is invalid"));
     checks.push(skipped("ambiguous", "Skipped: the configuration is invalid"));
   }
+  checks.push(loaded ? checkExposure(await exposureReport(loaded)) : skipped("exposure", "Skipped: the configuration is invalid"));
   checks.push(checkCi(root, pkg));
   checks.push(checkAgents(root, version));
   checks.push(checkMonitoring(pkg, checked?.scan ?? null, version));
@@ -444,6 +446,22 @@ function checkAmbiguous(r: CheckResult): DoctorCheck {
     message: `${n} ambiguous error locations, enforced (${r.enforcement})`,
     details: [`Enforcement ${r.enforcement}${covered}`],
     fix: null,
+  };
+}
+
+/** Reference integrity of failure annotations. It never claims that a person sees a code. */
+function checkExposure(r: ExposureReport): DoctorCheck {
+  const n = r.summary.failureAnnotations;
+  if (n === 0) return { id: "exposure", status: "skip", message: "No failure annotations (// callsign:failure) to check", details: [], fix: null };
+  const s = r.summary.byStatus;
+  const details = [`Source check only; visibility is unverified. Covers failure annotations, not every error.`, `${s.referenced} write their code in their function, ${s["not-referenced"]} do not, ${s.ambiguous} unclear, ${s["stale-reference"]} stale, ${s.unassigned} without a code`];
+  if (r.summary.violations === 0 && r.summary.warnings === 0) return { id: "exposure", status: "pass", message: `${n} failure annotations have consistent code references`, details, fix: null };
+  return {
+    id: "exposure",
+    status: "warn",
+    message: `${r.summary.violations + r.summary.warnings} of ${n} failure annotations need a look (code references)`,
+    details,
+    fix: { action: "fix-check-issues", command: "callsign exposure --json", autoFixable: false, instructions: "Run `callsign exposure` to see each one with its reason. A stale reference (a retired code shown instead of the current one) should be fixed; a missing code is expected for failures marked `[internal]`." },
   };
 }
 

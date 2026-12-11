@@ -30,14 +30,16 @@ set `CALLSIGN_CHROMIUM` to its path, or install Playwright's (`npx playwright in
 | 4 | `callsign inspect`, `callsign context` | The code leads to the file, function and surrounding code |
 | 5 | Move the file, rename the function, reword the message | The same code points at the new place after `generate`, with no hand edit to the code, and the shopper still sees the same code. (The unit test is re-run; the browser test is not.) |
 | 6 | Copy-paste the failing function | `check` catches the duplicate and `generate --fix-duplicates` gives the copy a new code in its comment and in the message |
+| 7 | `callsign exposure` after deliberate breakages | Delete the shown code: reported `not-referenced`. Show another registered code instead: `ambiguous`, and `check` is unaffected. Show a retired code: `stale-reference`, which `check` ignores by default and fails on only with `exposure: "strict"`. Code only in a nested function: `ambiguous`. Mark it `[internal]`: fine, and `generate` keeps the bracket and code. Every finding stays `visibility: unverified` |
 
 ## What it does not show
 
 - **The tests are not an end-to-end test of a deployed store.** The browser test uses the real
   component and server code under `next dev`, but Shopify is a stub, the page is a minimal test
   page, and nothing runs against a production build.
-- **Showing the code is not automatic, and Callsign does not check it.** It assigns and maintains
-  the code. Nothing yet verifies that a mark's code is shown anywhere or is visible.
+- **Showing the code is not automatic.** Callsign assigns and maintains the code. `callsign exposure`
+  checks only that the code is still *written* in the function's source. It cannot prove a person
+  sees it, and it covers failure annotations, not every Callsign-managed error.
 - **Other failures stay uncoded.** The storefront's Shopify layer throws plain objects, the generic
   error page shows no code, and the app's own `createCart` failure logs the raw error (the browser
   test prints a note about it). Callsign did not touch those paths.

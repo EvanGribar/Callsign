@@ -1,0 +1,282 @@
+/**
+ * Exposure verification for failure annotations (`// callsign:failure`).
+ *
+ * A code only helps if it is written where a person can see it. This checks the part static
+ * analysis can prove: whether the mark's code is written in the source of the function that holds
+ * the mark (in a string, a template, or a same-file constant). It cannot prove that a person sees
+ * it, so every finding says `visibility: "unverified"`.
+ *
+ * Principle: an honest "ambiguous" is better than a wrong definitive answer. Only one finding is
+ * ever a `violation`, and it is narrow: the function shows a *retired* code and not its own. A
+ * reference to another registered code is not an error by itself (an error page may legitimately
+ * mention several), and an unknown code is only a warning.
+ *
+ * Scope: failure annotations only, in the project's source files. Documentation, generated files,
+ * dependencies and historical release manifests are never read. Error codes created by `throw`
+ * (`identify(...)`) are not covered.
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parse } from "@babel/parser";
+import { forEachChild, type Node } from "./ast.js";
+import type { LoadedConfig } from "./config.js";
+import { ancestorsAt, collectMarks, type FailureIntent, type FailureMark } from "./failure-marks.js";
+import { loadRegistry, registryPath, type Registry } from "./registry.js";
+import { discoverFiles, pluginsFor, RECOVERABLE } from "./scan.js";
+
+export type ExposureStatus =
+  /** The mark's own code is written in its function (directly or through a constant in the same file). */
+  | "referenced"
+  /** No string in the function holds the code. Static analysis cannot see codes built at runtime or kept elsewhere. */
+  | "not-referenced"
+  /** The function shows a retired code and not its own: provably out of date. The only `violation`. */
+  | "stale-reference"
+  /** Callsign cannot tell, and says why. */
+  | "ambiguous"
+  /** The mark has no code yet (run `callsign generate`). */
+  | "unassigned";
+
+export type ExposureSeverity = "ok" | "info" | "warning" | "violation";
+export type ReferenceKind = "own" | "other-registered" | "retired" | "unknown" | "other-namespace";
+
+export interface ExposureReference {
+  code: string;
+  kind: ReferenceKind;
+  line: number;
+  /** `literal`: written in a string or template. `constant`: through a constant declared in the same file. */
+  via: "literal" | "constant";
+}
+
+export interface ExposureFinding {
+  file: string;
+  line: number;
+  symbol: string | null;
+  code: string | null;
+  intent: FailureIntent;
+  status: ExposureStatus;
+  severity: ExposureSeverity;
+  /** One plain sentence saying why. */
+  reason: string;
+  /** Every code-shaped string found in the same function (not in nested functions). */
+  references: ExposureReference[];
+  /** Always `unverified`: Callsign cannot prove that a person sees a code. */
+  visibility: "unverified";
+}
+
+export interface ExposureSummary {
+  failureAnnotations: number;
+  byStatus: Record<ExposureStatus, number>;
+  byIntent: Record<FailureIntent, number>;
+  violations: number;
+  warnings: number;
+}
+
+export interface ExposureReport {
+  summary: ExposureSummary;
+  findings: ExposureFinding[];
+  problems: { file: string; message: string }[];
+  scope: "failure-annotations";
+}
+
+const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression", "ObjectMethod", "ClassMethod", "ClassPrivateMethod"]);
+const CODE_IN_TEXT = /(?<![A-Za-z0-9-])([A-Z][A-Z0-9]{1,9}-[0-9A-F]{8})(?![A-Za-z0-9-])/g;
+const GENERATED = /@generated|DO NOT EDIT|do not edit/;
+
+const innermostFunction = (path: Node[]): Node | undefined => [...path].reverse().find((n) => FUNCTIONS.has(n.type));
+
+/** Strings of a literal or template element, with the offset of the node, or null for other nodes. */
+function textOf(node: Node): string | null {
+  if (node.type === "StringLiteral") return node.value as string;
+  if (node.type === "TemplateElement") return (node.value.cooked ?? node.value.raw) as string;
+  return null;
+}
+
+/** `const NAME = "..."` (or a template without expressions) at the top level of the file. */
+function moduleConstants(program: Node): Map<string, string> {
+  const out = new Map<string, string>();
+  const take = (decl: Node | null | undefined): void => {
+    if (decl?.type !== "VariableDeclaration" || decl.kind !== "const") return;
+    for (const d of decl.declarations as Node[]) {
+      if (d.id?.type !== "Identifier" || !d.init) continue;
+      if (d.init.type === "StringLiteral") out.set(d.id.name, d.init.value);
+      else if (d.init.type === "TemplateLiteral" && d.init.expressions.length === 0) out.set(d.id.name, d.init.quasis[0].value.cooked ?? "");
+    }
+  };
+  for (const stmt of program.body as Node[]) take(stmt.type === "ExportNamedDeclaration" ? stmt.declaration : stmt);
+  return out;
+}
+
+/** Names declared inside `fn` (parameters and variables): an identifier with one of these names is not the module constant. */
+function localNames(fn: Node): Set<string> {
+  const names = new Set<string>();
+  const add = (p: Node | null | undefined): void => {
+    if (!p) return;
+    if (p.type === "Identifier") names.add(p.name);
+    else if (p.type === "ObjectPattern") for (const prop of p.properties as Node[]) add(prop.type === "RestElement" ? prop.argument : prop.value);
+    else if (p.type === "ArrayPattern") for (const el of p.elements as (Node | null)[]) add(el);
+    else if (p.type === "AssignmentPattern") add(p.left);
+    else if (p.type === "RestElement") add(p.argument);
+  };
+  for (const p of (fn.params ?? []) as Node[]) add(p);
+  const visit = (n: Node): void => {
+    if (n.type === "VariableDeclarator") add(n.id);
+    forEachChild(n, visit);
+  };
+  forEachChild(fn, visit);
+  return names;
+}
+
+interface Found {
+  code: string;
+  line: number;
+  via: "literal" | "constant";
+  nested: boolean;
+}
+
+/** Code-shaped strings in `fn`, split into the function's own code and its nested functions. */
+function codesIn(fn: Node, consts: Map<string, string>): Found[] {
+  const found: Found[] = [];
+  const locals = localNames(fn);
+  const scan = (text: string, line: number, via: Found["via"], nested: boolean): void => {
+    for (const m of text.matchAll(CODE_IN_TEXT)) found.push({ code: m[1]!, line, via, nested });
+  };
+  const visit = (n: Node, nested: boolean, parent: Node | null, key: string | null): void => {
+    const t = textOf(n);
+    if (t !== null) scan(t, n.loc.start.line, "literal", nested);
+    else if (n.type === "Identifier" && consts.has(n.name) && !locals.has(n.name)) {
+      // A reference, not a declaration, property name or member name.
+      const isKey = parent && (((parent.type === "ObjectProperty" || parent.type === "ClassProperty" || parent.type === "ObjectMethod") && key === "key" && !parent.computed) || (parent.type === "MemberExpression" && key === "property" && !parent.computed));
+      if (!isKey) scan(consts.get(n.name)!, n.loc.start.line, "constant", nested);
+    }
+    const entering = n !== fn && FUNCTIONS.has(n.type);
+    for (const k of Object.keys(n)) {
+      if (k === "loc" || k === "extra" || k.endsWith("Comments") || k === "tokens") continue;
+      const v = n[k];
+      for (const c of Array.isArray(v) ? v : [v]) if (c && typeof c === "object" && typeof c.type === "string") visit(c as Node, nested || entering, n, k);
+    }
+  };
+  visit(fn, false, null, null);
+  return found;
+}
+
+function kindOf(code: string, own: string, registry: Registry | null, namespace: string): ReferenceKind {
+  if (code === own) return "own";
+  if (!code.startsWith(`${namespace}-`)) return "other-namespace";
+  const entry = registry?.errors[code];
+  if (!entry) return "unknown";
+  return entry.status === "retired" ? "retired" : "other-registered";
+}
+
+/** Findings for the marks of one parsed file. */
+export function analyzeSource(file: string, source: string, registry: Registry | null, namespace: string): { findings: ExposureFinding[] } {
+  const ast = parse(source, { sourceType: "unambiguous", plugins: pluginsFor(file), errorRecovery: true }) as unknown as { program: Node; errors?: { reasonCode?: string }[]; comments?: Node[] };
+  const fatal = (ast.errors ?? []).find((e) => !RECOVERABLE.has(e.reasonCode ?? ""));
+  if (fatal) throw fatal;
+  const marks: FailureMark[] = collectMarks((ast.comments ?? []) as never, source);
+  if (marks.length === 0) return { findings: [] };
+  const consts = moduleConstants(ast.program);
+
+  const fnOf = new Map<FailureMark, Node | undefined>();
+  for (const m of marks) fnOf.set(m, innermostFunction(ancestorsAt(ast.program, m.anchor)));
+
+  const findings: ExposureFinding[] = [];
+  for (const m of marks) {
+    const fn = fnOf.get(m);
+    const path = ancestorsAt(ast.program, m.anchor);
+    const symbolFn = fn;
+    const base = { file, line: m.line, symbol: symbolName(path, symbolFn), code: m.code, intent: m.intent, visibility: "unverified" as const };
+    const done = (status: ExposureStatus, severity: ExposureSeverity, reason: string, references: ExposureReference[] = []): void => {
+      findings.push({ ...base, status, severity, reason, references });
+    };
+    if (m.code === null) {
+      done("unassigned", "info", "the mark has no code yet; run `callsign generate`");
+      continue;
+    }
+    if (!fn) {
+      done("ambiguous", "warning", "the mark is not inside a function, so there is no place to look for its code");
+      continue;
+    }
+    const sameFunction = marks.filter((o) => fnOf.get(o) === fn);
+    const found = codesIn(fn, consts);
+    const direct = found.filter((f) => !f.nested);
+    const references: ExposureReference[] = direct.map((f) => ({ code: f.code, kind: kindOf(f.code, m.code!, registry, namespace), line: f.line, via: f.via }));
+    const has = (k: ReferenceKind): boolean => references.some((r) => r.kind === k);
+    const ownNested = found.some((f) => f.nested && f.code === m.code);
+
+    if (sameFunction.length > 1) {
+      done("ambiguous", "warning", `the function holds ${sameFunction.length} failure marks, so it is unclear which one a code in it belongs to`, references);
+    } else if (has("own")) {
+      const extra = has("retired") ? "; it also mentions a retired code, which may be a deliberate legacy mapping" : has("unknown") ? "; it also mentions a code that is not in the registry" : "";
+      done("referenced", extra ? "warning" : "ok", `the code is written in this function${extra}`, references);
+    } else if (ownNested) {
+      done("ambiguous", "warning", "the code appears only inside a nested function, so it is unclear whether it is shown for this failure", references);
+    } else if (has("retired")) {
+      done("stale-reference", "violation", "the function shows a retired code and not its own code", references);
+    } else if (has("other-registered")) {
+      done("ambiguous", "warning", "the function shows another registered code and not its own: this may be a copy-paste mistake or a deliberate reference", references);
+    } else {
+      const unknown = has("unknown") ? "; it mentions a code that is not in the registry (a warning, not a failure)" : "";
+      const sev: ExposureSeverity = has("unknown") || m.intent === "user-facing" ? "warning" : m.intent === "internal" ? "ok" : "info";
+      const why =
+        m.intent === "internal"
+          ? "marked internal: the code is not expected to be shown"
+          : m.intent === "user-facing"
+            ? "marked user-facing, but no string in the function holds the code (it may be built at runtime or kept in another file)"
+            : "no string in the function holds the code (it may be built at runtime or kept in another file)";
+      done("not-referenced", sev, `${why}${unknown}`, references);
+    }
+  }
+  return { findings };
+}
+
+function symbolName(path: Node[], fn: Node | undefined): string | null {
+  if (!fn) return null;
+  if (fn.id?.type === "Identifier") return fn.id.name as string;
+  if (fn.key?.type === "Identifier") return fn.key.name as string;
+  const idx = path.indexOf(fn);
+  const parent = idx > 0 ? path[idx - 1] : undefined;
+  if (parent?.type === "VariableDeclarator" && parent.id?.type === "Identifier") return parent.id.name as string;
+  return null;
+}
+
+export async function exposureReport(loaded: LoadedConfig): Promise<ExposureReport> {
+  const registry = loadRegistry(registryPath(loaded.root, loaded.config.registry));
+  const findings: ExposureFinding[] = [];
+  const problems: ExposureReport["problems"] = [];
+  for (const file of await discoverFiles(loaded)) {
+    if (file.endsWith(".d.ts")) continue;
+    let source: string;
+    try {
+      source = readFileSync(join(loaded.root, file), "utf8");
+    } catch (err) {
+      problems.push({ file, message: `Unreadable file: ${(err as Error).message}` });
+      continue;
+    }
+    if (!source.includes("callsign:failure")) continue;
+    if (GENERATED.test(source.slice(0, 400))) continue;
+    try {
+      findings.push(...analyzeSource(file, source, registry, loaded.config.namespace).findings);
+    } catch (err) {
+      problems.push({ file, message: `Parse error: ${(err as Error).message}` });
+    }
+  }
+  findings.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
+  const byStatus: ExposureSummary["byStatus"] = { referenced: 0, "not-referenced": 0, "stale-reference": 0, ambiguous: 0, unassigned: 0 };
+  const byIntent: ExposureSummary["byIntent"] = { "user-facing": 0, internal: 0, unspecified: 0 };
+  for (const f of findings) {
+    byStatus[f.status]++;
+    byIntent[f.intent]++;
+  }
+  return {
+    scope: "failure-annotations",
+    summary: {
+      failureAnnotations: findings.length,
+      byStatus,
+      byIntent,
+      violations: findings.filter((f) => f.severity === "violation").length,
+      warnings: findings.filter((f) => f.severity === "warning").length,
+    },
+    findings,
+    problems,
+  };
+}

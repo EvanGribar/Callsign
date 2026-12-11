@@ -17,6 +17,7 @@ import { describeThrowSummary, notableSkips } from "./throws.js";
 import { RegistryError } from "./registry.js";
 import { setup, type SetupResult } from "./setup.js";
 import type { AmbiguousSite } from "./scan.js";
+import { exposureReport, type ExposureReport } from "./exposure.js";
 import { scanFailures, type FailureReport } from "./failures.js";
 import { applyPlan, DEFAULT_PLAN, planAnnotations, readPlan, writePlan } from "./annotate.js";
 import { existsSync } from "node:fs";
@@ -397,6 +398,20 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           if (owner) io.out(`Project: ${owner.dir === "." ? "workspace root" : owner.dir}`);
           printInspect(io, r);
         }
+        return EXIT.ok;
+      }),
+    );
+
+  program
+    .command("exposure")
+    .description("Report whether failure annotations (// callsign:failure) have their code written in their function (report only)")
+    .option("--json", "machine-readable output")
+    .action(
+      guard("exposure", async (opts: { json?: boolean }) => {
+        if (workspace()) throw new ConfigError("run exposure inside one package of the workspace (use --cwd <package>)");
+        const report = await exposureReport(loadConfig(root()));
+        if (opts.json) emitJson(io, "exposure", true, { ...report });
+        else printExposure(io, report);
         return EXIT.ok;
       }),
     );
@@ -832,6 +847,24 @@ function printAmbiguous(io: Io, ambiguous: AmbiguousSite[]): void {
   if (ambiguous.length === 0) return;
   io.out(`\nAmbiguous (not transformed; wrap with identify() by hand if they should have identifiers):`);
   for (const a of ambiguous) io.out(`  ${a.file}:${a.line}:${a.column}  ${a.expression}\n      ${a.reason}`);
+}
+
+function printExposure(io: Io, r: ExposureReport): void {
+  const n = r.summary;
+  io.out(`Failure annotations: ${n.failureAnnotations} (scope: failure annotations only, not every Callsign-managed error)`);
+  if (n.failureAnnotations === 0) {
+    io.out("Nothing to check. Mark a failure with `// callsign:failure[user-facing] <label>` to track it.");
+    return;
+  }
+  io.out(`  code written in its function: ${n.byStatus.referenced}   not found there: ${n.byStatus["not-referenced"]}   unclear: ${n.byStatus.ambiguous}   stale: ${n.byStatus["stale-reference"]}   no code yet: ${n.byStatus.unassigned}`);
+  io.out("This checks the source only. Callsign cannot prove that a person sees a code: visibility is unverified for every entry.");
+  for (const f of r.findings) {
+    if (f.severity === "ok") continue;
+    io.out(`\n  ${f.severity.toUpperCase()}  ${f.file}:${f.line}${f.symbol ? ` (${f.symbol})` : ""}  ${f.code ?? "(no code)"}  [${f.intent}]`);
+    io.out(`      ${f.reason}`);
+    for (const ref of f.references.filter((x) => x.kind !== "own")) io.out(`      mentions ${ref.code} (${ref.kind.replace("-", " ")}) on line ${ref.line}`);
+  }
+  for (const p of r.problems) io.err(`  ${p.file}: ${p.message}`);
 }
 
 function printContext(io: Io, r: ContextResult): void {

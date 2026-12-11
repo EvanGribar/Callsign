@@ -25,7 +25,8 @@ export interface FixHint {
     | "replace-reused-identifier"
     | "restore-registry-history"
     | "revert-identifier-change"
-    | "fetch-base-history";
+    | "fetch-base-history"
+    | "update-shown-code";
   command: string | null;
   autoFixable: boolean;
   instructions: string;
@@ -68,6 +69,13 @@ export function fixHint(issue: Omit<CheckIssue, "fix">, { registryFile, baseline
         command: null,
         autoFixable: false,
         instructions: "Make the base revision available (in CI: actions/checkout with fetch-depth: 0, or git fetch origin <base>), or leave out --base. Do not skip this check to make CI pass.",
+      };
+    case "stale-code-reference":
+      return {
+        action: "update-shown-code",
+        command: null,
+        autoFixable: false,
+        instructions: "The message this failure shows names a retired code. Replace that string, in the same function, with the code written in the callsign:failure comment (named in the message), then run check again. If the retired code is shown on purpose, move it out of this function or set \"exposure\": \"report\" in callsign.config.json.",
       };
     case "baseline-stale":
       return {

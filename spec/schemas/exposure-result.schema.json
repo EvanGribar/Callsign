@@ -1,0 +1,239 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/EvanGribar/Callsign/spec/schemas/exposure-result.schema.json",
+  "title": "Callsign exposure result",
+  "description": "`callsign exposure --json`: whether each failure annotation has its code written in its function. Static analysis only: visibility is always unverified. Covers failure annotations, not every Callsign-managed error.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "command",
+    "ok",
+    "scope",
+    "summary",
+    "findings",
+    "problems"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "command": {
+      "const": "exposure"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "scope": {
+      "const": "failure-annotations"
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "failureAnnotations",
+        "byStatus",
+        "byIntent",
+        "violations",
+        "warnings"
+      ],
+      "properties": {
+        "failureAnnotations": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "byStatus": {
+          "type": "object",
+          "required": [
+            "referenced",
+            "not-referenced",
+            "stale-reference",
+            "ambiguous",
+            "unassigned"
+          ],
+          "properties": {
+            "referenced": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "not-referenced": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "stale-reference": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "ambiguous": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unassigned": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "byIntent": {
+          "type": "object",
+          "required": [
+            "user-facing",
+            "internal",
+            "unspecified"
+          ],
+          "properties": {
+            "user-facing": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "internal": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unspecified": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "violations": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "warnings": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/finding"
+      }
+    },
+    "problems": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "file",
+          "message"
+        ],
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "finding": {
+      "type": "object",
+      "required": [
+        "file",
+        "line",
+        "symbol",
+        "code",
+        "intent",
+        "status",
+        "severity",
+        "reason",
+        "references",
+        "visibility"
+      ],
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "symbol": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "code": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Z][A-Z0-9]{1,9}-[0-9A-F]{8}$"
+        },
+        "intent": {
+          "enum": [
+            "user-facing",
+            "internal",
+            "unspecified"
+          ]
+        },
+        "status": {
+          "enum": [
+            "referenced",
+            "not-referenced",
+            "stale-reference",
+            "ambiguous",
+            "unassigned"
+          ]
+        },
+        "severity": {
+          "enum": [
+            "ok",
+            "info",
+            "warning",
+            "violation"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "references": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "code",
+              "kind",
+              "line",
+              "via"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "own",
+                  "other-registered",
+                  "retired",
+                  "unknown",
+                  "other-namespace"
+                ]
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "via": {
+                "enum": [
+                  "literal",
+                  "constant"
+                ]
+              }
+            }
+          }
+        },
+        "visibility": {
+          "const": "unverified"
+        }
+      }
+    }
+  }
+}

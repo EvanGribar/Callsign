@@ -141,8 +141,11 @@ change anything, make the smallest fix, and add or update a test that reproduces
   business outcomes ("Item not found in cart" when the item was removed): they are answers, not
   failures. Keep the code string in the same function as its mark: when a copy gets a new code,
   `generate --fix-duplicates` updates the string there only if that is unambiguous, and otherwise
-  reports "Shown code not updated" for you to fix by hand. Callsign does not yet verify that a mark's
-  code is shown anywhere. A worked example is in `examples/commerce-reference`.
+  reports "Shown code not updated" for you to fix by hand. Write the mark as
+  `// callsign:failure[user-facing] <label>` (or `[internal]` for a failure that is only logged); then
+  `callsign exposure` reports, from source only, whether the code is written in its function. It never
+  proves a person sees it, and it covers failure annotations only. Needs a Callsign release newer than
+  0.5.0. A worked example is in `examples/commerce-reference`.
 - **Reviewing many candidates:** run `callsign annotate --plan`. It writes `.callsign/annotation-plan.json`
   and changes no source. Read each entry's `snippet`, `reasons` and `guarded` call, and the code around it, then set
   `decision` to `"accept"` only when a person would need to act on that failure (a real dependency
