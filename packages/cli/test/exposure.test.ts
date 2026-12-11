@@ -231,3 +231,33 @@ describe("callsign exposure and check", () => {
     expect(r.out).toContain("Failure annotations: 0");
   });
 });
+
+describe("exposure: Next.js error pages", () => {
+  const READS = `"use client";\nimport { readErrorReport } from "@callsign/runtime/next/client";\nexport default function E({ error }) {\n  const r = readErrorReport(error);\n  return <p>{r.code}</p>;\n}\n`;
+  const SILENT = `"use client";\nexport default function E() {\n  return <p>Something went wrong</p>;\n}\n`;
+
+  it("reports whether an error page reads a code, as a note and never as a failure", async () => {
+    fx = fixture(
+      { "app/error.tsx": READS, "app/orders/error.tsx": SILENT, "app/global-error.tsx": SILENT, "app/page.tsx": "export default function P() { return null; }\n", "src/a.ts": MARKED('"x"') },
+      { namespace: "APP", include: ["src/**/*.ts", "app/**/*.tsx"], exposure: "strict" },
+    );
+    await fx.cli("generate");
+    const r = await fx.cli("exposure", "--json");
+    expect(r.code).toBe(0);
+    const by = Object.fromEntries(r.json.boundaries.map((b: any) => [b.file, b]));
+    expect(by["app/error.tsx"]).toMatchObject({ kind: "error", status: "reads-code", severity: "ok", visibility: "unverified" });
+    expect(by["app/orders/error.tsx"]).toMatchObject({ status: "does-not-read-code", severity: "info" });
+    expect(by["app/global-error.tsx"]).toMatchObject({ kind: "global-error", status: "does-not-read-code" });
+    expect(Object.keys(by)).toHaveLength(3);
+    expect((await fx.cli("check")).code).toBe(0); // never fails, even in strict mode
+    expect(r.json.summary.violations).toBe(0);
+  });
+
+  it("only looks at error pages under an app/ folder, and says reading is not showing", async () => {
+    fx = fixture({ "app/error.tsx": SILENT, "src/error.ts": SILENT, "lib/app-error.ts": SILENT }, { namespace: "APP", include: ["**/*.{ts,tsx}"] });
+    const r = await fx.cli("exposure");
+    expect(r.out).toContain("app/error.tsx");
+    expect(r.out).not.toContain("src/error.ts");
+    expect(r.out).toContain("Reading is not showing");
+  });
+});

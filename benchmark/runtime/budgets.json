@@ -6,6 +6,8 @@
     "/http { toProblemDetails, problemResponse }": 1160,
     "/next { withCallsign }": 1790,
     "/next { exposeErrorCode, parseErrorDigest }": 1140,
+    "/next { identify }": 850,
+    "/next/client { readErrorReport }": 600,
     "/express { callsignErrorHandler }": 1480,
     "/hono { callsignErrorHandler }": 1520,
     "/fastify { callsignErrorHandler }": 1500,
@@ -14,5 +16,5 @@
     "/observability { pinoLogFormatter }": 440,
     "/observability { errorAttributes }": 390
   },
-  "distGzipBytes": 11500
+  "distGzipBytes": 13000
 }

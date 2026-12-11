@@ -11,6 +11,7 @@
     "scope",
     "summary",
     "findings",
+    "boundaries",
     "problems",
     "diagnostics"
   ],
@@ -138,6 +139,49 @@
           },
           "message": {
             "type": "string"
+          }
+        }
+      }
+    },
+    "boundaries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "file",
+          "kind",
+          "status",
+          "severity",
+          "reason",
+          "visibility"
+        ],
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "error",
+              "global-error"
+            ]
+          },
+          "status": {
+            "enum": [
+              "reads-code",
+              "does-not-read-code"
+            ]
+          },
+          "severity": {
+            "enum": [
+              "ok",
+              "info"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "visibility": {
+            "const": "unverified"
           }
         }
       }

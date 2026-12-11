@@ -11,6 +11,8 @@ export const ENTRIES = [
   ["@callsign/runtime/http", ["toProblemDetails", "problemResponse"]],
   ["@callsign/runtime/next", ["withCallsign"]],
   ["@callsign/runtime/next", ["exposeErrorCode", "parseErrorDigest"]],
+  ["@callsign/runtime/next", ["identify"]],
+  ["@callsign/runtime/next/client", ["readErrorReport"]],
   ["@callsign/runtime/express", ["callsignErrorHandler"]],
   ["@callsign/runtime/hono", ["callsignErrorHandler"]],
   ["@callsign/runtime/fastify", ["callsignErrorHandler"]],
@@ -28,6 +30,7 @@ export async function measureBundles(runtimeDir) {
   const esm = join(runtimeDir, "dist", "esm");
   const alias = {
     "@callsign/runtime/http": join(esm, "http.js"),
+    "@callsign/runtime/next/client": join(esm, "next-client.js"),
     "@callsign/runtime/next": join(esm, "next.js"),
     "@callsign/runtime/express": join(esm, "express.js"),
     "@callsign/runtime/hono": join(esm, "hono.js"),

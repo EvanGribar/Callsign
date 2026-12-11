@@ -3,9 +3,9 @@
     "node": "v22.23.5",
     "v8": "12.4.254.21-node.57",
     "platform": "linux x64",
-    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
     "cores": 4,
-    "runtimeVersion": "0.3.1",
+    "runtimeVersion": "0.5.0",
     "rounds": 21
   },
   "groups": [
@@ -16,34 +16,42 @@
       "results": [
         {
           "name": "plain: new Error, throw, catch",
-          "nsPerOp": 1935.8824704813806,
-          "minNsPerOp": 727.5352951861944,
-          "p25": 1887.7397638510445,
-          "p75": 1937.6820708446867,
+          "nsPerOp": 2395.5852270383966,
+          "minNsPerOp": 931.4819152884893,
+          "p25": 2324.971831566792,
+          "p75": 2444.2936858168023,
           "role": "baseline"
         },
         {
           "name": "Callsign: identify(new Error), throw, catch",
-          "nsPerOp": 2041.5651321165894,
-          "minNsPerOp": 821.1486243530373,
-          "p25": 2005.0782348134023,
-          "p75": 2046.582511577227,
+          "nsPerOp": 2590.783712437855,
+          "minNsPerOp": 1047.190593514893,
+          "p25": 2478.9763737955914,
+          "p75": 2666.2402217431477,
+          "role": "callsign"
+        },
+        {
+          "name": "Callsign (Next.js entry): identify(new Error) with digest, throw, catch",
+          "nsPerOp": 3319.10691681736,
+          "minNsPerOp": 1784.4957805907172,
+          "p25": 3253.324517781796,
+          "p75": 3418.8577456298976,
           "role": "callsign"
         },
         {
           "name": "plain: new Error (no throw)",
-          "nsPerOp": 1857.0567162951386,
-          "minNsPerOp": 648.6572345150942,
-          "p25": 1831.0709056510652,
-          "p75": 1858.2261248663322,
+          "nsPerOp": 2306.1222222222223,
+          "minNsPerOp": 774.5733403214535,
+          "p25": 2229.938784067086,
+          "p75": 2364.681167016073,
           "role": "baseline"
         },
         {
           "name": "Callsign: identify(new Error) (no throw)",
-          "nsPerOp": 1965.4905121914585,
-          "minNsPerOp": 755.875331697792,
-          "p25": 1957.0907224753416,
-          "p75": 1968.860962299104,
+          "nsPerOp": 2430.987110089957,
+          "minNsPerOp": 920.3666809455196,
+          "p25": 2344.976517777172,
+          "p75": 2523.1125822656645,
           "role": "callsign"
         }
       ],
@@ -51,14 +59,14 @@
         {
           "baseline": "plain: new Error, throw, catch",
           "callsign": "Callsign: identify(new Error), throw, catch",
-          "extraNs": 105.68266163520889,
-          "ratio": 1.0545914657768092
+          "extraNs": 195.19848539945815,
+          "ratio": 1.0814825885534356
         },
         {
           "baseline": "plain: new Error (no throw)",
-          "callsign": "Callsign: identify(new Error) (no throw)",
-          "extraNs": 108.43379589631991,
-          "ratio": 1.0583901369004212
+          "callsign": "Callsign (Next.js entry): identify(new Error) with digest, throw, catch",
+          "extraNs": 1012.9846945951376,
+          "ratio": 1.4392588930603196
         }
       ]
     },
@@ -69,52 +77,52 @@
       "results": [
         {
           "name": "getErrorCode (identified)",
-          "nsPerOp": 15.787469980794208,
-          "minNsPerOp": 14.349693281439059,
-          "p25": 15.01403712686547,
-          "p75": 15.94558846309249
+          "nsPerOp": 17.711221911690608,
+          "minNsPerOp": 16.602834899886783,
+          "p25": 16.986524498769352,
+          "p75": 18.368581692167716
         },
         {
           "name": "getErrorCode (plain error)",
-          "nsPerOp": 7.074790637095748,
-          "minNsPerOp": 6.85093783215913,
-          "p25": 7.034746797185748,
-          "p75": 7.124711644214817
+          "nsPerOp": 8.576344416631102,
+          "minNsPerOp": 8.168202202384999,
+          "p25": 8.238680972727334,
+          "p75": 8.782499822783533
         },
         {
           "name": "isIdentified (identified)",
-          "nsPerOp": 15.772208349688077,
-          "minNsPerOp": 14.35196277799584,
-          "p25": 15.051479860699343,
-          "p75": 16.269142357254406
+          "nsPerOp": 17.050102457952338,
+          "minNsPerOp": 16.18889321908183,
+          "p25": 16.831751962661468,
+          "p75": 17.637823026775713
         },
         {
           "name": "findErrorCode (code on the error itself)",
-          "nsPerOp": 35.63823553002276,
-          "minNsPerOp": 31.45150188989483,
-          "p25": 32.193601427697736,
-          "p75": 36.10490294863697
+          "nsPerOp": 37.85757351227255,
+          "minNsPerOp": 35.02874339297829,
+          "p25": 36.333793442917546,
+          "p75": 38.42467767370331
         },
         {
           "name": "findErrorCode (code 2 causes deep)",
-          "nsPerOp": 69.06556978092507,
-          "minNsPerOp": 65.02483024197974,
-          "p25": 66.96278446099741,
-          "p75": 69.95874033106989
+          "nsPerOp": 79.46936621407667,
+          "minNsPerOp": 75.63204539760218,
+          "p25": 78.49405609130697,
+          "p75": 82.1855112561105
         },
         {
           "name": "findErrorCode (3-deep chain, no code)",
-          "nsPerOp": 64.62916756009295,
-          "minNsPerOp": 61.640496934636204,
-          "p25": 63.4186814340914,
-          "p75": 64.950667553529
+          "nsPerOp": 73.32516964673633,
+          "minNsPerOp": 70.46662874068953,
+          "p25": 71.86826723891686,
+          "p75": 77.83357697173075
         },
         {
           "name": "createIncidentId",
-          "nsPerOp": 285.94406738767844,
-          "minNsPerOp": 273.0087276694395,
-          "p25": 283.9240839618584,
-          "p75": 288.02870060527226
+          "nsPerOp": 350.0261583755871,
+          "minNsPerOp": 332.61958782157626,
+          "p25": 339.2907329953034,
+          "p75": 367.8014814122485
         }
       ],
       "pairs": []
@@ -126,26 +134,26 @@
       "results": [
         {
           "name": "plain: new Response(JSON.stringify({...}))",
-          "nsPerOp": 2183.9169773800645,
-          "minNsPerOp": 1970.1996022868507,
-          "p25": 2119.3146905294557,
-          "p75": 2270.4519015659957,
+          "nsPerOp": 2749.9508919202517,
+          "minNsPerOp": 2474.5685204617,
+          "p25": 2666.4237145855195,
+          "p75": 3073.4912906610703,
           "role": "baseline"
         },
         {
           "name": "toProblemDetails",
-          "nsPerOp": 381.7770833687142,
-          "minNsPerOp": 366.9053207207513,
-          "p25": 375.85729327649744,
-          "p75": 384.7894468692152,
+          "nsPerOp": 475.8745082054372,
+          "minNsPerOp": 439.09515117144576,
+          "p25": 465.89394959770317,
+          "p75": 497.5368978839542,
           "role": "callsign"
         },
         {
           "name": "problemResponse(toProblemDetails)",
-          "nsPerOp": 3538.4597090741167,
-          "minNsPerOp": 3233.2405910875086,
-          "p25": 3459.807665666128,
-          "p75": 3652.772108058185,
+          "nsPerOp": 4008.5543347639486,
+          "minNsPerOp": 3631.15330472103,
+          "p25": 3790.5790557939913,
+          "p75": 4143.267982832618,
           "role": "callsign"
         }
       ],
@@ -153,8 +161,8 @@
         {
           "baseline": "plain: new Response(JSON.stringify({...}))",
           "callsign": "toProblemDetails",
-          "extraNs": -1802.1398940113504,
-          "ratio": 0.17481300219878917
+          "extraNs": -2274.0763837148143,
+          "ratio": 0.17304836591941494
         }
       ]
     },
@@ -165,50 +173,50 @@
       "results": [
         {
           "name": "Express: plain handler",
-          "nsPerOp": 95.2447821971853,
-          "minNsPerOp": 88.4561580969046,
-          "p25": 92.99167363241038,
-          "p75": 95.63537990678371,
+          "nsPerOp": 115.65191963414178,
+          "minNsPerOp": 107.43138289255614,
+          "p25": 114.15077944248989,
+          "p75": 122.71108914263402,
           "role": "baseline"
         },
         {
           "name": "Express: callsignErrorHandler",
-          "nsPerOp": 868.0272598821381,
-          "minNsPerOp": 835.9459971740704,
-          "p25": 846.765861391598,
-          "p75": 883.4708619085363,
+          "nsPerOp": 1135.11212102347,
+          "minNsPerOp": 1084.4288738093755,
+          "p25": 1106.966320114549,
+          "p75": 1156.2356969432858,
           "role": "callsign"
         },
         {
           "name": "Hono: plain onError",
-          "nsPerOp": 2290.608591093789,
-          "minNsPerOp": 2007.0815988058712,
-          "p25": 2147.229040550626,
-          "p75": 2427.810680819305,
+          "nsPerOp": 2924.7358508245875,
+          "minNsPerOp": 2364.8631934032983,
+          "p25": 2788.130059970015,
+          "p75": 3085.3093140929536,
           "role": "baseline"
         },
         {
           "name": "Hono: callsignErrorHandler",
-          "nsPerOp": 3519.537107464957,
-          "minNsPerOp": 3015.937085732913,
-          "p25": 3198.055090731283,
-          "p75": 4176.370205367815,
+          "nsPerOp": 4284.134346754314,
+          "minNsPerOp": 3868.1270884689125,
+          "p25": 4190.787729389209,
+          "p75": 4594.462476033963,
           "role": "callsign"
         },
         {
           "name": "Fastify: plain error handler",
-          "nsPerOp": 96.92127324298771,
-          "minNsPerOp": 91.68083202017019,
-          "p25": 94.450586196029,
-          "p75": 104.21011976047905,
+          "nsPerOp": 122.47978881664041,
+          "minNsPerOp": 116.14724124079052,
+          "p25": 119.0136359823955,
+          "p75": 126.92782508508694,
           "role": "baseline"
         },
         {
           "name": "Fastify: callsignErrorHandler",
-          "nsPerOp": 874.6216829146173,
-          "minNsPerOp": 841.8249344682355,
-          "p25": 852.7854092421877,
-          "p75": 890.5422790327806,
+          "nsPerOp": 1178.9651233938405,
+          "minNsPerOp": 1068.235162145625,
+          "p25": 1165.7685906587803,
+          "p75": 1233.641117683051,
           "role": "callsign"
         }
       ],
@@ -216,20 +224,20 @@
         {
           "baseline": "Express: plain handler",
           "callsign": "Express: callsignErrorHandler",
-          "extraNs": 772.7824776849528,
-          "ratio": 9.113646331670548
+          "extraNs": 1019.4602013893283,
+          "ratio": 9.814900821485127
         },
         {
           "baseline": "Hono: plain onError",
           "callsign": "Hono: callsignErrorHandler",
-          "extraNs": 1228.928516371168,
-          "ratio": 1.536507424773231
+          "extraNs": 1359.3984959297263,
+          "ratio": 1.4647935968461778
         },
         {
           "baseline": "Fastify: plain error handler",
           "callsign": "Fastify: callsignErrorHandler",
-          "extraNs": 777.7004096716296,
-          "ratio": 9.024042438256933
+          "extraNs": 1056.4853345772,
+          "ratio": 9.62579324135529
         }
       ]
     },
@@ -240,63 +248,70 @@
       "results": [
         {
           "name": "plain handler, success",
-          "nsPerOp": 1307.78590078329,
-          "minNsPerOp": 1239.6440970997107,
-          "p25": 1278.90702843836,
-          "p75": 1328.2941570813634,
+          "nsPerOp": 1645.4854454572185,
+          "minNsPerOp": 1588.3573213760658,
+          "p25": 1610.9753748897383,
+          "p75": 1678.079829461923,
           "role": "baseline"
         },
         {
           "name": "withCallsign handler, success",
-          "nsPerOp": 1193.4473051974053,
-          "minNsPerOp": 1120.3439577160248,
-          "p25": 1173.2702410506927,
-          "p75": 1254.9083046368223,
+          "nsPerOp": 1733.5081181959565,
+          "minNsPerOp": 1623.1468740279938,
+          "p25": 1674.6996578538103,
+          "p75": 1783.400435458787,
           "role": "callsign"
         },
         {
           "name": "plain try/catch, failure",
-          "nsPerOp": 2679.8526171845324,
-          "minNsPerOp": 2516.777254425283,
-          "p25": 2626.1618172149206,
-          "p75": 2706.861277824204,
+          "nsPerOp": 3481.009095502779,
+          "minNsPerOp": 3071.591308741789,
+          "p25": 3358.175947448206,
+          "p75": 3587.1096513390603,
           "role": "baseline"
         },
         {
           "name": "withCallsign handler, failure",
-          "nsPerOp": 4990.098392282958,
-          "minNsPerOp": 4813.998928188639,
-          "p25": 4926.285316184351,
-          "p75": 5090.415219721329,
+          "nsPerOp": 6395.231760594146,
+          "minNsPerOp": 5870.811926605505,
+          "p25": 6187.1188291830495,
+          "p75": 6623.129750982962,
           "role": "callsign"
         },
         {
           "name": "exposeErrorCode (identified)",
-          "nsPerOp": 2715.501864051887,
-          "minNsPerOp": 2641.747867831061,
-          "p25": 2687.954752055564,
-          "p75": 2735.8755426178436
+          "nsPerOp": 3307.280462255863,
+          "minNsPerOp": 3161.2718794350208,
+          "p25": 3266.65702507265,
+          "p75": 3441.946137730621
+        },
+        {
+          "name": "readErrorReport (digest from the server)",
+          "nsPerOp": 179.23999062514292,
+          "minNsPerOp": 168.94046965747472,
+          "p25": 171.92232587917866,
+          "p75": 187.1748353683633
         },
         {
           "name": "parseErrorDigest",
-          "nsPerOp": 108.38451262335356,
-          "minNsPerOp": 103.94464878069091,
-          "p25": 106.12669502699552,
-          "p75": 109.3584435592444
+          "nsPerOp": 134.13802370720435,
+          "minNsPerOp": 128.48111170256504,
+          "p25": 131.84161008183702,
+          "p75": 139.83637355075757
         }
       ],
       "pairs": [
         {
           "baseline": "plain handler, success",
           "callsign": "withCallsign handler, success",
-          "extraNs": -114.3385955858846,
-          "ratio": 0.9125708607827916
+          "extraNs": 88.02267273873804,
+          "ratio": 1.053493437442274
         },
         {
           "baseline": "plain try/catch, failure",
           "callsign": "withCallsign handler, failure",
-          "extraNs": 2310.245775098426,
-          "ratio": 1.862079414473764
+          "extraNs": 2914.222665091367,
+          "ratio": 1.8371775497100367
         }
       ]
     },
@@ -307,31 +322,31 @@
       "results": [
         {
           "name": "pinoLogFormatter",
-          "nsPerOp": 44.45149485402073,
-          "minNsPerOp": 40.077065513538784,
-          "p25": 43.50066653031708,
-          "p75": 48.94040305910024
+          "nsPerOp": 48.15652645396952,
+          "minNsPerOp": 44.822737205149735,
+          "p25": 46.214613891901145,
+          "p75": 49.82346694171076
         },
         {
           "name": "errorAttributes",
-          "nsPerOp": 38.462159889227735,
-          "minNsPerOp": 33.12887833375605,
-          "p25": 37.95993607052145,
-          "p75": 41.129736309104125
+          "nsPerOp": 39.663258593870054,
+          "minNsPerOp": 37.48369786457393,
+          "p25": 38.17805776245306,
+          "p75": 41.678114376450736
         },
         {
           "name": "sentryIntegration().processEvent",
-          "nsPerOp": 47.78214821458335,
-          "minNsPerOp": 43.11628423801322,
-          "p25": 46.83760685117427,
-          "p75": 53.527942028525395
+          "nsPerOp": 50.36732082445809,
+          "minNsPerOp": 46.5161304974314,
+          "p25": 48.81452512216514,
+          "p75": 52.75278473875454
         },
         {
           "name": "recordSpanError (fake span)",
-          "nsPerOp": 34.08492600288966,
-          "minNsPerOp": 30.008434116380673,
-          "p25": 32.28856397828727,
-          "p75": 37.38396412679956
+          "nsPerOp": 36.524776249437224,
+          "minNsPerOp": 34.18582419494289,
+          "p25": 35.45774338310585,
+          "p75": 38.0794996805935
         }
       ],
       "pairs": []
@@ -363,16 +378,28 @@
       {
         "entry": "/next { withCallsign }",
         "minified": 3249,
-        "gzip": 1671,
-        "brotli": 1441,
+        "gzip": 1674,
+        "brotli": 1448,
         "budget": 1790
       },
       {
         "entry": "/next { exposeErrorCode, parseErrorDigest }",
         "minified": 2078,
-        "gzip": 1108,
-        "brotli": 986,
+        "gzip": 1109,
+        "brotli": 983,
         "budget": 1140
+      },
+      {
+        "entry": "/next { identify }",
+        "minified": 1387,
+        "gzip": 740,
+        "brotli": 669
+      },
+      {
+        "entry": "/next/client { readErrorReport }",
+        "minified": 907,
+        "gzip": 517,
+        "brotli": 464
       },
       {
         "entry": "/express { callsignErrorHandler }",
@@ -397,9 +424,9 @@
       },
       {
         "entry": "/observability { sentryIntegration }",
-        "minified": 728,
-        "gzip": 440,
-        "brotli": 379,
+        "minified": 763,
+        "gzip": 460,
+        "brotli": 394,
         "budget": 510
       },
       {
@@ -426,12 +453,12 @@
     ],
     "dist": {
       "esm": {
-        "bytes": 24818,
-        "gzip": 10300
+        "bytes": 30315,
+        "gzip": 12429
       },
       "cjs": {
-        "bytes": 26634,
-        "gzip": 10945
+        "bytes": 32707,
+        "gzip": 13198
       }
     }
   }

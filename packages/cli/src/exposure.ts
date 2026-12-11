@@ -72,6 +72,17 @@ export interface ExposureDiagnostic {
   message: string;
 }
 
+/** A Next.js `error` or `global-error` file: whether it reads a Callsign code. Report only, never a failure. */
+export interface BoundaryFinding {
+  file: string;
+  kind: "error" | "global-error";
+  status: "reads-code" | "does-not-read-code";
+  severity: "ok" | "info";
+  reason: string;
+  /** Always `unverified`: reading a code is not showing it. */
+  visibility: "unverified";
+}
+
 export interface ExposureSummary {
   failureAnnotations: number;
   byStatus: Record<ExposureStatus, number>;
@@ -83,6 +94,8 @@ export interface ExposureSummary {
 export interface ExposureReport {
   summary: ExposureSummary;
   findings: ExposureFinding[];
+  /** Next.js error pages (`error.*`, `global-error.*` under `app/`) and whether each reads a code. */
+  boundaries: BoundaryFinding[];
   /** Files that could not be read or parsed: the report does not cover them, so it is incomplete. */
   problems: { file: string; message: string }[];
   /** Non-blocking notes about how a mark is written (never an error, never fails `check`). */
@@ -270,11 +283,32 @@ function symbolName(path: Node[], fn: Node | undefined): string | null {
   return null;
 }
 
+const BOUNDARY_FILE = /(?:^|\/)app\/(?:.*\/)?(error|global-error)\.(?:[cm]?[jt]sx?)$/;
+const READS_CODE = /\b(readErrorReport|parseErrorDigest|findErrorCode|getErrorCode)\b[\s\S]*@callsign\/runtime|@callsign\/runtime[\s\S]*\b(readErrorReport|parseErrorDigest|findErrorCode|getErrorCode)\b/;
+
+/** Whether a Next.js error page reads a Callsign code from the error it receives. It cannot tell whether the code is shown. */
+export function analyzeBoundary(file: string, source: string): BoundaryFinding | null {
+  const kind = BOUNDARY_FILE.exec(file)?.[1] as BoundaryFinding["kind"] | undefined;
+  if (!kind) return null;
+  const reads = READS_CODE.test(source);
+  return {
+    file,
+    kind,
+    status: reads ? "reads-code" : "does-not-read-code",
+    severity: reads ? "ok" : "info",
+    reason: reads
+      ? "this error page reads a code from the error; whether it shows it to a person is not checked"
+      : "this error page does not read a Callsign code (readErrorReport from @callsign/runtime/next/client), so a person sees none here; Next.js's own default page would show the digest. Leave it as it is if that is intended",
+    visibility: "unverified",
+  };
+}
+
 export async function exposureReport(loaded: LoadedConfig): Promise<ExposureReport> {
   const registry = loadRegistry(registryPath(loaded.root, loaded.config.registry));
   const findings: ExposureFinding[] = [];
   const problems: ExposureReport["problems"] = [];
   const diagnostics: ExposureDiagnostic[] = [];
+  const boundaries: BoundaryFinding[] = [];
   for (const file of await discoverFiles(loaded)) {
     if (file.endsWith(".d.ts")) continue;
     let source: string;
@@ -284,6 +318,8 @@ export async function exposureReport(loaded: LoadedConfig): Promise<ExposureRepo
       problems.push({ file, message: `Unreadable file: ${(err as Error).message}` });
       continue;
     }
+    const boundary = analyzeBoundary(file, source);
+    if (boundary) boundaries.push(boundary);
     if (!source.includes("callsign:failure")) continue;
     if (GENERATED.test(source.slice(0, 400))) continue;
     try {
@@ -311,6 +347,7 @@ export async function exposureReport(loaded: LoadedConfig): Promise<ExposureRepo
       warnings: findings.filter((f) => f.severity === "warning").length,
     },
     findings,
+    boundaries,
     problems,
     diagnostics,
   };

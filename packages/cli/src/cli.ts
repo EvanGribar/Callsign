@@ -852,8 +852,14 @@ function printAmbiguous(io: Io, ambiguous: AmbiguousSite[]): void {
 function printExposure(io: Io, r: ExposureReport): void {
   const n = r.summary;
   io.out(`Failure annotations: ${n.failureAnnotations} (scope: failure annotations only, not every Callsign-managed error)`);
+  const printBoundaries = (): void => {
+    if (r.boundaries.length === 0) return;
+    io.out(`\nNext.js error pages: ${r.boundaries.length} (does the page read a Callsign code? Reading is not showing: visibility stays unverified)`);
+    for (const b of r.boundaries) io.out(`  ${b.severity === "ok" ? "OK  " : "NOTE"}  ${b.file}  ${b.status === "reads-code" ? "reads a code" : "does not read a code"}${b.severity === "ok" ? "" : `\n      ${b.reason}`}`);
+  };
   if (n.failureAnnotations === 0) {
     io.out("Nothing to check. Mark a failure with `// callsign:failure[user-facing] <label>` to track it.");
+    printBoundaries();
     return;
   }
   io.out(`  code written in its function: ${n.byStatus.referenced}   not found there: ${n.byStatus["not-referenced"]}   unclear: ${n.byStatus.ambiguous}   stale: ${n.byStatus["stale-reference"]}   no code yet: ${n.byStatus.unassigned}`);
@@ -864,6 +870,7 @@ function printExposure(io: Io, r: ExposureReport): void {
     io.out(`      ${f.reason}`);
     for (const ref of f.references.filter((x) => x.kind !== "own")) io.out(`      mentions ${ref.code} (${ref.kind.replace("-", " ")}) on line ${ref.line}`);
   }
+  printBoundaries();
   for (const d of r.diagnostics) io.out(`\n  NOTE  ${d.file}:${d.line}  ${d.message}`);
   if (r.problems.length > 0) io.err("\nThis report is incomplete: some files could not be read or parsed.");
   for (const p of r.problems) io.err(`  ${p.file}: ${p.message}`);

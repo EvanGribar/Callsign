@@ -764,6 +764,10 @@ incomplete, and `doctor` does not report the check as passing. A misspelled inte
 as `unspecified`. Brackets need a release newer than 0.5.0 (see
 [failure annotations](failure-annotations.md)).
 
+For Next.js projects it also lists the `error.*` and `global-error.*` files under `app/` and notes
+which ones never read a Callsign code (`boundaries` in the JSON). That is a note only: it never
+fails `check`, and reading a code is not showing it.
+
 With `"exposure": "strict"` in `callsign.config.json`, `callsign check` fails on `stale-reference`
 only (issue `stale-code-reference`). `check` is unchanged by default. `doctor` shows the same
 information as "reference integrity".

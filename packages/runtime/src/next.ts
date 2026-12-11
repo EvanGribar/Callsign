@@ -3,8 +3,11 @@
  * so it works with any Next.js version that uses Web `Request`/`Response`
  * route handlers, and adds nothing to client bundles unless imported there.
  */
-import { createIncidentId, findErrorCode } from "./index.js";
+import { createIncidentId, findErrorCode, getErrorCode, identify as identifyCore } from "./index.js";
+import { parseErrorDigest, readDigest, readErrorReport, type ErrorReport } from "./next-client.js";
 import { problemResponse, toProblemDetails, type ProblemOptions } from "./http.js";
+
+export { parseErrorDigest, readErrorReport, type ErrorReport };
 
 /** Digest prefixes Next.js uses for control-flow errors (redirect(), notFound(), dynamic bailouts...). */
 const NEXT_CONTROL_DIGESTS = new Set([
@@ -16,16 +19,6 @@ const NEXT_CONTROL_DIGESTS = new Set([
   "HANGING_PROMISE_REJECTION",
   "NEXT_PRERENDER_INTERRUPTED",
 ]);
-
-function readDigest(error: unknown): string | undefined {
-  if (error === null || (typeof error !== "object" && typeof error !== "function")) return undefined;
-  try {
-    const digest = (error as { digest?: unknown }).digest;
-    return typeof digest === "string" ? digest : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 /**
  * True for errors Next.js throws to control rendering (redirect(), notFound(),
@@ -134,8 +127,6 @@ export function withCallsign<Args extends unknown[]>(
   };
 }
 
-const DIGEST_PATTERN = /^([A-Z][A-Z0-9]{1,9}-[0-9A-F]{8})(?::([0-9A-Z]{20}))?$/;
-
 /**
  * Make a registered error's identifier visible to Next.js error boundaries.
  *
@@ -172,16 +163,6 @@ export async function withExposedErrorCode<T>(fn: () => T | Promise<T>): Promise
   } catch (error) {
     throw exposeErrorCode(error);
   }
-}
-
-/**
- * Parse a digest produced by `exposeErrorCode`. Safe to use in client
- * components (`error.tsx`). Returns null for other digests.
- */
-export function parseErrorDigest(digest: string | undefined | null): { code: string; incidentId: string | null } | null {
-  if (typeof digest !== "string") return null;
-  const m = DIGEST_PATTERN.exec(digest);
-  return m ? { code: m[1]!, incidentId: m[2] ?? null } : null;
 }
 
 /**
@@ -222,4 +203,40 @@ export function createOnRequestError(
       // never throw from instrumentation
     }
   };
+}
+
+/**
+ * `identify()` for Next.js projects: the same as the core `identify`, plus a `digest`.
+ *
+ * Next.js keeps a digest that is already set on an error and sends it to `error.tsx` and the default
+ * error page, while it replaces the message with a generic one in production. So a coded error
+ * thrown anywhere on the server reaches the page as `CODE:INCIDENT` without wrapping the caller.
+ *
+ * - The code is the stable one; the incident id is new for each error object (one per `identify` call).
+ * - It is a plain data property, like the one Next.js sets itself, so it behaves the same everywhere:
+ *   it is printed in Next.js's own error log line, it is the same on every read, and it is a string.
+ *   (A lazy getter was measured and rejected: it costs more per throw than creating the id, and
+ *   Node prints a getter as `[Getter/Setter]`, so the log line would not show the reference.)
+ * - An error that already has a `digest` (Next.js control flow, another library, a getter) is left
+ *   alone: the check does not read it.
+ * - The error's type, message, stack and cause do not change.
+ * - Frozen, non-extensible and exotic objects are returned as `identify` returns them. Never throws.
+ */
+export function identify<T>(error: T, code: string): T {
+  const result = identifyCore(error, code);
+  attachDigest(result);
+  return result;
+}
+
+function attachDigest(error: unknown): void {
+  try {
+    if (error === null || (typeof error !== "object" && typeof error !== "function")) return;
+    // Own or inherited, data or accessor: an existing digest is never touched or even read.
+    if ("digest" in (error as object)) return;
+    const code = getErrorCode(error);
+    if (code === undefined) return;
+    Object.defineProperty(error, "digest", { value: `${code}:${createIncidentId()}`, writable: true, enumerable: true, configurable: true });
+  } catch {
+    // Frozen, sealed, a throwing Proxy trap: leave the error as it is.
+  }
 }
