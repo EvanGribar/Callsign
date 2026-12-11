@@ -13,16 +13,21 @@ dependency to one.
 
 `fixture/` is the small shop-service project the maintenance benchmark starts from.
 
-## Archived: agent debugging pilots
+## Archived: agent debugging pilots (completed, closed)
 
-Does a Callsign error code make a coding agent better at debugging a production error? Two pilots
-(16 runs in total, 2026-12-07 and 2026-12-09) found no difference between groups: every run in
-every group found the exact location and fixed the bug. They don't separate the groups, so they
-are not evidence for or against Callsign, and no debugging claim is made from them.
+Does a Callsign error code make a coding agent better at debugging? Four pilots found no
+difference between groups, and **no debugging benefit is claimed**. Debugging is not Callsign's
+scope (see the project scope in the main README); these records are kept so the negative results
+can be checked and reproduced. The experiment is closed. Running more agent benchmarks needs the
+project owner's approval.
 
-- [`results/pilot-2026-12-07.md`](results/pilot-2026-12-07.md) and its [grades](results/pilot-2026-12-07.grades.json)
-- [`results/pilot-hard-2026-12-09.md`](results/pilot-hard-2026-12-09.md)
+| Pilot | Report | Protocol |
+| --- | --- | --- |
+| Synthetic shop service, 8 runs (2026-12-07) | [results](results/pilot-2026-12-07.md), [grades](results/pilot-2026-12-07.grades.json) | this README's history |
+| Harder synthetic tasks (2026-12-09) | [results](results/pilot-hard-2026-12-09.md) | `tasks/hard.mjs` |
+| Synthetic incidents, 12 runs (2026-12-10) | [results](results/pilot-incident-2026-12-10.md) | [incident/PROTOCOL.md](incident/PROTOCOL.md) |
+| Real application (Actual Budget), 12 runs (2026-12-10) | [results](results/pilot-realworld-2026-12-10.md), [per-run data](results/pilot-realworld-2026-12-10.runs.json) | [realworld/PROTOCOL.md](realworld/PROTOCOL.md), [screening](realworld/screening.md) |
 
-The harness that produced them (`bench.mjs`, its task files and the "hard" suite) was removed from
-the tree after the pilots; it is in git history at commit `710136a` and earlier. The newer
-debugging protocol is in the project files, not in this repository.
+The harness is frozen, not maintained: `bench.mjs`, `lib/`, `tasks/`, `hard/`, `incident/`,
+`realworld/`, `variants/`. Its validation (`pnpm bench:validate`) needs no model but is not in CI.
+Transcripts of the real-application pilot are in [`realworld/transcripts/`](realworld/transcripts/README.md).

@@ -1,0 +1,22 @@
+{
+  "model": "sonnet",
+  "effort": "medium",
+  "seed": "1",
+  "timeoutMin": "25",
+  "sandbox": true,
+  "startedAt": "2026-12-10T23:56:07.021Z",
+  "plan": [
+    "RW2-M",
+    "RW4-M",
+    "RW1-C",
+    "RW3-A",
+    "RW4-A",
+    "RW2-A",
+    "RW1-M",
+    "RW4-C",
+    "RW3-C",
+    "RW2-C",
+    "RW1-A",
+    "RW3-M"
+  ]
+}
