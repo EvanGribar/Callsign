@@ -22,7 +22,7 @@ describe("identify from @callsign/runtime/next", () => {
   });
 
   it("moving an import between the core runtime and its Next.js entry changes no code and no check result", async () => {
-    fx = fixture({ "package.json": JSON.stringify({ dependencies: { next: "16.5.1" } }), "src/a.ts": SRC.replace("throw new Error", "throw new Error") });
+    fx = fixture({ "package.json": JSON.stringify({ dependencies: { next: "16.5.1" } }), "src/a.ts": SRC });
     // Start with the core import, as every project instrumented before this entry existed has.
     fx.write("package.json", JSON.stringify({ dependencies: {} }));
     await fx.cli("generate");
