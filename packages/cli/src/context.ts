@@ -182,7 +182,8 @@ function recentHistory(loaded: LoadedConfig, file: string, count: number): Conte
 function releasedExcerpt(loaded: LoadedConfig, commit: string | null, file: string, line: number, radius: number): ContextResult["release"]["releasedExcerpt"] {
   if (commit === null || !/^[0-9a-f]{7,64}$/i.test(commit) || isAbsolute(file) || file.split("/").includes("..")) return null;
   try {
-    const text = git(loaded.root, ["show", `${commit}:${file}`]);
+    // Without `./`, git resolves the project-relative manifest path from the repository root.
+    const text = git(loaded.root, ["show", `${commit}:./${file}`]);
     return { file, lines: excerptOf(text, line, radius) };
   } catch {
     return null;
