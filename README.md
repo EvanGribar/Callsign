@@ -207,9 +207,10 @@ the failures a person can actually report: the ones that reach a user.
   business outcomes are not failures. See [Supported patterns](docs/supported-patterns.md) and
   [Failure annotations](docs/failure-annotations.md).
 
-[Commerce reference run](examples/commerce-reference/README.md): a real Next.js storefront where a
-failure a shopper sees gets a stable code, shows it with a per-occurrence reference, resolves to
-its source, and keeps its code through a move, a rename and a reworded message.
+[Commerce reference run](examples/commerce-reference/README.md): one failure a shopper sees on a real
+Next.js storefront gets a stable code, shows it with a per-occurrence reference (checked in a browser
+against a stubbed store), resolves to its source, and keeps its code through a move, a rename and a
+reworded message. Showing the code is still done by an agent or a person, and Callsign does not yet verify it.
 
 ## License
 

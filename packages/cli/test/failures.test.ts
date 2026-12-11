@@ -32,31 +32,49 @@ describe("failure sites: catch blocks", () => {
     expect(s.reasons.join(" ")).toContain("already visible in logs");
   });
 
-  it("a catch that hands the user a message is a reportable failure, even around a call it does not know", () => {
+  it("a server action that returns a message from a catch is a reportable failure, around any call", () => {
     const s = only(`
+      "use server";
       export async function addItem(id: string) {
         try { await addToCart(id); } catch (e) { return "Error adding item to cart"; }
       }`);
     expect(s.classification).toBe("failure-candidate");
     expect(s.priority).toBe("primary");
-    expect(s.evidence).toContain("shows-user-message");
-    expect(s.reasons.join(" ")).toContain("Error adding item to cart");
+    expect(s.confidence).toBe("low");
+    expect(s.evidence).toContain("returns-message");
+    expect(s.reasons.join(" ")).toContain("not verified");
   });
 
-  it("a returned error object counts as a message, and an empty string does not", () => {
-    expect(only(`async function f() { try { await db.save(1); } catch (e) { return { error: "Could not save" }; } }`).classification).toBe("failure-candidate");
-    expect(only(`async function f() { try { await db.save(1); } catch (e) { return ""; } }`).evidence).not.toContain("shows-user-message");
+  it("a function-level 'use server' counts, and an object with an error counts as a message", () => {
+    const s = only(`async function f() { "use server"; try { await db.save(1); } catch (e) { return { error: "Could not save" }; } }`);
+    expect(s.classification).toBe("failure-candidate");
+    expect(s.confidence).toBe("medium");
+    expect(s.evidence).toContain("returns-message");
   });
 
-  it("a validation message is an expected outcome, not a failure", () => {
-    const s = only(`function f(input: unknown) { try { schema.parse(input); } catch (e) { return "Please enter a valid email"; } return null; }`);
-    expect(s.classification).toBe("expected-outcome");
-    const p = only(`function f(raw: string) { try { return JSON.parse(raw); } catch (e) { return "Not valid JSON"; } }`);
-    expect(p.classification).toBe("expected-outcome");
+  it("returning a string is not enough on its own: outside a server action nothing changes", () => {
+    const s = only(`export async function addItem(id: string) { try { await addToCart(id); } catch (e) { return "Error adding item to cart"; } }`);
+    expect(s.evidence).not.toContain("returns-message");
+    expect(s.classification).toBe("expected-outcome"); // unknown call, default value: the old rule
+  });
+
+  it("an empty string is not a message", () => {
+    const s = only(`async function f() { "use server"; try { await db.save(1); } catch (e) { return ""; } }`);
+    expect(s.evidence).not.toContain("returns-message");
+  });
+
+  it("a validation-sounding call lowers the priority but is not assumed to be expected", () => {
+    const s = only(`async function f(input: unknown) { "use server"; try { schema.parse(input); } catch (e) { return "Please enter a valid email"; } }`);
+    expect(s.classification).toBe("failure-candidate");
+    expect(s.priority).toBe("secondary");
+    expect(s.reasons.join(" ")).toContain("may be input validation");
+    const probe = only(`async function f(raw: string) { "use server"; try { return JSON.parse(raw); } catch (e) { return "Not valid JSON"; } }`);
+    expect(probe.classification).toBe("expected-outcome");
   });
 
   it("a documented intentional fallback with a message stays expected", () => {
     const s = only(`
+      "use server";
       // The preview is optional: it is fine to show a note when it fails.
       async function f() { try { await loadPreview(); } catch (e) { return "Preview unavailable"; } }`);
     expect(s.classification).toBe("expected-outcome");

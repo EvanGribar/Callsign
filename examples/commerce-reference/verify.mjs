@@ -16,7 +16,7 @@
  *
  * Needs git, network access to GitHub and the npm registry, and pnpm. About two minutes.
  */
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -26,24 +26,29 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, "..", "..");
 const CLI = join(REPO, "packages/cli/dist/bin.js");
 const PIN = { url: "https://github.com/vercel/commerce.git", commit: "f7521d57d29f0eb3d23c1399cf9bb299d61fcd21" };
+/** Test dependencies, pinned. Chromium itself comes from the machine (see README). */
+const DEV = { vitest: "5.1.2", "playwright-core": "1.63.0" };
 const args = new Set(process.argv.slice(2));
 
-const sh = (cmd, argv, cwd, opts = {}) => execFileSync(cmd, argv, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...opts });
+/** Run a command and return its output. A non-zero exit throws, unless `expect` names the exit code that is wanted. */
+function run(cmd, argv, cwd, { expect = 0, env } = {}) {
+  const r = spawnSync(cmd, argv, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: env ? { ...process.env, ...env } : process.env });
+  const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
+  if (r.error) throw r.error;
+  if (r.status !== expect) throw new Error(`${cmd} ${argv.join(" ")} exited ${r.status}, expected ${expect}\n${out.slice(-2000)}`);
+  return out;
+}
+const sh = (cmd, argv, cwd) => run(cmd, argv, cwd);
 const steps = [];
 const failures = [];
 function check(name, ok, detail = "") {
   console.log(`${ok ? "ok  " : "FAIL"} ${name}${detail ? `  (${detail})` : ""}`);
   if (!ok) failures.push(name);
 }
-function cs(app, argv, { allowFail = false } = {}) {
+/** Run the Callsign CLI. `expect` is the exit code that is wanted (0 success, 1 a problem was found). */
+function cs(app, argv, { expect = 0 } = {}) {
   const t = Date.now();
-  let out = "";
-  try {
-    out = sh("node", [CLI, ...argv], app);
-  } catch (e) {
-    if (!allowFail) throw e;
-    out = `${e.stdout ?? ""}${e.stderr ?? ""}`;
-  }
+  const out = run("node", [CLI, ...argv], app, { expect });
   steps.push({ command: `callsign ${argv.join(" ")}`, ms: Date.now() - t });
   return out;
 }
@@ -61,7 +66,7 @@ try {
   const packs = join(tmp, "packs");
   sh("pnpm", ["--filter", "@callsign/runtime", "pack", "--pack-destination", packs], REPO);
   sh("pnpm", ["add", join(packs, "callsign-runtime-0.5.0.tgz"), "--ignore-scripts"], app);
-  sh("pnpm", ["add", "-D", "vitest", "--ignore-scripts"], app);
+  sh("pnpm", ["add", "-D", "--save-exact", "--ignore-scripts", `vitest@${DEV.vitest}`, `playwright-core@${DEV["playwright-core"]}`], app);
   sh("git", ["add", "-A"], app);
   sh("git", ["-c", "user.name=ref", "-c", "user.email=ref@example.com", "commit", "-qm", "baseline"], app);
   const baselineSha = sh("git", ["rev-parse", "HEAD"], app).trim();
@@ -71,7 +76,7 @@ try {
   cs(app, ["init", "--namespace", "SHOP"]);
   const found = JSON.parse(cs(app, ["scan", "--failures", "--json"])).failures.sites;
   const cart = found.filter((s) => s.file === "components/cart/actions.ts");
-  check("1 the three catch blocks that show a message to the shopper are reportable", cart.filter((s) => s.classification === "failure-candidate" && s.evidence.includes("shows-user-message")).length === 3);
+  check("1 the three catch blocks that show a message to the shopper are reportable", cart.filter((s) => s.classification === "failure-candidate" && s.evidence.includes("returns-message")).length === 3);
 
   // ---- 2. assign: review, mark, generate
   cs(app, ["annotate", "--plan"]);
@@ -91,18 +96,45 @@ try {
   src = src.replace(/(\/\/ callsign:failure (SHOP-[0-9A-F]{8})[^\n]*\n)(\s*console\.error\(e\);\n)?(\s*)return ("[^"]+");/g, (_m, c, code, _log, ind, msg) => `${c}${ind}return reportFailure(${msg}, "${code}", e);`);
   src = src.replace('import { TAGS } from "lib/constants";\n', 'import { TAGS } from "lib/constants";\nimport { reportFailure } from "lib/report-failure";\n');
   write(app, actionsPath, src);
+  // The cart's message sits in a screen-reader-only element, so sighted shoppers would see nothing.
+  // Making it visible is a separate edit, and Callsign cannot tell that it is needed.
+  const addToCart = "components/cart/add-to-cart.tsx";
+  const ui = read(app, addToCart);
+  check("3 the original message element is screen-reader-only (sr-only)", ui.includes('className="sr-only"'));
+  write(app, addToCart, ui.replace('className="sr-only"', 'className="mt-2 text-center text-sm text-red-600"'));
+  sh("mkdir", ["-p", join(app, "app/callsign-test")]);
+  write(app, "app/callsign-test/page.tsx", readFileSync(join(HERE, "browser/test-page.tsx"), "utf8"));
   write(app, "vitest.config.ts", readFileSync(join(HERE, "vitest.config.ts"), "utf8"));
   write(app, "components/cart/actions.callsign.test.ts", readFileSync(join(HERE, "actions.callsign.test.ts"), "utf8"));
   const t = Date.now();
   let testOut = "";
+  let testsPassed = false;
   try {
-    testOut = sh("npx", ["vitest", "run"], app);
+    testOut = run("pnpm", ["exec", "vitest", "run"], app);
+    testsPassed = true;
   } catch (e) {
-    testOut = `${e.stdout}${e.stderr}`;
+    testOut = String(e.message);
   }
-  steps.push({ command: "vitest run (shows code, hides internals)", ms: Date.now() - t });
-  check("3 the shopper sees the code and a reference, never internals; the log has both", /Tests\s+2 passed/.test(testOut));
-  check("3 check passes after the display edit", JSON.parse(cs(app, ["check", "--json"], { allowFail: true })).ok === true);
+  steps.push({ command: "vitest run (component action, Shopify mocked)", ms: Date.now() - t });
+  check("3 unit test (mocked Shopify): code, reference, no internals, safe log line", testsPassed && /Tests\s+2 passed/.test(testOut));
+  {
+    const bt = Date.now();
+    const certDir = join(tmp, "certs");
+    sh("mkdir", ["-p", certDir]);
+    let out = "";
+    let ok = false;
+    try {
+      out = run("node", [join(HERE, "browser/browser-test.mjs"), app, join(HERE, "browser/stub-shopify.mjs"), certDir], tmp);
+      ok = true;
+    } catch (e) {
+      out = String(e.message);
+    }
+    steps.push({ command: "browser test (next dev, Chromium, stubbed Shopify)", ms: Date.now() - bt });
+    console.log(out.trim().split("\n").map((l) => `     ${l}`).join("\n"));
+    check("3 browser test: the rendered page shows code and reference and nothing internal", ok);
+  }
+  rmSync(join(app, "app/callsign-test"), { recursive: true, force: true });
+  check("3 check passes after the display edit", JSON.parse(cs(app, ["check", "--json"])).ok === true);
   git("add", "-A");
   git("commit", "-qm", "codes and display");
   const afterDisplay = sh("git", ["rev-parse", "HEAD"], app).trim();
@@ -129,12 +161,12 @@ try {
     c = c.replace("components/cart/actions", "components/cart/server/cart-actions").replace(/\baddItem\b/g, "addLineItem");
     write(app, `components/cart/${f}.tsx`, c);
   }
-  const stale = cs(app, ["check"], { allowFail: true });
+  const stale = cs(app, ["check"], { expect: 1 });
   cs(app, ["generate"]);
   const after = JSON.parse(cs(app, ["inspect", before, "--json"]));
   check("5 after move, rename and reword, the same code points at the new place", after.source.file === "components/cart/server/cart-actions.ts" && after.source.symbol === "addLineItem", `${after.source.file}:${after.source.line} ${after.source.symbol}`);
   check("5 the codes in source are unchanged", codesIn(read(app, "components/cart/server/cart-actions.ts")).join() === codes.join());
-  check("5 check passes after generate", JSON.parse(cs(app, ["check", "--json"], { allowFail: true })).ok === true);
+  check("5 check passes after generate", JSON.parse(cs(app, ["check", "--json"])).ok === true);
   check("5 check noticed the move before generate ran", stale.includes("changed"));
   git("add", "-A");
   git("commit", "-qm", "move, rename, reword");
@@ -154,7 +186,7 @@ try {
   const j = s6.indexOf("export async function removeItem");
   s6 = `${s6.slice(0, j)}${s6.slice(i, j).replace("addLineItem", "addGiftItem")}${s6.slice(j)}`;
   write(app, f, s6);
-  const dup = JSON.parse(cs(app, ["check", "--json"], { allowFail: true }));
+  const dup = JSON.parse(cs(app, ["check", "--json"], { expect: 1 }));
   check("6 the copy is caught by check", dup.ok === false);
   cs(app, ["generate", "--fix-duplicates"]);
   const fixed = read(app, f);
@@ -162,7 +194,7 @@ try {
   const shown = [...fixed.matchAll(/reportFailure\([^,]+, "(SHOP-[0-9A-F]{8})"/g)].map((m) => m[1]);
   check("6 four failures, four distinct codes", all.length === 4 && new Set(all).size === 4);
   check("6 each message shows the code of its own mark", all.join() === shown.join(), shown.join(", "));
-  check("6 check passes", JSON.parse(cs(app, ["check", "--json"], { allowFail: true })).ok === true);
+  check("6 check passes", JSON.parse(cs(app, ["check", "--json"])).ok === true);
 
   // ---- overhead, measured
   const numstat = git("diff", "--numstat", baselineSha, afterDisplay)

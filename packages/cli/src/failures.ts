@@ -51,6 +51,7 @@ export type FailureDependency =
 export type FailureEvidence =
   | "logs-error"
   | "shows-user-message"
+  | "returns-message"
   | "returns-failure-result"
   | "responds-with-5xx"
   | "author-comment";
@@ -237,7 +238,7 @@ function callsIn(root: Node | Node[] | null | undefined, src: string): Call[] {
 const CLEANUP = /(?:^|\.)(?:unlink|unlinkSync|rm|rmSync|rmdir|rmdirSync|removeFile|removeDir|close|destroy|dispose|disconnect|kill|quit|cleanup|cleanUp|release|abort|cancel)$/;
 
 /** Reads: when one fails and the code carries on with a default, the data was usually optional. */
-/** Calls that check input: failing is the expected answer to bad input, and the message says so. */
+/** Calls that often check input. The name alone does not make a failure expected, so this only lowers the priority. */
 const VALIDATION = /(?:^|\.)(?:safeParse\w*|parse\w*|validate\w*|verify\w*|assert\w*|check\w*|coerce|decode|cast)$/i;
 const READ = /(?:^|\.)(?:get|mget|hget|read\w*|fetch\w*|load\w*|find\w*|list\w*|count|exists|has|query|select|lookup|resolve\w*|peek|ping|xrange|lrange|stat\w*|head)$/;
 
@@ -476,6 +477,10 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
     return null;
   };
 
+  /** A server action: marked `"use server"` itself or by its file. The caller of one renders what it returns. */
+  const fileUseServer = ((ast.program.directives ?? []) as Node[]).some((d) => d.value?.value === "use server");
+  const serverAction = (fn: Node | undefined): boolean => fileUseServer || (!!fn && ((fn.body?.directives ?? []) as Node[]).some((d) => d.value?.value === "use server"));
+
   const enclosingFn = (ancestors: Node[]): Node | undefined => [...ancestors].reverse().find(isFunctionNode);
 
   const add = (node: Node, ancestors: Node[], s: Omit<FailureSite, "file" | "line" | "column" | "symbol">): void => {
@@ -498,28 +503,31 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
     counts.catchBlocks++;
     const h = blockHandling(handlerBody, source);
     const guard = guardOf(guardRoot, source);
-    // The handler hands the user (or the caller) a message: the failure is reportable, because a person
-    // will see it and may quote it. Validation checks and input probes stay expected outcomes.
-    if (h.returnsMessage && h.handling !== "rethrows" && guard.dependency !== "probe" && guard.dependency !== "none") {
+    // A handler that returns a message is only evidence, not proof, that a person sees the failure. It is
+    // promoted to a reportable failure when something corroborates it: a server action ("use server"),
+    // whose return value the caller renders. A validation-looking call does not make it expected (the name
+    // proves nothing), but it lowers the priority, because the message may be the answer to bad input.
+    if (h.returnsMessage && h.handling !== "rethrows" && guard.dependency !== "probe" && guard.dependency !== "none" && serverAction(enclosingFn(ancestors))) {
       const validation = !!guard.guarded && VALIDATION.test(guard.guarded);
-      const known = guard.dependency !== "unknown";
       const symbol = enclosingSymbol(ancestors);
       const intent = intentNear(rangeNode, aboveNode, enclosingFn(ancestors), symbol);
-      const expected = validation || !!intent;
-      if (!(h.handling === "default-value" || h.handling === "log-only")) counts.handledCatches++;
       const quoted = h.returnsMessage.length > 60 ? `${h.returnsMessage.slice(0, 57)}...` : h.returnsMessage;
+      if (!(h.handling === "default-value" || h.handling === "log-only")) counts.handledCatches++;
       add(siteNode, ancestors, {
         pattern: "catch-block",
         handling: h.handling === "default-value" || h.handling === "log-only" ? h.handling : "surfaced",
-        classification: expected ? "expected-outcome" : "failure-candidate",
-        priority: expected ? "secondary" : "primary",
-        confidence: expected ? "medium" : known ? "high" : "medium",
+        classification: intent ? "expected-outcome" : "failure-candidate",
+        priority: intent || validation ? "secondary" : "primary",
+        confidence: intent ? "medium" : validation || guard.dependency === "unknown" ? "low" : "medium",
         dependency: guard.dependency,
         guarded: guard.guarded,
-        reasons: expected
-          ? [validation ? `a validation check (${guard.guarded}): the message is the answer, not a failure` : "the author documents this as intentional"]
-          : [`returns the message "${quoted}" to the user or caller around ${guard.guarded ?? "a call"}: a person sees this failure`],
-        evidence: expected ? [] : h.logs ? ["shows-user-message", "logs-error"] : ["shows-user-message"],
+        reasons: intent
+          ? ["the author documents this as intentional"]
+          : [
+              `returns the message "${quoted}" from a server action around ${guard.guarded ?? "a call"}: the caller probably shows it to a person (not verified)`,
+              ...(validation ? [`${guard.guarded} may be input validation; if so this message is an expected outcome, not a failure`] : []),
+            ],
+        evidence: intent ? ["author-comment"] : h.logs ? ["returns-message", "logs-error"] : ["returns-message"],
       });
       return;
     }

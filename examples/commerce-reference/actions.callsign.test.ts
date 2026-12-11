@@ -18,7 +18,7 @@ const { addItem, removeItem, updateItemQuantity } = await import("./actions");
 const CODE = /\(code (SHOP-[0-9A-F]{8}), ref ([0-9A-Z]{20})\)$/;
 afterEach(() => vi.restoreAllMocks());
 
-describe("a failed cart action shows the shopper a code and a reference", () => {
+describe("unit test with Shopify mocked: a failed cart action shows the shopper a code and a reference", () => {
   it("addItem: stable code, new reference each time, nothing internal", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const a = (await addItem(null, "variant-1")) as string;
@@ -30,8 +30,10 @@ describe("a failed cart action shows the shopper a code and a reference", () => 
     expect(refA).not.toBe(refB); // this occurrence
     // Nothing internal reaches the shopper.
     for (const secret of ["shpat_123", "secret", "ECONNREFUSED", "10.0.0.5", "mutation"]) expect(a).not.toContain(secret);
-    // The server log gets the code, the reference and the real error.
-    expect(console.error).toHaveBeenCalledWith(expect.stringContaining(`${codeA} incident=${refA}`), expect.anything());
+    // The server log gets the code and the reference, and nothing from the error itself.
+    const logged = vi.mocked(console.error).mock.calls.map((c) => c.map(String).join(" ")).join("\n");
+    expect(logged).toContain(`${codeA} incident=${refA}`);
+    for (const secret of ["shpat_123", "secret", "ECONNREFUSED", "10.0.0.5", "mutation"]) expect(logged).not.toContain(secret);
   });
 
   it("each failure site has its own code; expected outcomes get none", async () => {

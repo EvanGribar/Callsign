@@ -1,5 +1,5 @@
 import { parse } from "@babel/parser";
-import { ancestorsAt } from "./failure-marks.js";
+import { ancestorsAt, collectMarks } from "./failure-marks.js";
 import { summarizeThrows, type ThrowSummary } from "./throws.js";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve as resolvePath } from "node:path";
@@ -154,6 +154,8 @@ function splitCopies(fs: FileScan, copies: ErrorSite[]): { recodable: ErrorSite[
 }
 
 interface Rewrite {
+  /** Shown codes that could not be updated, with the reason (the recode itself still happened). */
+  notes: { site: ErrorSite; reason: string }[];
   text: string;
   assigned: ErrorSite[];
   recoded: { from: ErrorSite; to: ErrorSite }[];
@@ -164,38 +166,53 @@ const FUNCTION_NODES = new Set(["FunctionDeclaration", "FunctionExpression", "Ar
 
 /**
  * Where the code of a failure mark is shown to the user: the exact code written inside a string or
- * template in the function that holds the mark (`return "Error adding item (APP-1A2B3C4D)"`). When a
+ * template in the function that holds the mark (`return show("Error", "APP-1A2B3C4D", e)`). When a
  * copy of a marked failure gets a new code, these must follow it, or the copy would show the
- * original's code. Exact matches inside literals only; comments and code are never touched.
+ * original's code.
+ *
+ * Only exact matches inside string and template text of the innermost function around the mark are
+ * rewritten. Anything ambiguous is refused, and nothing is rewritten, so the shown code and the mark
+ * never end up half-updated: several marks in one function, or the code appearing inside a nested
+ * function. The reason is returned so `generate` can report it.
  */
-function shownCodeRanges(file: string, source: string, markStart: number, code: string): { start: number; end: number }[] {
+function shownCodeRanges(file: string, source: string, markStart: number, code: string): { ranges: { start: number; end: number }[]; refused: string | null } {
+  const none = { ranges: [], refused: null };
   let ast;
   try {
     ast = parse(source, { sourceType: "unambiguous", plugins: pluginsFor(file), errorRecovery: true });
   } catch {
-    return [];
+    return none;
   }
   const path = ancestorsAt(ast.program as never, markStart) as { type: string; start: number; end: number }[];
   const fn = [...path].reverse().find((n) => FUNCTION_NODES.has(n.type));
-  if (!fn) return [];
-  const out: { start: number; end: number }[] = [];
+  if (!fn) return none;
+  const marks = collectMarks((ast.comments ?? []) as never, source).filter((m) => m.start >= fn.start && m.end <= fn.end);
   const re = new RegExp(`(?<![A-Za-z0-9-])${code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9-])`, "g");
-  const walk = (n: unknown): void => {
+  const ranges: { start: number; end: number }[] = [];
+  let nested = false;
+  const walk = (n: unknown, inNested: boolean): void => {
     if (!n || typeof n !== "object") return;
-    if (Array.isArray(n)) return n.forEach(walk);
+    if (Array.isArray(n)) return n.forEach((c) => walk(c, inNested));
     const node = n as { type?: string; start?: number; end?: number; [k: string]: unknown };
     if (node.type === "StringLiteral" || node.type === "TemplateElement") {
       const text = source.slice(node.start!, node.end!);
-      for (const m of text.matchAll(re)) out.push({ start: node.start! + m.index!, end: node.start! + m.index! + code.length });
+      for (const m of text.matchAll(re)) {
+        if (inNested) nested = true;
+        else ranges.push({ start: node.start! + m.index!, end: node.start! + m.index! + code.length });
+      }
       return;
     }
+    const entering = node !== (fn as unknown) && typeof node.type === "string" && FUNCTION_NODES.has(node.type);
     for (const key of Object.keys(node)) {
       if (key === "loc" || key === "extra" || key.endsWith("Comments")) continue;
-      walk(node[key]);
+      walk(node[key], inNested || entering);
     }
   };
-  walk(fn);
-  return out;
+  walk(fn, false);
+  if (ranges.length === 0 && !nested) return none;
+  if (marks.length > 1) return { ranges: [], refused: `the function holds ${marks.length} failure marks, so it is unclear which one the code belongs to` };
+  if (nested) return { ranges: [], refused: "the code also appears inside a nested function, which is not rewritten" };
+  return { ranges, refused: null };
 }
 
 /**
@@ -205,6 +222,7 @@ function shownCodeRanges(file: string, source: string, markStart: number, code: 
  */
 function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () => string, root: string): Rewrite {
   type Edit = { start: number; end: number; site: ErrorSite; text: (code: string) => string; shown?: boolean };
+  const notes: Rewrite["notes"] = [];
   const edits: Edit[] = [
     ...plan.wrappable.map((site) => ({
       start: site.start,
@@ -229,7 +247,11 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
     // The copy's code, wherever the old one is shown to the user in the same function.
     ...recodable
       .filter((site) => site.type === "failure-site")
-      .flatMap((site) => shownCodeRanges(fs.file, fs.source, site.start, site.code!).map((r) => ({ ...r, site, text: (code: string) => code, shown: true }))),
+      .flatMap((site) => {
+        const shown = shownCodeRanges(fs.file, fs.source, site.start, site.code!);
+        if (shown.refused) notes.push({ site, reason: shown.refused });
+        return shown.ranges.map((r) => ({ ...r, site, text: (code: string) => code, shown: true }));
+      }),
   ].sort((x, y) => y.start - x.start);
 
   let text = fs.source;
@@ -252,7 +274,7 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
     // Import goes before all sites (or after directives/imports, which precede them).
     text = text.slice(0, fs.importInsertAt) + fs.importInsertPrefix + stmt + fs.importInsertSuffix + text.slice(fs.importInsertAt);
   }
-  return { text, assigned, recoded };
+  return { text, assigned, recoded, notes };
 }
 
 /** Safety net: the rewritten file must still parse and contain exactly the codes we expect. Throws otherwise. */
@@ -335,6 +357,7 @@ export async function generate(loaded: LoadedConfig, options: GenerateOptions = 
     if (plan.wrappable.length === 0 && plan.marks.length === 0 && recodable.length === 0) continue;
 
     const out = rewrite(fs, plan, recodable, mint, loaded.root);
+    for (const n of out.notes) result.skipped.push({ file: n.site.file, line: n.site.line, reason: `Shown code not updated, check the message by hand: ${n.reason}` });
     const undo = (reason: string) => {
       for (const s of [...plan.wrappable, ...plan.marks]) result.skipped.push({ file: s.file, line: s.line, reason });
       for (const s of recodable) failedCopies.set(s, reason);
