@@ -189,7 +189,13 @@ export default function ErrorPage({ error }: { error: Error & { digest?: string 
 `readErrorReport` never throws and never makes up a code. It also returns `digest`, Next.js's own
 hash, when the error has no code. It is in a separate entry, `@callsign/runtime/next/client`, that
 imports none of the server helpers, so it adds about 0.5 kB gzipped to a client bundle. The
-occurrence reference differs every time the failure happens; the code does not.
+occurrence reference differs every time the failure happens; the code does not. The `digest` it
+returns is an arbitrary string: it may be Next.js's hash or a value another library set, so treat it
+as opaque and never display it as a trusted message. A code is only reported when it has the
+Callsign format, and if the error's own code and the digest's code disagree, no reference is
+returned. Sentry: with the real SDK the code tag and the `["callsign", code]` fingerprint are the
+same across occurrences and the reference is not in the grouping inputs (verified at SDK level in
+the tests). How the Sentry backend groups events was not run.
 `callsign exposure` lists your `error.tsx` and `global-error.tsx` files and notes the ones that never
 read a code (a note, never a failure; reading is not showing).
 

@@ -5,6 +5,8 @@
  */
 import { findErrorCode } from "./index.js";
 
+/** The canonical form of a Callsign code, the only kind that is ever put in a digest. */
+export const CANONICAL_CODE = /^[A-Z][A-Z0-9]{1,9}-[0-9A-F]{8}$/;
 const DIGEST_PATTERN = /^([A-Z][A-Z0-9]{1,9}-[0-9A-F]{8})(?::([0-9A-Z]{20}))?$/;
 
 /** The error's `digest` when it is a string, else undefined. Never throws. */
@@ -33,7 +35,12 @@ export interface ErrorReport {
   code: string | null;
   /** The id of this occurrence, or null. Different every time the failure happens; not the code. */
   reference: string | null;
-  /** Next.js's own digest when it is not a Callsign one (a hash for finding the error in server logs), else null. */
+  /**
+   * The error's `digest` when it is not a `CODE:INCIDENT` one, else null. Usually Next.js's own hash
+   * (for finding the error in server logs), but it is only "a string some code put there": another
+   * library, or the application, may have set it. It is not validated or sanitized. Do not show it
+   * unless you are sure of where it comes from.
+   */
   digest: string | null;
 }
 
@@ -52,9 +59,10 @@ export function readErrorReport(error: unknown): ErrorReport {
   }
   const digest = readDigest(error);
   const parsed = parseErrorDigest(digest);
-  return {
-    code: own ?? parsed?.code ?? null,
-    reference: parsed?.incidentId ?? null,
-    digest: digest !== undefined && parsed === null ? digest : null,
-  };
+  if (parsed === null) return { code: own ?? null, reference: null, digest: digest ?? null };
+  // The error object's own code and the digest's code must be the same failure. If they are not
+  // (a wrapper built its digest from a different code), the reference is not paired with either:
+  // an occurrence reference is never shown next to a code it does not belong to.
+  if (own !== undefined && own !== parsed.code) return { code: own, reference: null, digest: null };
+  return { code: parsed.code, reference: parsed.incidentId, digest: null };
 }

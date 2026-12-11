@@ -76,7 +76,7 @@ export interface ExposureDiagnostic {
 export interface BoundaryFinding {
   file: string;
   kind: "error" | "global-error";
-  status: "reads-code" | "does-not-read-code";
+  status: "reads-code" | "does-not-read-code" | "unclear";
   severity: "ok" | "info";
   reason: string;
   /** Always `unverified`: reading a code is not showing it. */
@@ -284,22 +284,58 @@ function symbolName(path: Node[], fn: Node | undefined): string | null {
 }
 
 const BOUNDARY_FILE = /(?:^|\/)app\/(?:.*\/)?(error|global-error)\.(?:[cm]?[jt]sx?)$/;
-const READS_CODE = /\b(readErrorReport|parseErrorDigest|findErrorCode|getErrorCode)\b[\s\S]*@callsign\/runtime|@callsign\/runtime[\s\S]*\b(readErrorReport|parseErrorDigest|findErrorCode|getErrorCode)\b/;
+const RUNTIME_SOURCES = new Set(["@callsign/runtime", "@callsign/runtime/next", "@callsign/runtime/next/client"]);
+const READERS = new Set(["readErrorReport", "parseErrorDigest", "findErrorCode", "getErrorCode"]);
 
-/** Whether a Next.js error page reads a Callsign code from the error it receives. It cannot tell whether the code is shown. */
+/**
+ * Whether a Next.js error page reads a Callsign code from the error it receives. Conservative: it
+ * counts only a real call to a reader imported from the runtime. A comment, a string, an unused
+ * import, a namespace import or a `require` is never taken as reading; and when the file cannot be
+ * parsed, or reaches the runtime in a way this cannot follow, the answer is `unclear`. It cannot tell
+ * whether the code is shown: reading is not showing.
+ */
 export function analyzeBoundary(file: string, source: string): BoundaryFinding | null {
   const kind = BOUNDARY_FILE.exec(file)?.[1] as BoundaryFinding["kind"] | undefined;
   if (!kind) return null;
-  const reads = READS_CODE.test(source);
+  const base = { file, kind, visibility: "unverified" as const };
+  const unclear = (why: string): BoundaryFinding => ({ ...base, status: "unclear", severity: "info", reason: `Callsign cannot tell whether this error page reads a code: ${why}` });
+  let program: Node;
+  try {
+    const ast = parse(source, { sourceType: "unambiguous", plugins: pluginsFor(file), errorRecovery: true }) as unknown as { program: Node; errors?: { reasonCode?: string }[] };
+    if ((ast.errors ?? []).some((e) => !RECOVERABLE.has(e.reasonCode ?? ""))) return unclear("the file could not be parsed");
+    program = ast.program;
+  } catch {
+    return unclear("the file could not be parsed");
+  }
+  const locals = new Set<string>();
+  let followable = true;
+  for (const stmt of program.body as Node[]) {
+    if (stmt.type !== "ImportDeclaration" || !RUNTIME_SOURCES.has(stmt.source?.value)) continue;
+    for (const spec of stmt.specifiers as Node[]) {
+      if (spec.type === "ImportNamespaceSpecifier") followable = false;
+      else if (spec.type === "ImportSpecifier") {
+        const imported = (spec.imported?.name ?? spec.imported?.value) as string;
+        if (READERS.has(imported)) locals.add(spec.local.name);
+      }
+    }
+  }
+  let called = false;
+  const visit = (n: Node): void => {
+    if (n.type === "ImportDeclaration") return;
+    if (n.type === "CallExpression" && n.callee?.type === "Identifier" && locals.has(n.callee.name)) called = true;
+    if (n.type === "CallExpression" && n.callee?.type === "Identifier" && n.callee.name === "require" && /@callsign\/runtime/.test(String(n.arguments?.[0]?.value ?? ""))) followable = false;
+    forEachChild(n, visit);
+  };
+  visit(program);
+  if (called) {
+    return { ...base, status: "reads-code", severity: "ok", reason: "this error page calls a Callsign reader on the error; whether it shows the result to a person is not checked" };
+  }
+  if (!followable) return unclear("it reaches the runtime through a namespace import or require, which this check does not follow");
   return {
-    file,
-    kind,
-    status: reads ? "reads-code" : "does-not-read-code",
-    severity: reads ? "ok" : "info",
-    reason: reads
-      ? "this error page reads a code from the error; whether it shows it to a person is not checked"
-      : "this error page does not read a Callsign code (readErrorReport from @callsign/runtime/next/client), so a person sees none here; Next.js's own default page would show the digest. Leave it as it is if that is intended",
-    visibility: "unverified",
+    ...base,
+    status: "does-not-read-code",
+    severity: "info",
+    reason: "this error page does not call a Callsign reader (readErrorReport from @callsign/runtime/next/client), so it does not use the code. Next.js's own default page would print the digest. Leave it as it is if that is intended",
   };
 }
 

@@ -4,7 +4,7 @@
  * route handlers, and adds nothing to client bundles unless imported there.
  */
 import { createIncidentId, findErrorCode, getErrorCode, identify as identifyCore } from "./index.js";
-import { parseErrorDigest, readDigest, readErrorReport, type ErrorReport } from "./next-client.js";
+import { CANONICAL_CODE, parseErrorDigest, readDigest, readErrorReport, type ErrorReport } from "./next-client.js";
 import { problemResponse, toProblemDetails, type ProblemOptions } from "./http.js";
 
 export { parseErrorDigest, readErrorReport, type ErrorReport };
@@ -139,11 +139,11 @@ export function withCallsign<Args extends unknown[]>(
 export function exposeErrorCode<T>(error: T): T {
   if (isNextControlError(error) || readDigest(error) !== undefined) return error;
   const code = findErrorCode(error);
-  if (code === undefined) return error;
+  if (code === undefined || !CANONICAL_CODE.test(code)) return error;
   try {
     Object.defineProperty(error as object, "digest", {
       value: `${code}:${createIncidentId()}`,
-      enumerable: false,
+      enumerable: true,
       writable: true,
       configurable: true,
     });
@@ -234,7 +234,8 @@ function attachDigest(error: unknown): void {
     // Own or inherited, data or accessor: an existing digest is never touched or even read.
     if ("digest" in (error as object)) return;
     const code = getErrorCode(error);
-    if (code === undefined) return;
+    // Only a canonical Callsign code goes into a digest the user may see; anything else gets none.
+    if (code === undefined || !CANONICAL_CODE.test(code)) return;
     Object.defineProperty(error, "digest", { value: `${code}:${createIncidentId()}`, writable: true, enumerable: true, configurable: true });
   } catch {
     // Frozen, sealed, a throwing Proxy trap: leave the error as it is.

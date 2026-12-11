@@ -765,7 +765,7 @@ as `unspecified`. Brackets need a release newer than 0.5.0 (see
 [failure annotations](failure-annotations.md)).
 
 For Next.js projects it also lists the `error.*` and `global-error.*` files under `app/` and notes
-which ones never read a Callsign code (`boundaries` in the JSON). That is a note only: it never
+which ones never read a Callsign code (`boundaries` in the JSON). Only a real call to a runtime reader counts; comments, strings and unused imports do not, and a namespace import, `require` or unparseable file is reported as `unclear`. That is a note only: it never
 fails `check`, and reading a code is not showing it.
 
 With `"exposure": "strict"` in `callsign.config.json`, `callsign check` fails on `stale-reference`

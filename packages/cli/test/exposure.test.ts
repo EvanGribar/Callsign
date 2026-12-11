@@ -253,6 +253,31 @@ describe("exposure: Next.js error pages", () => {
     expect(r.json.summary.violations).toBe(0);
   });
 
+  it("is conservative: comments, strings, unused imports and unparseable files never count as reading", async () => {
+    const F = (body: string) => `"use client";\n${body}\nexport default function E() { return <p>x</p>; }\n`;
+    fx = fixture(
+      {
+        "app/a/error.tsx": F(`// readErrorReport(error)\n/* findErrorCode(error) */`),
+        "app/b/error.tsx": F(`import { readErrorReport } from "@callsign/runtime/next/client";`),
+        "app/c/error.tsx": F(`const s = "readErrorReport(error)";`),
+        "app/d/error.tsx": F(`import * as rt from "@callsign/runtime/next/client";\nrt.readErrorReport(1);`),
+        "app/e/error.tsx": F(`const rt = require("@callsign/runtime/next/client");\nrt.readErrorReport(1);`),
+        "app/f/error.tsx": `export default function E( {{{`,
+        "app/g/error.tsx": F(`import { readErrorReport as r } from "@callsign/runtime/next/client";\nr(1);`),
+      },
+      { namespace: "APP", include: ["app/**/*.tsx"] },
+    );
+    const r = await fx.cli("exposure", "--json");
+    const by = Object.fromEntries(r.json.boundaries.map((b: any) => [b.file, b.status]));
+    expect(by["app/a/error.tsx"]).toBe("does-not-read-code");
+    expect(by["app/b/error.tsx"]).toBe("does-not-read-code");
+    expect(by["app/c/error.tsx"]).toBe("does-not-read-code");
+    expect(by["app/d/error.tsx"]).toBe("unclear");
+    expect(by["app/e/error.tsx"]).toBe("unclear");
+    expect(by["app/f/error.tsx"]).toBe("unclear");
+    expect(by["app/g/error.tsx"]).toBe("reads-code");
+  });
+
   it("only looks at error pages under an app/ folder, and says reading is not showing", async () => {
     fx = fixture({ "app/error.tsx": SILENT, "src/error.ts": SILENT, "lib/app-error.ts": SILENT }, { namespace: "APP", include: ["**/*.{ts,tsx}"] });
     const r = await fx.cli("exposure");

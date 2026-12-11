@@ -166,6 +166,9 @@ try {
 
     b = await seen("/t/preset");
     check("an error that already has a digest keeps it, and no code is claimed from it", b.info?.digest === "CUSTOM-DIGEST" && b.info?.code === null, JSON.stringify(b.info));
+
+    b = await seen("/t/badcode");
+    check("a value that is not a canonical code is never published as one (Next.js hash only)", b.info?.code === null && b.info?.reference === null && /^\d+$/.test(b.info?.digest ?? ""), JSON.stringify(b.info));
   }
   r0 = await get("/t/notfound");
   check("notFound() stays a 404 and carries no Callsign code", r0.status === 404 && !/APP-[0-9A-F]{8}/.test(r0.html));

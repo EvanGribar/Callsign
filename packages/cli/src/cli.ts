@@ -855,7 +855,7 @@ function printExposure(io: Io, r: ExposureReport): void {
   const printBoundaries = (): void => {
     if (r.boundaries.length === 0) return;
     io.out(`\nNext.js error pages: ${r.boundaries.length} (does the page read a Callsign code? Reading is not showing: visibility stays unverified)`);
-    for (const b of r.boundaries) io.out(`  ${b.severity === "ok" ? "OK  " : "NOTE"}  ${b.file}  ${b.status === "reads-code" ? "reads a code" : "does not read a code"}${b.severity === "ok" ? "" : `\n      ${b.reason}`}`);
+    for (const b of r.boundaries) io.out(`  ${b.severity === "ok" ? "OK  " : "NOTE"}  ${b.file}  ${b.status === "reads-code" ? "reads a code" : b.status === "unclear" ? "unclear" : "does not read a code"}${b.severity === "ok" ? "" : `\n      ${b.reason}`}`);
   };
   if (n.failureAnnotations === 0) {
     io.out("Nothing to check. Mark a failure with `// callsign:failure[user-facing] <label>` to track it.");

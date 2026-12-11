@@ -168,7 +168,8 @@
           "status": {
             "enum": [
               "reads-code",
-              "does-not-read-code"
+              "does-not-read-code",
+              "unclear"
             ]
           },
           "severity": {

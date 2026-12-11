@@ -136,3 +136,48 @@ describe("readErrorReport", () => {
     expect(readErrorReport(e).code).toBe(CODE);
   });
 });
+
+describe("only a canonical code goes into a digest", () => {
+  const BAD = ["payment failed", "app-8f29c2a1", "APP-8F29C2A", "APP-8F29C2A1X", "APP_8F29C2A1", "", "A-8F29C2A1", "TOOLONGNAMESPACE-8F29C2A1", "APP-8F29C2A1\nX", "<script>-8F29C2A1"];
+
+  it("identify from the Next.js entry keeps the code but sets no digest for anything else", () => {
+    for (const code of BAD) {
+      const e = identify(new Error("x"), code);
+      expect((e as { digest?: string }).digest).toBeUndefined();
+      expect(Object.keys(e)).toEqual([]);
+    }
+  });
+
+  it("the core identify behaves exactly as before for any string", () => {
+    for (const code of ["payment failed", CODE]) {
+      const e = identifyCore(new Error("x"), code);
+      expect(getErrorCode(e)).toBe(code);
+      expect((e as { digest?: string }).digest).toBeUndefined();
+    }
+  });
+
+  it("exposeErrorCode sets no digest for a non-canonical code either", async () => {
+    for (const code of BAD) {
+      const e = exposeErrorCode(identifyCore(new Error("x"), code));
+      expect((e as { digest?: string }).digest).toBeUndefined();
+    }
+    expect((exposeErrorCode(identifyCore(new Error("x"), CODE)) as { digest?: string }).digest).toMatch(DIGEST);
+  });
+});
+
+describe("readErrorReport: the code and the reference must belong together", () => {
+  it("an error whose own code differs from the digest's code gets no reference and no digest", () => {
+    const e = Object.assign(identifyCore(new Error("x"), "APP-11111111"), { digest: `${CODE}:01M9HQN008CAYR3G26A1` });
+    expect(readErrorReport(e)).toEqual({ code: "APP-11111111", reference: null, digest: null });
+  });
+
+  it("the same code in both pairs the reference with it", () => {
+    const e = Object.assign(identifyCore(new Error("x"), CODE), { digest: `${CODE}:01M9HQN008CAYR3G26A1` });
+    expect(readErrorReport(e)).toEqual({ code: CODE, reference: "01M9HQN008CAYR3G26A1", digest: null });
+  });
+
+  it("returns an arbitrary digest as is, and says nothing about it being safe to show", () => {
+    const hostile = "<img src=x onerror=alert(1)>";
+    expect(readErrorReport(Object.assign(new Error("x"), { digest: hostile }))).toEqual({ code: null, reference: null, digest: hostile });
+  });
+});
