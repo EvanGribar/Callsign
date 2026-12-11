@@ -1,0 +1,112 @@
+{
+  "subpaths": {
+    ".": {
+      "esm": {
+        "createIncidentId": "function",
+        "findErrorCode": "function",
+        "getErrorCode": "function",
+        "identify": "function",
+        "isIdentified": "function"
+      },
+      "cjs": [
+        "createIncidentId",
+        "findErrorCode",
+        "getErrorCode",
+        "identify",
+        "isIdentified"
+      ]
+    },
+    "./http": {
+      "esm": {
+        "PROBLEM_CONTENT_TYPE": "string",
+        "problemResponse": "function",
+        "toProblemDetails": "function"
+      },
+      "cjs": [
+        "PROBLEM_CONTENT_TYPE",
+        "problemResponse",
+        "toProblemDetails"
+      ]
+    },
+    "./next": {
+      "esm": {
+        "createOnRequestError": "function",
+        "exposeErrorCode": "function",
+        "identify": "function",
+        "isNextControlError": "function",
+        "parseErrorDigest": "function",
+        "readErrorReport": "function",
+        "withCallsign": "function",
+        "withExposedErrorCode": "function"
+      },
+      "cjs": [
+        "createOnRequestError",
+        "exposeErrorCode",
+        "identify",
+        "isNextControlError",
+        "parseErrorDigest",
+        "readErrorReport",
+        "withCallsign",
+        "withExposedErrorCode"
+      ]
+    },
+    "./next/client": {
+      "esm": {
+        "CANONICAL_CODE": "object",
+        "parseErrorDigest": "function",
+        "readDigest": "function",
+        "readErrorReport": "function"
+      },
+      "cjs": [
+        "CANONICAL_CODE",
+        "parseErrorDigest",
+        "readDigest",
+        "readErrorReport"
+      ]
+    },
+    "./observability": {
+      "esm": {
+        "CODE_ATTRIBUTE": "string",
+        "TYPE_ATTRIBUTE": "string",
+        "captureFailure": "function",
+        "errorAttributes": "function",
+        "pinoLogFormatter": "function",
+        "recordSpanError": "function",
+        "sentryIntegration": "function"
+      },
+      "cjs": [
+        "CODE_ATTRIBUTE",
+        "TYPE_ATTRIBUTE",
+        "captureFailure",
+        "errorAttributes",
+        "pinoLogFormatter",
+        "recordSpanError",
+        "sentryIntegration"
+      ]
+    },
+    "./express": {
+      "esm": {
+        "callsignErrorHandler": "function"
+      },
+      "cjs": [
+        "callsignErrorHandler"
+      ]
+    },
+    "./hono": {
+      "esm": {
+        "callsignErrorHandler": "function"
+      },
+      "cjs": [
+        "callsignErrorHandler"
+      ]
+    },
+    "./fastify": {
+      "esm": {
+        "callsignErrorHandler": "function"
+      },
+      "cjs": [
+        "callsignErrorHandler"
+      ]
+    }
+  }
+}

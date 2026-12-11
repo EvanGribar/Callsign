@@ -1,0 +1,89 @@
+{
+  "version": "0.6.0",
+  "global": [
+    "--cwd"
+  ],
+  "commands": {
+    "annotate": [
+      "--apply",
+      "--file",
+      "--json",
+      "--plan",
+      "--write"
+    ],
+    "baseline": [
+      "--dry-run",
+      "--json",
+      "--prune"
+    ],
+    "check": [
+      "--allow-identifier-changes",
+      "--base",
+      "--baseline",
+      "--changed",
+      "--json",
+      "--strict"
+    ],
+    "context": [
+      "--event",
+      "--json",
+      "--lines",
+      "--release"
+    ],
+    "diff": [
+      "--json",
+      "--markdown"
+    ],
+    "doctor": [
+      "--fix",
+      "--json"
+    ],
+    "exposure": [
+      "--json"
+    ],
+    "generate": [
+      "--dry-run",
+      "--fix-duplicates",
+      "--fix-reused",
+      "--json"
+    ],
+    "init": [
+      "--json",
+      "--namespace"
+    ],
+    "inspect": [
+      "--json",
+      "--manifest"
+    ],
+    "list": [
+      "--file",
+      "--json",
+      "--status"
+    ],
+    "manifest": [
+      "--json",
+      "--out",
+      "--release"
+    ],
+    "recover": [
+      "--dry-run",
+      "--from",
+      "--history",
+      "--json",
+      "--max-commits"
+    ],
+    "scan": [
+      "--expected",
+      "--failures",
+      "--json",
+      "--secondary"
+    ],
+    "setup": [
+      "--ci",
+      "--json",
+      "--namespace",
+      "--no-agents",
+      "--single-project"
+    ]
+  }
+}
