@@ -144,8 +144,9 @@ change anything, make the smallest fix, and add or update a test that reproduces
   reports "Shown code not updated" for you to fix by hand. Write the mark as
   `// callsign:failure[user-facing] <label>` (or `[internal]` for a failure that is only logged); then
   `callsign exposure` reports, from source only, whether the code is written in its function. It never
-  proves a person sees it, and it covers failure annotations only. Needs a Callsign release newer than
-  0.5.0. A worked example is in `examples/commerce-reference`.
+  proves a person sees it, and it covers failure annotations only. Failure annotations need Callsign
+  0.6.0 or newer: on 0.5.0 or older do not add them, and never delete or regenerate the registry to
+  get past its "upgrade Callsign" message. A worked example is in `examples/commerce-reference`.
 - **Reviewing many candidates:** run `callsign annotate --plan`. It writes `.callsign/annotation-plan.json`
   and changes no source. Read each entry's `snippet`, `reasons` and `guarded` call, and the code around it, then set
   `decision` to `"accept"` only when a person would need to act on that failure (a real dependency

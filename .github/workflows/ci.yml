@@ -166,6 +166,10 @@ jobs:
       # Real Express, Hono and Fastify with the packaged runtime, the Next.js handlers, the Sentry,
       # OpenTelemetry and Pino helpers, and a two-package monorepo, all from the tarballs.
       - run: node scripts/verify-packaged-integrations.mjs release
+      # Upgrade safety, with the published previous release: no existing code changes, and the old
+      # CLI refuses (and changes nothing in) a project that uses failure annotations.
+      - run: node scripts/verify-upgrade.mjs --new release
+        if: matrix.pm == 'npm'
 
   workflows:
     name: Workflow security checks (pinned actions, least privilege)
