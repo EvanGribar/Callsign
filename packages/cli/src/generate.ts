@@ -231,7 +231,9 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
       text: (code: string) => `${plan.local}(${fs.source.slice(site.start, site.end)}, "${code}")`,
     })),
     ...plan.marks.map((site) => {
-      const insertAt = site.start + fs.source.slice(site.start, site.end).indexOf("callsign:failure") + "callsign:failure".length;
+      const comment = fs.source.slice(site.start, site.end);
+      const marker = /callsign:failure(?:\[[^\]\n]*\])?/.exec(comment)!;
+      const insertAt = site.start + marker.index + marker[0].length;
       return { start: insertAt, end: insertAt, site, text: (code: string) => ` ${code}` };
     }),
     ...recodable.map((site) => ({

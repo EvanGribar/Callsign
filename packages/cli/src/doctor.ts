@@ -1,3 +1,4 @@
+import { exposureReport, type ExposureReport } from "./exposure.js";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { AGENTS_SNIPPET } from "./agents-snippet.js";
@@ -23,7 +24,7 @@ import { findWorkspace, listProjects, type Workspace } from "./workspaces.js";
 
 export type DoctorStatus = "pass" | "warn" | "fail" | "skip";
 
-export type DoctorCheckId = "config" | "workspace" | "cli" | "runtime" | "check" | "ambiguous" | "ci" | "agents" | "monitoring" | "framework";
+export type DoctorCheckId = "config" | "workspace" | "cli" | "runtime" | "check" | "ambiguous" | "ci" | "agents" | "monitoring" | "framework" | "exposure";
 
 export interface DoctorFix {
   action:
@@ -171,6 +172,7 @@ async function diagnose(root: string, version: string): Promise<{ loaded: Loaded
     checks.push(skipped("check", "Skipped: the configuration is invalid"));
     checks.push(skipped("ambiguous", "Skipped: the configuration is invalid"));
   }
+  checks.push(loaded ? checkExposure(await exposureReport(loaded)) : skipped("exposure", "Skipped: the configuration is invalid"));
   checks.push(checkCi(root, pkg));
   checks.push(checkAgents(root, version));
   checks.push(checkMonitoring(pkg, checked?.scan ?? null, version));
@@ -444,6 +446,26 @@ function checkAmbiguous(r: CheckResult): DoctorCheck {
     message: `${n} ambiguous error locations, enforced (${r.enforcement})`,
     details: [`Enforcement ${r.enforcement}${covered}`],
     fix: null,
+  };
+}
+
+/** Reference integrity of failure annotations. It never claims that a person sees a code. */
+function checkExposure(r: ExposureReport): DoctorCheck {
+  const n = r.summary.failureAnnotations;
+  const incomplete = r.problems.length > 0;
+  if (n === 0 && !incomplete) return { id: "exposure", status: "skip", message: "No failure annotations (// callsign:failure) to check", details: [], fix: null };
+  const s = r.summary.byStatus;
+  const details = [`Source check only; visibility is unverified. Covers failure annotations, not every error.`, `${s.referenced} write their code in their function, ${s["not-referenced"]} do not, ${s.ambiguous} unclear, ${s["stale-reference"]} stale, ${s.unassigned} without a code`];
+  if (incomplete) details.unshift(`Incomplete: ${r.problems.length} file(s) could not be read or parsed (${r.problems.map((p) => p.file).join(", ")}), so their annotations were not checked`);
+  for (const dg of r.diagnostics) details.push(`${dg.file}:${dg.line}: ${dg.message}`);
+  if (incomplete) return { id: "exposure", status: "warn", message: `Exposure analysis is incomplete: ${r.problems.length} file(s) could not be parsed`, details, fix: { action: "fix-check-issues", command: "callsign exposure --json", autoFixable: false, instructions: "Fix the syntax errors in the listed files, then run `callsign exposure` again." } };
+  if (r.summary.violations === 0 && r.summary.warnings === 0 && r.diagnostics.length === 0) return { id: "exposure", status: "pass", message: `${n} failure annotations have consistent code references`, details, fix: null };
+  return {
+    id: "exposure",
+    status: "warn",
+    message: `${r.summary.violations + r.summary.warnings + r.diagnostics.length} note(s) on ${n} failure annotations (code references)`,
+    details,
+    fix: { action: "fix-check-issues", command: "callsign exposure --json", autoFixable: false, instructions: "Run `callsign exposure` to see each one with its reason. A stale reference (an older code of the same failure shown instead of the current one) should be fixed; a misspelled intent such as `[internl]` is read as unspecified; a missing code is expected for failures marked `[internal]`." },
   };
 }
 

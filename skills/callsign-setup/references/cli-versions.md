@@ -40,6 +40,8 @@ Latest release this table knows: 0.5.0
 | `callsign doctor` | 0.3.0 |
 | `callsign doctor --fix` | 0.3.0 |
 | `callsign doctor --json` | 0.3.0 |
+| `callsign exposure` | unreleased |
+| `callsign exposure --json` | unreleased |
 | `callsign generate` | 0.2.0 |
 | `callsign generate --dry-run` | 0.2.0 |
 | `callsign generate --fix-duplicates` | 0.2.0 |

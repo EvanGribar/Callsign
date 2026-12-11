@@ -378,6 +378,7 @@ to protect. The result's `integrity` says what was compared: `{ base, commit, co
 | `registry-code-removed` | (`--base` only) A code that was in the registry at the base is gone | `restore-registry-history` | Restore the registry from the base branch, then `generate` |
 | `registry-history-modified` | (`--base` only) A retired record, or the namespace, differs from the base | `restore-registry-history` | Restore it from the base branch, then `generate` |
 | `identifier-changed` | (`--base` only) An error's code was replaced by a new one | `revert-identifier-change` | Put the original code back; or accept it with `--allow-identifier-changes` |
+| `stale-code-reference` | (`"exposure": "strict"` only) A failure annotation's function shows an older, retired code of the same failure and not its current one | `update-shown-code` | Put the code from the `callsign:failure` comment in the message in place of the retired one |
 | `integrity-base-unavailable` | (`--base` only) The registry at the base could not be read | `fetch-base-history` | Fetch full history (`fetch-depth: 0`) or leave out `--base` |
 
 Issues carry `file` and `line` when they point at source, and `code` when they concern one code.
@@ -730,6 +731,42 @@ the project for `callsign-manifest-<version>.json`, `.callsign/manifests/<versio
 `null` if the code is not in the current registry; a code removed since the release shows
 `status: "retired"`. Exit 1 when the code is not in that manifest (`not-in-manifest`); exit 2 when
 the manifest cannot be found (`manifest-not-found`) or read (`manifest-invalid`).
+
+## exposure
+
+**In short:** for each failure annotation (`// callsign:failure`), checks whether its code is written
+in its own function, where a message could show it. It only reads source and only reports. It
+**cannot** prove that a person sees the code, so every result says `visibility: "unverified"`. It
+covers failure annotations, not every error Callsign manages (throws are not covered).
+
+```bash
+callsign exposure [--json]
+```
+
+Exit code `0` unless Callsign could not run. Run it inside one package of a workspace.
+
+| Status | Meaning |
+|---|---|
+| `referenced` | The code is in a string, a template or a same-file constant in the function |
+| `not-referenced` | No string in the function holds it. Codes built at runtime or kept in another file are invisible to static analysis. Expected for `[internal]` failures |
+| `stale-reference` | The function shows an older, retired code that the registry records for **this same failure** (same file and function) and not its current code. The only `violation` |
+| `ambiguous` | Callsign cannot tell, and says why: several marks in one function, the code only in a nested function, another registered code instead of its own, any other retired code (it may be a legitimate historical mapping, comparison or recovery path), a mark outside a function |
+| `unassigned` | The mark has no code yet (`generate`) |
+
+Severity is `ok`, `info`, `warning` or `violation`. A reference to another registered code is not an
+error by itself, and a code that is in the project's namespace but not in the registry is only a
+warning. Only `source` files the project already scans are read: never documentation, generated
+files (`@generated` header), `.d.ts` files, dependencies or release manifests.
+
+If a file with annotations cannot be parsed, the report lists it under `problems`, says it is
+incomplete, and `doctor` does not report the check as passing. A misspelled intent bracket
+(`[internl]`) appears under `diagnostics` as a non-blocking `invalid-intent` note; the mark counts
+as `unspecified`. Brackets need a release newer than 0.5.0 (see
+[failure annotations](failure-annotations.md)).
+
+With `"exposure": "strict"` in `callsign.config.json`, `callsign check` fails on `stale-reference`
+only (issue `stale-code-reference`). `check` is unchanged by default. `doctor` shows the same
+information as "reference integrity".
 
 ## context
 

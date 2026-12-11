@@ -9,6 +9,8 @@ export const RUNTIME_MODULE = "@callsign/runtime";
 /** How strictly `check` treats ambiguous error locations. */
 export const ENFORCEMENT_LEVELS = ["default", "strict", "baseline"] as const;
 export type Enforcement = (typeof ENFORCEMENT_LEVELS)[number];
+export const EXPOSURE_LEVELS = ["report", "strict"] as const;
+export type ExposureLevel = (typeof EXPOSURE_LEVELS)[number];
 
 const DEFAULT_EXCLUDE = [
   "**/node_modules/**",
@@ -74,6 +76,12 @@ const configSchema = z
      * `strict` fails on every one, `baseline` fails only on ones not recorded in the baseline file.
      */
     enforcement: z.enum(ENFORCEMENT_LEVELS).optional(),
+    /**
+     * What `check` does with failure-annotation exposure (see `callsign exposure`): `report` (default)
+     * changes nothing; `strict` fails only on a provably stale reference: a function that shows a
+     * retired code and not its own.
+     */
+    exposure: z.enum(EXPOSURE_LEVELS).default("report"),
     /** Older spelling of `"enforcement": "strict"`. */
     strict: z.boolean().optional(),
     /** Where `callsign baseline` records existing ambiguous locations. */

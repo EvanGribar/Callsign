@@ -42,7 +42,7 @@ describe("doctor", () => {
     expect(c.ci.details).toEqual([".github/workflows/ci.yml"]);
     expect(c.monitoring.status).toBe("skip");
     expect(c.framework.status).toBe("skip");
-    expect(r.json.summary).toEqual({ passed: 7, warnings: 0, failed: 0, skipped: 3 });
+    expect(r.json.summary).toEqual({ passed: 7, warnings: 0, failed: 0, skipped: 4 });
   });
 
   it("recognizes the Callsign GitHub Action as the CI check", async () => {
@@ -207,5 +207,55 @@ describe("doctor", () => {
     expect(r.out).toContain("✗ callsign check fails with");
     expect(r.out).toContain("Run `callsign doctor --fix`");
     expect(r.out).toMatch(/\d+ checks passed · \d+ warnings · 1 failed/);
+  });
+});
+
+describe("doctor: exposure", () => {
+  it("is skipped without failure annotations and speaks of references, not visibility", async () => {
+    const fx = fixture({ "src/a.ts": `export function a() {\n  try { run(); } catch {\n    // callsign:failure[user-facing] Save failed\n    return "x";\n  }\n}\n` });
+    try {
+      await fx.cli("generate");
+      const r = await fx.cli("doctor", "--json");
+      const c = r.json.checks.find((x: any) => x.id === "exposure");
+      expect(c.status).toBe("warn");
+      expect(c.message).toContain("code references");
+      expect(JSON.stringify(c)).toContain("visibility is unverified");
+      expect(JSON.stringify(c)).not.toMatch(/user sees|is visible to/i);
+    } finally {
+      fx.cleanup();
+    }
+  });
+
+  it("does not say the analysis is complete when a file with annotations cannot be parsed", async () => {
+    const fx = fixture({
+      "src/a.ts": `export function a() {\n  try { run(); } catch {\n    // callsign:failure[user-facing] Save failed\n    return "x";\n  }\n}\n`,
+      "src/broken.ts": `// callsign:failure Broken\nexport function b( {\n`,
+    });
+    try {
+      const r = await fx.cli("doctor", "--json");
+      const c = r.json.checks.find((x: any) => x.id === "exposure");
+      expect(c.status).toBe("warn");
+      expect(c.message).toContain("incomplete");
+      expect(JSON.stringify(c)).toContain("src/broken.ts");
+      expect(c.message).not.toMatch(/consistent/);
+    } finally {
+      fx.cleanup();
+    }
+  });
+
+  it("notes a misspelled intent without failing", async () => {
+    const fx = fixture({ "src/a.ts": `export function a() {\n  try { run(); } catch {\n    // callsign:failure[internl] Save failed\n    return "x";\n  }\n}\n` });
+    try {
+      await fx.cli("generate");
+      const rep = await fx.cli("exposure", "--json");
+      expect(rep.code).toBe(0);
+      expect(rep.json.diagnostics[0]).toMatchObject({ type: "invalid-intent" });
+      const r = await fx.cli("doctor", "--json");
+      const c = r.json.checks.find((x: any) => x.id === "exposure");
+      expect(c.status).toBe("warn");
+      expect(JSON.stringify(c)).toContain("[internl]");
+    } finally {
+      fx.cleanup();
+    }
   });
 });

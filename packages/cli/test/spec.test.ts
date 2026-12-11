@@ -21,7 +21,7 @@ const SPEC = fileURLToPath(new URL("../../../spec/", import.meta.url));
 const readJson = (path: string): any => JSON.parse(readFileSync(path, "utf8"));
 
 const ajv = new Ajv2020({ allErrors: true, strict: true });
-const SCHEMAS = ["registry", "manifest", "baseline", "check-result", "diff-result", "problem-details"] as const;
+const SCHEMAS = ["registry", "manifest", "baseline", "check-result", "diff-result", "problem-details", "exposure-result"] as const;
 type Name = (typeof SCHEMAS)[number];
 const validators = Object.fromEntries(SCHEMAS.map((n) => [n, ajv.compile(readJson(join(SPEC, `schemas/${n}.schema.json`)))])) as Record<Name, ReturnType<typeof ajv.compile>>;
 
@@ -80,6 +80,14 @@ describe("real output matches the schemas", () => {
     const diff = await fx.cli("diff", "m1.json", "current", "--json");
     expectValid("diff-result", diff.json);
     expect(diff.json.summary.added).toBe(1);
+  });
+
+  it("exposure", async () => {
+    fx = fixture({ "src/a.ts": `export function a() {\n  try { run(); } catch {\n    // callsign:failure[user-facing] Save failed\n    return "x";\n  }\n}\n` }, { namespace: "APP", include: ["src/**/*.ts"] });
+    await fx.cli("generate");
+    const r = await fx.cli("exposure", "--json");
+    expectValid("exposure-result", r.json);
+    expect(r.json.findings).toHaveLength(1);
   });
 
   it("every issue type and fix action the CLI can emit is in the schema", () => {

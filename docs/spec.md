@@ -277,6 +277,7 @@ Issue kinds (`type`):
 | `registry-history-modified` | (compared with a base) A retired record, or the namespace, differs from the base |
 | `identifier-changed` | (compared with a base) A code that was active at the base was replaced by a new code on the same error |
 | `integrity-base-unavailable` | A base was requested but its registry could not be read |
+| `stale-code-reference` | (exposure `strict` only) A failure annotation's function shows an older, retired code of the same failure and not its current one |
 
 A check passes (`ok: true`) only when it reports no issues. Every issue carries a **fix hint**:
 
@@ -371,7 +372,7 @@ An implementation is compatible when it:
 
 `spec/conformance/valid/` and `spec/conformance/invalid/` hold example documents, named by the
 schema they belong to (`registry-…`, `manifest-…`, `baseline-…`, `check-result-…`,
-`diff-result-…`, `problem-details-…`). A valid file must pass its schema and an invalid one must
+`diff-result-…`, `problem-details-…`, `exposure-result-…`). A valid file must pass its schema and an invalid one must
 fail it. Any JSON Schema 2020-12 validator will do; the reference implementation uses Ajv. To add a
 case, drop a file in the right folder; the test in `packages/cli/test/spec.test.ts` picks it up.
 

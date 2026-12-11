@@ -68,7 +68,7 @@
             "registry-missing", "registry-invalid", "registry-conflict", "registry-out-of-date",
             "unresolved-error", "baseline-missing", "baseline-invalid", "baseline-stale",
             "retired-code-reused", "registry-code-removed", "registry-history-modified", "identifier-changed",
-            "integrity-base-unavailable"
+            "integrity-base-unavailable", "stale-code-reference"
           ]
         },
         "message": { "type": "string" },
@@ -89,7 +89,7 @@
             "generate", "remove-duplicate-identifier", "replace-invalid-identifier", "fix-syntax-or-exclude",
             "restore-registry", "fix-registry-namespace", "resolve-unresolved-error",
             "record-baseline", "restore-baseline", "prune-baseline",
-            "replace-reused-identifier", "restore-registry-history", "revert-identifier-change", "fetch-base-history"
+            "replace-reused-identifier", "restore-registry-history", "revert-identifier-change", "fetch-base-history", "update-shown-code"
           ]
         },
         "command": { "type": ["string", "null"], "description": "The Callsign command that applies the fix, or null when a file must be edited first." },

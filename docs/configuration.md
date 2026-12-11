@@ -30,6 +30,7 @@ Lives at the project root. Every field is optional. `callsign init` writes one l
 | `packageErrors` | `{}` | Extra [error classes, factories and class factories from packages](#package-errors) |
 | `enforcement` | `"default"` | How `check` treats ambiguous locations: `"default"`, `"strict"` or `"baseline"` ([enforcement levels](cli.md#enforcement-levels)) |
 | `baseline` | `".callsign/baseline.json"` | Where `callsign baseline` records existing ambiguous locations for `"enforcement": "baseline"` |
+| `exposure` | `"report"` | `"strict"` makes `check` fail when a failure annotation shows an older, retired code of the same failure and not its current one. Never fails on warnings or ambiguity ([`exposure`](cli.md#exposure)) |
 | `strict` | none | Older spelling of `"enforcement": "strict"`; cannot be combined with another level |
 | `$schema` | none | Allowed, for editor tooling; ignored by Callsign |
 

@@ -196,6 +196,73 @@ try {
   check("6 each message shows the code of its own mark", all.join() === shown.join(), shown.join(", "));
   check("6 check passes", JSON.parse(cs(app, ["check", "--json"])).ok === true);
 
+  // ---- 7. exposure verification: deliberate breakages, each must be reported as it is (and never guessed)
+  git("add", "-A");
+  git("commit", "-qm", "copy fixed");
+  const target = "components/cart/server/cart-actions.ts";
+  const pristine = read(app, target);
+  const [cAdd, cGift, cRemove] = codesIn(pristine);
+  const exposure = () => JSON.parse(cs(app, ["exposure", "--json"]));
+  const findingFor = (code) => exposure().findings.find((x) => x.code === code);
+  const restore = () => git("checkout", "--", ".");
+  const shownArg = (code) => `"${code}", e)`;
+  // The unbroken file: every mark writes its own code in its function.
+  const clean = exposure();
+  check("7 unbroken: every failure annotation has its code written in its function", clean.summary.byStatus.referenced === 4 && clean.summary.violations === 0, JSON.stringify(clean.summary.byStatus));
+  check("7 visibility stays unverified for every finding", clean.findings.every((x) => x.visibility === "unverified"));
+
+  // a. the code is deleted from the message
+  write(app, target, pristine.replace(shownArg(cAdd), '"unknown", e)'));
+  check("7a deleted shown code is reported as not found, with a warning for a user-facing mark", findingFor(cAdd)?.status === "not-referenced");
+  restore();
+
+  // b. another failure's code is shown instead: ambiguous, not an error
+  write(app, target, pristine.replace(shownArg(cAdd), shownArg(cRemove)));
+  const b = findingFor(cAdd);
+  check("7b another registered code instead of its own is ambiguous, not a violation", b?.status === "ambiguous" && b.severity === "warning");
+  check("7b check is unaffected", JSON.parse(cs(app, ["check", "--json"])).ok === true);
+  restore();
+
+  // c. a retired code is shown: reported; fails check only in strict mode
+  write(app, target, pristine.replace(/ *\/\/ callsign:failure (SHOP-[0-9A-F]{8}) removeItem[^\n]*\n/, ""));
+  cs(app, ["generate"]); // removeItem's code is retired
+  write(app, target, read(app, target).replace(shownArg(cAdd), shownArg(cRemove)));
+  const c = findingFor(cAdd);
+  check("7c another failure's retired code is only a warning: it may be a historical mapping", c?.status === "ambiguous" && c.severity === "warning");
+  const cfg = JSON.parse(read(app, "callsign.config.json"));
+  write(app, "callsign.config.json", JSON.stringify({ ...cfg, exposure: "strict" }));
+  check("7c strict mode does not fail on it", JSON.parse(cs(app, ["check", "--json"])).ok === true);
+  restore();
+  git("clean", "-fdq", "--", ".callsign");
+
+  // c2. the registry records an older, retired code of this very failure, and the message shows it
+  const regPath = ".callsign/errors.json";
+  const rgs = JSON.parse(read(app, regPath));
+  rgs.errors["SHOP-EEEEEEEE"] = { ...rgs.errors[cAdd], status: "retired" };
+  write(app, regPath, JSON.stringify(rgs, null, 2) + "\n");
+  write(app, target, pristine.replace(shownArg(cAdd), '"SHOP-EEEEEEEE", e)'));
+  const c2 = findingFor(cAdd);
+  check("7c2 an older retired code of the same failure is a stale reference", c2?.status === "stale-reference" && c2.severity === "violation");
+  check("7c2 check passes by default", JSON.parse(cs(app, ["check", "--json"])).ok === true);
+  write(app, "callsign.config.json", JSON.stringify({ ...cfg, exposure: "strict" }));
+  const strict = JSON.parse(cs(app, ["check", "--json"], { expect: 1 }));
+  check("7c2 strict mode fails on it, and on nothing else", strict.issues.length === 1 && strict.issues[0].type === "stale-code-reference");
+  restore();
+  git("clean", "-fdq", "--", ".callsign");
+
+  // d. the call moves into a nested function: not decided
+  write(app, target, pristine.replace(/return reportFailure\("We could not add that to your cart", "SHOP-[0-9A-F]{8}", e\);/, `const render = () => reportFailure("We could not add that to your cart", "${cAdd}", e);\n    return render();`));
+  check("7d a code only inside a nested function is ambiguous", findingFor(cAdd)?.status === "ambiguous");
+  restore();
+
+  // e. an intentionally internal failure is not noise
+  write(app, target, pristine.replace(shownArg(cGift), '"unknown", e)').replace(`callsign:failure ${cGift}`, `callsign:failure[internal] ${cGift}`));
+  const e7 = findingFor(cGift);
+  check("7e an internal failure with no shown code is fine", e7?.intent === "internal" && e7.severity === "ok");
+  cs(app, ["generate"]);
+  check("7e generate keeps the code and the intent", read(app, target).includes(`callsign:failure[internal] ${cGift}`));
+  restore();
+
   // ---- overhead, measured
   const numstat = git("diff", "--numstat", baselineSha, afterDisplay)
     .trim()

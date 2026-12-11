@@ -1,3 +1,4 @@
+import { exposureReport } from "./exposure.js";
 import { summarizeThrows, type ThrowSummary } from "./throws.js";
 import { changedFiles } from "./changed.js";
 import { BaselineError, baselinePath, compareBaseline, readBaseline } from "./baseline.js";
@@ -35,7 +36,9 @@ export type CheckIssueType =
   /** Compared with `--base`: an error's code was replaced by a new one. */
   | "identifier-changed"
   /** `--base` was given but the registry at the base could not be read. */
-  | "integrity-base-unavailable";
+  | "integrity-base-unavailable"
+  /** Exposure strict: a failure annotation's function shows a retired code and not its own. */
+  | "stale-code-reference";
 
 export interface CheckIssue {
   type: CheckIssueType;
@@ -134,6 +137,14 @@ export async function checkProject(
   issues.push(...registryProblems);
   const { issues: integrityIssues, integrity } = integrityIssuesFor(loaded, scan, sites.valid, registry, options);
   issues.push(...integrityIssues);
+
+  if (loaded.config.exposure === "strict") {
+    for (const f of (await exposureReport(loaded)).findings) {
+      if (f.severity !== "violation") continue;
+      const stale = f.references.filter((r) => r.kind === "retired").map((r) => r.code).join(", ");
+      issues.push({ type: "stale-code-reference", file: f.file, line: f.line, code: f.code ?? undefined, symbol: f.symbol, message: `This failure's function shows its older, retired code ${stale} and not its current code ${f.code}` });
+    }
+  }
 
   const registryFile = toPosix(loaded.config.registry).replace(/^\.\//, "");
   const baselineFile = toPosix(loaded.config.baseline).replace(/^\.\//, "");
