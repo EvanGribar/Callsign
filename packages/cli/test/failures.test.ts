@@ -32,6 +32,36 @@ describe("failure sites: catch blocks", () => {
     expect(s.reasons.join(" ")).toContain("already visible in logs");
   });
 
+  it("a catch that hands the user a message is a reportable failure, even around a call it does not know", () => {
+    const s = only(`
+      export async function addItem(id: string) {
+        try { await addToCart(id); } catch (e) { return "Error adding item to cart"; }
+      }`);
+    expect(s.classification).toBe("failure-candidate");
+    expect(s.priority).toBe("primary");
+    expect(s.evidence).toContain("shows-user-message");
+    expect(s.reasons.join(" ")).toContain("Error adding item to cart");
+  });
+
+  it("a returned error object counts as a message, and an empty string does not", () => {
+    expect(only(`async function f() { try { await db.save(1); } catch (e) { return { error: "Could not save" }; } }`).classification).toBe("failure-candidate");
+    expect(only(`async function f() { try { await db.save(1); } catch (e) { return ""; } }`).evidence).not.toContain("shows-user-message");
+  });
+
+  it("a validation message is an expected outcome, not a failure", () => {
+    const s = only(`function f(input: unknown) { try { schema.parse(input); } catch (e) { return "Please enter a valid email"; } return null; }`);
+    expect(s.classification).toBe("expected-outcome");
+    const p = only(`function f(raw: string) { try { return JSON.parse(raw); } catch (e) { return "Not valid JSON"; } }`);
+    expect(p.classification).toBe("expected-outcome");
+  });
+
+  it("a documented intentional fallback with a message stays expected", () => {
+    const s = only(`
+      // The preview is optional: it is fine to show a note when it fails.
+      async function f() { try { await loadPreview(); } catch (e) { return "Preview unavailable"; } }`);
+    expect(s.classification).toBe("expected-outcome");
+  });
+
   it("lists surfaced failures as secondary candidates and ignores bare rethrows", () => {
     const r = scan(`
       async function a() { try { await fetch("/x"); } catch (e) { throw new Error("wrapped"); } }

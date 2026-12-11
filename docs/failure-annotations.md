@@ -54,6 +54,38 @@ Rules:
   duplicate: `check` reports it and `generate --fix-duplicates` gives the copy its own code.
 - To stop tracking a failure site, delete the comment. The code is retired, never reused.
 
+## Showing the code to the person who sees the failure
+
+A code only helps if it reaches the person who reports the failure. When the failing place shows
+a message to a user, put the **code** and a **reference** next to that message:
+
+```ts
+} catch (e) {
+  // callsign:failure SHOP-8681E9C0 addItem: addToCart failed and the user sees a message
+  return reportFailure("Error adding item to cart", "SHOP-8681E9C0", e);
+}
+```
+
+where `reportFailure` (about ten lines in your own app) makes the message
+`Error adding item to cart (code SHOP-8681E9C0, ref 01M98Y1JXQXC2Y72EZ8C)` and logs the real error
+on the server with the same two values:
+
+| | What it is | Changes |
+|---|---|---|
+| **Code** | Names the failure: this place in your software | Never. It survives moves, renames and rewording |
+| **Reference** (incident id, `createIncidentId()`) | Names this one occurrence: one log entry | Every time |
+
+Never put the error message, stack, query or other internal detail in what the user sees. Do not
+code validation messages (`"Please enter a valid email"`) or normal business outcomes (`"Item not
+found in cart"`): they are the answer to the user's input, not a failure of the software.
+`scan --failures` leaves them out for the same reason.
+
+Keep the code string in the same function as its mark. When a copy of the function gets a new code
+(`generate --fix-duplicates`), the string in the copy changes with it. Exact matches inside
+strings and templates in that function are the only thing touched.
+
+The [`examples/commerce-reference`](../examples/commerce-reference/README.md) run does all of this on the Vercel Commerce storefront.
+
 ## What it changes in your files
 
 - Source: only the comment text gains the code.

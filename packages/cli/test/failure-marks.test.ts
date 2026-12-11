@@ -22,6 +22,7 @@ const SYNC = `export async function sync() {
 }
 `;
 const THROWS = `export function f() {\n  throw new Error("boom");\n}\n`;
+const CODE_ANY = /callsign:failure (APP-[0-9A-F]{8})/;
 const CODE = /callsign:failure (APP-[0-9A-F]{8}) Invoice sync could not reach Stripe/;
 
 describe("explicit failure annotations", () => {
@@ -119,6 +120,32 @@ describe("explicit failure annotations", () => {
     expect(fx.read("src/a.ts")).toContain(code);
     const copy = /callsign:failure (APP-[0-9A-F]{8})/.exec(fx.read("src/b.ts"))![1]!;
     expect(copy).not.toBe(code);
+    expect((await fx.cli("check")).code).toBe(0);
+  });
+
+  it("a copy of a failure that shows its code to the user shows its own new code", async () => {
+    const SHOWN = `export async function save() {
+  try {
+    await fetch("/x");
+  } catch (e) {
+    // callsign:failure Save failed
+    return show("We could not save", "CODE", e);
+  }
+}
+`;
+    fx = fixture({ "src/a.ts": SHOWN.replace(/CODE/, "APP-00000000") });
+    await fx.cli("generate");
+    const code = CODE_ANY.exec(fx.read("src/a.ts"))![1]!;
+    fx.write("src/a.ts", fx.read("src/a.ts").replace("APP-00000000", code));
+    fx.write("src/b.ts", fx.read("src/a.ts").replace("function save(", "function save2(") + `// "${code}" in a comment elsewhere is left alone\n`);
+    const fixed = await fx.cli("generate", "--fix-duplicates");
+    expect(fixed.code).toBe(0);
+    const b = fx.read("src/b.ts");
+    const copy = CODE_ANY.exec(b)![1]!;
+    expect(copy).not.toBe(code);
+    expect(b).toContain(`show("We could not save", "${copy}", e)`);
+    expect(b).toContain(`// "${code}" in a comment elsewhere is left alone`);
+    expect(fx.read("src/a.ts")).toContain(`"${code}"`);
     expect((await fx.cli("check")).code).toBe(0);
   });
 

@@ -1,3 +1,5 @@
+import { parse } from "@babel/parser";
+import { ancestorsAt } from "./failure-marks.js";
 import { summarizeThrows, type ThrowSummary } from "./throws.js";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve as resolvePath } from "node:path";
@@ -8,7 +10,7 @@ import type { ErrorIndex } from "./errors.js";
 import { findReuses, retiredHistory } from "./integrity.js";
 import { mintCode, randomHex, type IdSource } from "./ids.js";
 import { findDuplicates, readRegistry, reconcile, registryPath, serializeRegistry, writeRegistry, type RegistryChange } from "./registry.js";
-import { scanProject, scanSource, type AmbiguousSite, type ErrorSite, type FileScan, type ScanProblem } from "./scan.js";
+import { pluginsFor, scanProject, scanSource, type AmbiguousSite, type ErrorSite, type FileScan, type ScanProblem } from "./scan.js";
 import { splitSites, viewSite, type SiteView } from "./sites.js";
 import { groupBy } from "./util.js";
 
@@ -157,13 +159,52 @@ interface Rewrite {
   recoded: { from: ErrorSite; to: ErrorSite }[];
 }
 
+
+const FUNCTION_NODES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression", "ObjectMethod", "ClassMethod", "ClassPrivateMethod"]);
+
+/**
+ * Where the code of a failure mark is shown to the user: the exact code written inside a string or
+ * template in the function that holds the mark (`return "Error adding item (APP-1A2B3C4D)"`). When a
+ * copy of a marked failure gets a new code, these must follow it, or the copy would show the
+ * original's code. Exact matches inside literals only; comments and code are never touched.
+ */
+function shownCodeRanges(file: string, source: string, markStart: number, code: string): { start: number; end: number }[] {
+  let ast;
+  try {
+    ast = parse(source, { sourceType: "unambiguous", plugins: pluginsFor(file), errorRecovery: true });
+  } catch {
+    return [];
+  }
+  const path = ancestorsAt(ast.program as never, markStart) as { type: string; start: number; end: number }[];
+  const fn = [...path].reverse().find((n) => FUNCTION_NODES.has(n.type));
+  if (!fn) return [];
+  const out: { start: number; end: number }[] = [];
+  const re = new RegExp(`(?<![A-Za-z0-9-])${code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9-])`, "g");
+  const walk = (n: unknown): void => {
+    if (!n || typeof n !== "object") return;
+    if (Array.isArray(n)) return n.forEach(walk);
+    const node = n as { type?: string; start?: number; end?: number; [k: string]: unknown };
+    if (node.type === "StringLiteral" || node.type === "TemplateElement") {
+      const text = source.slice(node.start!, node.end!);
+      for (const m of text.matchAll(re)) out.push({ start: node.start! + m.index!, end: node.start! + m.index! + code.length });
+      return;
+    }
+    for (const key of Object.keys(node)) {
+      if (key === "loc" || key === "extra" || key.endsWith("Comments")) continue;
+      walk(node[key]);
+    }
+  };
+  walk(fn);
+  return out;
+}
+
 /**
  * Wrap `wrappable` sites in identify() with new codes, replace the code of
  * `recodable` copies (keeping their quotes), and add the import if needed.
  * Edits are applied from the end of the file backwards so offsets stay valid.
  */
 function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () => string, root: string): Rewrite {
-  type Edit = { start: number; end: number; site: ErrorSite; text: (code: string) => string };
+  type Edit = { start: number; end: number; site: ErrorSite; text: (code: string) => string; shown?: boolean };
   const edits: Edit[] = [
     ...plan.wrappable.map((site) => ({
       start: site.start,
@@ -185,13 +226,23 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
         return `${quote}${code}${quote}`;
       },
     })),
+    // The copy's code, wherever the old one is shown to the user in the same function.
+    ...recodable
+      .filter((site) => site.type === "failure-site")
+      .flatMap((site) => shownCodeRanges(fs.file, fs.source, site.start, site.code!).map((r) => ({ ...r, site, text: (code: string) => code, shown: true }))),
   ].sort((x, y) => y.start - x.start);
 
   let text = fs.source;
   const assigned: ErrorSite[] = [];
   const recoded: Rewrite["recoded"] = [];
+  const minted = new Map<ErrorSite, string>();
   for (const edit of edits) {
-    const code = mint();
+    const code = minted.get(edit.site) ?? mint();
+    minted.set(edit.site, code);
+    if (edit.shown) {
+      text = `${text.slice(0, edit.start)}${code}${text.slice(edit.end)}`;
+      continue;
+    }
     text = `${text.slice(0, edit.start)}${edit.text(code)}${text.slice(edit.end)}`;
     if (edit.site.code === null) assigned.unshift({ ...edit.site, code });
     else recoded.unshift({ from: edit.site, to: { ...edit.site, code } });
