@@ -38,6 +38,37 @@ async function serve(app: express.Express) {
 }
 
 describe("express", () => {
+  it("discards headers describing the original response body", async () => {
+    const app = express();
+    app.get("/", (_req, res) => {
+      res.setHeader("Content-Length", "2");
+      res.setHeader("Content-Encoding", "gzip");
+      res.setHeader("ETag", '"original"');
+      throw registered();
+    });
+    app.use(expressHandler({ onError: () => {} }));
+    const s = await serve(app);
+    try {
+      const response = await s.fetch("/");
+      expect(response.headers.has("etag")).toBe(false);
+      expect(response.headers.has("content-encoding")).toBe(false);
+      await expectProblem(response, 500, CODE);
+    } finally {
+      await s.close();
+    }
+  });
+
+  it("contains rejected logger promises without delaying the response", () => {
+    const handler = expressHandler({
+      onError: async () => {
+        throw new Error("async logger failed");
+      },
+    });
+    const end = vi.fn();
+    handler(registered(), {}, { headersSent: false, statusCode: 200, setHeader: vi.fn(), end }, vi.fn());
+    expect(end).toHaveBeenCalledOnce();
+  });
+
   it("answers with a problem carrying only the code", async () => {
     const log = quiet();
     const app = express();

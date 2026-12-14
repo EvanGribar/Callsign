@@ -16,6 +16,7 @@ export interface ExpressResponseLike {
   headersSent: boolean;
   statusCode: number;
   setHeader(name: string, value: string): unknown;
+  removeHeader?(name: string): void;
   end(body: string): unknown;
 }
 
@@ -56,6 +57,10 @@ export function callsignErrorHandler(options: CallsignErrorHandlerOptions = {}) 
     }
     const problem = handleError(error, req, pathOf(req), options, defaultLog);
     res.statusCode = problem.status;
+    // The route may have prepared headers for a different body before failing.
+    res.removeHeader?.("content-length");
+    res.removeHeader?.("content-encoding");
+    res.removeHeader?.("etag");
     res.setHeader("content-type", PROBLEM_CONTENT_TYPE);
     res.setHeader("cache-control", "no-store");
     res.end(JSON.stringify(problem));

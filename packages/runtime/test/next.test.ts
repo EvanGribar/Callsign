@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { identify } from "../src/index.js";
-import { PROBLEM_CONTENT_TYPE, toProblemDetails } from "../src/http.js";
+import { PROBLEM_CONTENT_TYPE, problemResponse, toProblemDetails } from "../src/http.js";
 import {
   createOnRequestError,
   exposeErrorCode,
@@ -13,6 +13,15 @@ import {
 const INCIDENT = /^[0-9A-HJKMNP-TV-Z]{20}$/;
 
 describe("toProblemDetails (RFC 9457)", () => {
+  it("replaces conflicting headers regardless of casing and keeps custom headers", () => {
+    const response = problemResponse(toProblemDetails(null), {
+      headers: { "Content-Type": "text/plain", "Cache-Control": "public", "Retry-After": "30" },
+    });
+    expect(response.headers.get("content-type")).toBe(PROBLEM_CONTENT_TYPE);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("retry-after")).toBe("30");
+  });
+
   it("defaults to a generic 500 with code and incident id, without leaking the message", () => {
     const p = toProblemDetails(identify(new Error("db password=hunter2"), "APP-8F29C2A1"));
     expect(p).toEqual({
@@ -56,6 +65,21 @@ describe("toProblemDetails (RFC 9457)", () => {
 });
 
 describe("withCallsign (route handlers)", () => {
+  it("contains async logger failures in routes and instrumentation", async () => {
+    const log = vi.fn(async () => {
+      throw new Error("async logger failed");
+    });
+    createOnRequestError(log)(new Error(), undefined, undefined);
+    const handler = withCallsign(
+      () => {
+        throw new Error();
+      },
+      { onError: log },
+    );
+    expect((await handler()).status).toBe(500);
+    expect(log).toHaveBeenCalledTimes(2);
+  });
+
   const request = new Request("https://app.test/api/checkout?x=1", { method: "POST" });
 
   it("passes successful responses through untouched", async () => {
