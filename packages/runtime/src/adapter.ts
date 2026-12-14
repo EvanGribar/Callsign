@@ -4,6 +4,7 @@
  * its response; the decision about what a client sees lives here.
  */
 import { createIncidentId, findErrorCode } from "./index.js";
+import { logSafely } from "./log.js";
 import { toProblemDetails, type ProblemDetails, type ProblemOptions } from "./http.js";
 
 export interface ErrorInfo<Req> {
@@ -57,11 +58,7 @@ export function handleError<Req>(
   log: (error: unknown, info: ErrorInfo<Req>) => void = defaultLog,
 ): ProblemDetails {
   const info: ErrorInfo<Req> = { code: findErrorCode(error), incidentId: createIncidentId(), request };
-  try {
-    (options.onError ?? log)(error, info);
-  } catch {
-    // A failing logger must not turn a handled error into an unhandled one.
-  }
+  void logSafely(() => (options.onError ?? log)(error, info));
   let custom: ProblemOptions | undefined;
   try {
     custom = typeof options.problem === "function" ? options.problem(error, info) : options.problem;

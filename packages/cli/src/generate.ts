@@ -239,7 +239,7 @@ function shownCodeRanges(file: string, source: string, markStart: number, code: 
 function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () => string, root: string): Rewrite {
   type Edit = { start: number; end: number; site: ErrorSite; text: (code: string) => string; shown?: boolean };
   const notes: Rewrite["notes"] = [];
-  const edits: Edit[] = [
+  const edits: (Edit | { start: number; statement: string })[] = [
     ...plan.wrappable.map((site) => ({
       start: site.start,
       end: site.end,
@@ -270,13 +270,23 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
         if (shown.refused) notes.push({ site, reason: shown.refused });
         return shown.ranges.map((r) => ({ ...r, site, text: (code: string) => code, shown: true }));
       }),
-  ].sort((x, y) => y.start - x.start);
+  ];
+  // Imports can follow executable statements. Apply every edit in original source coordinates.
+  if (plan.needsImport) {
+    const stmt = importStatement(moduleStyle(root, fs), plan.local!, runtimeModuleFor(root));
+    edits.push({ start: fs.importInsertAt, statement: fs.importInsertPrefix + stmt + fs.importInsertSuffix });
+  }
+  edits.sort((x, y) => y.start - x.start);
 
   let text = fs.source;
   const assigned: ErrorSite[] = [];
   const recoded: Rewrite["recoded"] = [];
   const minted = new Map<ErrorSite, string>();
   for (const edit of edits) {
+    if ("statement" in edit) {
+      text = text.slice(0, edit.start) + edit.statement + text.slice(edit.start);
+      continue;
+    }
     const code = minted.get(edit.site) ?? mint();
     minted.set(edit.site, code);
     if (edit.shown) {
@@ -286,11 +296,6 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
     text = `${text.slice(0, edit.start)}${edit.text(code)}${text.slice(edit.end)}`;
     if (edit.site.code === null) assigned.unshift({ ...edit.site, code });
     else recoded.unshift({ from: edit.site, to: { ...edit.site, code } });
-  }
-  if (plan.needsImport) {
-    const stmt = importStatement(moduleStyle(root, fs), plan.local!, runtimeModuleFor(root));
-    // Import goes before all sites (or after directives/imports, which precede them).
-    text = text.slice(0, fs.importInsertAt) + fs.importInsertPrefix + stmt + fs.importInsertSuffix + text.slice(fs.importInsertAt);
   }
   return { text, assigned, recoded, notes };
 }

@@ -81,8 +81,11 @@ export function toProblemDetails(error: unknown, options: ProblemOptions = {}): 
 
 /** Create a `Response` with an `application/problem+json` body. */
 export function problemResponse(problem: ProblemDetails, init: { headers?: Record<string, string> } = {}): Response {
+  const headers = new Headers(init.headers);
+  headers.set("content-type", PROBLEM_CONTENT_TYPE);
+  headers.set("cache-control", "no-store");
   return new Response(JSON.stringify(problem), {
     status: problem.status,
-    headers: { ...init.headers, "content-type": PROBLEM_CONTENT_TYPE, "cache-control": "no-store" },
+    headers,
   });
 }

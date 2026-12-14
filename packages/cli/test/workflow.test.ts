@@ -25,6 +25,20 @@ export async function processPayment(amount: number) {
 `;
 
 describe("generate", () => {
+  it("keeps a late import intact when wrapping throws on both sides", async () => {
+    const src = `export function f() { throw new Error("before"); }
+import "./db"; // keep
+export function g() { throw new Error("after"); }
+`;
+    fx = fixture({ "src/a.ts": src, "src/db.ts": "export {};\n" });
+    const result = await fx.cli("generate", "--json");
+    expect(result.code).toBe(0);
+    expect(result.json.assigned).toHaveLength(2);
+    const out = fx.read("src/a.ts");
+    expect(out).toContain(`import "./db"; // keep\nimport { identify } from "@callsign/runtime";\n`);
+    expect((await fx.cli("check")).code).toBe(0);
+  });
+
   it("instruments supported errors, adds the import after directives/imports, and writes the registry", async () => {
     fx = fixture({ "src/checkout.ts": CHECKOUT, "src/db.ts": "export const db = 1;\n" });
     const r = await fx.cli("generate", "--json");

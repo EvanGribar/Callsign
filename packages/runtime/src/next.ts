@@ -6,6 +6,7 @@
 import { createIncidentId, findErrorCode, getErrorCode, identify as identifyCore } from "./index.js";
 import { CANONICAL_CODE, parseErrorDigest, readDigest, readErrorReport, type ErrorReport } from "./next-client.js";
 import { problemResponse, toProblemDetails, type ProblemOptions } from "./http.js";
+import { logSafely } from "./log.js";
 
 export { parseErrorDigest, readErrorReport, type ErrorReport };
 
@@ -102,11 +103,7 @@ export function withCallsign<Args extends unknown[]>(
       rethrow(error);
       const request = asRequest(args[0]);
       const info: CallsignErrorInfo = { code: findErrorCode(error), incidentId: createIncidentId(), request };
-      try {
-        onError(error, info);
-      } catch {
-        // A failing logger must not turn a handled error into an unhandled one.
-      }
+      void logSafely(() => onError(error, info));
       let custom: ProblemOptions | undefined;
       try {
         custom = typeof options.problem === "function" ? options.problem(error, info) : options.problem;
@@ -190,7 +187,7 @@ export function createOnRequestError(
     context: { routeType?: string } | undefined,
   ): void => {
     if (isNextControlError(error)) return;
-    try {
+    void logSafely(() =>
       log({
         code: findErrorCode(error),
         digest: readDigest(error),
@@ -198,10 +195,8 @@ export function createOnRequestError(
         method: request?.method,
         routeType: context?.routeType,
         error,
-      });
-    } catch {
-      // never throw from instrumentation
-    }
+      }),
+    );
   };
 }
 
