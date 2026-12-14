@@ -1,5 +1,5 @@
-import { existsSync, lstatSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { lstatSync, readlinkSync } from "node:fs";
+import { dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 
 /**
  * Project-boundary protection. Callsign only reads and writes files inside the
@@ -15,26 +15,47 @@ export class BoundaryError extends Error {
 
 function within(root: string, target: string): boolean {
   const rel = relative(root, target);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+  return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
-/** Realpath of `p`, or of its nearest existing ancestor joined with the rest. */
-function realpathLoose(p: string): string {
-  let current = resolve(p);
-  const rest: string[] = [];
-  while (!existsSync(current)) {
-    const parent = dirname(current);
-    if (parent === current) break;
-    rest.unshift(current.slice(parent.length).replace(/^[\\/]/, ""));
-    current = parent;
+/** Linux's limit on the links followed while resolving one path. */
+const MAX_LINKS = 40;
+
+/**
+ * Where `p` really leads: every symbolic link on the way is followed, including one whose
+ * target does not exist yet (`existsSync` and `realpathSync` cannot see through it, but a
+ * write does). Parts that do not exist are kept as written. Null for a link loop.
+ */
+function realpathLoose(p: string): string | null {
+  const windows = sep === "\\";
+  const separators = windows ? /[\\/]/ : "/";
+  const abs = resolve(p);
+  let real = parse(abs).root;
+  const pending = abs.slice(real.length).split(separators);
+  let links = 0;
+  while (pending.length > 0) {
+    const part = pending.shift()!;
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      real = dirname(real);
+      continue;
+    }
+    const next = join(real, part);
+    if (!isSymlink(next)) {
+      real = next;
+      continue;
+    }
+    if (++links > MAX_LINKS) return null;
+    let target = readlinkSync(next);
+    // Windows collapses ".." in a link target as text; POSIX first follows the links before it.
+    if (windows) target = resolve(real, target);
+    if (isAbsolute(target)) {
+      real = parse(target).root;
+      target = target.slice(real.length);
+    }
+    pending.unshift(...target.split(separators));
   }
-  let real: string;
-  try {
-    real = realpathSync(current);
-  } catch {
-    real = current;
-  }
-  return rest.length ? resolve(real, ...rest) : real;
+  return real;
 }
 
 /** True when `target` (absolute) is inside `root`, both lexically and after resolving symlinks. */
@@ -42,7 +63,9 @@ export function isInsideRoot(root: string, target: string): boolean {
   const absRoot = resolve(root);
   const abs = resolve(target);
   if (!within(absRoot, abs)) return false;
-  return within(realpathLoose(absRoot), realpathLoose(abs));
+  const realRoot = realpathLoose(absRoot);
+  const real = realpathLoose(abs);
+  return realRoot !== null && real !== null && within(realRoot, real);
 }
 
 /**

@@ -182,13 +182,15 @@ function applyGitignore(loaded: LoadedConfig, files: string[]): string[] {
   });
   const scopes: IgnoreScope[] = [];
   const excludeFile = join(loaded.root, ".git/info/exclude");
-  if (existsSync(excludeFile)) {
+  if (existsSync(excludeFile) && isInsideRoot(loaded.root, excludeFile)) {
     scopes.push({ dir: "", matcher: ignore().add(readFileSync(excludeFile, "utf8")) });
   }
   for (const f of ignoreFiles.map(toPosix)) {
     const dir = f.slice(0, f.length - ".gitignore".length);
+    const path = join(loaded.root, f);
+    if (!isInsideRoot(loaded.root, path)) continue;
     try {
-      scopes.push({ dir, matcher: ignore().add(readFileSync(join(loaded.root, f), "utf8")) });
+      scopes.push({ dir, matcher: ignore().add(readFileSync(path, "utf8")) });
     } catch {
       // Unreadable ignore file: fall back to not ignoring by it.
     }

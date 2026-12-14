@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
+import { resolveInside } from "./boundary.js";
 import { formatIssues } from "./util.js";
 
 export const CONFIG_FILE = "callsign.config.json";
@@ -150,7 +151,7 @@ export function loadConfig(root: string): LoadedConfig {
 }
 
 export function writeDefaultConfig(root: string, namespace: string): void {
-  const path = join(root, CONFIG_FILE);
+  const path = resolveInside(root, CONFIG_FILE, CONFIG_FILE);
   const parsed = configSchema.safeParse({ namespace });
   if (!parsed.success) {
     throw new ConfigError("Invalid namespace", parsed.error.issues.map((i) => i.message));
