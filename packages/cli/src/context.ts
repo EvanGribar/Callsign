@@ -6,7 +6,7 @@
  * given a Sentry event, a short summary of that event. It works offline: the event is a JSON
  * file the agent already has, and nothing here calls Sentry or any other service.
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, relative, sep } from "node:path";
 import { isSymlink, resolveInside } from "./boundary.js";
 import { git } from "./changed.js";
@@ -88,6 +88,23 @@ export function eventTag(event: Json, name: string): string | null {
     return null;
   }
   return str(obj(tags)?.[name]);
+}
+
+/** Read an event file (`-` is stdin), refusing a missing, unreadable or oversized one before reading it all. */
+export function readEventFile(path: string | number): string {
+  const label = path === 0 ? "stdin" : String(path);
+  try {
+    if (typeof path === "string") {
+      const st = statSync(path);
+      if (!st.isFile()) throw new EventFileError(`The event file ${label} is not a regular file`);
+      if (st.size > MAX_EVENT_BYTES) throw new EventFileError("The event is larger than 8 MB");
+    }
+    return readFileSync(path, "utf8");
+  } catch (err) {
+    if (err instanceof EventFileError) throw err;
+    const code = (err as NodeJS.ErrnoException).code;
+    throw new EventFileError(code === "ENOENT" ? `The event file ${label} does not exist` : `The event file ${label} could not be read: ${(err as Error).message}`);
+  }
 }
 
 /** Parse the text of a Sentry event (as saved from the UI, the API or an MCP tool). */

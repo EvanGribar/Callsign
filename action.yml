@@ -50,5 +50,5 @@ runs:
         INPUT_ALLOW_IDENTIFIER_CHANGES: ${{ inputs.allow-identifier-changes }}
         INPUT_DIFF: ${{ inputs.diff }}
         INPUT_COMMENT: ${{ inputs.comment }}
-        # Only handed to the script when it will post a comment.
-        INPUT_GITHUB_TOKEN: ${{ inputs.comment == 'true' && inputs.github-token || '' }}
+        # The script reads it only when `comment` is on (true, 1 or yes, any case), and keeps it from the CLI and git.
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}

@@ -1,8 +1,19 @@
 /** Small helpers shared across the CLI modules. */
+import { posix } from "node:path";
 
 /** A path with forward slashes, as Callsign reports and stores paths. */
 export function toPosix(path: string): string {
   return path.replace(/\\/g, "/");
+}
+
+/**
+ * A configured relative path as a clean project-relative posix path: `./`, `//`
+ * and `a/../` collapsed, so it matches git's spelling of the same file
+ * (`.callsign//errors.json` and `././.callsign/errors.json` both become
+ * `.callsign/errors.json`).
+ */
+export function normalizeRelPosix(path: string): string {
+  return posix.normalize(toPosix(path)).replace(/^(\.\/)+/, "");
 }
 
 /** Group values by key, keeping the order in which keys and values first appear. */

@@ -67,6 +67,11 @@ jobs:
         run: node scripts/verify-packaged-workflow.mjs release
       - name: Packaged adapters (Express, Hono, Fastify, Next.js), observability helpers and a monorepo
         run: node scripts/verify-packaged-integrations.mjs release
+      # CI does not run on release PRs without RELEASE_PLEASE_TOKEN, so these CI checks run here too.
+      - name: Upgrade safety (the previous published release, then these tarballs)
+        run: node scripts/verify-upgrade.mjs --new release
+      - name: Next.js error pages (production build with the packed runtime)
+        run: node scripts/verify-next-boundaries.mjs --runtime release --browser-required
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
@@ -104,7 +109,8 @@ jobs:
         run: |
           if gh release view "$TAG" > /dev/null 2>&1; then
             # Created by release-please: add the assets and the install instructions.
-            gh release upload "$TAG" release/*
+            # --clobber: a re-run after a partial upload replaces the files instead of failing.
+            gh release upload "$TAG" release/* --clobber
             gh release edit "$TAG" --notes-file release-notes.md
           else
             gh release create "$TAG" release/* \
