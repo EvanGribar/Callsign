@@ -486,10 +486,27 @@ function importInsertion(program: Node, source: string): { at: number; prefix: s
   const body = program.body as Node[];
   const directives = (program.directives ?? []) as Node[];
   const lastImport = [...body].reverse().find((s) => s.type === "ImportDeclaration");
-  if (lastImport) return { at: afterTrailingComment(source, lastImport.end!), prefix: "\n", suffix: "" };
-  if (directives.length > 0) return { at: afterTrailingComment(source, directives[directives.length - 1]!.end!), prefix: "\n", suffix: "" };
-  if (body.length > 0) return { at: body[0]!.start, prefix: "", suffix: "\n\n" };
-  return { at: source.length, prefix: "\n", suffix: "" };
+  const eol = source.includes("\r\n") ? "\r\n" : "\n";
+  if (lastImport) return { at: afterTrailingComment(source, lastImport.end!), prefix: eol, suffix: "" };
+  if (directives.length > 0) return { at: afterTrailingComment(source, directives[directives.length - 1]!.end!), prefix: eol, suffix: "" };
+  if (body.length > 0) return { at: attachedCommentsStart(body[0]!, source), prefix: "", suffix: eol + eol };
+  return { at: source.length, prefix: eol, suffix: "" };
+}
+
+/**
+ * Where a statement's own leading comments start (`// @ts-expect-error`, `// eslint-disable-next-line`,
+ * JSDoc): the comments that touch it with no blank line between. An import inserted at the statement
+ * itself would split them from it. A header comment set off by a blank line is not attached.
+ */
+function attachedCommentsStart(statement: Node, source: string): number {
+  let start = statement.start!;
+  const comments = ((statement.leadingComments ?? []) as Node[]).filter((c) => c.end! <= start);
+  for (let i = comments.length - 1; i >= 0; i--) {
+    const c = comments[i]!;
+    if (/\n[ \t]*\r?\n/.test(source.slice(c.end!, start))) break;
+    start = c.start!;
+  }
+  return start;
 }
 
 const PRIMITIVE_NODES = new Set(["StringLiteral", "NumericLiteral", "BooleanLiteral", "NullLiteral", "BigIntLiteral", "TemplateLiteral", "BinaryExpression", "RegExpLiteral"]);
@@ -710,8 +727,11 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
   const throws = throwNodes.map(({ node, ancestors }) => accountForThrow(node, ancestors));
 
   let moduleKind: FileScan["moduleKind"] = "unknown";
-  if (/\.(mjs|mts)$/.test(file) || hasEsmSyntax) moduleKind = "esm";
-  else if (/\.(cjs|cts)$/.test(file) || hasRequire) moduleKind = "cjs";
+  // The extension decides first: a `.cts` file may hold `import type` and is still CommonJS.
+  if (/\.(mjs|mts)$/.test(file)) moduleKind = "esm";
+  else if (/\.(cjs|cts)$/.test(file)) moduleKind = "cjs";
+  else if (hasEsmSyntax) moduleKind = "esm";
+  else if (hasRequire) moduleKind = "cjs";
 
   for (const m of marks) {
     sites.push({
