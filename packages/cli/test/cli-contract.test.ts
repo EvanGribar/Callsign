@@ -160,7 +160,10 @@ describe("recover edge cases", () => {
 
 describe("non-canonical registry paths", () => {
   it("find the registry in git and in the changed files however the path is spelled", async () => {
-    for (const spelled of [".callsign//errors.json", "././.callsign/errors.json", ".callsign/./errors.json", ".callsign\\errors.json"]) {
+    // A backslash separates path segments only on Windows; elsewhere it is part of the file name.
+    const spellings = [".callsign//errors.json", "././.callsign/errors.json", ".callsign/./errors.json"];
+    if (process.platform === "win32") spellings.push(".callsign\\errors.json");
+    for (const spelled of spellings) {
       fx = fixture({ "src/a.ts": throwing("APP-0000000A", "alpha", "alpha") }, { namespace: "APP", registry: spelled, include: ["src/**/*.ts"] });
       await fx.cli("generate");
       git("init", "-q", "-b", "main");
