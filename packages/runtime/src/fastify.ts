@@ -2,7 +2,7 @@
  * Fastify integration. Dependency-free: it does not import `fastify`.
  */
 import { handleError, type ErrorHandlerOptions, type ErrorInfo } from "./adapter.js";
-import { PROBLEM_CONTENT_TYPE } from "./http.js";
+import { PROBLEM_CONTENT_TYPE, stringifyProblem } from "./http.js";
 
 /** The parts of a Fastify request this handler reads. */
 export interface FastifyRequestLike {
@@ -15,6 +15,10 @@ export interface FastifyReplyLike {
   code(statusCode: number): FastifyReplyLike;
   header(name: string, value: string): FastifyReplyLike;
   send(payload: string): FastifyReplyLike;
+  removeHeader?(name: string): unknown;
+  /** True once a response has been sent (or the reply hijacked). */
+  sent?: boolean;
+  raw?: { headersSent?: boolean };
 }
 
 export type CallsignErrorInfo = ErrorInfo<FastifyRequestLike>;
@@ -50,10 +54,20 @@ export function callsignErrorHandler(options: CallsignErrorHandlerOptions = {}) 
       path = undefined;
     }
     const problem = handleError(error, request, path, options, log);
+    let started = false;
+    try {
+      started = reply.sent === true || reply.raw?.headersSent === true;
+    } catch {
+      started = false;
+    }
+    // A response already started: nothing more can be written; the error was still reported above.
+    if (started) return reply;
+    // The route may have prepared headers for a different body before failing.
+    for (const name of ["content-length", "content-encoding", "etag"]) reply.removeHeader?.(name);
     return reply
       .code(problem.status)
       .header("content-type", PROBLEM_CONTENT_TYPE)
       .header("cache-control", "no-store")
-      .send(JSON.stringify(problem));
+      .send(stringifyProblem(problem));
   };
 }

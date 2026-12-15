@@ -12,6 +12,8 @@ import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { isValidCode } from "../src/ids.js";
+import { readManifest } from "../src/manifests.js";
+import { parseRegistryText } from "../src/registry.js";
 import { createIncidentId, findErrorCode, identify } from "../../runtime/src/index.js";
 import { toProblemDetails } from "../../runtime/src/http.js";
 import { CODE_ATTRIBUTE } from "../../runtime/src/observability.js";
@@ -97,6 +99,107 @@ describe("real output matches the schemas", () => {
       [...text.slice(text.indexOf(name)).split(";")[0]!.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]!);
     expect([...schema.$defs.issue.properties.type.enum].sort()).toEqual(union(src("check.ts"), "export type CheckIssueType").sort());
     expect([...schema.$defs.fixHint.properties.action.enum].sort()).toEqual(union(src("hints.ts"), "action:").sort());
+  });
+});
+
+describe("workspace output matches the schemas", () => {
+  let fx: Fixture;
+  afterEach(() => fx?.cleanup());
+
+  const project = (ns: string) => JSON.stringify({ namespace: ns, include: ["src/**/*.ts"] });
+  const monorepo = (apiNamespace: string): Fixture =>
+    fixture(
+      {
+        "package.json": JSON.stringify({ name: "acme", private: true }),
+        "pnpm-workspace.yaml": "packages:\n  - 'apps/*'\n",
+        "apps/web/package.json": JSON.stringify({ name: "web" }),
+        "apps/web/callsign.config.json": project("WEB"),
+        "apps/web/src/a.ts": `export function a() {\n  throw new Error("one");\n}\n`,
+        "apps/api/package.json": JSON.stringify({ name: "api" }),
+        "apps/api/callsign.config.json": project(apiNamespace),
+        "apps/api/src/b.ts": `export function b() {\n  throw new Error("two");\n}\n`,
+      },
+      null,
+    );
+
+  it("check --json at a workspace root, passing and failing", async () => {
+    fx = monorepo("API");
+    const before = await fx.cli("check", "--json");
+    expectValid("check-result", before.json);
+    expect(before.json.workspaces).toHaveLength(2);
+    expect(before.json.issues.length).toBeGreaterThan(0);
+
+    await fx.cli("generate");
+    const after = await fx.cli("check", "--json");
+    expect(after.code).toBe(0);
+    expectValid("check-result", after.json);
+    expect(after.json.summary.projects).toBe(2);
+  });
+
+  it("check --json reports a namespace conflict the schema describes", async () => {
+    fx = monorepo("WEB");
+    await fx.cli("generate");
+    const r = await fx.cli("check", "--json");
+    expect(r.json.issues[0]).toMatchObject({ type: "namespace-conflict", fix: { action: "choose-namespace" } });
+    expectValid("check-result", r.json);
+  });
+
+  it("diff --json at a workspace root", async () => {
+    fx = monorepo("API");
+    await fx.cli("generate");
+    const r = await fx.cli("diff", "current", "current", "--json");
+    expect(r.json.workspaces).toHaveLength(2);
+    expectValid("diff-result", r.json);
+  });
+
+  it("every issue type and fix action the workspace check can emit is in the schema", () => {
+    const schema = readJson(join(SPEC, "schemas/check-result.schema.json"));
+    const text = readFileSync(new URL("../src/workspace-run.ts", import.meta.url), "utf8");
+    const emitted = (name: string) => [...text.matchAll(new RegExp(`${name}: "([a-z-]+)"`, "g"))].map((m) => m[1]!);
+    const types = emitted("type");
+    const actions = emitted("action");
+    expect(types).toContain("namespace-conflict");
+    expect(actions).toContain("choose-namespace");
+    const ws = schema.$defs.workspaceIssue.properties;
+    const allowedTypes = [...schema.$defs.issue.properties.type.enum, ws.type.anyOf[1].const];
+    const allowedActions = [...schema.$defs.fixHint.properties.action.enum, schema.$defs.namespaceConflictFix.properties.action.const];
+    for (const t of types) expect(allowedTypes, t).toContain(t);
+    for (const a of actions) expect(allowedActions, a).toContain(a);
+  });
+});
+
+describe("runtime validators agree with the schemas", () => {
+  let fx: Fixture;
+  afterEach(() => fx?.cleanup());
+
+  const registry = (extra: object = {}) => JSON.stringify({ schemaVersion: 1, namespace: "APP", errors: {}, ...extra });
+  const manifestDoc = (extra: object = {}) => ({ schemaVersion: 1, namespace: "APP", release: "1.0.0", commit: null, errors: {}, ...extra });
+  const readManifestText = (doc: object) => {
+    fx = fixture({}, null);
+    fx.write("m.json", JSON.stringify(doc));
+    return () => readManifest(join(fx.root, "m.json"));
+  };
+
+  it("registry accepts $schema, as registry.schema.json does", () => {
+    expectValid("registry", JSON.parse(registry({ $schema: "https://example.com/r.json" })));
+    expect(() => parseRegistryText(registry({ $schema: "https://example.com/r.json" }))).not.toThrow();
+  });
+
+  it("registry rejects what the schema rejects", () => {
+    for (const extra of [{ namespace: "app" }, { namespace: "A" }, { namespace: "ABCDEFGHIJK" }, { extra: 1 }]) {
+      expect(validators.registry(JSON.parse(registry(extra))), JSON.stringify(extra)).toBe(false);
+      expect(() => parseRegistryText(registry(extra)), JSON.stringify(extra)).toThrow();
+    }
+  });
+
+  it("manifest rejects what the schema rejects", () => {
+    expect(readManifestText(manifestDoc())()).toMatchObject({ release: "1.0.0" });
+    const entry = { file: "a.ts", line: 1, symbol: null, kind: null, message: null };
+    const bad = [{ release: "" }, { namespace: "app" }, { extra: 1 }, { errors: { "APP-AAAAAAAA": { ...entry, extra: 1 } } }];
+    for (const extra of bad) {
+      expect(validators.manifest(manifestDoc(extra)), JSON.stringify(extra)).toBe(false);
+      expect(readManifestText(manifestDoc(extra)), JSON.stringify(extra)).toThrow();
+    }
   });
 });
 

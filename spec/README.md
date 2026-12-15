@@ -3,7 +3,9 @@
 The specification itself is [docs/spec.md](../docs/spec.md). This folder holds its machine-readable parts.
 
 - `schemas/`: JSON Schema (2020-12) for the registry, release manifest, baseline, `check --json`
-  result, `diff --json` result and RFC 9457 problem details with a Callsign `code`.
+  result, `diff --json` result, `exposure --json` result and RFC 9457 problem details with a
+  Callsign `code`. The `check` and `diff` schemas also describe the workspace envelope printed at
+  a workspace root (`workspaces`: one result per project).
 - `conformance/valid/` and `conformance/invalid/`: example documents. File names start with the
   schema they belong to. Valid ones must pass, invalid ones must fail.
 - `conformance/identifiers.json`: identifier syntax vectors.

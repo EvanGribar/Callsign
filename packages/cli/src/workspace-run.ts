@@ -6,6 +6,7 @@ import { addThrowSummaries, emptyThrowSummary, type ThrowSummary } from "./throw
  * workspace root, so an agent can act on it without changing directory.
  */
 import { join } from "node:path";
+import { changedFilesFor } from "./changed.js";
 import { check, type CheckIssue, type CheckOptions, type CheckResult } from "./check.js";
 import { CONFIG_FILE, ConfigError, loadConfig, type LoadedConfig } from "./config.js";
 import type { FixHint } from "./hints.js";
@@ -66,7 +67,12 @@ export interface WorkspaceCheckResult {
 
 export async function checkWorkspace(projects: LoadedProject[], options: CheckOptions): Promise<WorkspaceCheckResult> {
   const workspaces: WorkspaceCheckResult["workspaces"] = [];
-  for (const p of projects) workspaces.push({ ...describeProject(p), ...(await check(p.loaded, options)) });
+  // `--changed`: ask git once per repository, not once per package.
+  const changed = options.changed === undefined ? undefined : changedFilesFor(projects.map((p) => p.loaded.root), options.changed === true ? undefined : options.changed);
+  for (const p of projects) {
+    const changedResult = changed?.get(p.loaded.root);
+    workspaces.push({ ...describeProject(p), ...(await check(p.loaded, changedResult === undefined ? options : { ...options, changedResult })) });
+  }
   const issues: WorkspaceIssue[] = namespaceConflicts(projects).map((c) => ({
     type: "namespace-conflict",
     workspace: c.dirs[1]!,
