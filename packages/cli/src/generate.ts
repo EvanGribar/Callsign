@@ -210,7 +210,7 @@ function shownCodeRanges(file: string, source: string, markStart: number, code: 
     if (!n || typeof n !== "object") return;
     if (Array.isArray(n)) return n.forEach((c) => walk(c, inNested));
     const node = n as { type?: string; start?: number; end?: number; [k: string]: unknown };
-    if (node.type === "StringLiteral" || node.type === "TemplateElement") {
+    if (node.type === "StringLiteral" || node.type === "TemplateElement" || node.type === "JSXText") {
       const text = source.slice(node.start!, node.end!);
       for (const m of text.matchAll(re)) {
         if (inNested) nested = true;

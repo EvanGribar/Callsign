@@ -439,6 +439,54 @@ describe("TypeScript path aliases", () => {
     expect(locs(off.json.ambiguous)).toEqual(["src/a.ts:2"]);
   });
 
+  it("keeps built-in packages and packageErrors working when baseUrl is set", async () => {
+    fx = fixture(
+      {
+        "tsconfig.json": `{ "compilerOptions": { "baseUrl": "." } }`,
+        "src/lib/errors.ts": errorsFile,
+        "src/a.ts": `import { NotFoundException } from "@nestjs/common";\nimport { defineError } from "@acme/errors";\nimport { NotFoundError } from "src/lib/errors";\nconst Oops = defineError("OOPS");\nexport function f(n: number) {\n  if (n === 1) throw new NotFoundException();\n  if (n === 2) throw new Oops();\n  throw new NotFoundError("x");\n}\n`,
+      },
+      { ...CONFIG, packageErrors: { "@acme/errors": { classFactories: ["defineError"] } } },
+    );
+    const r = await fx.cli("scan", "--json");
+    expect(r.json.sites.map((s: any) => [s.line, s.kind])).toEqual([
+      [6, "NotFoundException"],
+      [7, "Oops"],
+      [8, "NotFoundError"],
+    ]);
+    expect(r.json.ambiguous).toEqual([]);
+  });
+
+  it("merges array extends entries instead of keeping only the last", async () => {
+    fx = fixture(
+      {
+        "tsconfig.paths.json": `{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }`,
+        "tsconfig.base.json": `{ "compilerOptions": { "strict": true } }`,
+        "tsconfig.json": `{ "extends": ["./tsconfig.paths.json", "./tsconfig.base.json"] }`,
+        "src/errors.ts": errorsFile,
+        "src/a.ts": `import { NotFoundError } from "@/errors";\nexport function f() { throw new NotFoundError("a"); }\n`,
+      },
+      CONFIG,
+    );
+    const r = await fx.cli("scan", "--json");
+    expect(locs(r.json.sites)).toEqual(["src/a.ts:2"]);
+    expect(r.json.ambiguous).toEqual([]);
+  });
+
+  it("follows bare . and .. imports as relative imports", async () => {
+    fx = fixture(
+      {
+        "src/errors/index.ts": errorsFile,
+        "src/errors/a.ts": `import { NotFoundError } from ".";\nexport function f() { throw new NotFoundError("a"); }\n`,
+        "src/errors/deep/b.ts": `import { NotFoundError } from "..";\nexport function g() { throw new NotFoundError("b"); }\n`,
+      },
+      CONFIG,
+    );
+    const r = await fx.cli("scan", "--json");
+    expect(locs(r.json.sites)).toEqual(["src/errors/a.ts:2", "src/errors/deep/b.ts:2"]);
+    expect(r.json.ambiguous).toEqual([]);
+  });
+
   it("strips comments without touching strings", () => {
     expect(JSON.parse(stripJsonComments(`{ "a": "http://x // y", /* c */ "b": [1, 2,], }`))).toEqual({ a: "http://x // y", b: [1, 2] });
   });
