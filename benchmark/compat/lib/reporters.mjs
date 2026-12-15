@@ -4,6 +4,25 @@
  * can be compared by name: a test that failed before is not counted as broken.
  */
 
+/** A comma-separated option as trimmed, non-empty entries ("express, hono" is two); undefined when the option is absent. */
+export function parseList(value) {
+  return value?.split(",").map((s) => s.trim()).filter(Boolean);
+}
+
+/**
+ * The JSON report in a test run's output, which may be preceded by log lines. Throws an error
+ * that names `context` and shows the output's tail when there is no JSON or it does not parse.
+ */
+export function parseJsonReport(raw, context, stderr = "") {
+  const start = raw.indexOf("{");
+  if (start < 0) throw new Error(`${context}: the output has no JSON report\n${raw.slice(-2000)}\n${stderr.slice(-2000)}`);
+  try {
+    return JSON.parse(raw.slice(start));
+  } catch (error) {
+    throw new Error(`${context}: the JSON report cannot be read (${error.message})\n${raw.slice(-2000)}`);
+  }
+}
+
 /** Vitest `--reporter=json` (Jest-compatible). Files that fail to load count as one failure each. */
 export function vitestJson(report, root = "") {
   const failures = [];
