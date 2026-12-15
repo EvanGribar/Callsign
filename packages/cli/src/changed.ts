@@ -24,29 +24,65 @@ function split(out: string): string[] {
  * and unstaged edits, deletions (by old path) and untracked files.
  */
 export function changedFiles(root: string, base?: string): ChangedFiles {
+  return changedFilesFor([root], base).get(root)!;
+}
+
+/**
+ * `changedFiles` for several project roots at once (a workspace). Git is asked about each
+ * repository once, at its top level, and the changed paths are partitioned per root, so a
+ * 100-package monorepo costs one `rev-parse` per package plus one set of queries, instead
+ * of four or five git processes per package. Roots in different repositories (submodules)
+ * are queried separately. The result for each root equals `changedFiles(root, base)`.
+ */
+export function changedFilesFor(roots: string[], base?: string): Map<string, ChangedFiles> {
   const ref = base ?? "HEAD";
-  if (ref.startsWith("-") || ref.length === 0) return { ok: false, base: ref, reason: `"${ref}" is not a git revision` };
-  try {
-    git(root, ["rev-parse", "--is-inside-work-tree"]);
-  } catch {
-    return { ok: false, base: ref, reason: "not a git repository (or git is not installed)" };
+  const out = new Map<string, ChangedFiles>();
+  if (ref.startsWith("-") || ref.length === 0) {
+    for (const r of roots) out.set(r, { ok: false, base: ref, reason: `"${ref}" is not a git revision` });
+    return out;
   }
+  const repos = new Map<string, { root: string; prefix: string }[]>();
+  for (const root of roots) {
+    try {
+      const [top, prefix = ""] = git(root, ["rev-parse", "--show-toplevel", "--show-prefix"]).split(/\r?\n/);
+      if (!top) throw new Error("no top level");
+      repos.set(top, [...(repos.get(top) ?? []), { root, prefix }]);
+    } catch {
+      out.set(root, { ok: false, base: ref, reason: "not a git repository (or git is not installed)" });
+    }
+  }
+  for (const [top, members] of repos) {
+    const answer = repoChanges(top, ref, base !== undefined);
+    for (const { root, prefix } of members) {
+      if (!answer.ok) {
+        out.set(root, answer);
+        continue;
+      }
+      const files = answer.files.filter((f) => f.startsWith(prefix)).map((f) => f.slice(prefix.length));
+      out.set(root, { ok: true, base: ref, files });
+    }
+  }
+  return out;
+}
+
+/** Changed paths of the whole repository at `top`, relative to it, sorted and deduplicated. */
+function repoChanges(top: string, ref: string, merge: boolean): ChangedFiles {
   let from: string;
   try {
-    from = git(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).trim();
+    from = git(top, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).trim();
   } catch {
     return { ok: false, base: ref, reason: `git revision ${ref} was not found` };
   }
-  if (base !== undefined) {
+  if (merge) {
     try {
-      from = git(root, ["merge-base", from, "HEAD"]).trim();
+      from = git(top, ["merge-base", from, "HEAD"]).trim();
     } catch {
       return { ok: false, base: ref, reason: `${ref} has no common ancestor with HEAD` };
     }
   }
   try {
-    const diffed = split(git(root, ["-c", "core.quotePath=false", "diff", "--name-only", "-z", "--no-renames", "--relative", from, "--"]));
-    const untracked = split(git(root, ["ls-files", "--others", "--exclude-standard", "-z"]));
+    const diffed = split(git(top, ["-c", "core.quotePath=false", "diff", "--name-only", "-z", "--no-renames", from, "--"]));
+    const untracked = split(git(top, ["ls-files", "--others", "--exclude-standard", "-z"]));
     const files = [...new Set([...diffed, ...untracked].map((f) => f.replace(/\\/g, "/")))].sort();
     return { ok: true, base: ref, files };
   } catch {

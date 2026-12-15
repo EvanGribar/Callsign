@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1, "command": "check", "ok": false, "autoFixable": false,
+  "issues": [
+    { "type": "namespace-conflict", "workspace": "apps/api", "file": "apps/api/callsign.config.json",
+      "message": "Namespace WEB is used by apps/web, apps/api, so their error codes cannot be told apart",
+      "fix": { "action": "choose-namespace", "command": null, "autoFixable": false,
+               "instructions": "Give each project its own namespace in its callsign.config.json." } },
+    { "type": "missing-identifier", "workspace": "apps/web", "file": "apps/web/src/page.ts", "line": 3, "message": "Missing error identifier",
+      "fix": { "action": "generate", "command": "callsign generate --json", "autoFixable": true,
+               "instructions": "Run generate to give this error a code and register it." } }
+  ],
+  "summary": { "projects": 2, "filesAnalyzed": 2, "errorLocations": 1, "identified": 0, "ambiguous": 0 },
+  "workspaces": [
+    { "dir": "apps/web", "name": "web", "namespace": "WEB", "ok": false, "autoFixable": true,
+      "issues": [
+        { "type": "missing-identifier", "file": "src/page.ts", "line": 3, "message": "Missing error identifier",
+          "fix": { "action": "generate", "command": "callsign generate --json", "autoFixable": true,
+                   "instructions": "Run generate to give this error a code and register it." } }
+      ],
+      "summary": { "filesAnalyzed": 1, "errorLocations": 1, "identified": 0, "ambiguous": 0 },
+      "scope": { "mode": "full", "base": null, "fallbackReason": null }, "enforcement": "default" },
+    { "dir": "apps/api", "name": null, "namespace": "WEB", "ok": true, "autoFixable": false, "issues": [],
+      "summary": { "filesAnalyzed": 1, "errorLocations": 0, "identified": 0, "ambiguous": 0 },
+      "scope": { "mode": "full", "base": null, "fallbackReason": null }, "enforcement": "default" }
+  ]
+}

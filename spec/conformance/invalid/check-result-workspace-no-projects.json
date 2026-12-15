@@ -1,0 +1,5 @@
+{
+  "schemaVersion": 1, "command": "check", "ok": true, "autoFixable": false, "issues": [],
+  "summary": { "filesAnalyzed": 0, "errorLocations": 0, "identified": 0, "ambiguous": 0 },
+  "workspaces": []
+}

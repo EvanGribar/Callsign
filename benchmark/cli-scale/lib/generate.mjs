@@ -70,6 +70,11 @@ export function writeProject(root, { sites, sitesPerFile = 10, prefix = "src", n
   return { files, provable, total: files * sitesPerFile };
 }
 
+/** A package's namespace: `P000`, `P001`, ... `P999`, `P1000` (never truncated, so no two packages collide). */
+export function packageNamespace(index) {
+  return `P${String(index).padStart(3, "0")}`;
+}
+
 /** A monorepo: `packages` workspace packages, each its own namespace, sharing `sites` between them. */
 export function writeMonorepo(root, { sites, packages, sitesPerFile = 10 }) {
   writeFileSync(join(root, "package.json"), JSON.stringify({ name: "bench-monorepo", private: true }));
@@ -80,7 +85,7 @@ export function writeMonorepo(root, { sites, packages, sitesPerFile = 10 }) {
   for (let p = 0; p < packages; p++) {
     const pkgRoot = join(root, "packages", `p${p}`);
     mkdirSync(pkgRoot, { recursive: true });
-    const ns = `P${String(p).padStart(3, "0")}`.slice(0, 4).replace(/^P(\d)/, "P$1");
+    const ns = packageNamespace(p);
     const r = writeProject(pkgRoot, { sites: each, sitesPerFile, namespace: ns });
     provable += r.provable;
     files += r.files;

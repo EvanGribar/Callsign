@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { sourceFile, writeProject } from "../lib/generate.mjs";
+import { packageNamespace, sourceFile, writeProject } from "../lib/generate.mjs";
 import { median, runCli } from "../lib/measure.mjs";
 
 test("the generator is deterministic and counts provable locations", () => {
@@ -28,3 +28,11 @@ test("a generated project is scanned with the expected number of locations", () 
 });
 
 test("median", () => assert.equal(median([5, 1, 3]), 3));
+
+test("every package of a large monorepo gets its own namespace", () => {
+  const seen = new Set();
+  for (let i = 0; i < 1500; i++) seen.add(packageNamespace(i));
+  assert.equal(seen.size, 1500);
+  assert.equal(packageNamespace(7), "P007");
+  assert.equal(packageNamespace(1000), "P1000");
+});
