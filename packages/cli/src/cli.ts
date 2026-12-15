@@ -15,7 +15,7 @@ import { context, eventCode, EventFileError, parseEvent, readEventFile, type Con
 import type { LanguageUse } from "./languages/detect.js";
 import { init, inspect, type InitAdvice, inspectRelease, list, scanSummary, type InspectResult, type ListEntry, type ReleaseInspectResult, type ScanSummary } from "./project.js";
 import { describeThrowSummary, notableSkips } from "./throws.js";
-import { RegistryError } from "./registry.js";
+import { RegistryError, loadRegistry, registryPath } from "./registry.js";
 import { setup, type SetupResult } from "./setup.js";
 import type { AmbiguousSite } from "./scan.js";
 import { exposureReport, type ExposureReport } from "./exposure.js";
@@ -23,7 +23,7 @@ import { scanFailures, type FailureReport } from "./failures.js";
 import { applyPlan, DEFAULT_PLAN, planAnnotations, readPlan, writePlan } from "./annotate.js";
 import { existsSync } from "node:fs";
 import { describeSite as describe, stripControls } from "./util.js";
-import { checkWorkspace, describeProject, fromRoot, loadProjects, WorkspaceRootError, type LoadedProject, type WorkspaceCheckResult } from "./workspace-run.js";
+import { checkWorkspace, describeProject, diffWorkspace, fromRoot, loadProjects, WorkspaceRootError, type LoadedProject, type WorkspaceCheckResult } from "./workspace-run.js";
 import { clearWorkspaceCache, listProjects } from "./workspaces.js";
 
 /** The CLI version, from its package.json (release-please bumps it there). */
@@ -215,7 +215,9 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       guard("annotate", async (opts: { plan?: boolean; apply?: boolean; write?: boolean; file: string; json?: boolean }) => {
         if (!!opts.plan === !!opts.apply) throw new ConfigError("use exactly one of --plan or --apply");
         if (opts.write && !opts.apply) throw new ConfigError("--write needs --apply");
-        if (workspace()) throw new ConfigError("run annotate inside one package of the workspace (use --cwd <package>)");
+        if (listProjects(root())) {
+          throw new WorkspaceRootError("annotate works on one project at a time; run it inside one package of the workspace", [`callsign --cwd <package dir> annotate ${opts.plan ? "--plan" : "--apply"}`]);
+        }
         const loaded = loadConfig(root());
         if (opts.plan) {
           const abs = resolveInside(loaded.root, opts.file, "--file");
@@ -372,8 +374,9 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       guard("inspect", async (rawCode: string, opts: { manifest?: string; json?: boolean }) => {
         const code = rawCode.trim().toUpperCase();
         const ws = workspace();
-        // In a workspace, the namespace says which project the code belongs to.
-        const owner = ws?.find((p) => code.startsWith(`${p.loaded.config.namespace}-`));
+        // In a workspace, the namespace says which project the code belongs to (and the registry, when
+        // several projects share a namespace).
+        const owner = ws ? ownerOf(ws, code) : undefined;
         const loaded = owner?.loaded ?? loadConfig(root());
         const project = owner ? { workspace: owner.dir } : {};
         const fail = (type: string, message: string, extra: object = {}) => {
@@ -412,7 +415,17 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .option("--json", "machine-readable output")
     .action(
       guard("exposure", async (opts: { json?: boolean }) => {
-        if (workspace()) throw new ConfigError("run exposure inside one package of the workspace (use --cwd <package>)");
+        const ws = workspace();
+        if (ws) {
+          const results = await inOrder(ws, async (p) => ({ ...describeProject(p), ...(await exposureReport(p.loaded)) }));
+          if (opts.json) emitJson(io, "exposure", true, { workspaces: results });
+          else
+            ws.forEach((p, i) => {
+              heading(p, i === 0);
+              printExposure(io, results[i]!);
+            });
+          return EXIT.ok;
+        }
         const report = await exposureReport(loadConfig(root()));
         if (opts.json) emitJson(io, "exposure", true, { ...report });
         else printExposure(io, report);
@@ -445,7 +458,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           return fail("no-code", event ? "The event has no callsign.code tag, so it did not come from a registered error. Read its stack trace instead." : "Give a code or an --event file.");
         }
         const ws = workspace();
-        const owner = ws?.find((p) => code.startsWith(`${p.loaded.config.namespace}-`));
+        const owner = ws ? ownerOf(ws, code) : undefined;
         const loaded = owner?.loaded ?? loadConfig(root());
         if (!isValidCode(code)) return fail("invalid-identifier", `${code} is not a valid identifier (expected ${loaded.config.namespace}-XXXXXXXX)`);
         if (ws && !owner) return fail("not-found", `No project in this workspace uses the namespace of ${code}`);
@@ -542,15 +555,15 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       guard("diff", async (from: string, to: string, opts: { markdown?: boolean; json?: boolean }) => {
         const ws = workspace();
         if (ws) {
-          const results = ws.map((p) => ({ ...describeProject(p), ...diff(p.loaded, from, to) }));
+          const results = diffWorkspace(root(), ws, from, to);
           if (opts.json) emitJson(io, "diff", true, { workspaces: results });
           else
             ws.forEach((p, i) => {
               const r = results[i]!;
-              if (opts.markdown) io.out(`${i === 0 ? "" : "\n"}### ${p.dir === "." ? "Workspace root" : p.dir} (${p.loaded.config.namespace})\n\n${formatMarkdown(r)}`);
+              if (opts.markdown) io.out(`${i === 0 ? "" : "\n"}### ${p.dir === "." ? "Workspace root" : p.dir} (${p.loaded.config.namespace})\n\n${"skipped" in r ? `Skipped: ${r.skipped.message}` : formatMarkdown(r)}`);
               else {
                 heading(p, i === 0);
-                io.out(formatText(r));
+                io.out("skipped" in r ? `Skipped: ${r.skipped.message}` : formatText(r));
               }
             });
           return EXIT.ok;
@@ -696,6 +709,16 @@ function printCheck(io: Io, r: CheckResult): void {
   }
 }
 
+/**
+ * The project of a workspace that a code belongs to: the one whose namespace starts it. When several
+ * projects share the namespace, the first whose registry has the code (else the first of them).
+ */
+function ownerOf(projects: LoadedProject[], code: string): LoadedProject | undefined {
+  const sharing = projects.filter((p) => code.startsWith(`${p.loaded.config.namespace}-`));
+  if (sharing.length < 2) return sharing[0];
+  return sharing.find((p) => loadRegistry(registryPath(p.loaded.root, p.loaded.config.registry))?.errors[code] !== undefined) ?? sharing[0];
+}
+
 /** Run `fn` on each item, one after another (projects can share files, so never in parallel). */
 async function inOrder<T, R>(items: T[], fn: (item: T) => Promise<R>): Promise<R[]> {
   const out: R[] = [];
@@ -709,18 +732,30 @@ function printWorkspaceCheck(io: Io, r: WorkspaceCheckResult): void {
       io.err(`Callsign: checking all of ${w.dir} because ${w.scope.fallbackReason}.`);
     }
   }
+  const changed = r.workspaces.flatMap((w) => (w.scope.mode === "changed" ? [w.scope] : []));
+  const hidden = changed.reduce((n, s) => n + s.hiddenIssues, 0);
+  const scopeNote = changed.length
+    ? ` (${changed.reduce((n, s) => n + s.changedFiles.length, 0)} changed files since ${changed[0]!.base}${hidden ? `; ${hidden} issues in unchanged files not shown` : ""})`
+    : "";
   const projects = `${r.summary.projects} projects`;
   if (r.ok) {
-    io.out(`Callsign check passed (${projects}). ${r.summary.identified} identified error locations in ${r.summary.filesAnalyzed} files.`);
+    io.out(`Callsign check passed (${projects})${scopeNote}. ${r.summary.identified} identified error locations in ${r.summary.filesAnalyzed} files.`);
     for (const w of r.workspaces) io.out(`  ${w.dir === "." ? "workspace root" : w.dir} (${w.namespace}): ${w.summary.identified} identified`);
+    const compared = r.workspaces.flatMap((w) => (w.integrity?.compared ? [w.integrity] : []));
+    if (compared.length) io.out(`Registry history compared with ${compared[0]!.base} (${compared[0]!.commit?.slice(0, 12)}) in ${compared.length} of ${projects}: nothing lost or rewritten.`);
     return;
   }
-  io.out(`Callsign check failed (${projects}).\n`);
+  io.out(`Callsign check failed (${projects})${scopeNote}.\n`);
   for (const i of r.issues) {
     io.out(i.file ? `${i.line ? `${i.file}:${i.line}` : i.file}\n  ${i.message}` : `  ${i.workspace}: ${i.message}`);
     io.out(`  Fix: ${i.fix.instructions}`);
   }
   if (r.autoFixable) io.out("\nRun `callsign generate` here to fix all of these.");
+  else if (r.issues.every((i) => i.type === "baseline-stale")) io.out("\nRun `callsign baseline --prune` here to fix all of these.");
+  if (r.issues.some((i) => i.type === "retired-code-reused")) io.out("Retired codes: run `callsign generate --fix-reused --dry-run` here to see which errors would get new identifiers.");
+  if (r.issues.some((i) => i.type === "duplicate-identifier")) {
+    io.out("Duplicate identifiers: run `callsign generate --fix-duplicates --dry-run` here to see which copies can get new identifiers.");
+  }
 }
 
 const DOCTOR_MARK: Record<DoctorCheck["status"], string> = { pass: "✓", warn: "!", fail: "✗", skip: "-" };

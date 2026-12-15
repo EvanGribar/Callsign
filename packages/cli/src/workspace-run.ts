@@ -5,11 +5,14 @@ import { addThrowSummaries, emptyThrowSummary, type ThrowSummary } from "./throw
  * reported per project, and `check` also lists every issue with a path from the
  * workspace root, so an agent can act on it without changing directory.
  */
-import { join } from "node:path";
+import { statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { changedFilesFor } from "./changed.js";
 import { check, type CheckIssue, type CheckOptions, type CheckResult } from "./check.js";
 import { CONFIG_FILE, ConfigError, loadConfig, type LoadedConfig } from "./config.js";
+import { CURRENT, DiffSourceError, diff, type DiffResult } from "./diff.js";
 import type { FixHint } from "./hints.js";
+import { ManifestFileError, locateManifest, readManifest } from "./manifests.js";
 import type { WorkspaceProject } from "./workspaces.js";
 
 export interface LoadedProject extends WorkspaceProject {
@@ -103,6 +106,66 @@ export async function checkWorkspace(projects: LoadedProject[], options: CheckOp
     },
     workspaces,
   };
+}
+
+/** One project's part of `callsign diff` at a workspace root: the comparison, or why it could not be made. */
+export type WorkspaceDiffEntry = { dir: string; name: string | null; namespace: string } & (
+  | DiffResult
+  | { skipped: { type: string; message: string; details: string[] } }
+);
+
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * What `ref` means for project `p`. A manifest file is found relative to the project first, then
+ * relative to the workspace root (where the command ran), so `packages/a/callsign-manifest-1.0.0.json`
+ * works from the root. The second tells that it was found outside the project.
+ */
+function refFor(workspaceRoot: string, p: LoadedProject, ref: string): { ref: string; fromRoot: boolean } {
+  if (ref === CURRENT) return { ref, fromRoot: false };
+  try {
+    locateManifest(p.root, ref);
+    return { ref, fromRoot: false };
+  } catch {
+    // not a manifest of this project
+  }
+  const abs = resolve(workspaceRoot, ref);
+  return isFile(abs) ? { ref: abs, fromRoot: true } : { ref, fromRoot: false };
+}
+
+/**
+ * `callsign diff` over every project. A project that cannot be compared (it has no manifest for a release
+ * the others do, or a manifest file named from the root belongs to another project's namespace) is reported
+ * as skipped instead of stopping the others. When no project can be compared the first error is thrown, so a
+ * mistyped release still fails the command.
+ */
+export function diffWorkspace(workspaceRoot: string, projects: LoadedProject[], from: string, to: string): WorkspaceDiffEntry[] {
+  const first: unknown[] = [];
+  const entries = projects.map((p): WorkspaceDiffEntry => {
+    try {
+      const sides = [refFor(workspaceRoot, p, from), refFor(workspaceRoot, p, to)];
+      for (const side of sides) {
+        if (!side.fromRoot) continue;
+        const namespace = readManifest(side.ref).namespace;
+        if (namespace !== p.loaded.config.namespace) {
+          throw new DiffSourceError("diff-source-not-found", `${side.ref} is a manifest for namespace ${namespace}, not ${p.loaded.config.namespace}`);
+        }
+      }
+      return { ...describeProject(p), ...diff(p.loaded, sides[0]!.ref, sides[1]!.ref) };
+    } catch (err) {
+      if (!(err instanceof DiffSourceError || err instanceof ManifestFileError)) throw err;
+      first.push(err);
+      return { ...describeProject(p), skipped: { type: err.type, message: err.message, details: err.details } };
+    }
+  });
+  if (first.length === entries.length && first.length > 0) throw first[0];
+  return entries;
 }
 
 /** A command that needs one project was run at a workspace root with several. */

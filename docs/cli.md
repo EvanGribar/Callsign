@@ -541,7 +541,7 @@ Callsign doctor (0.2.0)
 | `runtime` | `@callsign/runtime` is a regular dependency, installed, at the CLI's version | `fail` when source calls `identify()` but the runtime is missing; otherwise `warn` (missing, a dev dependency, or a different version) |
 | `check` | `callsign check` passes, at the configured enforcement level | `fail`, with the issue counts by type |
 | `ambiguous` | There are no ambiguous locations, or `strict`/`baseline` enforcement covers them | `warn` under default enforcement |
-| `ci` | A CI file runs `callsign check`, directly or through a `package.json` script | `warn` |
+| `ci` | A CI file runs `callsign check` for this project, directly or through a `package.json` script (in a monorepo: from the project, or from a workspace root that lists it; a `--cwd`, `working-directory` or `--filter` for another package does not count) | `warn` |
 | `agents` | `AGENTS.md` or `CLAUDE.md` has the [`## Error codes (Callsign)`](agents.md#add-callsign-to-your-agent-instructions) section | `warn` |
 | `monitoring` | Each Sentry, OpenTelemetry, Pino or PostHog dependency has its [`@callsign/runtime/observability`](runtime.md) helper in the scanned source | `warn` per tool without it; `skip` when the project uses none of them |
 | `framework` | Each Next.js, Express, Hono or Fastify dependency has its [adapter](runtime.md#express-hono-and-fastify) (`@callsign/runtime/next`, `/express`, `/hono`, `/fastify`) imported in the scanned source | `warn` per framework without it; `skip` when the project uses none of them |
@@ -752,7 +752,7 @@ covers failure annotations, not every error Callsign manages (throws are not cov
 callsign exposure [--json]
 ```
 
-Exit code `0` unless Callsign could not run. Run it inside one package of a workspace.
+Exit code `0` unless Callsign could not run. At a workspace root it reports every project, like [`check`](#check).
 
 | Status | Meaning |
 |---|---|

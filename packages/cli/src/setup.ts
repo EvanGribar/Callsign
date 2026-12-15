@@ -3,12 +3,13 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { AGENTS_SNIPPET } from "./agents-snippet.js";
 import { resolveInside } from "./boundary.js";
 import { check, type CheckResult } from "./check.js";
-import { CONFIG_FILE, ConfigError, loadConfig } from "./config.js";
+import { CONFIG_FILE, loadConfig } from "./config.js";
 import { AGENTS_HEADING, checkAgents, checkCi, doctor, readPackageJson, upToRepoRoot } from "./doctor.js";
 import { generate, type GenerateResult } from "./generate.js";
 import { init, type InitResult } from "./project.js";
 import { toPosix } from "./util.js";
 import { findWorkspace } from "./workspaces.js";
+import { WorkspaceRootError } from "./workspace-run.js";
 
 /**
  * `callsign setup`: everything between "the CLI is installed" and "`callsign check` passes in CI",
@@ -83,7 +84,7 @@ export async function setup(root: string, version: string, options: SetupOptions
   const ws = findWorkspace(root);
   if (ws && ws.root === root && ws.packages.length > 0 && !options.singleProject && !existsSync(join(root, CONFIG_FILE))) {
     const dirs = ws.packages.map((p) => `callsign --cwd ${p.dir} setup --namespace ${suggestNamespace(p.name ?? basename(p.dir)) ?? "APP"}`);
-    throw new ConfigError(
+    throw new WorkspaceRootError(
       `This is a workspace root with ${ws.packages.length} packages. Each package that throws errors gets its own namespace, so set them up one at a time (or pass --single-project to give the whole repository one namespace).`,
       dirs,
     );
@@ -105,7 +106,7 @@ export async function setup(root: string, version: string, options: SetupOptions
   // 2. Identifiers
   const loaded = loadConfig(root);
   const gen = await generate(loaded);
-  const generated = gen.problems.length === 0 && gen.duplicates.length === 0 && gen.skipped.length === 0 && gen.invalid.length === 0;
+  const generated = gen.problems.length === 0 && gen.duplicates.length === 0 && gen.skipped.length === 0 && gen.invalid.length === 0 && gen.reused.length === 0;
   steps.push({
     id: "generate",
     status: generated ? (gen.assigned.length > 0 || gen.registry.changed ? "done" : "skipped") : "failed",
