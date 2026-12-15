@@ -79,6 +79,8 @@ When a command cannot run (exit code 2), the result carries an `error` instead:
 | `config-invalid` | `callsign.config.json` is not valid JSON or fails validation |
 | `registry-invalid` | The registry is not valid JSON or fails validation |
 | `outside-project` | A configured or given path resolves outside the project root |
+| `usage` | The command line itself is wrong (a missing required argument or option, an unknown flag). With `--json` this is the same envelope, on stdout, and nothing is written to stderr |
+| `event-invalid` | (`context --event`) The event file is missing, not a regular file, over 8 MB, or not a JSON object |
 | `internal` | Anything else; please report it |
 | `invalid-identifier` | (`inspect`, exit 1) The argument is not a well-formed code |
 | `not-found` | (`inspect`, exit 1) The code is not in the registry |
@@ -808,7 +810,8 @@ never as a file path; only `--release` can point at a manifest file.
 
 Errors (exit 1): `no-code` (no argument and the event has no `callsign.code`: it did not come from
 a registered error, so read its stack trace), `invalid-identifier`, `not-found`. A file that is not
-a JSON object is `event-invalid` (exit 2).
+a JSON object, or a missing, oversized or unreadable event file, is `event-invalid` (exit 2). An empty
+identifier argument is `invalid-identifier`, not `no-code`.
 
 ## list
 
