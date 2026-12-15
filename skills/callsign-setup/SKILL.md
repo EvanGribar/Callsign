@@ -52,13 +52,13 @@ URLs are final, and you can download it without the GitHub API, `gh` or a login.
 release only if the user asks for one, and then read its notes first.
 
 <!-- callsign:pinned-release:start -->
-Pinned release: **v0.5.0**
+Pinned release: **v0.6.0**
 
 | File | URL | SHA-256 |
 | --- | --- | --- |
-| runtime | https://github.com/EvanGribar/Callsign/releases/download/v0.5.0/callsign-runtime-0.5.0.tgz | `6433abd2a03fff3f88435c25d4a55b0acd5be916a3e840525240a59cb5777949` |
-| cli | https://github.com/EvanGribar/Callsign/releases/download/v0.5.0/callsign-cli-0.5.0.tgz | `14a461e217863b5306de3c3558b692edecb395ab288c0dcdebd4a9e1ae8d95b4` |
-| installer | https://github.com/EvanGribar/Callsign/releases/download/v0.5.0/callsign-install.mjs | `a11214cb7a1fbfcd0614e340a7dfa1b148c7c03edcf7eae60d4807e892405902` |
+| runtime | https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign-runtime-0.6.0.tgz | `95e105f0da770378bac24f0009c77895a0bb0748bd25890c2331dbbe403c0065` |
+| cli | https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign-cli-0.6.0.tgz | `0b1bcae3bfe2d1050de066ee439771c4ed6bef36f5f70eb10b0902ba0c716209` |
+| installer | https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign-install.mjs | `73a29cae1f8008787755f555272f585554b39150db9de67c056997362f4f5a78` |
 <!-- callsign:pinned-release:end -->
 
 Both packages share one version. Always install the runtime and the CLI from the same release, and
