@@ -20,6 +20,8 @@ const git = (...args: string[]) =>
     cwd: fx.root,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
+    // GIT_EDITOR outranks core.editor, so a shell exporting GIT_EDITOR=false would fail every rebase here.
+    env: { ...process.env, GIT_EDITOR: "true", GIT_SEQUENCE_EDITOR: "true" },
   });
 const tryGit = (...args: string[]): boolean => {
   try {

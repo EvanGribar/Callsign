@@ -4,11 +4,12 @@
 // these dependency versions and rejects any file whose hash differs, instead of resolving
 // version ranges from the registry at install time. Packages without dependencies get none.
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 /** `name@version` -> "sha512-<base64>", from the lockfile's `resolution: {integrity: ...}` lines. */
 export function lockfileIntegrity(lockText) {
   const map = new Map();
-  const re = /^ {2}'?((?:@[^/@\s']+\/)?[^@\s']+@[^:\s'(]+)'?:\n {4}resolution: \{integrity: (sha512-[A-Za-z0-9+/=]+)/gm;
+  const re = /^ {2}'?((?:@[^/@\s']+\/)?[^@\s']+@[^:\s'(]+)'?:\r?\n {4}resolution: \{integrity: (sha512-[A-Za-z0-9+/=]+)/gm;
   for (const m of lockText.matchAll(re)) map.set(m[1], m[2]);
   return map;
 }
@@ -63,7 +64,7 @@ export function buildShrinkwrap(pkg, deps, integrity, manifestOf = () => undefin
 
 export function readManifest(path) {
   try {
-    return JSON.parse(readFileSync(`${path}/package.json`, "utf8"));
+    return JSON.parse(readFileSync(join(path, "package.json"), "utf8"));
   } catch {
     return undefined;
   }
