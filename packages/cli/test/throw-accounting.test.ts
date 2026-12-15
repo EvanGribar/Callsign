@@ -26,9 +26,10 @@ describe("throw accounting: every throw statement has an outcome", () => {
     expect(s.ambiguous).toHaveLength(2);
   });
 
-  it("reports a conditional constructor as ambiguous", () => {
-    const s = scanSource("a.ts", `function a(c: boolean) { throw new (c ? Error : TypeError)("y"); }`);
-    expect(s.throws.map((t) => [t.outcome, t.expression])).toEqual([["ambiguous", 'new (c ? Error : TypeError)("y")']]);
+  it("reports a conditional constructor as ambiguous unless every branch is a known error class", () => {
+    const s = scanSource("a.ts", `function a(c: boolean, K: any) { throw new (c ? Error : K)("y"); }`);
+    expect(s.throws.map((t) => [t.outcome, t.expression])).toEqual([["ambiguous", 'new (c ? Error : K)("y")']]);
+    expect(outcomes(`function a(c: boolean) { throw new (c ? Error : TypeError)("y"); }`)).toEqual([["unregistered", null]]);
   });
 
   it("follows conditional branches and held consts to the errors they create", () => {
@@ -71,7 +72,7 @@ describe("throw accounting: CLI output", () => {
 export function a(id: string) { throw new AppError(\`Order \${id} not found\`); }
 export function b() { throw "string"; }
 export function c(K: any) { throw new K("x"); }
-export function d(cond: boolean) { throw new (cond ? Error : TypeError)("y"); }
+export function d(cond: boolean, K: any) { throw new (cond ? Error : K)("y"); }
 export function e(err: Error) { throw err; }
 `;
 
