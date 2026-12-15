@@ -132,6 +132,11 @@ function refOf(id: Node, scope: ScopeIndex, file: string, depth = 0): Ref {
 }
 
 /** Static name of an object or class key (`a`, `"a"`, `1`). */
+/** `./x`, `../x`, and the bare `.` and `..` (the current and parent directory's index). */
+function isRelativeSource(source: string): boolean {
+  return source === "." || source === ".." || source.startsWith("./") || source.startsWith("../");
+}
+
 function keyOf(key: Node): string | null {
   if (key.type === "Identifier") return key.name;
   if (key.type === "StringLiteral") return key.value as string;
@@ -665,10 +670,10 @@ export class ErrorIndex {
 
   /** Resolve a relative, path-aliased or in-project workspace module specifier to a scanned file, or null. */
   resolveModule(from: string, source: string): string | null {
-    const relative = source.startsWith("./") || source.startsWith("../");
+    const relative = isRelativeSource(source);
     const bases = relative
       ? [posix.normalize(posix.join(posix.dirname(from), source))]
-      : [...(this.aliases?.(from, source) ?? []), ...(this.workspace?.paths(source) ?? [])];
+      : [...(this.aliases?.(from, source)?.candidates ?? []), ...(this.workspace?.paths(source) ?? [])];
     for (const base of bases) {
       const found = this.findFile(base);
       if (found) return found;
@@ -683,9 +688,9 @@ export class ErrorIndex {
     return candidates.find((c) => this.facts(c) !== undefined) ?? null;
   }
 
-  /** Whether a bare specifier matches a path alias (whether or not the target is scanned). */
+  /** Whether a bare specifier matches a `paths` alias (whether or not the target is scanned). A `baseUrl`-only match does not count: it also matches every package name. */
   private isAliased(from: string, source: string): boolean {
-    return this.aliases?.(from, source) != null;
+    return this.aliases?.(from, source)?.viaPaths === true;
   }
 
   /** Follow imports, re-exports and object properties to a declaration or a global. */
@@ -697,8 +702,7 @@ export class ErrorIndex {
     seen.add(key);
     const target = this.resolveModule(ref.file, ref.source);
     if (!target) {
-      const relative = ref.source.startsWith("./") || ref.source.startsWith("../");
-      if (relative) return { t: "unknown", reason: `it is imported from "${ref.source}", which is not a scanned file` };
+      if (isRelativeSource(ref.source)) return { t: "unknown", reason: `it is imported from "${ref.source}", which is not a scanned file` };
       if (this.isAliased(ref.file, ref.source)) {
         return { t: "unknown", reason: `it is imported from "${ref.source}", a path alias that does not lead to a scanned file` };
       }

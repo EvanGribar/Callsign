@@ -80,4 +80,27 @@ describe("pinned release in the setup skill", () => {
     assert.match(readFileSync(skill(root), "utf8"), new RegExp(`\\| installer \\| \\S+ \\| \`${"c".repeat(64)}\``));
     assert.equal(run(root, "--built", join(root, "built")).status, 0);
   });
+
+  for (const [name, eol] of [["LF", "\n"], ["CRLF", "\r\n"]]) {
+    it(`checks and rewrites a ${name} checkout, keeping its line endings`, () => {
+      const root = sandbox();
+      const version = JSON.parse(readFileSync(join(root, "packages/cli/package.json"), "utf8")).version;
+      const asEol = (t) => t.replace(/\r\n/g, "\n").replace(/\n/g, eol);
+      writeFileSync(skill(root), asEol(readFileSync(skill(root), "utf8")));
+      assert.equal(run(root).status, 0, "a checkout with this line ending must pass the check");
+      // --write over the same pin changes nothing, not even the line endings.
+      const before = readFileSync(skill(root), "utf8");
+      assert.equal(run(root, "--write").status, 0);
+      assert.equal(readFileSync(skill(root), "utf8"), before);
+      // --write with new hashes changes the pin and leaves every line ending as it was.
+      mkdirSync(join(root, "built"));
+      writeFileSync(join(root, "built/SHA256SUMS"), `${"a".repeat(64)}  callsign-cli-${version}.tgz\n${"b".repeat(64)}  callsign-runtime-${version}.tgz\n${"c".repeat(64)}  callsign-install.mjs\n`);
+      assert.equal(run(root, "--write", "--built", join(root, "built")).status, 0);
+      const after = readFileSync(skill(root), "utf8");
+      assert.match(after, new RegExp(`\\| cli \\| \\S+ \\| \`${"a".repeat(64)}\``));
+      assert.equal(after.replace(/\r\n/g, "\n").replace(/\n/g, eol), after, "mixed line endings after --write");
+      assert.equal(after.includes("\r\n"), eol === "\r\n");
+      assert.equal(run(root, "--built", join(root, "built")).status, 0);
+    });
+  }
 });

@@ -82,7 +82,7 @@ function importedName(spec: Node): string {
  * The module identify() comes from: the core runtime, or its Next.js entry, whose `identify` is the
  * same function plus a digest. Moving an import between the two never changes a code.
  */
-function isRuntimeSource(source: unknown, runtimeModule: string): boolean {
+export function isRuntimeSource(source: unknown, runtimeModule: string): boolean {
   return source === runtimeModule || source === `${runtimeModule}/next`;
 }
 
