@@ -1,5 +1,5 @@
 import { lstatSync, readlinkSync } from "node:fs";
-import { dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 
 /**
  * Project-boundary protection. Callsign only reads and writes files inside the
@@ -66,6 +66,39 @@ export function isInsideRoot(root: string, target: string): boolean {
   const realRoot = realpathLoose(absRoot);
   const real = realpathLoose(abs);
   return realRoot !== null && real !== null && within(realRoot, real);
+}
+
+/**
+ * `isInsideRoot` for many targets under one root (file discovery). The root's real path is
+ * resolved once and so is each directory's, instead of walking every path component of the
+ * root and of every file again. A target that is itself a symbolic link is always resolved in
+ * full, so the answer is the same as `isInsideRoot(root, target)`.
+ */
+export function insideRootChecker(root: string): (target: string) => boolean {
+  const absRoot = resolve(root);
+  const realRoot = realpathLoose(absRoot);
+  const dirs = new Map<string, string | null>();
+  const realDir = (dir: string): string | null => {
+    let real = dirs.get(dir);
+    if (real === undefined) {
+      real = realpathLoose(dir);
+      dirs.set(dir, real);
+    }
+    return real;
+  };
+  return (target) => {
+    const abs = resolve(target);
+    if (!within(absRoot, abs)) return false;
+    if (realRoot === null) return false;
+    const dir = dirname(abs);
+    let real: string | null;
+    if (dir === abs || isSymlink(abs)) real = realpathLoose(abs);
+    else {
+      const realParent = realDir(dir);
+      real = realParent === null ? null : join(realParent, basename(abs));
+    }
+    return real !== null && within(realRoot, real);
+  };
 }
 
 /**

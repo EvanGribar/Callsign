@@ -4,7 +4,7 @@ import { dirname, join, posix, relative, resolve } from "node:path";
 import { parse, type ParserPlugin } from "@babel/parser";
 import ignore, { type Ignore } from "ignore";
 import { globSync } from "tinyglobby";
-import { isInsideRoot, isSymlink } from "./boundary.js";
+import { insideRootChecker, isInsideRoot, isSymlink } from "./boundary.js";
 import { CONFIG_FILE, ConfigError, loadConfig, RUNTIME_MODULE, type LoadedConfig } from "./config.js";
 import { messagePattern, staticString, unwrapTs, walk, type Node } from "./ast.js";
 import { collectBindings, isRuntimeSource, ScopeIndex } from "./scope.js";
@@ -166,11 +166,12 @@ function discoverFilesSync(loaded: LoadedConfig): string[] {
   });
   // Never read or rewrite anything outside the project, or reached through a symlink
   // (a symlink can point outside the root, or alias a file that is already scanned).
+  const insideRoot = insideRootChecker(loaded.root);
   const normalized = files
     .map(toPosix)
     .filter((f) => {
       const abs = join(loaded.root, f);
-      return !isSymlink(abs) && isInsideRoot(loaded.root, abs) && !nested.some((d) => f.startsWith(d));
+      return !isSymlink(abs) && insideRoot(abs) && !nested.some((d) => f.startsWith(d));
     });
   const filtered = loaded.config.gitignore ? applyGitignore(loaded, normalized) : normalized;
   return filtered.sort();

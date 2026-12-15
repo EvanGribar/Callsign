@@ -90,7 +90,7 @@ The response is a `500` with content type `application/problem+json` and `cache-
 | `detail` | none | Client-safe explanation. Never filled in from the error automatically. |
 | `instance` | none | URI of this occurrence, such as the request path |
 | `incidentId` | a new id | Use this id, or `false` to omit it |
-| `extensions` | none | Extra fields. They cannot override `status`, `code` or `incidentId`. |
+| `extensions` | none | Extra fields. They cannot override `status`, `code` or `incidentId`. A member that cannot be serialized to JSON (a circular reference, a `BigInt`, a throwing `toJSON`) is left out of the response instead of failing it. |
 
 `code` is present only when the error (or something in its `cause` chain) has a registered code.
 Messages, stack traces and source locations are never included unless you pass them yourself.

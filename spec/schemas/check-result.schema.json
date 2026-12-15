@@ -2,15 +2,43 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/EvanGribar/Callsign/spec/schemas/check-result.schema.json",
   "title": "Callsign check result",
-  "description": "What `check --json` prints. Consumers must ignore unknown properties; producers may add them in minor versions.",
+  "description": "What `check --json` prints. In a project it is one result; at a workspace root with several Callsign projects it is a workspace envelope (`workspaces` present, one result per project, and `issues` listing every project's issues with paths from the workspace root). Consumers must ignore unknown properties; producers may add them in minor versions.",
   "type": "object",
-  "required": ["schemaVersion", "command", "ok", "autoFixable", "issues", "summary", "scope", "enforcement"],
+  "required": ["schemaVersion", "command", "ok", "autoFixable", "issues", "summary"],
   "properties": {
     "schemaVersion": { "const": 1 },
     "command": { "const": "check" },
     "ok": { "type": "boolean" },
     "autoFixable": { "type": "boolean", "description": "True when `generate` alone fixes every issue." },
-    "issues": { "type": "array", "items": { "$ref": "#/$defs/issue" } },
+    "issues": { "type": "array" },
+    "summary": { "$ref": "#/$defs/summary" },
+    "scope": { "$ref": "#/$defs/scope" },
+    "enforcement": { "$ref": "#/$defs/enforcement" },
+    "integrity": { "$ref": "#/$defs/integrity" },
+    "workspaces": { "type": "array" }
+  },
+  "oneOf": [
+    {
+      "title": "One project",
+      "required": ["scope", "enforcement"],
+      "properties": {
+        "scope": { "$ref": "#/$defs/scope" },
+        "enforcement": { "$ref": "#/$defs/enforcement" },
+        "workspaces": false,
+        "issues": { "type": "array", "items": { "$ref": "#/$defs/issue" } }
+      }
+    },
+    {
+      "title": "Workspace root",
+      "required": ["workspaces"],
+      "properties": {
+        "issues": { "type": "array", "items": { "$ref": "#/$defs/workspaceIssue" } },
+        "summary": { "type": "object", "required": ["projects"], "properties": { "projects": { "type": "integer", "minimum": 0 } } },
+        "workspaces": { "type": "array", "items": { "$ref": "#/$defs/projectResult" } }
+      }
+    }
+  ],
+  "$defs": {
     "summary": {
       "type": "object",
       "required": ["filesAnalyzed", "errorLocations", "identified", "ambiguous"],
@@ -55,9 +83,24 @@
           }
         }
       ]
-    }
-  },
-  "$defs": {
+    },
+    "projectResult": {
+      "description": "One project's result inside a workspace envelope: the single-project result without the envelope, plus where the project is. Its issues have paths relative to the project.",
+      "type": "object",
+      "required": ["dir", "name", "namespace", "ok", "autoFixable", "issues", "summary", "scope", "enforcement"],
+      "properties": {
+        "dir": { "type": "string", "description": "The project directory, from the workspace root (`.` for the root itself)." },
+        "name": { "type": ["string", "null"] },
+        "namespace": { "type": "string", "pattern": "^[A-Z][A-Z0-9]{1,9}$" },
+        "ok": { "type": "boolean" },
+        "autoFixable": { "type": "boolean" },
+        "issues": { "type": "array", "items": { "$ref": "#/$defs/issue" } },
+        "summary": { "$ref": "#/$defs/summary" },
+        "scope": { "$ref": "#/$defs/scope" },
+        "enforcement": { "$ref": "#/$defs/enforcement" },
+        "integrity": { "$ref": "#/$defs/integrity" }
+      }
+    },
     "issue": {
       "type": "object",
       "required": ["type", "message", "fix"],
@@ -78,6 +121,32 @@
         "symbol": { "type": ["string", "null"] },
         "expression": { "type": "string" },
         "fix": { "$ref": "#/$defs/fixHint" }
+      }
+    },
+    "workspaceIssue": {
+      "description": "An issue in a workspace envelope's `issues`: any project issue (its `file` from the workspace root), or a namespace conflict between projects.",
+      "type": "object",
+      "required": ["type", "message", "fix", "workspace"],
+      "properties": {
+        "type": { "anyOf": [{ "$ref": "#/$defs/issue/properties/type" }, { "const": "namespace-conflict" }] },
+        "workspace": { "type": "string", "description": "The directory of the project the issue belongs to, from the workspace root." },
+        "message": { "type": "string" },
+        "file": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "code": { "type": "string" },
+        "symbol": { "type": ["string", "null"] },
+        "expression": { "type": "string" },
+        "fix": { "anyOf": [{ "$ref": "#/$defs/fixHint" }, { "$ref": "#/$defs/namespaceConflictFix" }] }
+      }
+    },
+    "namespaceConflictFix": {
+      "type": "object",
+      "required": ["action", "command", "autoFixable", "instructions"],
+      "properties": {
+        "action": { "const": "choose-namespace" },
+        "command": { "type": "null" },
+        "autoFixable": { "const": false },
+        "instructions": { "type": "string" }
       }
     },
     "fixHint": {

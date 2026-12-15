@@ -2,17 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/EvanGribar/Callsign/spec/schemas/diff-result.schema.json",
   "title": "Callsign diff result",
-  "description": "What `diff --json` prints: how the set of codes changed between two points in history.",
+  "description": "What `diff --json` prints: how the set of codes changed between two points in history. In a project it is one result; at a workspace root with several Callsign projects it is a workspace envelope (`workspaces`: one result per project).",
   "type": "object",
   "required": [
     "schemaVersion",
     "command",
-    "ok",
-    "summary",
-    "added",
-    "retired",
-    "relocated",
-    "modified"
+    "ok"
   ],
   "properties": {
     "schemaVersion": {
@@ -24,70 +19,140 @@
     "ok": {
       "type": "boolean"
     },
-    "summary": {
+    "workspaces": {
+      "type": "array"
+    }
+  },
+  "oneOf": [
+    {
+      "title": "One project",
+      "allOf": [
+        {
+          "$ref": "#/$defs/result"
+        }
+      ],
+      "properties": {
+        "workspaces": false
+      }
+    },
+    {
+      "title": "Workspace root",
+      "required": [
+        "workspaces"
+      ],
+      "properties": {
+        "workspaces": {
+          "type": "array",
+          "items": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/result"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "dir",
+                  "name",
+                  "namespace"
+                ],
+                "properties": {
+                  "dir": {
+                    "type": "string",
+                    "description": "The project directory, from the workspace root (`.` for the root itself)."
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "namespace": {
+                    "type": "string",
+                    "pattern": "^[A-Z][A-Z0-9]{1,9}$"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "result": {
       "type": "object",
       "required": [
+        "summary",
         "added",
         "retired",
         "relocated",
-        "modified",
-        "unchanged"
+        "modified"
       ],
       "properties": {
+        "summary": {
+          "type": "object",
+          "required": [
+            "added",
+            "retired",
+            "relocated",
+            "modified",
+            "unchanged"
+          ],
+          "properties": {
+            "added": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "retired": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "relocated": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "modified": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unchanged": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
         "added": {
-          "type": "integer",
-          "minimum": 0
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/codeEntry"
+          }
         },
         "retired": {
-          "type": "integer",
-          "minimum": 0
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/codeEntry"
+          }
         },
         "relocated": {
-          "type": "integer",
-          "minimum": 0
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/changed"
+          }
         },
         "modified": {
-          "type": "integer",
-          "minimum": 0
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/changed"
+          }
         },
-        "unchanged": {
-          "type": "integer",
-          "minimum": 0
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },
-    "added": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/codeEntry"
-      }
-    },
-    "retired": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/codeEntry"
-      }
-    },
-    "relocated": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/changed"
-      }
-    },
-    "modified": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/changed"
-      }
-    },
-    "notes": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
-    }
-  },
-  "$defs": {
     "entry": {
       "type": "object",
       "required": [

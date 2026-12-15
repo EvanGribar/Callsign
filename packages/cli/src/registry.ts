@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { z } from "zod";
 import { resolveInside } from "./boundary.js";
 import { compareSites, formatIssues, groupBy, versionProblem } from "./util.js";
-import { CODE_PATTERN } from "./ids.js";
+import { CODE_PATTERN, NAMESPACE_PATTERN } from "./ids.js";
 import type { ErrorSite } from "./scan.js";
 
 /** What a registry without failure sites is written as: byte-identical to every earlier release. */
@@ -25,8 +25,9 @@ const entrySchema = z
 
 const registrySchema = z
   .object({
+    $schema: z.string().optional(),
     schemaVersion: z.union([z.literal(BASE_VERSION), z.literal(FAILURE_VERSION)]),
-    namespace: z.string(),
+    namespace: z.string().regex(NAMESPACE_PATTERN, "invalid namespace format"),
     errors: z.record(z.string().regex(CODE_PATTERN, "invalid identifier format"), entrySchema),
   })
   .strict();
