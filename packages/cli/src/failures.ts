@@ -24,6 +24,7 @@ import { parse } from "@babel/parser";
 import { forEachChild, staticString, unwrapTs, walk, type Node } from "./ast.js";
 import type { LoadedConfig } from "./config.js";
 import { discoverFiles, enclosingSymbol, pluginsFor, RECOVERABLE } from "./scan.js";
+import { languageOf } from "./languages/catalog.js";
 
 export type FailurePattern = "catch-block" | "failed-http-request" | "server-5xx-response";
 export type FailureHandling = "empty" | "default-value" | "log-only" | "surfaced" | "not-ok-branch" | "5xx-response";
@@ -898,7 +899,8 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
 
 /** Scan a project for failure sites. Reads files only. */
 export async function scanFailures(loaded: LoadedConfig): Promise<FailureReport> {
-  const files = (await discoverFiles(loaded)).filter((f) => !NON_SHIPPED.test(f));
+  // Failure candidates come from JavaScript's control flow; other languages use explicit marks.
+  const files = (await discoverFiles(loaded)).filter((f) => !NON_SHIPPED.test(f) && languageOf(f) === null);
   const sites: FailureSite[] = [];
   const problems: { file: string; message: string }[] = [];
   const summary: FailureSummary = {
