@@ -12,6 +12,7 @@ import { doctor, type DoctorCheck, type DoctorResult } from "./doctor.js";
 import { CURRENT, DiffSourceError, diff, formatMarkdown, formatText } from "./diff.js";
 import { ManifestError, ManifestFileError, manifest } from "./manifests.js";
 import { context, eventCode, EventFileError, parseEvent, type ContextResult } from "./context.js";
+import type { LanguageUse } from "./languages/detect.js";
 import { init, inspect, type InitAdvice, inspectRelease, list, scanSummary, type InspectResult, type ListEntry, type ReleaseInspectResult, type ScanSummary } from "./project.js";
 import { describeThrowSummary, notableSkips } from "./throws.js";
 import { RegistryError } from "./registry.js";
@@ -125,6 +126,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         } else {
           io.out("Callsign\n");
           io.out(r.configCreated ? `Created ${r.configPath} (namespace ${r.namespace})` : `Using existing ${r.configPath}`);
+          printLanguages(io, r.languages);
           printSummary(io, r.summary);
           printAdvice(io, r.advice);
           io.out("\nRun `callsign generate --dry-run` to preview changes, then `callsign generate` to apply them.");
@@ -627,6 +629,15 @@ function printSetup(io: Io, r: SetupResult): void {
     io.out("Run `callsign doctor` for the full list.");
   }
   io.out("\nReview the changes with git diff, then commit callsign.config.json, .callsign/errors.json and the source changes together.");
+}
+
+function printLanguages(io: Io, languages: LanguageUse[]): void {
+  if (languages.length === 0) return;
+  io.out("\nLanguages:");
+  for (const l of languages) {
+    const support = l.support === "native" ? "errors get codes" : "callsign:failure marks";
+    io.out(`  ${l.included ? "✓" : "-"} ${l.name}: ${l.files} file${l.files === 1 ? "" : "s"}, ${support}${l.included ? "" : ` (not covered: ${l.reason})`}`);
+  }
 }
 
 function printAdvice(io: Io, a: InitAdvice): void {

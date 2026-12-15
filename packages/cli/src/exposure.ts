@@ -25,6 +25,7 @@ import type { LoadedConfig } from "./config.js";
 import { ancestorsAt, collectMarks, type FailureIntent, type FailureMark } from "./failure-marks.js";
 import { loadRegistry, registryPath, type Registry } from "./registry.js";
 import { discoverFiles, pluginsFor, RECOVERABLE } from "./scan.js";
+import { languageOf } from "./languages/catalog.js";
 
 export type ExposureStatus =
   /** The mark's own code is written in its function (directly or through a constant in the same file). */
@@ -346,7 +347,8 @@ export async function exposureReport(loaded: LoadedConfig): Promise<ExposureRepo
   const diagnostics: ExposureDiagnostic[] = [];
   const boundaries: BoundaryFinding[] = [];
   for (const file of await discoverFiles(loaded)) {
-    if (file.endsWith(".d.ts")) continue;
+    // Exposure reads JavaScript's functions and error pages; marks in other languages are only registered.
+    if (file.endsWith(".d.ts") || languageOf(file) !== null) continue;
     let source: string;
     try {
       source = readFileSync(join(loaded.root, file), "utf8");
