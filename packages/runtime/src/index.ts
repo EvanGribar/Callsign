@@ -29,7 +29,9 @@ function readOwnCode(value: unknown): string | undefined {
   if (!isObjectLike(value)) return undefined;
   try {
     const descriptor = Object.getOwnPropertyDescriptor(value, CODE_KEY);
-    if (descriptor && "value" in descriptor && typeof descriptor.value === "string") return descriptor.value;
+    if (descriptor && "value" in descriptor && typeof descriptor.value === "string" && descriptor.value.length > 0) {
+      return descriptor.value;
+    }
   } catch {
     // Exotic object (e.g. a Proxy with a throwing trap): treat as unidentified.
   }
@@ -44,11 +46,12 @@ function readOwnCode(value: unknown): string | undefined {
  * carries its registered identifier.
  *
  * Never throws. Primitives, frozen or non-extensible objects and exotic
- * objects that refuse the property are returned unchanged. An error that
+ * objects that refuse the property are returned unchanged, as are calls with an
+ * empty `code`. An error that
  * already carries an identifier keeps its original one.
  */
 export function identify<T>(error: T, code: string): T {
-  if (!isObjectLike(error) || typeof code !== "string") return error;
+  if (!isObjectLike(error) || typeof code !== "string" || code.length === 0) return error;
   if (readOwnCode(error) !== undefined) return error;
   try {
     Object.defineProperty(error, CODE_KEY, {
@@ -112,17 +115,21 @@ let scratch: Uint8Array | undefined;
 let chars: number[] | undefined;
 
 function takeRandom(out: Uint8Array): void {
-  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
-    if (pool === undefined) pool = new Uint8Array(POOL_BYTES);
-    if (poolOffset + out.length > POOL_BYTES) {
-      crypto.getRandomValues(pool);
-      poolOffset = 0;
+  try {
+    if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+      if (pool === undefined) pool = new Uint8Array(POOL_BYTES);
+      if (poolOffset + out.length > POOL_BYTES) {
+        crypto.getRandomValues(pool);
+        poolOffset = 0;
+      }
+      out.set(pool.subarray(poolOffset, poolOffset + out.length));
+      poolOffset += out.length;
+      return;
     }
-    out.set(pool.subarray(poolOffset, poolOffset + out.length));
-    poolOffset += out.length;
-  } else {
-    for (let i = 0; i < out.length; i++) out[i] = Math.floor(Math.random() * 256);
+  } catch {
+    // A throwing polyfill or restricted runtime: fall back to Math.random below.
   }
+  for (let i = 0; i < out.length; i++) out[i] = Math.floor(Math.random() * 256);
 }
 
 /**
@@ -137,7 +144,8 @@ export function createIncidentId(now: number = Date.now()): string {
     scratch = new Uint8Array(10);
     chars = new Array<number>(20).fill(0);
   }
-  let t = Math.max(0, Math.floor(now));
+  // NaN and +/-Infinity would otherwise render as a bogus time prefix.
+  let t = Math.max(0, Math.floor(typeof now === "number" && Number.isFinite(now) ? now : Date.now()));
   for (let i = 9; i >= 0; i--) {
     chars[i] = CROCKFORD.charCodeAt(t % 32);
     t = Math.floor(t / 32);
