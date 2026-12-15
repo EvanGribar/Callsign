@@ -20,6 +20,7 @@ import { ConfigError } from "./config.js";
 import { collectMarks } from "./failure-marks.js";
 import { scanFailures, type FailureSite } from "./failures.js";
 import { pluginsFor, RECOVERABLE } from "./scan.js";
+import { languageOf } from "./languages/catalog.js";
 
 export const PLAN_KIND = "callsign-annotation-plan";
 export const DEFAULT_PLAN = ".callsign/annotation-plan.json";
@@ -229,6 +230,7 @@ function parseUncached(file: string, source: string): Parsed {
 
 /** Where a mark for the site at (line, column) goes: inside the catch handler, or above the statement. */
 export function locate(file: string, source: string, line: number, column: number): Located {
+  if (languageOf(file)) return { kind: "unsupported", reason: "annotate plans cover JavaScript and TypeScript; add the callsign:failure comment by hand in this language" };
   let ast;
   try {
     ast = parseSource(file, source);

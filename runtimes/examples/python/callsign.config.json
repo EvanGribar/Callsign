@@ -1,0 +1,1 @@
+{ "namespace": "PY", "include": ["app/**/*.py"] }
