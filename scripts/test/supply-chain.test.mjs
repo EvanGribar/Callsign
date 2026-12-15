@@ -21,6 +21,16 @@ snapshots:
   a@1.0.0: {}
 `;
 
+describe("lockfile parsing on a CRLF checkout", () => {
+  const crlf = lock.replace(/\n/g, "\r\n");
+  it("reads the same integrity and hashes as the LF lockfile", () => {
+    assert.deepEqual([...lockfileIntegrity(crlf)], [...lockfileIntegrity(lock)]);
+    assert.equal(lockfileIntegrity(crlf).size, 2);
+    assert.deepEqual([...lockfileHashes(crlf)], [...lockfileHashes(lock)]);
+    assert.equal(lockfileHashes(crlf).size, 2);
+  });
+});
+
 describe("workflow checks", () => {
   it("accepts a pinned, least-privilege workflow", () => {
     const ok = `name: x\non: push\npermissions:\n  contents: read\njobs:\n  j:\n    steps:\n      - uses: actions/checkout@${SHA} # v4\n      - uses: ./local\n      - run: echo "$X"\n        env:\n          X: \${{ github.event.pull_request.title }}\n`;

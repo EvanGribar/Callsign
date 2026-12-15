@@ -55,14 +55,16 @@ if (write) {
   for (const s of skills) cpSync(join(root, "skills", s), join(pluginSkills, s), { recursive: true });
 }
 const copied = existsSync(pluginSkills) ? readdirSync(pluginSkills) : [];
+const lf = (text) => text.replace(/\r\n/g, "\n");
 const filesUnder = (dir, base = dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(join(dir, e.name), base) : [join(dir, e.name).slice(base.length + 1)]));
 for (const s of skills) {
-  const src = readFileSync(join(root, "skills", s, "SKILL.md"), "utf8");
+  // A core.autocrlf checkout turns LF into CRLF: match and compare on LF so the checks hold on Windows.
+  const src = lf(readFileSync(join(root, "skills", s, "SKILL.md"), "utf8"));
   // The whole skill folder (SKILL.md and references/) must match, file for file.
   for (const f of filesUnder(join(root, "skills", s))) {
     const dest = join(pluginSkills, s, f);
-    expect(existsSync(dest) && readFileSync(dest, "utf8") === readFileSync(join(root, "skills", s, f), "utf8"), `plugins/callsign/skills/${s}/${f} differs from skills/${s}/${f}`);
+    expect(existsSync(dest) && lf(readFileSync(dest, "utf8")) === lf(readFileSync(join(root, "skills", s, f), "utf8")), `plugins/callsign/skills/${s}/${f} differs from skills/${s}/${f}`);
   }
   if (existsSync(join(pluginSkills, s))) for (const f of filesUnder(join(pluginSkills, s))) expect(existsSync(join(root, "skills", s, f)), `plugins/callsign/skills/${s}/${f} has no source in skills/${s}`);
   expect(new RegExp(`^---\\n[\\s\\S]*?^name: ${s}$`, "m").test(src), `skills/${s}/SKILL.md frontmatter name must be "${s}"`);

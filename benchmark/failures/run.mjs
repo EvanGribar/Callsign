@@ -33,6 +33,7 @@ for (const repo of repos) {
     catchBlocks: s.catchBlocks,
     handledCatches: s.handledCatches,
     failureCandidates: s.failureCandidates,
+    secondaryCandidates: s.secondaryCandidates,
     expectedOutcomes: s.expectedOutcomes,
     byPattern: s.byPattern,
     byConfidence: s.byConfidence,
