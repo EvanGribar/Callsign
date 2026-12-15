@@ -191,6 +191,33 @@ const KOTLIN_BUILTINS = new Set([
   "MalformedURLException", "ParseException", "PatternSyntaxException", "UnsupportedEncodingException", "IllegalCallerException",
 ]);
 
+const KOTLIN_DECL_LINE = /^[ \t]*(?:@\w|(?:private|protected|internal|public|open|sealed|abstract|data|enum|inner|annotation|value|class|interface|object|fun|val|var|typealias)\b)/;
+
+/** End of a Kotlin class's supertype list starting at `:` (before `{`, a blank line, or the next declaration). */
+function kotlinBaseEnd(mask: string, colon: number): number {
+  let depth = 0;
+  let lineStart = -1;
+  for (let i = colon + 1; i < mask.length; i++) {
+    const ch = mask[i]!;
+    if (ch === "(") {
+      depth++;
+    } else if (ch === ")" && depth > 0) {
+      depth--;
+    } else if (ch === "{" && depth === 0) {
+      return i;
+    } else if (ch === "\n") {
+      if (lineStart >= 0 && depth === 0 && mask.slice(lineStart, i).trim() === "") return lineStart;
+      lineStart = i + 1;
+      if (depth === 0) {
+        const nl = mask.indexOf("\n", lineStart);
+        const line = mask.slice(lineStart, nl < 0 ? mask.length : nl);
+        if (KOTLIN_DECL_LINE.test(line)) return lineStart;
+      }
+    }
+  }
+  return mask.length;
+}
+
 function kotlinDeclarations(lx: Lexed): ClassDeclaration[] {
   const { mask } = lx;
   const out: ClassDeclaration[] = [];
@@ -210,9 +237,7 @@ function kotlinDeclarations(lx: Lexed): ClassDeclaration[] {
       out.push({ name: m[1]!, bases: [] });
       continue;
     }
-    const tail = mask.slice(k);
-    const stopMatch = /\{|\r?\n\s*\r?\n|\r?\n\s*(?:@\w+[^\n]*\s+)*(?:(?:private|protected|internal|public|open|sealed|abstract|data|enum|inner|annotation|value)\s+)*(?:class|interface|object|fun|val|var|typealias)\b/.exec(tail);
-    const end = stopMatch ? k + stopMatch.index : mask.length;
+    const end = kotlinBaseEnd(mask, k);
     const bases = splitTop(mask, k + 1, end)
       .map(([s]) => readName(mask, s, ["."])?.name)
       .filter((n): n is string => !!n)

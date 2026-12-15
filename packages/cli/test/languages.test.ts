@@ -512,4 +512,25 @@ describe("edge cases and cross-command integration", () => {
     expect(rustDoc.code).toBe(0);
     expect(rustDoc.json.checks.find((c: any) => c.id === "runtime").status).toBe("skip");
   });
+
+  it("reads Kotlin supertypes cleanly with adjacent annotated classes and adversarial @0 inputs", async () => {
+    const padding = "00 @".repeat(200) + " @0".repeat(200);
+    fx = fixture(
+      {
+        "Errs.kt": [
+          "class MyErr(msg: String) : Exception(msg)",
+          `@Suppress("UNUSED")`,
+          "private class OtherErr(msg: String) : MyErr(msg)",
+          "fun fail() { throw OtherErr(\"bad\") }",
+        ].join("\n"),
+        "Adversarial.kt": `class C : ${padding}\n\nclass Plain(msg: String) : Exception(msg)\n`,
+      },
+      config(["*.kt"]),
+    );
+    const start = Date.now();
+    const res = await fx.cli("scan", "--json");
+    expect(Date.now() - start).toBeLessThan(2000);
+    expect(res.json.sites).toHaveLength(1);
+    expect(res.json.sites[0].kind).toBe("OtherErr");
+  });
 });
