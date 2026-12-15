@@ -5,6 +5,7 @@
  */
 import { createIncidentId, findErrorCode, getErrorCode, identify as identifyCore } from "./index.js";
 import { CANONICAL_CODE, parseErrorDigest, readDigest, readErrorReport, type ErrorReport } from "./next-client.js";
+import { mergeProblemOptions } from "./adapter.js";
 import { problemResponse, toProblemDetails, type ProblemOptions } from "./http.js";
 import { logSafely } from "./log.js";
 
@@ -118,7 +119,7 @@ export function withCallsign<Args extends unknown[]>(
         instance = undefined;
       }
       return problemResponse(
-        toProblemDetails(error, { instance, ...custom, incidentId: info.incidentId }),
+        toProblemDetails(error, mergeProblemOptions({ instance }, custom, info.incidentId)),
       );
     }
   };
