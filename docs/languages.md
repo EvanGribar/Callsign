@@ -24,6 +24,43 @@ unsupported instead of guessing.
 
 ## Setting up
 
+### Python and Go (one command, no `package.json` required)
+
+You do not need npm or a `package.json` in your Python or Go repository (Node.js 22.12+ is only
+needed on the machine to run the installer and the local CLI). From the project root:
+
+```bash
+curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign-install.mjs
+node callsign-install.mjs
+```
+
+The installer verifies every download by SHA-256, installs `@callsign/cli` into `.callsign/cli/`
+(leaving your repository root free of `package.json` and `node_modules/`), wires the runtime
+library for Python or Go, and runs `callsign setup` (deriving the namespace from `pyproject.toml`
+or `go.mod`, assigning codes, adding the GitHub Action, and writing `AGENTS.md` with
+`node .callsign/cli/callsign.js`).
+
+To install the runtime library by hand:
+
+- **Python:** install the wheel attached to the GitHub release (no repository clone or build step),
+  or pass `--vendor-python` to `callsign-install.mjs` to copy `callsign/__init__.py` directly into
+  the repository:
+
+  ```bash
+  pip install https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign_runtime-0.6.0-py3-none-any.whl
+  ```
+
+  In `pyproject.toml` or `requirements.txt`, use PEP 508 direct URL syntax:
+  `"callsign-runtime @ https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign_runtime-0.6.0-py3-none-any.whl"`.
+
+- **Go:** require the Go submodule directly from GitHub:
+
+  ```bash
+  go get github.com/EvanGribar/Callsign/runtimes/go/callsign@v0.6.0
+  ```
+
+### Configuration and language discovery
+
 `callsign init` looks at the project and writes an `include` for the languages it finds. A
 native language is included when its manifest is present (`pyproject.toml`, `go.mod`, `pom.xml`,
 `build.gradle(.kts)`, `*.csproj`, `composer.json`, `Gemfile`, ...) or when it is the language with the most files. A language read only for annotations is
@@ -97,11 +134,11 @@ changing the error's type, message or stack.
 | PHP | `\Callsign\get_error_code($e)` | `\Callsign\find_error_code($e)` follows `getPrevious()` |
 | Ruby | `Callsign.get_error_code(e)` | `Callsign.find_error_code(e)` follows `cause` |
 
-The libraries live in [`runtimes/`](../runtimes) in this repository and are not yet published to
-PyPI, the Go proxy, Maven Central, NuGet, Packagist or RubyGems. Until they are, depend on them from
-a checkout of this repository: a path dependency (`pip install ./runtimes/python`,
-`go mod edit -replace`, `mvn install` in `runtimes/jvm`, a `ProjectReference`, a Composer `path`
-repository, `gem build`) or by copying the single source file into your project. The examples in
+Python and Go runtimes install directly from the GitHub release (wheel URL or `go get` above);
+the remaining five libraries live in [`runtimes/`](../runtimes) in this repository and are not yet
+published to Maven Central, NuGet, Packagist or RubyGems. Depend on those from a checkout of this
+repository (`mvn install` in `runtimes/jvm`, a `ProjectReference`, a Composer `path` repository,
+`gem build`) or by copying the single source file into your project. The examples in
 [`runtimes/examples`](../runtimes/examples) show each one wired up.
 
 ## How it is tested

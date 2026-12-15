@@ -177,7 +177,7 @@ async function diagnose(root: string, version: string): Promise<{ loaded: Loaded
     ...new Set(
       scanFiles
         .filter((f) => f.language !== undefined && f.instrument && f.sites.some((s) => s.code !== null && s.type !== "failure-site"))
-        .map((f) => languageById(f.language!)?.name ?? f.language!),
+        .map((f) => f.language!),
     ),
   ];
 
@@ -338,6 +338,107 @@ function installFix(action: "install-cli" | "install-runtime", version: string, 
   return { action, command: null, autoFixable: false, instructions, docs: docsUrl(version, page) };
 }
 
+const GO_MODULE = "github.com/EvanGribar/Callsign/runtimes/go/callsign";
+
+function localCliStatus(root: string): { declared: boolean; installed: string | null } {
+  const dir = join(root, ".callsign", "cli");
+  const pkg = readPackageJson(dir);
+  const declared = declaredIn(pkg, CLI_PACKAGE) !== null;
+  const installed = installedVersion(dir, CLI_PACKAGE);
+  return { declared, installed };
+}
+
+function pythonRuntimeStatus(root: string): string | null {
+  for (const rel of ["callsign.py", "callsign/__init__.py", "src/callsign/__init__.py"]) {
+    if (existsSync(join(root, rel))) return `Python: callsign-runtime (vendored at ${rel})`;
+  }
+  for (const dir of upToRepoRoot(root)) {
+    const manifestFiles = ["pyproject.toml", "setup.py", "setup.cfg", "Pipfile", "uv.lock", "poetry.lock", "pdm.lock"];
+    try {
+      for (const f of readdirSync(dir)) {
+        if (/^requirements.*\.txt$/i.test(f)) manifestFiles.push(f);
+      }
+      const reqDir = join(dir, "requirements");
+      if (isDirectory(reqDir)) {
+        for (const f of readdirSync(reqDir)) if (/\.txt$/i.test(f)) manifestFiles.push(`requirements/${f}`);
+      }
+    } catch {}
+    for (const rel of manifestFiles) {
+      const text = readTextFile(join(dir, rel), (p) => readFileSync(p, "utf8"));
+      if (text && /\bcallsign[-_]runtime\b/i.test(text)) return `Python: callsign-runtime (${shown(root, dir, rel)})`;
+    }
+    for (const venv of [".venv", "venv"]) {
+      const venvDir = join(dir, venv);
+      if (!isDirectory(venvDir)) continue;
+      if (existsSync(join(venvDir, "Lib", "site-packages", "callsign", "__init__.py"))) {
+        return `Python: callsign-runtime (${shown(root, dir, venv)})`;
+      }
+      const libDir = join(venvDir, "lib");
+      if (isDirectory(libDir)) {
+        try {
+          for (const py of readdirSync(libDir)) {
+            if (/^python\d/i.test(py) && existsSync(join(libDir, py, "site-packages", "callsign", "__init__.py"))) {
+              return `Python: callsign-runtime (${shown(root, dir, venv)})`;
+            }
+          }
+        } catch {}
+      }
+    }
+  }
+  return null;
+}
+
+function goRuntimeStatus(root: string): string | null {
+  for (const dir of upToRepoRoot(root)) {
+    const mod = readTextFile(join(dir, "go.mod"), (p) => readFileSync(p, "utf8"));
+    if (mod && mod.includes(GO_MODULE)) return `Go: callsign (${shown(root, dir, "go.mod")})`;
+    const vendored = join(dir, "vendor", ...GO_MODULE.split("/"));
+    if (isDirectory(vendored)) {
+      try {
+        if (readdirSync(vendored).some((f) => f.endsWith(".go"))) return `Go: callsign (${shown(root, dir, "vendor")})`;
+      } catch {}
+    }
+  }
+  return null;
+}
+
+function foreignRuntimeDetails(root: string, version: string, foreignIds: string[]): {
+  verified: string[];
+  missingIds: string[];
+  unverifiedNames: string[];
+  instructions: string;
+} {
+  const verified: string[] = [];
+  const missingIds: string[] = [];
+  const unverifiedNames: string[] = [];
+  const steps: string[] = [];
+
+  for (const id of foreignIds) {
+    if (id === "python") {
+      const hit = pythonRuntimeStatus(root);
+      if (hit) verified.push(hit);
+      else {
+        missingIds.push("python");
+        steps.push(`Python: run \`pip install https://github.com/EvanGribar/Callsign/releases/download/v${version}/callsign_runtime-${version}-py3-none-any.whl\` (or add it to pyproject.toml / requirements.txt).`);
+      }
+    } else if (id === "go") {
+      const hit = goRuntimeStatus(root);
+      if (hit) verified.push(hit);
+      else {
+        missingIds.push("go");
+        steps.push(`Go: run \`go get ${GO_MODULE}@v${version}\`.`);
+      }
+    } else {
+      const name = languageById(id)?.name ?? id;
+      unverifiedNames.push(name);
+    }
+  }
+  if (unverifiedNames.length > 0) {
+    steps.push(`Make sure the ${unverifiedNames.join(", ")} runtime library from runtimes/ in the Callsign repository is added to the project.`);
+  }
+  return { verified, missingIds, unverifiedNames, instructions: steps.join(" ") };
+}
+
 function checkCli(root: string, pkg: PackageJson | null, version: string, workspacePkg: PackageJson | null, hasJs: boolean): DoctorCheck {
   // In a workspace, the CLI is often a dev dependency of the workspace root only.
   const own = declaredIn(pkg, CLI_PACKAGE);
@@ -345,6 +446,19 @@ function checkCli(root: string, pkg: PackageJson | null, version: string, worksp
   const field = own ?? (atRoot ? (`${atRoot} of the workspace root` as const) : null);
   const installed = installedVersion(root, CLI_PACKAGE);
   if (!field && !pkg && !hasJs) {
+    const local = localCliStatus(root);
+    if (local.installed) {
+      return { id: "cli", status: "pass", message: "CLI installed", details: [`${CLI_PACKAGE} ${local.installed} (.callsign/cli)`], fix: null };
+    }
+    if (local.declared) {
+      return {
+        id: "cli",
+        status: "warn",
+        message: `${CLI_PACKAGE} is configured in .callsign/cli but not installed`,
+        details: [`Running CLI: ${version}`],
+        fix: { action: "install-cli", command: null, autoFixable: false, instructions: "Run `npm --prefix .callsign/cli ci` (or `npm --prefix .callsign/cli install`).", docs: docsUrl(version, "install.md") },
+      };
+    }
     return { id: "cli", status: "skip", message: "No package.json (non-JavaScript project)", details: [`Running CLI: ${version}`], fix: null };
   }
   if (!field) {
@@ -380,17 +494,23 @@ function checkRuntime(
   const installed = installedVersion(root, RUNTIME_MODULE);
   const needed = identified > 0;
   const fix = (instructions: string, page = "install.md"): DoctorFix => installFix("install-runtime", version, instructions, page);
+  const foreign = foreignRuntimeDetails(root, version, foreignNative);
   if (!pkg && !needed && !hasJs) {
     if (foreignNative.length > 0) {
+      if (foreign.missingIds.length === 0 && foreign.unverifiedNames.length === 0) {
+        return { id: "runtime", status: "pass", message: "Runtime installed", details: foreign.verified, fix: null };
+      }
+      const names = [...foreign.missingIds.map((id) => languageById(id)?.name ?? id), ...foreign.unverifiedNames];
+      const msg =
+        foreign.missingIds.length > 0 && foreign.unverifiedNames.length === 0
+          ? `${names.join(", ")} runtime library is not configured for this project`
+          : `${names.join(", ")} errors use Callsign's runtime library`;
       return {
         id: "runtime",
         status: "warn",
-        message: `${foreignNative.join(", ")} errors use Callsign's runtime library, which doctor does not verify yet`,
-        details: [],
-        fix: fix(
-          "Make sure each language's Callsign runtime library from runtimes/ in the Callsign repository is added to the project (these are not published on language registries yet).",
-          "languages.md",
-        ),
+        message: msg,
+        details: foreign.verified,
+        fix: fix(foreign.instructions, "languages.md"),
       };
     }
     return { id: "runtime", status: "skip", message: "No runtime library needed (annotations only)", details: [], fix: null };
@@ -402,7 +522,7 @@ function checkRuntime(
       message: needed
         ? `${RUNTIME_MODULE} is not in package.json, but ${identified} errors call identify() from it`
         : `${RUNTIME_MODULE} is not in package.json`,
-      details: [],
+      details: foreign.verified,
       fix: fix(`Add ${RUNTIME_MODULE} as a regular dependency (the app imports it at run time). ${installHow(version)}.`),
     };
   }
@@ -411,7 +531,7 @@ function checkRuntime(
       id: "runtime",
       status: needed ? "fail" : "warn",
       message: `${RUNTIME_MODULE} is in package.json but not installed`,
-      details: [],
+      details: foreign.verified,
       fix: fix("Run the project's package manager install (npm install, pnpm install, ...)."),
     };
   }
@@ -420,7 +540,7 @@ function checkRuntime(
       id: "runtime",
       status: "warn",
       message: `${RUNTIME_MODULE} is a dev dependency, but the app imports it at run time`,
-      details: [`${RUNTIME_MODULE} ${installed}`],
+      details: [`${RUNTIME_MODULE} ${installed}`, ...foreign.verified],
       fix: fix(`Move ${RUNTIME_MODULE} from devDependencies to dependencies in package.json, then install.`),
     };
   }
@@ -429,11 +549,21 @@ function checkRuntime(
       id: "runtime",
       status: "warn",
       message: `${RUNTIME_MODULE} ${installed} does not match the CLI (${version})`,
-      details: [],
+      details: foreign.verified,
       fix: { action: "match-versions", command: null, autoFixable: false, instructions: `Install ${RUNTIME_MODULE} and ${CLI_PACKAGE} from the same GitHub release (${releaseUrl(version)}), at the same version, so the runtime and the registry format agree.`, docs: docsUrl(version, "install.md") },
     };
   }
-  return { id: "runtime", status: "pass", message: "Runtime installed", details: [`${RUNTIME_MODULE} ${installed} (${field})`], fix: null };
+  if (foreign.missingIds.length > 0 || foreign.unverifiedNames.length > 0) {
+    const names = [...foreign.missingIds.map((id) => languageById(id)?.name ?? id), ...foreign.unverifiedNames];
+    return {
+      id: "runtime",
+      status: "warn",
+      message: `${names.join(", ")} runtime library is not configured for this project`,
+      details: [`${RUNTIME_MODULE} ${installed} (${field})`, ...foreign.verified],
+      fix: fix(foreign.instructions, "languages.md"),
+    };
+  }
+  return { id: "runtime", status: "pass", message: "Runtime installed", details: [`${RUNTIME_MODULE} ${installed} (${field})`, ...foreign.verified], fix: null };
 }
 
 // ---------------------------------------------------------------- source and registry

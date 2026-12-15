@@ -37,21 +37,24 @@ agent uses Callsign after that.
 
 ## Option 2: one command
 
-From your project folder (where `package.json` is), with Node.js 22.12 or newer. Every release
-attaches `callsign-install.mjs`. Take the version from the
-[releases page](https://github.com/EvanGribar/Callsign/releases), where `SHA256SUMS` also lists the
-installer's hash.
+From your project folder (JavaScript/TypeScript with `package.json`, or Python/Go without one),
+with Node.js 22.12 or newer. Every release attaches `callsign-install.mjs`. Take the version from
+the [releases page](https://github.com/EvanGribar/Callsign/releases), where `SHA256SUMS` also lists
+the installer's hash.
 
 ```bash
-curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v<version>/callsign-install.mjs
+curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign-install.mjs
 node callsign-install.mjs --namespace APP
 ```
 
-The installer carries the SHA-256 of both package tarballs, refuses to install anything that does
-not match, installs them by their release URLs with your package manager (npm, pnpm, Yarn or Bun,
-from your lockfile), then runs [`callsign setup`](cli.md#setup), which:
+The installer checks every download against its SHA-256 hash and refuses to install anything that
+does not match. In a JavaScript/TypeScript project it installs both `@callsign/runtime` and
+`@callsign/cli` with your package manager (npm, pnpm, Yarn or Bun, from your lockfile). In a
+Python or Go repository without `package.json`, it installs `@callsign/cli` into `.callsign/cli/`
+and sets up the Python wheel or Go module (see [Languages](languages.md)), then runs
+[`callsign setup`](cli.md#setup), which:
 
-1. creates `callsign.config.json` (the namespace comes from `--namespace`, or from your package name),
+1. creates `callsign.config.json` (the namespace comes from `--namespace`, or from `package.json`, `pyproject.toml` or `go.mod`),
 2. gives every error a code and writes `.callsign/errors.json`,
 3. adds a GitHub Actions workflow that runs `callsign check` (only in a GitHub repository, and only
    if CI does not already run it),

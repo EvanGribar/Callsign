@@ -38,12 +38,13 @@ else ever claims the name. Install from the tarballs attached to a GitHub releas
 
 ## 1. Check the project
 
-- Node.js 22.12 or newer is required for the CLI.
+- Node.js 22.12 or newer is required for the CLI (even in Python or Go repositories; no `package.json` is required).
 - If `callsign.config.json` already exists, Callsign is set up. Skip to step 5.
-- Find the package manager from the lockfile: `pnpm-lock.yaml` (pnpm), `package-lock.json` (npm),
+- For JavaScript/TypeScript projects, find the package manager from the lockfile: `pnpm-lock.yaml` (pnpm), `package-lock.json` (npm),
   `yarn.lock` (yarn), `bun.lock` or `bun.lockb` (bun). In a monorepo (`pnpm-workspace.yaml` or
   `workspaces` in the root `package.json`), install the CLI as a dev dependency of the workspace
   root and the runtime into each app or package that throws errors, unless the user says otherwise.
+- For Python or Go repositories without `package.json`, the one-command installer installs `@callsign/cli` into `.callsign/cli/` (keeping the repo root clean) and wires the Python wheel or Go module.
 
 ## 2. Pick the release
 
@@ -83,15 +84,20 @@ echo "<installer hash>  $tmp/callsign-install.mjs" | sha256sum -c -   # macOS: s
 node "$tmp/callsign-install.mjs" --namespace APP   # drop --namespace to derive it from package.json
 ```
 
-The installer checks both tarballs against hashes it carries, installs them by URL with the
-project's package manager, then runs `callsign setup`: config, identifiers, a GitHub Actions check
-(only in a GitHub repository), the agent instructions, and a final `check`. It prints what is left
-(web framework, monitoring, unproven throws): follow [references/frameworks.md](references/frameworks.md),
-[references/monitoring.md](references/monitoring.md) and [references/enforcement.md](references/enforcement.md)
-for those, then go to step 7. Setup is safe to run again. In a monorepo it asks for one setup per
-package (`callsign --cwd <package> setup --namespace NS`): read
-[references/monorepos.md](references/monorepos.md). Pass `--no-agents` or `--ci none` to leave those
-alone, and `--no-setup` to install only.
+The installer checks every artifact against hashes it carries, installs `@callsign/runtime` and
+`@callsign/cli` with the project's package manager (or installs `@callsign/cli` into
+`.callsign/cli/` and wires the Python wheel / Go module in projects without `package.json`), then
+runs `callsign setup`: config (deriving the namespace from `package.json`, `pyproject.toml` or
+`go.mod`), identifiers, a GitHub Actions check (only in a GitHub repository), the agent
+instructions, and a final `check`. It prints what is left (web framework, monitoring, unproven
+throws, or Python/Go runtime steps if no venv/`go` toolchain ran): follow
+[references/frameworks.md](references/frameworks.md),
+[references/monitoring.md](references/monitoring.md) and
+[references/enforcement.md](references/enforcement.md) for those, then go to step 7. Setup is safe
+to run again. In a monorepo it asks for one setup per package
+(`callsign --cwd <package> setup --namespace NS`): read [references/monorepos.md](references/monorepos.md).
+Pass `--no-agents` or `--ci none` to leave those alone, `--vendor-python` to copy `callsign/__init__.py`
+into a Python repo instead of using a virtualenv, and `--no-setup` to install only.
 
 ## 3. Install
 
@@ -146,14 +152,16 @@ npx --no -- callsign check --json                  # must exit 0
 ```
 
 Always run the locally installed CLI: `npx --no -- callsign` with npm, `pnpm exec callsign` with
-pnpm, or your package manager's equivalent for local binaries. Never a bare `npx callsign`: if the local install is
+pnpm, `node .callsign/cli/callsign.js` in non-JavaScript repositories installed with `.callsign/cli/`,
+or your package manager's equivalent for local binaries. Never a bare `npx callsign`: if the local install is
 missing, npx would download an unrelated `callsign` package from the npm registry. If the command
 is not found, go back to step 3. By default Callsign scans every
 JavaScript and TypeScript file in the project, skipping gitignored files, `node_modules` and build
 output. `init` also reports other languages it found (`languages` in the JSON) and includes them:
 Python, Go, Java, Kotlin, C#, PHP and Ruby errors get codes too, and their programs need that
-language's small runtime library to carry them (see `docs/languages.md` in the Callsign repository:
-tell the user which one to add, since it is not on their package registry yet). Other languages get
+language's small runtime library to carry them (Python installs from the GitHub release wheel or
+`--vendor-python`, Go via `go get github.com/EvanGribar/Callsign/runtimes/go/callsign@vX.Y.Z`; see
+`docs/languages.md` in the Callsign repository for Java, Kotlin, C#, PHP and Ruby). Other languages get
 `callsign:failure` comment marks only. The CLI itself always runs on Node, whatever the project's
 language. Before the real `generate`, add tests, fixtures or scripts that should not get identifiers to
 `exclude` in `callsign.config.json` (for example `"exclude": ["**/*.test.*"]`). Show the user the

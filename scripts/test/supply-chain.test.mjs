@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { inflateRawSync } from "node:zlib";
 import { checkAll, checkWorkflow } from "../check-workflows.mjs";
+import { buildPythonWheel, readPythonVersion, wheelFilename } from "../python-wheel.mjs";
 import { buildSbom, lockfileHashes, purl } from "../sbom.mjs";
 import { buildShrinkwrap, lockfileIntegrity } from "../shrinkwrap.mjs";
 
@@ -106,5 +110,44 @@ describe("npm-shrinkwrap.json", () => {
   });
   it("refuses a dependency whose hash is not in the lockfile", () => {
     assert.throws(() => buildShrinkwrap(pkg, { zzz: { version: "9.9.9", resolved: "u" } }, integrity), /no integrity hash for zzz@9.9.9/);
+  });
+});
+
+describe("python wheel", () => {
+  it("builds a deterministic PEP 427 wheel matching the package version and valid RECORD hashes", () => {
+    const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
+    const version = JSON.parse(readFileSync(new URL("../../packages/cli/package.json", import.meta.url), "utf8")).version;
+    assert.equal(readPythonVersion(repoRoot), version);
+    assert.equal(wheelFilename(version), `callsign_runtime-${version}-py3-none-any.whl`);
+    const a = buildPythonWheel(repoRoot, version);
+    const b = buildPythonWheel(repoRoot, version);
+    assert.equal(Buffer.compare(a, b), 0, "wheel output must be byte-for-byte deterministic");
+
+    const entries = new Map();
+    let pos = 0;
+    while (pos + 30 <= a.length && a.readUInt32LE(pos) === 0x04034b50) {
+      const method = a.readUInt16LE(pos + 8);
+      const compSize = a.readUInt32LE(pos + 18);
+      const nameLen = a.readUInt16LE(pos + 26);
+      const extraLen = a.readUInt16LE(pos + 28);
+      const name = a.subarray(pos + 30, pos + 30 + nameLen).toString("utf8");
+      const raw = a.subarray(pos + 30 + nameLen + extraLen, pos + 30 + nameLen + extraLen + compSize);
+      entries.set(name, method === 8 ? inflateRawSync(raw) : raw);
+      pos += 30 + nameLen + extraLen + compSize;
+    }
+    const distInfo = `callsign_runtime-${version}.dist-info`;
+    assert.ok(entries.has("callsign/__init__.py"));
+    assert.ok(entries.has("callsign/py.typed"));
+    assert.match(entries.get(`${distInfo}/METADATA`).toString("utf8"), new RegExp(`^Version: ${version}$`, "m"));
+    assert.match(entries.get(`${distInfo}/WHEEL`).toString("utf8"), /^Tag: py3-none-any$/m);
+    const record = entries.get(`${distInfo}/RECORD`).toString("utf8").trim().split("\n");
+    for (const line of record) {
+      const [file, hashField, sizeField] = line.split(",");
+      if (file === `${distInfo}/RECORD`) continue;
+      const data = entries.get(file);
+      assert.ok(data, `RECORD references missing ${file}`);
+      assert.equal(Number(sizeField), data.length);
+      assert.equal(hashField, `sha256=${createHash("sha256").update(data).digest("base64url")}`);
+    }
   });
 });

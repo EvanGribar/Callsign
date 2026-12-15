@@ -29,12 +29,14 @@ const expect = (cond, msg) => cond || problems.push(msg);
 // Versioned release URLs in docs. release-please's generic updater replaces only the first version
 // on a line, and these lines carry two (the tag and the file name), so this script owns them.
 const version = json("packages/runtime/package.json").version;
-const versionedDocs = ["README.md", "docs/install.md", "docs/github-action.md", "docs/security.md", "skills/callsign-setup/SKILL.md"];
+const versionedDocs = ["README.md", "docs/install.md", "docs/languages.md", "docs/github-action.md", "docs/security.md", "skills/callsign-setup/SKILL.md", "runtimes/python/README.md"];
 const SEMVER = String.raw`\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?`;
 const versionPatterns = [
   new RegExp(String.raw`(releases/download/v)(${SEMVER})(/)`, "g"),
   new RegExp(String.raw`(callsign-(?:cli|runtime)-)(${SEMVER})(\.tgz)`, "g"),
+  new RegExp(String.raw`(callsign_runtime-)(${SEMVER})(-py3-none-any\.whl)`, "g"),
   new RegExp(String.raw`(Callsign@v)(${SEMVER})(\b)`, "g"),
+  new RegExp(String.raw`(runtimes/go/callsign@v)(${SEMVER})(\b)`, "g"),
   new RegExp(String.raw`(\bfor \x60?v)(${SEMVER})(\b)`, "g"),
   new RegExp(String.raw`(gh release download v)(${SEMVER})(\b)`, "g"),
 ];
@@ -74,6 +76,17 @@ for (const s of copied) expect(skills.includes(s), `plugins/callsign/skills/${s}
 
 expect(json("package.json").version === version, "the root package.json version (release-please's source) must match the packages");
 expect(json("packages/cli/package.json").version === version, "@callsign/cli and @callsign/runtime versions differ");
+for (const [pyFile, re] of [
+  ["runtimes/python/pyproject.toml", /^(version\s*=\s*")([^"]+)(")/m],
+  ["runtimes/python/src/callsign/__init__.py", /^(__version__\s*=\s*")([^"]+)(")/m],
+]) {
+  const path = join(root, pyFile);
+  const before = readFileSync(path, "utf8");
+  const after = before.replace(re, `$1${version}$3`);
+  if (write && after !== before) writeFileSync(path, after);
+  const actual = re.exec(write ? after : before)?.[2];
+  expect(actual === version, `${pyFile}: version ${actual} must match the packages (${version})`);
+}
 for (const p of ["plugins/callsign/.claude-plugin/plugin.json", "plugins/callsign/plugin.json"]) {
   const m = json(p);
   expect(m.name === "callsign", `${p}: name must be "callsign"`);

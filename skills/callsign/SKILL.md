@@ -39,6 +39,7 @@ Always run the project's locally installed CLI:
 - pnpm: `pnpm exec callsign <command>`
 - yarn: `yarn callsign <command>`
 - bun: `bun run callsign <command>`
+- Python / Go (`.callsign/cli/`): `node .callsign/cli/callsign.js <command>`
 
 Never run a bare `npx callsign`. An unrelated package with that name exists on the npm registry, and
 npx would download it if the local install were missing. If the command is not found, Callsign is

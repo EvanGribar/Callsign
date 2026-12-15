@@ -118,6 +118,12 @@ jobs:
               --title "Callsign $TAG" \
               --notes-file release-notes.md
           fi
+          # Tag the Go submodule at runtimes/go/callsign/<tag> so `go get ...@<tag>` resolves directly.
+          sha="$(git rev-parse HEAD)"
+          go_tag="runtimes/go/callsign/${TAG}"
+          if ! gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${go_tag}" > /dev/null 2>&1; then
+            gh api "repos/${GITHUB_REPOSITORY}/git/refs" -f "ref=refs/tags/${go_tag}" -f "sha=${sha}" > /dev/null
+          fi
 
   verify-release:
     name: Install from the published release URLs
