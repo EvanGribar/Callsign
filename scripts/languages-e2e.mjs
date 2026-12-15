@@ -20,6 +20,7 @@ import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSyn
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildPythonWheel, wheelFilename } from "./python-wheel.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(repo, "packages/cli/dist/bin.js");
@@ -73,7 +74,16 @@ const LANGUAGES = {
   python: {
     codes: 3,
     tool: () => which("python3", "CALLSIGN_PYTHON") ?? which("python"),
-    run: (dir, py) => run(py, ["main.py"], { cwd: dir, env: { ...process.env, PYTHONPATH: [join(runtimes, "python/src"), dir].join(delimiter) } }),
+    run: (dir, py) => {
+      const version = JSON.parse(readFileSync(join(repo, "packages/cli/package.json"), "utf8")).version;
+      const wheel = join(dir, wheelFilename(version));
+      writeFileSync(wheel, buildPythonWheel(repo, version));
+      const fromWheel = run(py, ["main.py"], { cwd: dir, env: { ...process.env, PYTHONPATH: [wheel, dir].join(delimiter) } });
+      rmSync(wheel, { force: true });
+      const fromSrc = run(py, ["main.py"], { cwd: dir, env: { ...process.env, PYTHONPATH: [join(runtimes, "python/src"), dir].join(delimiter) } });
+      if (fromWheel !== fromSrc) throw new Error("python wheel output differed from source package");
+      return fromWheel;
+    },
   },
   go: {
     codes: 3,

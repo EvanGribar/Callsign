@@ -12,6 +12,7 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "nod
 import { dirname, join, resolve } from "node:path";
 import { productionTree, sbomForPackage } from "./sbom.mjs";
 import { buildShrinkwrap, lockfileIntegrity, readManifest } from "./shrinkwrap.mjs";
+import { buildPythonWheel, wheelFilename } from "./python-wheel.mjs";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -62,7 +63,11 @@ if (JSON.stringify(files) !== JSON.stringify(expected)) {
 }
 const sha = (f) => createHash("sha256").update(readFileSync(join(out, f))).digest("hex");
 
-// The one-command installer: the template with this release's version, URL and tarball hashes.
+// Python runtime wheel (pure Python, deterministic zip).
+const pyWheel = wheelFilename(version);
+writeFileSync(join(out, pyWheel), buildPythonWheel(repoRoot, version));
+
+// The one-command installer: the template with this release's version, URL and artifact hashes.
 const repo = process.env.GITHUB_REPOSITORY || "EvanGribar/Callsign";
 const installer = "callsign-install.mjs";
 writeFileSync(
@@ -71,7 +76,9 @@ writeFileSync(
     .replaceAll("__VERSION__", version)
     .replaceAll("__BASE__", `https://github.com/${repo}/releases/download/v${version}`)
     .replaceAll("__RUNTIME_SHA__", sha(`callsign-runtime-${version}.tgz`))
-    .replaceAll("__CLI_SHA__", sha(`callsign-cli-${version}.tgz`)),
+    .replaceAll("__CLI_SHA__", sha(`callsign-cli-${version}.tgz`))
+    .replaceAll("__PYTHON_WHEEL__", pyWheel)
+    .replaceAll("__PYTHON_WHEEL_SHA__", sha(pyWheel)),
 );
 // SBOMs: what each tarball depends on at runtime, with the lockfile's SHA-512 per dependency.
 const sboms = packages.map((p) => {
@@ -80,6 +87,6 @@ const sboms = packages.map((p) => {
   writeFileSync(join(out, name), JSON.stringify(bom, null, 2) + "\n");
   return name;
 });
-const sums = [...files, installer, ...sboms.sort()].map((f) => `${sha(f)}  ${f}`);
+const sums = [...files, pyWheel, installer, ...sboms.sort()].map((f) => `${sha(f)}  ${f}`);
 writeFileSync(join(out, "SHA256SUMS"), sums.join("\n") + "\n");
 console.log(`Callsign ${version}\n${sums.join("\n")}`);

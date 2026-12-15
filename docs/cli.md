@@ -156,14 +156,14 @@ callsign setup [--namespace <NS>] [--ci auto|none] [--no-agents] [--single-proje
 Everything between "the CLI is installed" and "`callsign check` passes in CI", in one command.
 Safe to run again: it never overwrites a file it did not create.
 
-1. **Config:** runs [`init`](#init). The namespace is `--namespace`, else made from the package name
-   in `package.json` (`@acme/billing-api` becomes `BILLINGAPI`), else `APP`.
+1. **Config:** runs [`init`](#init). The namespace is `--namespace`, else made from the project name
+   in `package.json`, `pyproject.toml` or `go.mod` (`@acme/billing-api` becomes `BILLINGAPI`), else `APP`.
 2. **Identifiers:** runs [`generate`](#generate), which changes source files (review with `git diff`).
 3. **CI:** unless CI already runs `callsign check`, adds `.github/workflows/callsign.yml`, which uses
    the [Callsign action](github-action.md) pinned to the running version. Only in a GitHub
    repository; elsewhere it tells you the command to add. `--ci none` skips this.
 4. **Agent instructions:** adds the "Error codes (Callsign)" block to `AGENTS.md` (or `CLAUDE.md`
-   when that is the file you have), written for your package manager. `--no-agents` skips this.
+   when that is the file you have), written for your package manager or `.callsign/cli/callsign.js`. `--no-agents` skips this.
 5. **Check and what is left:** runs [`check`](#check) and [`doctor`](#doctor), and lists the open
    warnings: unproven throws (with the recommended enforcement level), web framework adapters,
    monitoring helpers.
@@ -173,7 +173,7 @@ At a workspace root with member packages and no root config, it stops (exit 2) a
 namespace; `--single-project` gives the whole repository one instead.
 
 Exit 1 when identifiers could not be generated or the final check fails. JSON fields: `namespace`,
-`packageManager`, `steps` (`{ id, status: done|skipped|failed, message, files }`), `init`,
+`packageManager` (`null` in non-JavaScript projects), `runner`, `steps` (`{ id, status: done|skipped|failed, message, files }`), `init`,
 `generate`, `check` and `nextSteps`.
 
 ## scan

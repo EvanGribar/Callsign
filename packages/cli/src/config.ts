@@ -14,7 +14,11 @@ export const EXPOSURE_LEVELS = ["report", "strict"] as const;
 export type ExposureLevel = (typeof EXPOSURE_LEVELS)[number];
 
 const DEFAULT_EXCLUDE = [
+  "**/.callsign/**",
   "**/node_modules/**",
+  "**/.venv/**",
+  "**/venv/**",
+  "**/__pycache__/**",
   "**/dist/**",
   "**/build/**",
   "**/out/**",

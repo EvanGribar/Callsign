@@ -29,7 +29,7 @@ export interface LanguageUse {
  */
 const MANIFESTS: Record<string, string[]> = {
   javascript: ["package.json", "deno.json", "deno.jsonc", "tsconfig.json", "jsconfig.json"],
-  python: ["pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "Pipfile"],
+  python: ["pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "requirements*.txt", "Pipfile", "uv.lock", "poetry.lock", "pdm.lock"],
   go: ["go.mod"],
   java: ["pom.xml", "build.gradle", "build.gradle.kts"],
   kotlin: ["build.gradle.kts", "build.gradle", "pom.xml"],

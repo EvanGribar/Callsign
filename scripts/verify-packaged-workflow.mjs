@@ -155,19 +155,25 @@ try {
   writeFileSync(join(fresh, "src/orders.test.ts"), `import { find } from "./orders.js";\ntry { find(""); } catch {}\n`);
   const server = createServer((req, res) => {
     const file = join(releaseDir, basename(decodeURIComponent(new URL(req.url, "http://x").pathname)));
-    if (!/\.tgz$/.test(file) || !existsSync(file)) return res.writeHead(404).end();
+    if (!/\.(?:tgz|whl)$/.test(file) || !existsSync(file)) return res.writeHead(404).end();
     res.writeHead(200, { "content-length": statSync(file).size });
     createReadStream(file).pipe(res);
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const runInstaller = (dir, extraArgs = []) =>
+    new Promise((done) => {
+      let out = "";
+      const child = spawn(process.execPath, [installerPath, ...extraArgs], {
+        cwd: dir,
+        env: { ...process.env, CALLSIGN_RELEASE_BASE_URL: baseUrl },
+        stdio: ["ignore", "pipe", "inherit"],
+      });
+      child.stdout.on("data", (d) => (out += d));
+      child.on("close", (code) => done({ code, out }));
+    });
   const installStart = Date.now();
-  const installer = await new Promise((done) => {
-    let out = "";
-    const child = spawn(process.execPath, [installerPath], { cwd: fresh, env: { ...process.env, CALLSIGN_RELEASE_BASE_URL: `http://127.0.0.1:${server.address().port}` }, stdio: ["ignore", "pipe", "inherit"] });
-    child.stdout.on("data", (d) => (out += d));
-    child.on("close", (code) => done({ code, out }));
-  });
-  server.close();
+  const installer = await runInstaller(fresh);
   const installMs = Date.now() - installStart;
   console.log(installer.out);
   eq(installer.code, 0, "the installer exits 0 (setup ran and check passes)");
@@ -182,6 +188,36 @@ try {
   eq(readFileSync(join(fresh, "AGENTS.md"), "utf8").includes("## Error codes (Callsign)"), true, "agent instructions added");
   const doc = JSON.parse(csFresh("doctor", "--json").stdout);
   eq(doc.checks.filter((c) => ["ci", "agents", "cli", "runtime", "check"].includes(c.id)).every((c) => c.status === "pass"), true, "doctor passes cli, runtime, check, ci and agents");
+
+  // Python onboarding without package.json: .callsign/cli + vendored wheel + setup + doctor passing.
+  step("one-command onboarding for Python (no package.json)");
+  const py = join(work, "py-app");
+  mkdirSync(join(py, "app"), { recursive: true });
+  mkdirSync(join(py, ".github"), { recursive: true });
+  writeFileSync(join(py, "pyproject.toml"), '[project]\nname = "billing-api"\n');
+  writeFileSync(join(py, "app/orders.py"), 'def load():\n    raise ValueError("missing order")\n');
+  const pyInstall = await runInstaller(py, ["--vendor-python"]);
+  eq(pyInstall.code, 0, "Python installer exits 0");
+  eq(existsSync(join(py, "package.json")), false, "no package.json added at Python project root");
+  eq(existsSync(join(py, "callsign/__init__.py")), true, "Python runtime vendored from verified wheel");
+  eq(JSON.parse(readFileSync(join(py, "callsign.config.json"), "utf8")).namespace, "BILLINGAPI", "Python namespace comes from pyproject.toml");
+  const pyDoc = JSON.parse(spawnSync(process.execPath, [join(py, ".callsign/cli/callsign.js"), "doctor", "--json"], { cwd: py, encoding: "utf8" }).stdout);
+  eq(pyDoc.checks.filter((c) => ["ci", "agents", "cli", "runtime", "check"].includes(c.id)).every((c) => c.status === "pass"), true, "Python doctor passes cli, runtime, check, ci and agents");
+
+  // Go onboarding without package.json: .callsign/cli + go.mod + setup + doctor passing.
+  step("one-command onboarding for Go (no package.json)");
+  const goDir = join(work, "go-app");
+  mkdirSync(join(goDir, "orders"), { recursive: true });
+  mkdirSync(join(goDir, ".github"), { recursive: true });
+  writeFileSync(join(goDir, "go.mod"), 'module github.com/acme/checkout-svc\n\ngo 1.21\n\nrequire github.com/EvanGribar/Callsign/runtimes/go/callsign v0.6.0\n');
+  writeFileSync(join(goDir, "orders/orders.go"), 'package orders\n\nimport "errors"\n\nfunc Load() error {\n\treturn errors.New("bad")\n}\n');
+  const goInstall = await runInstaller(goDir);
+  server.close();
+  eq(goInstall.code, 0, "Go installer exits 0");
+  eq(existsSync(join(goDir, "package.json")), false, "no package.json added at Go project root");
+  eq(JSON.parse(readFileSync(join(goDir, "callsign.config.json"), "utf8")).namespace, "CHECKOUTSV", "Go namespace comes from go.mod");
+  const goDoc = JSON.parse(spawnSync(process.execPath, [join(goDir, ".callsign/cli/callsign.js"), "doctor", "--json"], { cwd: goDir, encoding: "utf8" }).stdout);
+  eq(goDoc.checks.filter((c) => ["ci", "agents", "cli", "runtime", "check"].includes(c.id)).every((c) => c.status === "pass"), true, "Go doctor passes cli, runtime, check, ci and agents");
   console.log(`[workflow] onboarding: manual path ${(manualMs / 1000).toFixed(1)}s for 6 commands (install x2, init, dry-run, generate, check) plus hand-written CI and AGENTS.md; installer ${(installMs / 1000).toFixed(1)}s for 1 command, CI and AGENTS.md included.`);
 
   ok = true;

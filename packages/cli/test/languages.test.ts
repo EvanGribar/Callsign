@@ -534,3 +534,97 @@ describe("edge cases and cross-command integration", () => {
     expect(res.json.sites[0].kind).toBe("OtherErr");
   });
 });
+
+describe("Python and Go simplified setup and doctor", () => {
+  it("setup derives namespaces from pyproject.toml and go.mod, sets runner, and skips packageManager", async () => {
+    fx = fixture(
+      {
+        "pyproject.toml": '[project]\nname = "billing-api"\ndependencies = ["callsign-runtime"]\n',
+        "app/orders.py": 'def load():\n    raise ValueError("missing")\n',
+        ".callsign/cli/callsign.js": 'import "./node_modules/@callsign/cli/dist/bin.js";\n',
+        ".callsign/cli/package.json": JSON.stringify({ dependencies: { "@callsign/cli": "x" } }),
+        ".callsign/cli/node_modules/@callsign/cli/package.json": JSON.stringify({ version: "0.6.0" }),
+        ".github/keep": "",
+      },
+      null,
+    );
+    const py = await fx.cli("setup", "--json");
+    expect(py.code).toBe(0);
+    expect(py.json).toMatchObject({ ok: true, namespace: "BILLINGAPI", packageManager: null, runner: "node .callsign/cli/callsign.js" });
+    expect(fx.read("AGENTS.md")).toContain("node .callsign/cli/callsign.js inspect");
+    const pyDoc = (await fx.cli("doctor", "--json")).json;
+    const pyById = Object.fromEntries(pyDoc.checks.map((c: any) => [c.id, c]));
+    expect(pyById.cli).toMatchObject({ status: "pass", details: ["@callsign/cli 0.6.0 (.callsign/cli)"] });
+    expect(pyById.runtime).toMatchObject({ status: "pass" });
+    expect(pyById.ci.status).toBe("pass");
+    expect(pyById.agents.status).toBe("pass");
+
+    fx.cleanup();
+    fx = fixture(
+      {
+        "go.mod": 'module github.com/acme/checkout-svc/v2\n\ngo 1.21\n\nrequire github.com/EvanGribar/Callsign/runtimes/go/callsign v0.6.0\n',
+        "orders/orders.go": 'package orders\n\nimport "errors"\n\nfunc Load() error {\n\treturn errors.New("bad")\n}\n',
+      },
+      null,
+    );
+    const goSetup = await fx.cli("setup", "--json");
+    expect(goSetup.code).toBe(0);
+    expect(goSetup.json).toMatchObject({ ok: true, namespace: "CHECKOUTSV", packageManager: null, runner: "callsign" });
+    expect(fx.read("AGENTS.md")).toContain("callsign inspect");
+    const goDoc = (await fx.cli("doctor", "--json")).json;
+    expect(goDoc.checks.find((c: any) => c.id === "runtime").status).toBe("pass");
+  });
+
+  it("doctor recognizes venv, vendored Python runtime, missing Go module, and polyglot projects", async () => {
+    fx = fixture(
+      {
+        "pyproject.toml": '[project]\nname = "svc"\n',
+        "app/orders.py": 'def load():\n    raise ValueError("missing")\n',
+        ".venv/Lib/site-packages/callsign/__init__.py": "# runtime\n",
+      },
+      null,
+    );
+    await fx.cli("init");
+    await fx.cli("generate");
+    let doc = (await fx.cli("doctor", "--json")).json;
+    expect(doc.checks.find((c: any) => c.id === "runtime").status).toBe("pass");
+    // .venv and .callsign/cli are never scanned even if include matches *.py / *.js.
+    const scan = (await fx.cli("scan", "--json")).json;
+    expect(scan.filesAnalyzed).toBe(1);
+
+    fx.cleanup();
+    fx = fixture(
+      {
+        "go.mod": "module example.com/orders\n\ngo 1.21\n",
+        "orders.go": 'package orders\n\nimport "errors"\n\nfunc Load() error {\n\treturn errors.New("bad")\n}\n',
+      },
+      null,
+    );
+    await fx.cli("init");
+    await fx.cli("generate");
+    doc = (await fx.cli("doctor", "--json")).json;
+    const goRt = doc.checks.find((c: any) => c.id === "runtime");
+    expect(goRt.status).toBe("warn");
+    expect(goRt.fix.instructions).toContain("go get github.com/EvanGribar/Callsign/runtimes/go/callsign@v");
+
+    fx.cleanup();
+    fx = fixture(
+      {
+        "package.json": JSON.stringify({ name: "poly", dependencies: { "@callsign/runtime": "x" }, devDependencies: { "@callsign/cli": "x" } }),
+        "node_modules/@callsign/cli/package.json": JSON.stringify({ version: (await import("../src/cli.js")).VERSION }),
+        "node_modules/@callsign/runtime/package.json": JSON.stringify({ version: (await import("../src/cli.js")).VERSION }),
+        "web/a.ts": 'export function f() {\n  throw new Error("x");\n}\n',
+        "svc/b.py": 'def g():\n    raise ValueError("y")\n',
+      },
+      { namespace: "POLY", include: ["web/**/*.ts", "svc/**/*.py"] },
+    );
+    await fx.cli("generate");
+    doc = (await fx.cli("doctor", "--json")).json;
+    const polyRt = doc.checks.find((c: any) => c.id === "runtime");
+    expect(polyRt.status).toBe("warn");
+    expect(polyRt.fix.instructions).toContain("callsign_runtime-");
+    fx.write("requirements.txt", "callsign-runtime\n");
+    doc = (await fx.cli("doctor", "--json")).json;
+    expect(doc.checks.find((c: any) => c.id === "runtime").status).toBe("pass");
+  });
+});

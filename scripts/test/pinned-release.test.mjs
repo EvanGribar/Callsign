@@ -103,4 +103,17 @@ describe("pinned release in the setup skill", () => {
       assert.equal(run(root, "--built", join(root, "built")).status, 0);
     });
   }
+
+  it("supports the optional python wheel row when present in SHA256SUMS", () => {
+    const root = sandbox();
+    const version = JSON.parse(readFileSync(join(root, "packages/cli/package.json"), "utf8")).version;
+    mkdirSync(join(root, "built"));
+    writeFileSync(
+      join(root, "built/SHA256SUMS"),
+      `${"a".repeat(64)}  callsign-cli-${version}.tgz\n${"b".repeat(64)}  callsign-runtime-${version}.tgz\n${"c".repeat(64)}  callsign-install.mjs\n${"d".repeat(64)}  callsign_runtime-${version}-py3-none-any.whl\n`,
+    );
+    assert.equal(run(root, "--write", "--built", join(root, "built")).status, 0);
+    assert.match(readFileSync(skill(root), "utf8"), new RegExp(`\\| python \\| \\S+callsign_runtime-${version}-py3-none-any\\.whl \\| \`${"d".repeat(64)}\``));
+    assert.equal(run(root, "--built", join(root, "built")).status, 0);
+  });
 });
