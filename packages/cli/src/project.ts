@@ -162,7 +162,9 @@ export async function inspect(loaded: LoadedConfig, code: string): Promise<Inspe
     } catch {
       // fall through to a full scan
     }
-    if (!site) site = (await scanProject(loaded)).sites.find((s) => s.code === code);
+    // A single-file scan cannot resolve an error class or factory imported from another file (its kind,
+    // message and messagePattern stay null), so fall back to the project scan, as `scan` would report it.
+    if (!site || site.kind === null) site = (await scanProject(loaded)).sites.find((s) => s.code === code) ?? site;
   }
 
   return {
