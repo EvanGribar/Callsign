@@ -182,7 +182,34 @@ const DIRECTIVE = /^\s*(?:\/\/|\/\*)\s*(?:@ts-(?:expect-error|ignore|nocheck|che
 
 const isStatement = (n: Node) => n.type !== "BlockStatement" && /(Statement|Declaration)$/.test(n.type) && n.type !== "FunctionDeclaration" && n.type !== "ClassDeclaration";
 
-function parseSource(file: string, source: string) {
+type Parsed = { program: Node; errors?: { reasonCode?: string }[]; comments?: Node[] };
+
+/**
+ * The last few parses, so a file is parsed once however many sites in it are located and
+ * verified (locating each site, then comparing before/after code, directives and marks).
+ * Failures are remembered too. Nothing mutates a parsed tree.
+ */
+const PARSE_CACHE_SIZE = 4;
+const parsed: { file: string; source: string; ast?: Parsed; error?: unknown }[] = [];
+
+function parseSource(file: string, source: string): Parsed {
+  const at = parsed.findIndex((p) => p.file === file && p.source === source);
+  let entry = at >= 0 ? parsed.splice(at, 1)[0]! : undefined;
+  if (!entry) {
+    entry = { file, source };
+    try {
+      entry.ast = parseUncached(file, source);
+    } catch (err) {
+      entry.error = err;
+    }
+  }
+  parsed.unshift(entry);
+  parsed.length = Math.min(parsed.length, PARSE_CACHE_SIZE);
+  if (entry.error !== undefined) throw entry.error;
+  return entry.ast!;
+}
+
+function parseUncached(file: string, source: string): Parsed {
   const ast = parse(source, { sourceType: "unambiguous", plugins: pluginsFor(file), errorRecovery: true }) as unknown as { program: Node; errors?: { reasonCode?: string }[]; comments?: Node[] };
   const fatal = (ast.errors ?? []).find((e) => !RECOVERABLE.has(e.reasonCode ?? ""));
   if (fatal) throw fatal;

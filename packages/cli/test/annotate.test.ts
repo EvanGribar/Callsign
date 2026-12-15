@@ -173,3 +173,23 @@ describe("callsign annotate", () => {
     expect(out).toMatch(/\/\/ callsign:failure [^\n]*\n\s*\/\/ @ts-expect-error err is unknown here\n\s*console\.log\(err\.nope\);/);
   });
 });
+
+describe("annotate parses each file once", () => {
+  it("locating many sites of one file, then verifying the edit, reuses the parsed tree", async () => {
+    const babel = await import("@babel/parser");
+    const calls = { n: 0 };
+    vi.resetModules();
+    vi.doMock("@babel/parser", () => ({ ...babel, parse: (...a: Parameters<typeof babel.parse>) => (calls.n++, babel.parse(...a)) }));
+    try {
+      const { locate } = await import("../src/annotate.js");
+      const src = SRC;
+      const lines = src.split("\n");
+      const line = lines.findIndex((l) => l.includes("catch")) + 1;
+      for (let i = 0; i < 5; i++) locate("src/a.ts", src, line, lines[line - 1]!.indexOf("catch") + 1);
+      expect(calls.n).toBe(1);
+    } finally {
+      vi.doUnmock("@babel/parser");
+      vi.resetModules();
+    }
+  });
+});
