@@ -104,12 +104,13 @@ export function readPlan(path: string): AnnotationPlan {
 }
 
 /** Candidates worth a decision: primary, non-expected, and not the experimental not-ok HTTP pattern. */
-export async function planAnnotations(loaded: LoadedConfig, existing: AnnotationPlan | null): Promise<{ plan: AnnotationPlan; skippedExperimental: number; alreadyMarked: number }> {
+export async function planAnnotations(loaded: LoadedConfig, existing: AnnotationPlan | null): Promise<{ plan: AnnotationPlan; skippedExperimental: number; skippedUnsupported: number; alreadyMarked: number }> {
   const report = await scanFailures(loaded);
   const previous = new Map((existing?.entries ?? []).map((e) => [e.key, e]));
   const entries: PlanEntry[] = [];
   const seen = new Set<string>();
   let skippedExperimental = 0;
+  let skippedUnsupported = 0;
   let alreadyMarked = 0;
   const cache = new Map<string, string>();
   for (const s of report.sites) {
@@ -128,7 +129,12 @@ export async function planAnnotations(loaded: LoadedConfig, existing: Annotation
       alreadyMarked++;
       continue;
     }
-    const siteHash = at.kind === "insert" ? at.siteHash : normalized(snippetAt(source, s.line));
+    // `--apply` could never write these (a one-line catch, an `else if`...): do not queue them for a review that cannot end in a mark.
+    if (at.kind === "unsupported") {
+      skippedUnsupported++;
+      continue;
+    }
+    const siteHash = at.siteHash;
     const key = keyOf(s);
     // Two sites with the same key in one function would share a decision: keep them apart.
     let k = key;
@@ -161,7 +167,7 @@ export async function planAnnotations(loaded: LoadedConfig, existing: Annotation
   }
   // Remember rejections for sites the scan no longer reports, so a later change can't resurrect them silently.
   for (const e of existing?.entries ?? []) if (e.decision === "reject" && !seen.has(e.key)) entries.push(e);
-  return { plan: { kind: PLAN_KIND, schemaVersion: 1, entries }, skippedExperimental, alreadyMarked };
+  return { plan: { kind: PLAN_KIND, schemaVersion: 1, entries }, skippedExperimental, skippedUnsupported, alreadyMarked };
 }
 
 export function writePlan(loaded: LoadedConfig, out: string, plan: AnnotationPlan): string {
@@ -174,12 +180,17 @@ export function writePlan(loaded: LoadedConfig, out: string, plan: AnnotationPla
 // ---------------------------------------------------------------- locating where to write
 
 type Located =
-  | { kind: "insert"; offset: number; indent: string; eol: string; siteHash: string }
+  | { kind: "insert"; offset: number; indent: string; eol: string; siteHash: string; /** A block comment placed inside the line (before a callback), not a line of its own. */ inline?: boolean }
   | { kind: "marked" }
   | { kind: "unsupported"; reason: string };
 
 /** Comments that configure the next line for a compiler, linter, formatter or coverage tool. */
 const DIRECTIVE = /^\s*(?:\/\/|\/\*)\s*(?:@ts-(?:expect-error|ignore|nocheck|check)|eslint-(?:disable|enable)|prettier-ignore|biome-ignore|istanbul\s|c8\s|v8\s|vitest-|NOSONAR|jshint|tslint:|@flow|@jsx|@vite-ignore|webpackIgnore|webpackChunkName|#__PURE__)/i;
+
+const isCatchCall = (n: Node) => {
+  const c = n.callee as Node;
+  return (c.type === "MemberExpression" || c.type === "OptionalMemberExpression") && c.property?.name === "catch" && (n.arguments as Node[]).length >= 1;
+};
 
 const isStatement = (n: Node) => n.type !== "BlockStatement" && /(Statement|Declaration)$/.test(n.type) && n.type !== "FunctionDeclaration" && n.type !== "ClassDeclaration";
 
@@ -238,7 +249,16 @@ export function locate(file: string, source: string, line: number, column: numbe
    */
   const aboveDirectives = (line: number): number => {
     let l = line;
-    while (l > 1 && DIRECTIVE.test(lineText(l - 1))) l--;
+    while (l > 1) {
+      if (DIRECTIVE.test(lineText(l - 1))) {
+        l--;
+        continue;
+      }
+      // A multi-line block directive ends on the line above, but only its first line names the tool.
+      const block = ((ast.comments ?? []) as unknown as { start: number; end: number; loc: { start: { line: number }; end: { line: number } } }[]).find((c) => c.loc.end.line === l - 1 && c.loc.start.line < l - 1 && DIRECTIVE.test(source.slice(c.start, c.end)) && source.slice(lineStarts[c.loc.start.line - 1]!, c.start).trim() === "");
+      if (!block) break;
+      l = block.loc.start.line;
+    }
     return l;
   };
 
@@ -264,6 +284,18 @@ export function locate(file: string, source: string, line: number, column: numbe
   if (!stmt) return { kind: "unsupported", reason: "no enclosing statement to put the comment above" };
   const s = stmt.node;
   if (marked(s.start, s.end)) return { kind: "marked" };
+  // Several `.catch()` sites in one statement would share its insertion point: put each mark inside its own call.
+  const call = found.node;
+  if ((call.type === "CallExpression" || call.type === "OptionalCallExpression") && isCatchCall(call)) {
+    let catches = 0;
+    walk(s, [], (n) => {
+      if ((n.type === "CallExpression" || n.type === "OptionalCallExpression") && isCatchCall(n)) catches++;
+    });
+    if (catches > 1) {
+      if (marked(call.start, call.end)) return { kind: "marked" };
+      return { kind: "insert", offset: (call.arguments as Node[])[0]!.start, indent: "", eol, siteHash: normalized(source.slice(call.start, call.end)), inline: true };
+    }
+  }
   const sLine = s.loc.start.line;
   if (source.slice(lineStarts[sLine - 1]!, s.start).trim() !== "") return { kind: "unsupported", reason: "the statement does not start its line" };
   return { kind: "insert", offset: lineStarts[aboveDirectives(sLine) - 1]!, indent: indentOf(sLine), eol, siteHash: normalized(source.slice(s.start, s.end)) };
@@ -276,7 +308,8 @@ function codeOnly(file: string, source: string): string {
   const comments = ((parseSource(file, source).comments ?? []) as Node[]).slice().sort((a, b) => b.start - a.start);
   let out = source;
   for (const c of comments) out = `${out.slice(0, c.start)} ${out.slice(c.end)}`;
-  return out.replace(/\s+/g, " ").trim();
+  // Whitespace around punctuation is not code: an inline comment may add or remove some.
+  return out.replace(/\s+/g, " ").replace(/\s*([(),[\]{};])\s*/g, "$1").trim();
 }
 
 /** The line each directive comment applies to (the next line), in order. */
@@ -350,7 +383,7 @@ export function applyPlan(loaded: LoadedConfig, plan: AnnotationPlan, write: boo
       if (at.kind === "marked") skip(e, "already has a callsign:failure mark");
       else if (at.kind === "unsupported") skip(e, at.reason);
       else {
-        edits.push({ e: { ...e, label }, offset: at.offset, text: `${at.indent}// callsign:failure ${label}${at.eol}` });
+        edits.push({ e: { ...e, label }, offset: at.offset, text: at.inline ? `/* callsign:failure ${label} */ ` : `${at.indent}// callsign:failure ${label}${at.eol}` });
       }
     }
     if (edits.length === 0) continue;

@@ -177,15 +177,12 @@ export async function inspect(loaded: LoadedConfig, code: string): Promise<Inspe
       const source = readFileSync(target, "utf8");
       const foreignIndex = languageOf(entry.file) ? buildForeignIndex([], loaded.config.errorClasses) : undefined;
       site = scanSource(entry.file, source, undefined, foreignIndex).sites.find((s) => s.code === code);
-      // Cross-file exception classes (Python, Kotlin, Ruby) determine whether a site is classified
-      // so `messagePattern` is populated; fall back to the full scan if the class was declared elsewhere.
-      if (site && site.kind === null && entry.kind !== null && languageOf(entry.file)) {
-        site = (await scanProject(loaded)).sites.find((s) => s.code === code) ?? site;
-      }
     } catch {
       // fall through to a full scan
     }
-    if (!site) site = (await scanProject(loaded)).sites.find((s) => s.code === code);
+    // A single-file scan cannot resolve an error class or factory imported from another file (its kind,
+    // message and messagePattern stay null), so fall back to the project scan, as `scan` would report it.
+    if (!site || site.kind === null) site = (await scanProject(loaded)).sites.find((s) => s.code === code) ?? site;
   }
 
   return {

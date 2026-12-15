@@ -135,6 +135,16 @@ describe("workspaces", () => {
     expect(g.json.assigned.every((a: any) => a.code.startsWith("ACME-"))).toBe(true);
   });
 
+  it("still follows workspace packages when the app's tsconfig sets baseUrl", async () => {
+    f = monorepo();
+    f.write("apps/api/tsconfig.json", `{ "compilerOptions": { "baseUrl": "." } }`);
+    const g = await f.cli("generate", "--json");
+    expect(g.json.workspaces[0].ambiguous.map((a: any) => a.reason)).toEqual([
+      expect.stringContaining('in "@acme/shared" (packages/shared), class `NotAnError` does not extend Error'),
+    ]);
+    expect(g.json.workspaces[0].assigned.map((a: any) => a.kind)).toEqual(["SharedError"]);
+  });
+
   it("asks for one package when manifest runs at the workspace root", async () => {
     f = monorepo();
     const m = await f.cli("manifest", "--release", "1.0.0", "--json");

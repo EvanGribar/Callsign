@@ -168,6 +168,47 @@ export async function save() { try { await prisma.thing.update({}); } catch { re
     expect(r.sites).toEqual([]);
     expect(r.counts.ignored).toBe(1);
   });
+
+  it("callsign-ignore still applies when another comment sits on the line above it", () => {
+    const r = scan(`async function f() {
+      // the handler below is deliberate
+      // callsign-ignore
+      try { await fetch("/x"); } catch { }
+    }`);
+    expect(r.sites).toEqual([]);
+    expect(r.counts.ignored).toBe(1);
+  });
+
+  it("callsign-ignore above a multi-line try suppresses its catch block", () => {
+    const r = scan(`async function f() {
+      // callsign-ignore: best effort
+      try {
+        await fetch("/x");
+      } catch (e) {
+        console.error(e);
+      }
+    }`);
+    expect(r.sites).toEqual([]);
+    expect(r.counts.ignored).toBe(1);
+    // without the directive the same code is reported
+    expect(scan(`async function f() {
+      try {
+        await fetch("/x");
+      } catch (e) {
+        console.error(e);
+      }
+    }`).sites).toHaveLength(1);
+  });
+});
+
+describe("failure sites: 5xx responses from NextResponse", () => {
+  it("reports new NextResponse(body, { status: 500 }) like new Response", () => {
+    for (const ctor of ["Response", "NextResponse"]) {
+      const s = only(`export async function GET() { return new ${ctor}("boom", { status: 500 }); }`, "src/route.ts");
+      expect(s.pattern).toBe("server-5xx-response");
+    }
+    expect(scan(`export async function GET() { return new NextResponse("ok", { status: 200 }); }`, "src/route.ts").sites).toEqual([]);
+  });
 });
 
 describe("failure sites: failed HTTP requests", () => {
