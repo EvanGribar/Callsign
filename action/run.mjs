@@ -11,11 +11,11 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensureBase, failureGuidance, markerFor, upsertComment } from "./lib.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const env = process.env;
 const flag = (name) => /^(true|1|yes)$/i.test(env[`INPUT_${name}`] ?? "");
-const MARKER = "<!-- callsign-action -->";
 
 const fail = (msg) => {
   console.error(`::error::${msg}`);
@@ -44,7 +44,7 @@ if (env.CALLSIGN_ACTION_TARBALL_DIR) {
   let data;
   for (let attempt = 1; attempt <= 3 && !data; attempt++) {
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: AbortSignal.timeout(120_000) });
       if (res.ok) data = Buffer.from(await res.arrayBuffer());
       else if (res.status < 500 && res.status !== 429) fail(`downloading ${url} answered ${res.status}`);
       else warn(`downloading ${url} answered ${res.status} (attempt ${attempt} of 3)`);
@@ -66,7 +66,8 @@ if (actual !== sha256) fail(`${basename(url)} has SHA-256 ${actual}, expected ${
 const pkgDir = join(work, "cli");
 rmSync(pkgDir, { recursive: true, force: true });
 mkdirSync(pkgDir, { recursive: true });
-const unpack = spawnSync("tar", ["-xzf", tarball, "-C", pkgDir, "--strip-components=1"], { stdio: "inherit" });
+// Relative names, run from the work folder: GNU tar (Git for Windows on PATH) reads "C:\..." as a remote host.
+const unpack = spawnSync("tar", ["-xzf", basename(tarball), "-C", basename(pkgDir), "--strip-components=1"], { cwd: work, stdio: "inherit" });
 if (unpack.status !== 0) fail("unpacking the Callsign CLI tarball failed");
 // Releases before 0.5.0 have no shrinkwrap; the hash-pinned tarball is still verified, but npm
 // resolves its few dependencies from version ranges.
@@ -87,13 +88,7 @@ const callsign = (args, opts = {}) => spawnSync(process.execPath, [bin, "--cwd",
 // ---- 2. which base, if this is a pull request
 const base = env.GITHUB_BASE_REF || "";
 const baseRef = base ? `origin/${base}` : "";
-const git = (args) => spawnSync("git", args, { cwd: project, encoding: "utf8", env: childEnv });
-function haveBase() {
-  if (!baseRef) return false;
-  if (git(["rev-parse", "--verify", "--quiet", baseRef]).status === 0 && git(["merge-base", baseRef, "HEAD"]).status === 0) return true;
-  git(["fetch", "--no-tags", "--depth=1000", "origin", `+refs/heads/${base}:refs/remotes/origin/${base}`]);
-  return git(["rev-parse", "--verify", "--quiet", baseRef]).status === 0 && git(["merge-base", baseRef, "HEAD"]).status === 0;
-}
+const haveBase = () => !!baseRef && ensureBase(project, base, childEnv);
 
 // ---- 3. check
 const args = ["check"];
@@ -127,7 +122,7 @@ out("ok", String(ok));
 
 const lines = (check.stdout ?? "").trim().split("\n");
 summary(`### Callsign check: ${ok ? "passed" : "failed"}\n\nChecked ${scope}.\n\n\`\`\`text\n${lines.slice(0, 60).join("\n")}\n\`\`\``);
-if (!ok) console.log(`::error::callsign check failed (see the log above). Run \`callsign generate\` to fix what it can, then commit the source and registry together.`);
+if (!ok) console.log(`::error::${failureGuidance(check.stdout)}`);
 
 // ---- 4. diff (never fails the job)
 if (flag("DIFF") && baseRef) {
@@ -139,28 +134,18 @@ if (flag("DIFF") && baseRef) {
       warn(`callsign diff failed: ${(diff.stderr || diff.stdout).trim().split("\n")[0]}`);
     } else {
       summary(diff.stdout);
-      if (flag("COMMENT")) await comment(`${MARKER}\n${diff.stdout}`);
+      if (flag("COMMENT")) await comment(markerFor(rel), diff.stdout);
     }
   }
 }
 process.exit(ok ? 0 : 1);
 
-/** Creates the pull request comment, or updates the one this action wrote before. */
-async function comment(body) {
+/** Creates the pull request comment, or updates the one this action wrote before for this project folder. */
+async function comment(marker, text) {
   const event = env.GITHUB_EVENT_PATH && existsSync(env.GITHUB_EVENT_PATH) ? JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8")) : {};
   const number = event.pull_request?.number;
   if (!number || !env.INPUT_GITHUB_TOKEN) return warn("no pull request or token, so no comment was posted");
   const api = `${env.GITHUB_API_URL || "https://api.github.com"}/repos/${env.GITHUB_REPOSITORY}/issues`;
-  const headers = { authorization: `Bearer ${env.INPUT_GITHUB_TOKEN}`, accept: "application/vnd.github+json", "content-type": "application/json" };
-  try {
-    const list = await fetch(`${api}/${number}/comments?per_page=100`, { headers });
-    if (!list.ok) throw new Error(`listing comments answered ${list.status}`);
-    const existing = (await list.json()).find((c) => c.user?.type === "Bot" && typeof c.body === "string" && c.body.startsWith(MARKER));
-    const res = existing
-      ? await fetch(`${api}/comments/${existing.id}`, { method: "PATCH", headers, body: JSON.stringify({ body }) })
-      : await fetch(`${api}/${number}/comments`, { method: "POST", headers, body: JSON.stringify({ body }) });
-    if (!res.ok) throw new Error(`saving the comment answered ${res.status}`);
-  } catch (e) {
-    warn(`could not post the comment: ${e.message} (the job needs permissions: pull-requests: write)`);
-  }
+  const res = await upsertComment({ api, number, token: env.INPUT_GITHUB_TOKEN, marker, body: `${marker}\n${text}` });
+  if (!res.ok) warn(`could not post the comment: ${res.message} (the job needs permissions: pull-requests: write)`);
 }

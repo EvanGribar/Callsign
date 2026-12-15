@@ -19,6 +19,7 @@ function sandbox(pinLine) {
   mkdirSync(join(root, "tarballs"));
   mkdirSync(join(root, "work"));
   cpSync(join(repo, "action/run.mjs"), join(root, "action/run.mjs"));
+  cpSync(join(repo, "action/lib.mjs"), join(root, "action/lib.mjs"));
   writeFileSync(join(root, "skills/callsign-setup/SKILL.md"), pinLine ?? "no pin here\n");
   writeFileSync(join(root, "tarballs/callsign-cli-1.0.0.tgz"), "not really a tarball");
   return root;

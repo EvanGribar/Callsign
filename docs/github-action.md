@@ -46,10 +46,10 @@ Needs Node.js 22.12 or newer on the runner (hence `setup-node`).
 | `working-directory` | `.` | Project folder, relative to the repository root. Use one step per app in a [monorepo](monorepos.md). |
 | `enforcement` | from `callsign.config.json` | `default`, `strict` or `baseline`: see [Enforcement levels](cli.md#enforcement-levels). |
 | `changed-only` | `false` | On pull requests, report only issues in files the pull request changed (like [`check --changed`](cli.md#checking-only-changed-files)). Pushes always check everything. |
-| `registry-history` | `true` | On pull requests, also run [`check --base`](cli.md#check) against the base branch: fail if a code was removed, a retired record was rewritten or an error's identifier was replaced. Needs `fetch-depth: 0`; without the base branch it warns and skips. |
+| `registry-history` | `true` | On pull requests, also run [`check --base`](cli.md#check) against the base branch: fail if a code was removed, a retired record was rewritten or an error's identifier was replaced. `fetch-depth: 0` is the reliable setup; a shallow checkout is deepened automatically, and if the base branch still cannot be found it warns and skips. |
 | `allow-identifier-changes` | `false` | With `registry-history`, accept a deliberate replacement of an error's code. |
 | `diff` | `true` | On pull requests, add `callsign diff` against the base branch to the job summary. |
-| `comment` | `false` | Also post the diff as a pull request comment, updated in place on each push. Needs `pull-requests: write`. |
+| `comment` | `false` | Also post the diff as a pull request comment, updated in place on each push. Needs `pull-requests: write`. Each `working-directory` gets its own comment, so one step per app in a monorepo does not overwrite the others. Accepts `true`, `1` or `yes`. |
 
 Output: `ok` is `true` when the check passed (useful with `if: always()` steps).
 
