@@ -4,8 +4,8 @@
 an error: a `catch` block ignores a failed request, a response comes back not ok and the code
 moves on, a route answers `500`. `callsign scan --failures` finds those places and tells you which
 look like real failures and which are normal. It only reports. It changes no file, adds no code,
-and never makes `check` fail. It is experimental: the output may change before failure sites can
-get codes.
+and never makes `check` fail. It is experimental: the output may change. A candidate gets a code only when you mark it with a
+[failure annotation](failure-annotations.md); `scan --failures` never does.
 
 ## Words used
 

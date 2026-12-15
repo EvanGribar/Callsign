@@ -51,7 +51,7 @@ export function build() {
   const app = express();
   app.get("/order", () => findOrder("42"));
   app.get("/charge", () => charge());
-  app.use(callsignErrorHandler({ log: () => {} }));
+  app.use(callsignErrorHandler({ onError: () => {} }));
   return app;
 }
 `,
@@ -63,7 +63,7 @@ export function build() {
   const app = new Hono();
   app.get("/order", () => findOrder("42"));
   app.get("/charge", () => charge());
-  app.onError(callsignErrorHandler({ log: () => {} }));
+  app.onError(callsignErrorHandler({ onError: () => {} }));
   return app;
 }
 `,
@@ -75,7 +75,7 @@ export function build() {
   const app = Fastify();
   app.get("/order", () => findOrder("42"));
   app.get("/charge", () => charge());
-  app.setErrorHandler(callsignErrorHandler({ log: () => {} }));
+  app.setErrorHandler(callsignErrorHandler({ onError: () => {} }));
   return app;
 }
 `,

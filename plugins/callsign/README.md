@@ -29,11 +29,10 @@ Later, paste an error code from a bug report and ask your agent to find out why 
 
 The skills are instructions only. When you ask your agent to set Callsign up, the agent may:
 
-- read `https://api.github.com/repos/EvanGribar/Callsign/releases/latest` to find the newest
-  version;
-- install the `@callsign/cli` and `@callsign/runtime` packages with your package manager from that
-  release's tarballs on `github.com/EvanGribar/Callsign/releases` (Callsign is not on the npm
-  registry);
+- install the `@callsign/cli` and `@callsign/runtime` packages with your package manager from the
+  tarballs of one pinned release on `github.com/EvanGribar/Callsign/releases` (Callsign is not on
+  the npm registry). The release and its SHA-256 hashes are written in the skill, so the agent does
+  not look up the newest version unless you ask for it;
 - run the locally installed `callsign` command (`init`, `generate`, `check`, `inspect`) in your
   project, which edits source files to add codes and writes `callsign.config.json` and
   `.callsign/errors.json`;

@@ -6,13 +6,14 @@ API or write it to your logs. It never exposes internal details such as messages
 to users, and it never makes up a code for an error Callsign does not know.
 
 The package has no dependencies, works in Node.js, browsers and edge runtimes, and ships both ES
-module and CommonJS builds. It has seven entry points:
+module and CommonJS builds. It has eight entry points:
 
 | Import from | For |
 |---|---|
 | `@callsign/runtime` | Attaching and reading codes, and making incident ids |
 | `@callsign/runtime/http` | Safe error responses for any HTTP framework ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details) |
 | `@callsign/runtime/next` | Next.js App Router helpers |
+| `@callsign/runtime/next/client` | `readErrorReport`: read the code and reference on a Next.js error page, with none of the server helpers |
 | `@callsign/runtime/express`, `/hono`, `/fastify` | One-line error handlers for Express, Hono and Fastify |
 | `@callsign/runtime/observability` | Putting codes into Sentry, OpenTelemetry, Pino and PostHog |
 

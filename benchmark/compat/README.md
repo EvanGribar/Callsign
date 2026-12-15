@@ -91,7 +91,7 @@ Most common reasons for ambiguous locations:
 
 ## Reading the results
 
-- **Fastify's low coverage is a known gap, not a bug.** Fastify creates its error classes with a factory from a package (`createError` from `@fastify/error`) and stores them in an object. Callsign can't prove what those calls return, so it reports them as ambiguous and leaves them untouched. Supporting "class factories" from packages would close most of the gap.
+- **Fastify's uncovered throws are mostly rethrows and thrown variables**, which are deliberately not error locations. Its error classes come from a factory in a package (`createError` from `@fastify/error`); Callsign now recognizes those, and the latest run covers 96.7% of Fastify's throws with none ambiguous.
 - **Next.js and Hono's uncovered throws are mostly rethrows and thrown variables**, which are deliberately not error locations (the location is wherever the error was created).
 - **"Failing before" tests fail without Callsign too.** Hono's 5 check the published build (`dist/`), and Zod's 3 tree-shaking files need `nub run build`. The benchmark doesn't build packages, so they fail in both runs and are not counted.
 - **Found by this benchmark:** `generate` used to insert its import between the last import and a comment on the same line (Hono's `src/jsx/dom/render.ts`), moving the comment. Fixed in the same change that added the benchmark.

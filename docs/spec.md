@@ -343,7 +343,7 @@ message changed, possibly also moved) or unchanged. Schema:
 ## 9. Versioning and compatibility
 
 - Every file format and JSON result has a `schemaVersion` (the baseline calls it `version`) that is
-  `1` today. A change that makes old files invalid raises it. Readers must refuse a version they do
+  `1` today, except the registry and release manifests, which are `2` once they hold a failure site. A change that makes old files invalid raises it. Readers must refuse a version they do
   not know rather than guess: a version newer than the reader's means "written by a newer
   implementation, upgrade", and the reader must not rewrite or regenerate the file.
 - A new version is introduced only with a new major version of the spec, together with a documented
@@ -356,7 +356,7 @@ message changed, possibly also moved) or unchanged. Schema:
 - Codes are forever. A new version of the spec may change how codes are found, never what a
   published code refers to.
 - This spec is versioned together with the reference implementation for now. It is at the level of
-  the TypeScript tools' version 0.3.
+  the TypeScript tools' version 0.5.0, plus the failure annotations (`schemaVersion` 2) that follow it.
 
 ## 10. Conformance
 
