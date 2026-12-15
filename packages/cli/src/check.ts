@@ -141,7 +141,7 @@ export async function checkProject(
   issues.push(...integrityIssues);
 
   if (loaded.config.exposure === "strict") {
-    for (const f of (await exposureReport(loaded)).findings) {
+    for (const f of (await exposureReport(loaded, { registry })).findings) {
       if (f.severity !== "violation") continue;
       const stale = f.references.filter((r) => r.kind === "retired").map((r) => r.code).join(", ");
       issues.push({ type: "stale-code-reference", file: f.file, line: f.line, code: f.code ?? undefined, symbol: f.symbol, message: `This failure's function shows its older, retired code ${stale} and not its current code ${f.code}` });

@@ -219,7 +219,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           const r = await planAnnotations(loaded, existing);
           writePlan(loaded, opts.file, r.plan);
           const counts = { entries: r.plan.entries.length, pending: r.plan.entries.filter((e) => e.decision === "pending").length, accepted: r.plan.entries.filter((e) => e.decision === "accept").length, rejected: r.plan.entries.filter((e) => e.decision === "reject").length };
-          if (opts.json) emitJson(io, "annotate", true, { mode: "plan", file: opts.file, ...counts, skippedExperimental: r.skippedExperimental, alreadyMarked: r.alreadyMarked });
+          if (opts.json) emitJson(io, "annotate", true, { mode: "plan", file: opts.file, ...counts, skippedExperimental: r.skippedExperimental, skippedUnsupported: r.skippedUnsupported, alreadyMarked: r.alreadyMarked });
           else {
             io.out(`Wrote ${opts.file}: ${counts.entries} entries (${counts.pending} to review, ${counts.accepted} accepted, ${counts.rejected} rejected). No source changed.`);
             io.out('Review each entry: set "decision" to "accept" or "reject" (and edit "label"), then run `callsign annotate --apply`.');
@@ -789,7 +789,7 @@ function printGenerate(io: Io, r: GenerateResult): void {
     io.out(`  ~ ${c.code}${c.provisional ? " (provisional)" : ""}  ${describe(c)} (carried the retired code ${c.from}, ${r.dryRun ? "would get" : "given"} a new identifier)`);
   }
   for (const s of r.reused) {
-    io.out(`Retired code ${s.code} is used at ${describe(s)} for a different error. Run \`callsign generate --fix-reused\` to give it a new identifier.`);
+    io.out(`Retired code ${s.code} is used at ${describe(s)} for a different error. Run \`callsign generate --fix-reused\` to give it a new identifier.${s.reason ? ` Could not rewrite it: ${s.reason}` : ""}`);
   }
   for (const c of r.recoded) {
     io.out(`  ~ ${c.code}${c.provisional ? " (provisional)" : ""}  ${describe(c)} (copy of ${c.from}, ${r.dryRun ? "would get" : "given"} a new identifier)`);

@@ -43,7 +43,10 @@ const fetchSums = async () => {
   return parseSums(await res.text());
 };
 
-const text = readFileSync(SKILL, "utf8");
+const raw = readFileSync(SKILL, "utf8");
+// A core.autocrlf checkout has CRLF here: work on LF and write back the file's own line endings.
+const EOL = raw.includes("\r\n") ? "\r\n" : "\n";
+const text = raw.replace(/\r\n/g, "\n");
 const a = text.indexOf(START);
 const b = text.indexOf(END);
 if (a < 0 || b < a) fail(`skills/callsign-setup/SKILL.md has no ${START} ... ${END} block`);
@@ -68,7 +71,7 @@ if (flag("--write")) {
     return `| ${k} | ${base}/${files[k]} | \`${sha}\` |\n`;
   };
   const next = `\nPinned release: **v${version}**\n\n| File | URL | SHA-256 |\n| --- | --- | --- |\n${row("runtime")}${row("cli")}${row("installer")}`;
-  if (next !== block) writeFileSync(SKILL, text.slice(0, a + START.length) + next + text.slice(b));
+  if (next !== block) writeFileSync(SKILL, (text.slice(0, a + START.length) + next + text.slice(b)).replace(/\n/g, EOL));
   console.log(`pinned-release: skill pins v${version}`);
   process.exit(0);
 }
