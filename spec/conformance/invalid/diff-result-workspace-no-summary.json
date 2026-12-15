@@ -1,0 +1,2 @@
+{ "schemaVersion": 1, "command": "diff", "ok": true,
+  "workspaces": [ { "dir": "apps/web", "name": "web", "namespace": "WEB", "added": [] } ] }

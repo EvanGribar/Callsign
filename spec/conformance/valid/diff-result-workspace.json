@@ -1,0 +1,7 @@
+{ "schemaVersion": 1, "command": "diff", "ok": true,
+  "workspaces": [
+    { "dir": "apps/web", "name": "web", "namespace": "WEB",
+      "summary": { "added": 1, "retired": 0, "relocated": 0, "modified": 0, "unchanged": 0 },
+      "added": [ { "code": "WEB-AAAAAAAA", "file": "src/a.ts", "symbol": null, "kind": "Error", "message": "x" } ],
+      "retired": [], "relocated": [], "modified": [], "notes": [] }
+  ] }
