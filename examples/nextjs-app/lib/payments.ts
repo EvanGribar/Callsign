@@ -1,4 +1,4 @@
-import { identify } from "@callsign/runtime";
+import { identify } from "@callsign/runtime/next";
 
 export interface Charge {
   amount: number;

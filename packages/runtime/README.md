@@ -16,6 +16,9 @@ findErrorCode(err); // "APP-8F29C2A1", following `cause`
 - `@callsign/runtime/http`: RFC 9457 problem details (`toProblemDetails`, `problemResponse`).
 - `@callsign/runtime/next`: Next.js App Router helpers (`withCallsign`,
   `withExposedErrorCode`, `parseErrorDigest`, `createOnRequestError`). Does not import `next`.
+- `@callsign/runtime/next/client`: `readErrorReport(error)` for `error.tsx` and `global-error.tsx`
+  (the code and occurrence reference of an error, or `null`). Imports none of the server helpers, so
+  it is safe in a client component.
 - `@callsign/runtime/express`, `/hono`, `/fastify`: `callsignErrorHandler()`, an error handler that
   answers with a problem response carrying only the code and an incident id. Does not import the
   framework.

@@ -146,7 +146,7 @@ change anything, make the smallest fix, and add or update a test that reproduces
   `callsign exposure` reports, from source only, whether the code is written in its function. It never
   proves a person sees it, and it covers failure annotations only. Failure annotations need Callsign
   0.6.0 or newer: on 0.5.0 or older do not add them, and never delete or regenerate the registry to
-  get past its "upgrade Callsign" message. A worked example is in `examples/commerce-reference`.
+  get past its "upgrade Callsign" message. A worked example is in [`examples/commerce-reference`](https://github.com/EvanGribar/Callsign/tree/main/examples/commerce-reference).
 - **Next.js error pages:** in production Next.js shows an error page only a digest, not the message.
   A server error carries its code to `error.tsx`, `global-error.tsx` and Next.js's default page only if
   it was thrown with `identify` from `@callsign/runtime/next` (`generate` writes that import when `next`
@@ -154,7 +154,7 @@ change anything, make the smallest fix, and add or update a test that reproduces
   `readErrorReport(error)` from `@callsign/runtime/next/client`: `code` and `reference` are `null` when
   there are none, and you never fill one in yourself. Keep the page's own design; add only the code and
   reference. Wrap an entry point in `withExposedErrorCode` only when a coded error is re-thrown inside
-  another error. Needs a Callsign release newer than 0.5.0. See `docs/runtime.md`.
+  another error. Needs a Callsign release newer than 0.5.0. See the [runtime guide](https://github.com/EvanGribar/Callsign/blob/main/docs/runtime.md).
 - **Reviewing many candidates:** run `callsign annotate --plan`. It writes `.callsign/annotation-plan.json`
   and changes no source. Read each entry's `snippet`, `reasons` and `guarded` call, and the code around it, then set
   `decision` to `"accept"` only when a person would need to act on that failure (a real dependency

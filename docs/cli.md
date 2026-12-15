@@ -9,13 +9,16 @@ print JSON for scripts and coding agents.
 | Command | Purpose | Changes files? |
 |---|---|---|
 | [`callsign init`](#init) | Create `callsign.config.json` and report what Callsign would identify | Creates the config if missing |
+| [`callsign setup`](#setup) | One step from "installed" to "`check` passes in CI": config, identifiers, a CI check and agent instructions | Yes |
 | [`callsign scan`](#scan) | List every supported error location | No |
+| [`callsign annotate`](#annotate) | Add [failure annotations](failure-annotations.md) after review (`--plan`, then `--apply`) | Only with `--apply --write` |
 | [`callsign generate`](#generate) | Assign codes to new errors and update the registry | Yes (not with `--dry-run`) |
 | [`callsign check`](#check) | Validate codes and registry, with a fix for each problem; exit 1 on problems | No |
 | [`callsign doctor`](#doctor) | Check the whole setup (packages, config, registry, CI, agent instructions, monitoring, framework adapters) and say how to fix each problem | Only with `--fix` |
 | [`callsign baseline`](#baseline) | Record existing ambiguous locations so only new ones fail ([baseline enforcement](#enforcement-levels)) | Yes (not with `--dry-run`) |
 | [`callsign recover`](#recover) | Rebuild a lost or damaged registry from git history and release manifests, losing no code | Yes (not with `--dry-run`) |
 | [`callsign inspect <code>`](#inspect) | Look up one code | No |
+| [`callsign exposure`](#exposure) | Check, from source only, that each failure annotation's code is written in its function | No |
 | [`callsign context [code]`](#context) | Everything to debug one code in one answer: location, source, history, release and a Sentry event | No |
 | [`callsign list`](#list) | List registered codes | No |
 | [`callsign manifest`](#manifest) | Snapshot codes and their lines for a release | Only with `--out` |
@@ -79,9 +82,12 @@ When a command cannot run (exit code 2), the result carries an `error` instead:
 | `config-invalid` | `callsign.config.json` is not valid JSON or fails validation |
 | `registry-invalid` | The registry is not valid JSON or fails validation |
 | `outside-project` | A configured or given path resolves outside the project root |
+| `event-invalid` | (`context --event`) The `--event` file is larger than 8 MB, is not valid JSON or is not a JSON object |
+| `workspace-root` | (`manifest`) Run at a workspace root; a manifest is one project's release, so run it in a package |
 | `internal` | Anything else; please report it |
 | `invalid-identifier` | (`inspect`, exit 1) The argument is not a well-formed code |
 | `not-found` | (`inspect`, exit 1) The code is not in the registry |
+| `no-code` | (`context`, exit 1) No code was given and the `--event` has no `callsign.code` tag |
 | `registry-inconsistent` | (`manifest`, exit 1) `check` does not pass; the `issues` field lists why |
 
 ### Error locations
@@ -472,7 +478,9 @@ Callsign still analyzes the whole project (error classes in one file decide what
 error in another), then filters what it reports:
 
 - Kept: issues whose `file` changed. A deleted file counts, so a code you removed shows up.
-- Always kept: `parse-error`, `registry-invalid`, `registry-conflict` and `registry-missing`, because they make the
+- Always kept: `parse-error`, `registry-invalid`, `registry-conflict`, `registry-missing`,
+  `baseline-missing`, `baseline-invalid`, `registry-code-removed`, `registry-history-modified` and
+  `integrity-base-unavailable`, because they make the
   result unreliable. If the registry file itself changed, every `registry-out-of-date` issue is
   kept too.
 - Not shown: everything else, counted in `scope.hiddenIssues`.
