@@ -197,6 +197,44 @@ describe("error boundary helpers", () => {
     expect(isNextControlError(new Error("x"))).toBe(false);
   });
 
+  it("recognizes the Next.js 16 control digests", () => {
+    for (const d of ["CLIENT_HOOK_DYNAMIC", "INSTANT_VALIDATION_ERROR"]) {
+      expect(isNextControlError(Object.assign(new Error(), { digest: d }))).toBe(true);
+    }
+  });
+
+  it("follows a cause defined on the prototype and stops on multi-node cycles", () => {
+    class Wrapper extends Error {
+      get cause(): unknown {
+        return { digest: "NEXT_NOT_FOUND" };
+      }
+    }
+    expect(isNextControlError(new Wrapper("w"))).toBe(true);
+    const a: Error & { cause?: unknown } = new Error("a");
+    const b: Error & { cause?: unknown } = new Error("b");
+    a.cause = b;
+    b.cause = a;
+    expect(isNextControlError(a)).toBe(false);
+    // a control error at the end of a chain that is longer than two nodes is still found
+    const tail = Object.assign(new Error("t"), { digest: "NEXT_REDIRECT;push;/;303;" });
+    expect(isNextControlError(new Error("1", { cause: new Error("2", { cause: tail }) }))).toBe(true);
+  });
+
+  it("exposeErrorCode never reads or replaces an existing digest accessor", () => {
+    let reads = 0;
+    const err = identify(new Error("x"), "APP-8F29C2A1");
+    Object.defineProperty(err, "digest", { get: () => (reads++, undefined), configurable: true });
+    isNextControlError(err); // the one read control-error detection needs
+    const before = reads;
+    exposeErrorCode(err);
+    expect(reads).toBe(before + 1); // only that detection read again; exposeErrorCode itself reads nothing more
+    expect(Object.getOwnPropertyDescriptor(err, "digest")!.get).toBeTypeOf("function");
+    const numeric = identify(new Error("y"), "APP-8F29C2A1");
+    Object.defineProperty(numeric, "digest", { value: 7, configurable: true });
+    exposeErrorCode(numeric);
+    expect((numeric as { digest?: unknown }).digest).toBe(7);
+  });
+
   it("withExposedErrorCode rethrows the same error with the digest", async () => {
     const err = identify(new Error("x"), "APP-33333333");
     await expect(

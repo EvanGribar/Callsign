@@ -172,4 +172,75 @@ describe("callsign annotate", () => {
     const out = fx.read("src/d.ts");
     expect(out).toMatch(/\/\/ callsign:failure [^\n]*\n\s*\/\/ @ts-expect-error err is unknown here\n\s*console\.log\(err\.nope\);/);
   });
+
+  it("does not queue sites that --apply could never annotate", async () => {
+    fx = fixture({
+      "src/a.ts": `import Stripe from "stripe";
+const stripe = new Stripe("k");
+
+export async function oneLine() {
+  try { await stripe.invoices.list(); } catch (err) { console.log(err); }
+}
+`,
+    });
+    const r = await fx.cli("annotate", "--plan", "--json");
+    expect(r.json).toMatchObject({ entries: 0, skippedUnsupported: 1 });
+  });
+
+  it("places the mark above a multi-line directive comment", async () => {
+    fx = fixture({
+      "src/a.ts": `import Stripe from "stripe";
+const stripe = new Stripe("k");
+
+export async function syncInvoices() {
+  try {
+    await stripe.invoices.list();
+  } catch (err) {
+    /* eslint-disable-next-line no-console
+     * reason: operators read this */
+    console.log("sync failed", err);
+    return [];
+  }
+}
+`,
+    });
+    await fx.cli("annotate", "--plan");
+    decide((e) => {
+      e.decision = "accept";
+      e.label = "Invoice sync failed";
+    });
+    const w = await fx.cli("annotate", "--apply", "--write", "--json");
+    expect(w.json.outcomes[0].status).toBe("annotated");
+    expect(fx.read("src/a.ts")).toContain("  } catch (err) {\n    // callsign:failure Invoice sync failed\n    /* eslint-disable-next-line no-console\n     * reason: operators read this */\n    console.log");
+  });
+
+  it("annotates two .catch() sites in one statement separately", async () => {
+    fx = fixture({
+      "src/a.ts": `import Stripe from "stripe";
+const stripe = new Stripe("k");
+
+export async function loadAll() {
+  const both = await Promise.all([
+    stripe.invoices.list().catch((e) => { console.log(e); return []; }),
+    stripe.customers.list().catch((e) => { console.log(e); return []; }),
+  ]);
+  return both;
+}
+`,
+    });
+    await fx.cli("annotate", "--plan");
+    const entries = plan().entries;
+    expect(entries).toHaveLength(2);
+    decide((e) => {
+      e.decision = "accept";
+      e.label = e.guarded;
+    });
+    const w = await fx.cli("annotate", "--apply", "--write", "--json");
+    expect(w.json.outcomes.map((o: any) => o.status)).toEqual(["annotated", "annotated"]);
+    const out = fx.read("src/a.ts");
+    expect(out).toContain(".catch(/* callsign:failure stripe.invoices.list */ (e)");
+    expect(out).toContain(".catch(/* callsign:failure stripe.customers.list */ (e)");
+    const again = await fx.cli("annotate", "--plan", "--json");
+    expect(again.json.alreadyMarked).toBe(2);
+  });
 });

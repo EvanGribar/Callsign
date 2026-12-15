@@ -246,4 +246,17 @@ describe("retired codes are never reused", () => {
     const r = await fx.cli("check", "--base", "main", "--json");
     expect(types(r.json)).toEqual(expect.arrayContaining(["retired-code-reused"]));
   });
+
+  it("uses the base's retired record even if the retired entry was rewritten to match the reuse", async () => {
+    await retiredBeta();
+    git(fx.root, "checkout", "-q", "main");
+    git(fx.root, "merge", "-q", "work");
+    git(fx.root, "checkout", "-qb", "sneaky");
+    fx.write("src/other.ts", throwing("APP-00000002", "something else entirely", "unrelated"));
+    const registry = JSON.parse(fx.read(REGISTRY));
+    registry.errors["APP-00000002"] = { status: "retired", file: "src/other.ts", symbol: "unrelated", kind: "Error", message: "something else entirely" };
+    fx.write(REGISTRY, JSON.stringify(registry));
+    const r = await fx.cli("check", "--base", "main", "--json");
+    expect(types(r.json)).toEqual(expect.arrayContaining(["registry-history-modified", "retired-code-reused"]));
+  });
 });

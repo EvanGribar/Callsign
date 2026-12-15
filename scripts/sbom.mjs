@@ -9,7 +9,7 @@ import { join } from "node:path";
 /** `name@version` -> hex SHA-512, from the lockfile's `resolution: {integrity: sha512-...}` lines. */
 export function lockfileHashes(lockText) {
   const hashes = new Map();
-  const re = /^ {2}'?((?:@[^/@\s']+\/)?[^@\s']+@[^:\s'(]+)'?:\n {4}resolution: \{integrity: sha512-([A-Za-z0-9+/=]+)/gm;
+  const re = /^ {2}'?((?:@[^/@\s']+\/)?[^@\s']+@[^:\s'(]+)'?:\r?\n {4}resolution: \{integrity: sha512-([A-Za-z0-9+/=]+)/gm;
   for (const m of lockText.matchAll(re)) hashes.set(m[1], Buffer.from(m[2], "base64").toString("hex"));
   return hashes;
 }
