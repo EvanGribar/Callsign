@@ -1,6 +1,6 @@
 import type { SkipKind, ThrowAccount } from "./throws.js";
 import { existsSync, readFileSync } from "node:fs";
-import { join, posix, relative } from "node:path";
+import { dirname, join, posix, relative, resolve } from "node:path";
 import { parse, type ParserPlugin } from "@babel/parser";
 import ignore, { type Ignore } from "ignore";
 import { globSync } from "tinyglobby";
@@ -181,6 +181,18 @@ interface IgnoreScope {
   /** Directory of the ignore file, relative to root, with trailing slash ("" for root). */
   dir: string;
   matcher: Ignore;
+  /** Path from the ignore file's directory to the project root, with trailing slash ("" when it is inside the project). */
+  base?: string;
+}
+
+/** The nearest directory at or above `root` that holds a `.git`, or null outside a repository. */
+function findRepoRoot(root: string): string | null {
+  for (let current = resolve(root); ; ) {
+    if (existsSync(join(current, ".git"))) return current;
+    const parent = dirname(current);
+    if (parent === current) return null;
+    current = parent;
+  }
 }
 
 /**
@@ -199,19 +211,33 @@ function applyGitignore(loaded: LoadedConfig, files: string[]): string[] {
     followSymbolicLinks: false,
   });
   const scopes: IgnoreScope[] = [];
-  const excludeFile = join(loaded.root, ".git/info/exclude");
-  if (existsSync(excludeFile) && isInsideRoot(loaded.root, excludeFile)) {
-    scopes.push({ dir: "", matcher: ignore().add(readFileSync(excludeFile, "utf8")) });
+  // When the project sits inside a larger repository (a package of a monorepo), git also applies the
+  // ignore files of every directory above it, up to the repository root, and the repository's exclude file.
+  const rootAbs = resolve(loaded.root);
+  const repoRoot = findRepoRoot(rootAbs);
+  const above: string[] = [];
+  if (repoRoot) {
+    for (let d = dirname(rootAbs); !relative(repoRoot, d).startsWith(".."); d = dirname(d)) {
+      above.unshift(d);
+      if (d === repoRoot) break;
+    }
   }
+  const addIgnoreFile = (path: string, scope: Omit<IgnoreScope, "matcher">) => {
+    try {
+      if (existsSync(path)) scopes.push({ ...scope, matcher: ignore().add(readFileSync(path, "utf8")) });
+    } catch {
+      // Unreadable ignore file: fall back to not ignoring by it.
+    }
+  };
+  const baseFrom = (d: string) => `${toPosix(relative(d, rootAbs))}/`;
+  if (repoRoot && repoRoot !== rootAbs) addIgnoreFile(join(repoRoot, ".git/info/exclude"), { dir: "", base: baseFrom(repoRoot) });
+  else if (isInsideRoot(loaded.root, join(loaded.root, ".git/info/exclude"))) addIgnoreFile(join(loaded.root, ".git/info/exclude"), { dir: "" });
+  for (const d of above) addIgnoreFile(join(d, ".gitignore"), { dir: "", base: baseFrom(d) });
   for (const f of ignoreFiles.map(toPosix)) {
     const dir = f.slice(0, f.length - ".gitignore".length);
     const path = join(loaded.root, f);
     if (!isInsideRoot(loaded.root, path)) continue;
-    try {
-      scopes.push({ dir, matcher: ignore().add(readFileSync(path, "utf8")) });
-    } catch {
-      // Unreadable ignore file: fall back to not ignoring by it.
-    }
+    addIgnoreFile(path, { dir });
   }
   scopes.sort((a, b) => a.dir.split("/").length - b.dir.split("/").length || a.dir.localeCompare(b.dir));
   if (scopes.length === 0) return files;
@@ -220,7 +246,7 @@ function applyGitignore(loaded: LoadedConfig, files: string[]): string[] {
     let ignored = false;
     for (const scope of scopes) {
       if (!file.startsWith(scope.dir)) continue;
-      const result = scope.matcher.test(file.slice(scope.dir.length));
+      const result = scope.matcher.test((scope.base ?? "") + file.slice(scope.dir.length));
       if (result.ignored) ignored = true;
       else if (result.unignored) ignored = false;
     }
@@ -269,7 +295,7 @@ function indexProject(loaded: LoadedConfig, cache: IndexCache): { parsed: Parsed
   const index = new ErrorIndex(new Map(parsed.map((p) => [p.file, p.facts])), {
     aliases: aliasResolver(loaded.root, loaded.config.tsconfig),
     packages: packageErrors(loaded.config.packageErrors),
-    workspace: workspaceHook(loaded.root, cache),
+    workspace: workspaceHook(loaded, cache),
   });
   return { parsed, foreign, problems, index };
 }
@@ -286,8 +312,8 @@ interface ForeignFile {
  * project resolves to its scanned files; one outside it is indexed on demand
  * (read only, with its own config when it has one) and asked about the export.
  */
-function workspaceHook(projectRoot: string, cache: IndexCache): WorkspaceHook | null {
-  const modules = workspaceModules(projectRoot);
+function workspaceHook(loaded: LoadedConfig, cache: IndexCache): WorkspaceHook | null {
+  const modules = workspaceModules(loaded.root, () => nestedProjects(loaded));
   if (!modules) return null;
   return {
     paths(source) {

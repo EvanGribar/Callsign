@@ -104,15 +104,21 @@ function moduleStyle(root: string, fs: FileScan): "esm" | "cjs" {
  * Both `identify`s are the same to Callsign, so a project can change the import later without any
  * code changing.
  */
-function runtimeModuleFor(root: string): string {
-  try {
-    const path = join(root, "package.json");
-    if (!existsSync(path)) return RUNTIME_MODULE;
-    const pkg = JSON.parse(readFileSync(path, "utf8")) as Record<string, Record<string, string> | undefined>;
-    const uses = ["dependencies", "devDependencies", "peerDependencies"].some((f) => pkg[f]?.next !== undefined);
-    return uses ? `${RUNTIME_MODULE}/next` : RUNTIME_MODULE;
-  } catch {
-    return RUNTIME_MODULE;
+function runtimeModuleFor(root: string, file: string): string {
+  // Every package.json from the file's package up to the project root counts (`next` may be declared
+  // in apps/web/package.json while the single config sits at the monorepo root).
+  const top = resolvePath(root);
+  for (let dir = dirname(join(root, file)); ; dir = dirname(dir)) {
+    try {
+      const path = join(dir, "package.json");
+      if (existsSync(path)) {
+        const pkg = JSON.parse(readFileSync(path, "utf8")) as Record<string, Record<string, string> | undefined>;
+        if (["dependencies", "devDependencies", "peerDependencies"].some((f) => pkg[f]?.next !== undefined)) return `${RUNTIME_MODULE}/next`;
+      }
+    } catch {
+      // An unreadable package.json says nothing about `next`.
+    }
+    if (resolvePath(dir) === top || dirname(dir) === dir) return RUNTIME_MODULE;
   }
 }
 
@@ -309,7 +315,7 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
   if (plan.needsImport && fs.instrument?.importEdit) {
     edits.push({ start: fs.instrument.importEdit.at, statement: fs.instrument.importEdit.text });
   } else if (plan.needsImport) {
-    const stmt = importStatement(moduleStyle(root, fs), plan.local!, runtimeModuleFor(root));
+    const stmt = importStatement(moduleStyle(root, fs), plan.local!, runtimeModuleFor(root, fs.file));
     edits.push({ start: fs.importInsertAt, statement: fs.importInsertPrefix + stmt + fs.importInsertSuffix });
   }
   // Backwards by offset. At one offset: replacements first, openers (inner before outer, so the outer
