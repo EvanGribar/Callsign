@@ -8,7 +8,7 @@ import { compareWithBase, findReuses, readBaseRegistry, retiredHistory } from ".
 import { emptyRegistry, findDuplicates, readRegistry, reconcile, registryPath, type Registry, type RegistryChange } from "./registry.js";
 import { scanProject, type AmbiguousSite, type ErrorSite, type ScanResult } from "./scan.js";
 import { splitSites } from "./sites.js";
-import { compareSites, toPosix } from "./util.js";
+import { compareSites, normalizeRelPosix } from "./util.js";
 
 export type CheckIssueType =
   | "parse-error"
@@ -146,8 +146,8 @@ export async function checkProject(
     }
   }
 
-  const registryFile = toPosix(loaded.config.registry).replace(/^\.\//, "");
-  const baselineFile = toPosix(loaded.config.baseline).replace(/^\.\//, "");
+  const registryFile = normalizeRelPosix(loaded.config.registry);
+  const baselineFile = normalizeRelPosix(loaded.config.baseline);
   const { reported, scope } = options.changed === undefined ? { reported: issues, scope: FULL } : limitToChanged(loaded, issues, options.changed, registryFile);
 
   const withFixes = reported.map((i) => ({ ...i, fix: fixHint(i, { registryFile, baselineFile, base: options.base }) }));
