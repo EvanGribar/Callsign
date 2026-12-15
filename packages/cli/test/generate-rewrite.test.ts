@@ -1,0 +1,148 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fixture, type Fixture } from "./helpers.js";
+
+vi.setConfig({ testTimeout: 30_000 });
+
+let fx: Fixture;
+afterEach(() => fx?.cleanup());
+
+const REGISTRY = ".callsign/errors.json";
+const CODE = "APP-[0-9A-F]{8}";
+
+describe("generate rewrites nested sites without dropping an edit", () => {
+  it("wraps an error that sits inside another error's arguments", async () => {
+    fx = fixture({
+      "src/a.ts": `export async function f(load: () => Promise<number>) {
+  throw new Error("outer", {
+    cause: await load().catch(() => Promise.reject(new Error("inner"))),
+  });
+}
+`,
+    });
+    const r = await fx.cli("generate", "--json");
+    expect(r.code).toBe(0);
+    expect(r.json.skipped).toEqual([]);
+    expect(r.json.assigned).toHaveLength(2);
+    const out = fx.read("src/a.ts");
+    expect(out).toMatch(new RegExp(`identify\\(new Error\\("outer", \\{[^]*Promise\\.reject\\(identify\\(new Error\\("inner"\\), "${CODE}"\\)\\)[^]*\\}\\), "${CODE}"\\);`));
+    expect((await fx.cli("check")).code).toBe(0);
+  });
+
+  it("recodes a duplicated code that is nested inside a new wrap", async () => {
+    fx = fixture({
+      "src/a.ts": `import { identify } from "@callsign/runtime";\nexport function a() {\n  throw identify(new Error("a"), "APP-00000001");\n}\n`,
+    });
+    await fx.cli("generate");
+    const first = /"(APP-[0-9A-F]{8})"/.exec(fx.read("src/a.ts"))![1]!;
+    fx.write(
+      "src/b.ts",
+      `import { identify } from "@callsign/runtime";
+export function b() {
+  throw new Error("outer", { cause: identify(new Error("a"), "${first}") });
+}
+`,
+    );
+    const r = await fx.cli("generate", "--fix-duplicates", "--json");
+    expect(r.code).toBe(0);
+    expect(r.json.skipped).toEqual([]);
+    const out = fx.read("src/b.ts");
+    expect(out).not.toContain(first);
+    expect(out).toMatch(new RegExp(`identify\\(new Error\\("outer", \\{ cause: identify\\(new Error\\("a"\\), "${CODE}"\\) \\}\\), "${CODE}"\\)`));
+    expect((await fx.cli("check")).code).toBe(0);
+  });
+});
+
+describe("generate keeps an unspaced failure mark readable", () => {
+  it("separates the new code from a label stuck to the intent bracket", async () => {
+    fx = fixture({
+      "src/a.ts": `export function f() {\n  // callsign:failure[user-facing]Sync failed\n  return 1;\n}\n`,
+    });
+    const r = await fx.cli("generate", "--json");
+    expect(r.code).toBe(0);
+    expect(r.json.skipped).toEqual([]);
+    expect(fx.read("src/a.ts")).toMatch(new RegExp(`// callsign:failure\\[user-facing\\] ${CODE} Sync failed\\n`));
+    expect((await fx.cli("check")).code).toBe(0);
+  });
+
+  it("does not add a trailing space when nothing follows the marker", async () => {
+    fx = fixture({ "src/a.ts": `export function f() {\n  // callsign:failure[internal]\n  /* callsign:failure[internal]*/\n  return 1;\n}\n` });
+    expect((await fx.cli("generate", "--json")).code).toBe(0);
+    expect(fx.read("src/a.ts")).toMatch(new RegExp(`// callsign:failure\\[internal\\] ${CODE}\\n {2}/\\* callsign:failure\\[internal\\] ${CODE}\\*/\\n`));
+  });
+});
+
+describe("generate --fix-reused reporting", () => {
+  const throwing = (code: string, msg: string, name: string) =>
+    `import { identify } from "@callsign/runtime";\nexport function ${name}() {\n  throw identify(new Error("${msg}"), "${code}");\n}\n`;
+
+  async function retire(code: string) {
+    fx = fixture({ "src/old.ts": throwing(code, "old", "old") });
+    await fx.cli("generate");
+    fx.remove("src/old.ts");
+    await fx.cli("generate");
+    expect(JSON.parse(fx.read(REGISTRY)).errors[code]).toMatchObject({ status: "retired" });
+  }
+
+  it("a retired code carried by several errors is fully fixed by --fix-reused alone", async () => {
+    await retire("APP-00000002");
+    fx.write("src/b.ts", throwing("APP-00000002", "b", "b"));
+    fx.write("src/c.ts", throwing("APP-00000002", "c", "c"));
+    const r = await fx.cli("generate", "--fix-reused", "--json");
+    expect(r.json.recodedReused).toHaveLength(2);
+    expect(r.json.duplicates).toEqual([]);
+    expect(r.json.reused).toEqual([]);
+    expect(r.code).toBe(0);
+    expect((await fx.cli("check", "--json")).json.ok).toBe(true);
+  });
+
+  it("reused sites on one line are told apart, and a site that cannot be recoded says why", async () => {
+    await retire("APP-00000002");
+    fx.write(
+      "src/b.ts",
+      `import { identify } from "@callsign/runtime";
+export const f = (a: boolean) => { if (a) throw identify(new Error("x"), "APP-00000002"); throw identify(new Error("y"), "APP-0000000\\x32"); };
+`,
+    );
+    const r = await fx.cli("generate", "--fix-reused", "--json");
+    expect(r.json.recodedReused).toHaveLength(1);
+    expect(r.json.reused).toHaveLength(1);
+    expect(r.json.reused[0].reason).toMatch(/plain string literal/);
+    expect(r.code).toBe(1);
+  });
+});
+
+describe("generate inserts the import with care", () => {
+  it("keeps CRLF line endings", async () => {
+    fx = fixture({
+      "src/a.ts": `import { db } from "./db";\r\nexport function f() {\r\n  throw new Error("x");\r\n}\r\n`,
+      "src/b.ts": `export function g() {\r\n  throw new Error("y");\r\n}\r\n`,
+    });
+    await fx.cli("generate");
+    for (const f of ["src/a.ts", "src/b.ts"]) {
+      const out = fx.read(f);
+      expect(out).toContain('import { identify } from "@callsign/runtime";');
+      expect(out.replace(/\r\n/g, "")).not.toContain("\n");
+    }
+    expect(fx.read("src/b.ts")).toMatch(/^import \{ identify \} from "@callsign\/runtime";\r\n\r\nexport function g/);
+  });
+
+  it("does not separate leading comments from the statement they belong to", async () => {
+    fx = fixture({
+      "src/a.ts": `// Copyright header\n\n// @ts-expect-error legacy\n/** The loader. */\nexport function f() {\n  throw new Error("x");\n}\n`,
+    });
+    await fx.cli("generate");
+    expect(fx.read("src/a.ts")).toMatch(
+      /^\/\/ Copyright header\n\nimport \{ identify \} from "@callsign\/runtime";\n\n\/\/ @ts-expect-error legacy\n\/\*\* The loader\. \*\/\nexport function f/,
+    );
+  });
+
+  it("uses require() in a .cts file even when it has `import type`", async () => {
+    fx = fixture({
+      "src/a.cts": `import type { Foo } from "./foo";\nexport function f(): Foo {\n  throw new Error("x");\n}\n`,
+    });
+    await fx.cli("generate");
+    const out = fx.read("src/a.cts");
+    expect(out).toContain('const { identify } = require("@callsign/runtime");');
+    expect(out).not.toContain('import { identify }');
+  });
+});
