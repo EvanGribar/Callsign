@@ -108,7 +108,7 @@ ${rows.join("\n")}
 for (const s of skillNames) {
   const dest = join(skillsDir, s, "references/cli-versions.md");
   if (write) { mkdirSync(dirname(dest), { recursive: true }); writeFileSync(dest, table); }
-  expect(existsSync(dest) && readFileSync(dest, "utf8") === table, `skills/${s}/references/cli-versions.md is out of date (run: node scripts/skill-compat.mjs --write)`);
+  expect(existsSync(dest) && readFileSync(dest, "utf8").replace(/\r\n/g, "\n") === table, `skills/${s}/references/cli-versions.md is out of date (run: node scripts/skill-compat.mjs --write)`);
 }
 
 if (problems.length) {
