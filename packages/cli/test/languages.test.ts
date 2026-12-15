@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { languageById, languageOf } from "../src/languages/catalog.js";
 import { lex } from "../src/languages/lexer.js";
+import { identifiersIn, isIdentStart, lastSegment } from "../src/languages/text.js";
 import { scanSource } from "../src/scan.js";
 import { fixture, type Fixture } from "./helpers.js";
 
@@ -430,5 +431,85 @@ describe("init", () => {
     const r = await fx.cli("init");
     expect(r.out).toContain("✓ Rust: 1 file, callsign:failure marks");
     expect(JSON.parse(fx.read("callsign.config.json")).include).toEqual(["**/*.rs"]);
+  });
+});
+
+describe("edge cases and cross-command integration", () => {
+  it("handles CRLF files cleanly in Go, Python and Kotlin without stray CR or broken continuations", async () => {
+    const goSingle = `package orders\r\n\r\nimport "errors"\r\n\r\nfunc f() error { return errors.New("a") }\r\n`;
+    const goNoImp = `package orders\r\n\r\nfunc f() {}\r\n`;
+    const pyCont = `from os import path, \\\r\n    sep\r\n\r\ndef f():\r\n    raise ValueError("py")\r\n`;
+    const ktBases = `package ex\r\n\r\nclass BaseErr(m: String) : RuntimeException(m)\r\nclass SubErr(m: String) : BaseErr(m)\r\n`;
+    const ktThrow = `package ex\r\n\r\nval k = Orders::class\r\nclass Orders {\r\n    fun load() {\r\n        throw SubErr("kt")\r\n    }\r\n}\r\n`;
+    fx = fixture(
+      { "a.go": goSingle, "b.go": goNoImp, "app/a.py": pyCont, "kt/Errors.kt": ktBases, "kt/Orders.kt": ktThrow },
+      config(["**/*.{go,py,kt}"]),
+    );
+    const gen = await fx.cli("generate", "--json");
+    expect(gen.code).toBe(0);
+    expect(gen.json.assigned.map((s: any) => [s.file, s.kind, s.symbol])).toEqual([
+      ["a.go", "errors.New", "f"],
+      ["app/a.py", "ValueError", "f"],
+      ["kt/Orders.kt", "SubErr", "Orders.load"],
+    ]);
+    expect(fx.read("a.go")).not.toContain("\r\r\n");
+    expect(fx.read("app/a.py")).toContain(`from os import path, \\\r\n    sep\r\nfrom callsign import identify\r\n`);
+    expect((await fx.cli("check")).code).toBe(0);
+  });
+
+  it("handles C# default parameters and @$ interpolated verbatim strings, plus escaped quotes", async () => {
+    const src = `using System;\n\nnamespace Shop;\n\npublic class Orders\n{\n    public string Load(int id = 0)\n    {\n        if (id == 1) throw new ArgumentException(@$"order {id} ""bad""");\n        throw new InvalidOperationException(@"plain ""ok""");\n    }\n}\n`;
+    fx = fixture({ "Orders.cs": src }, config(["*.cs"]));
+    const gen = await fx.cli("generate", "--json");
+    expect(gen.code).toBe(0);
+    expect(gen.json.assigned.map((s: any) => [s.kind, s.symbol, s.message, s.messagePattern])).toEqual([
+      ["ArgumentException", "Orders.Load", null, 'order ${…} ""bad""'],
+      ["InvalidOperationException", "Orders.Load", 'plain "ok"', null],
+    ]);
+    expect((await fx.cli("check")).code).toBe(0);
+  });
+
+  it("preserves messagePattern on inspect for cross-file custom exceptions", async () => {
+    fx = fixture(
+      {
+        "app/errors.py": `class AppError(Exception):\n    pass\n\nclass OrderNotFound(AppError):\n    pass\n`,
+        "app/orders.py": `from app.errors import OrderNotFound\n\ndef load(id):\n    raise OrderNotFound(f"order {id} missing")\n`,
+      },
+      config(["app/**/*.py"]),
+    );
+    const code = (await fx.cli("generate", "--json")).json.assigned[0].code;
+    const inspected = (await fx.cli("inspect", code, "--json")).json;
+    expect(inspected).toMatchObject({ code, kind: "OrderNotFound", message: null, messagePattern: "order ${…} missing", sourceVerified: true });
+  });
+
+  it("treats escaped Ruby #{x} as static text and only matches real Unicode letters as identifiers", async () => {
+    fx = fixture({ "a.rb": `def f\n  raise "\\#{x}"\nend\n` }, config(["*.rb"]));
+    const gen = await fx.cli("generate", "--json");
+    expect(gen.json.assigned[0]).toMatchObject({ kind: "RuntimeError", message: "#{x}", messagePattern: null });
+    const ids = identifiersIn(lexed("python", `café — × ÷ "ignored" bar_1 42`).mask);
+    expect([...ids].sort()).toEqual(["bar_1", "café"]);
+    expect(isIdentStart("—")).toBe(false);
+    expect(lastSegment("pkg.CaféError")).toBe("CaféError");
+  });
+
+  it("lets doctor and setup pass on non-JavaScript projects instead of demanding @callsign/runtime", async () => {
+    fx = fixture({ "pyproject.toml": "[project]\nname='x'\n", "app/a.py": `def f():\n    raise ValueError("x")\n` }, null);
+    const setupRes = await fx.cli("setup", "--json");
+    expect(setupRes.code).toBe(0);
+    expect(setupRes.json.ok).toBe(true);
+    const doc = await fx.cli("doctor", "--json");
+    expect(doc.code).toBe(0);
+    expect(doc.json.ok).toBe(true);
+    const byId = Object.fromEntries(doc.json.checks.map((c: any) => [c.id, c]));
+    expect(byId.cli.status).toBe("skip");
+    expect(byId.runtime.status).toBe("warn");
+    expect(byId.runtime.fix.docs).toMatch(/\/docs\/languages\.md$/);
+
+    fx.cleanup();
+    fx = fixture({ "Cargo.toml": "", "src/main.rs": `fn main() {\n    // callsign:failure Sync failed\n}\n` }, null);
+    await fx.cli("setup", "--json");
+    const rustDoc = await fx.cli("doctor", "--json");
+    expect(rustDoc.code).toBe(0);
+    expect(rustDoc.json.checks.find((c: any) => c.id === "runtime").status).toBe("skip");
   });
 });

@@ -81,10 +81,10 @@ export const LANGUAGES: LanguageSpec[] = [
     extensions: [".py", ".pyw"],
     ...HASH,
     strings: [
-      { open: '"""', escapes: true, multiline: true, prefixes: "rRbBuUfF" },
-      { open: "'''", escapes: true, multiline: true, prefixes: "rRbBuUfF" },
-      { ...DQ, prefixes: "rRbBuUfF" },
-      { ...SQ, prefixes: "rRbBuUfF" },
+      { open: '"""', escapes: true, multiline: true, prefixes: "rRbBuUfFtT" },
+      { open: "'''", escapes: true, multiline: true, prefixes: "rRbBuUfFtT" },
+      { ...DQ, prefixes: "rRbBuUfFtT" },
+      { ...SQ, prefixes: "rRbBuUfFtT" },
     ],
     native: "python",
   },
@@ -120,7 +120,7 @@ export const LANGUAGES: LanguageSpec[] = [
     strings: [
       { open: '"""', multiline: true, prefixes: "$" },
       { open: '@"', close: '"', doubled: true, multiline: true, prefixes: "$" },
-      { open: '$@"', close: '"', doubled: true, multiline: true },
+      { open: '@$"', close: '"', doubled: true, multiline: true },
       { ...DQ, prefixes: "$" },
       CHAR,
     ],
@@ -201,7 +201,7 @@ const BY_EXTENSION = new Map<string, LanguageSpec>();
 for (const lang of LANGUAGES) for (const ext of lang.extensions) BY_EXTENSION.set(ext, lang);
 
 function extensionOf(file: string): string {
-  const slash = file.lastIndexOf("/");
+  const slash = Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\"));
   const base = file.slice(slash + 1);
   const dot = base.lastIndexOf(".");
   return dot <= 0 ? "" : base.slice(dot);

@@ -7,6 +7,7 @@ import { locateManifest, readManifest } from "./manifests.js";
 import { emptyRegistry, findDuplicates, loadRegistry, registryPath, type Registry, type RegistryEntry } from "./registry.js";
 import { discoverFiles, scanProject, scanSource, type AmbiguousSite, type ErrorSite, type ScanProblem } from "./scan.js";
 import { languageOf } from "./languages/catalog.js";
+import { buildForeignIndex } from "./languages/foreign.js";
 import { splitSites, viewSite, type SiteView } from "./sites.js";
 import { toPosix } from "./util.js";
 import { configFor, detectLanguages, type LanguageUse } from "./languages/detect.js";
@@ -174,7 +175,13 @@ export async function inspect(loaded: LoadedConfig, code: string): Promise<Inspe
       const target = resolveInside(loaded.root, entry.file, "registry entry file");
       if (isSymlink(target)) throw new Error("symlink");
       const source = readFileSync(target, "utf8");
-      site = scanSource(entry.file, source).sites.find((s) => s.code === code);
+      const foreignIndex = languageOf(entry.file) ? buildForeignIndex([], loaded.config.errorClasses) : undefined;
+      site = scanSource(entry.file, source, undefined, foreignIndex).sites.find((s) => s.code === code);
+      // Cross-file exception classes (Python, Kotlin, Ruby) determine whether a site is classified
+      // so `messagePattern` is populated; fall back to the full scan if the class was declared elsewhere.
+      if (site && site.kind === null && entry.kind !== null && languageOf(entry.file)) {
+        site = (await scanProject(loaded)).sites.find((s) => s.code === code) ?? site;
+      }
     } catch {
       // fall through to a full scan
     }

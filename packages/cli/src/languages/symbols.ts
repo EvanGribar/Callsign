@@ -43,7 +43,7 @@ export function braceSymbols(mask: string, rules: BraceRules): SymbolFinder {
       // Languages without semicolons (Kotlin, Swift) can run several declarations into one header,
       // as in `class E(m: String) : Exception(m)` followed by `class Orders {`: the last one opens the brace.
       const cls = lastMatch(rules.cls, header);
-      if (cls?.groups?.name && !/[=(]\s*$/.test(header.slice(0, cls.index))) {
+      if (cls?.groups?.name && !/[=(:.]\s*$/.test(header.slice(0, cls.index))) {
         frame.kind = "class";
         frame.name = cls.groups.name;
       } else {
@@ -76,11 +76,23 @@ export function braceSymbols(mask: string, rules: BraceRules): SymbolFinder {
   };
 }
 
+/** True when `=` (not `==`, `!=`, `<=`, `>=`, `=>`) appears outside parentheses. */
+function hasTopLevelEquals(text: string): boolean {
+  let depth = 0;
+  for (let k = 0; k < text.length; k++) {
+    const ch = text[k]!;
+    if (ch === "(") depth++;
+    else if (ch === ")") depth--;
+    else if (depth === 0 && ch === "=" && text[k + 1] !== "=" && text[k + 1] !== ">" && !/[=!<>]/.test(text[k - 1] ?? "")) return true;
+  }
+  return false;
+}
+
 /** The last `name(` at bracket depth 0 of a C-family method header, skipping control statements and lambdas. */
 export function cFamilyFunction(header: string): string | null | undefined {
   const h = header.replace(/^(?:@\w+(?:\.\w+)*(?:\s*\([^)]*\))?\s*|\[[^\]]*\]\s*)+/, "");
   if (CONTROL.test(h) || /=>|->/.test(h) || /^\(/.test(h)) return /=>|->/.test(h) || /^\(/.test(h) ? null : undefined;
-  if (/(?:^|[^=!<>])=(?!=)/.test(h)) return undefined;
+  if (hasTopLevelEquals(h)) return undefined;
   // `Foo(int x) : base(x)` (C# constructor initializer): the name is before the colon.
   const cut = h.replace(/\)\s*:\s*(?:base|this)\s*\(.*$/, ")");
   let depth = 0;

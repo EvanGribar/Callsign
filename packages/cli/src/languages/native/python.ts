@@ -104,14 +104,18 @@ function identifyImports(mask: string): { callees: string[]; module: string | nu
 function importPoint(lx: Lexed): number {
   const { mask, source } = lx;
   let at = -1;
-  for (const m of mask.matchAll(/^(?:import|from)[ \t]+[^\n]*/gm)) {
+  for (const m of mask.matchAll(/^(?:import|from)[ \t]+[^\r\n]*/gm)) {
     let end = m.index! + m[0].length;
     const paren = m[0].indexOf("(");
     if (paren >= 0) {
       const close = closeOf(mask, m.index! + paren);
       if (close > 0) end = close;
     }
-    while (mask[end - 1] === "\\" && end < mask.length) end = mask.indexOf("\n", end + 1) < 0 ? mask.length : mask.indexOf("\n", end + 1);
+    while (end > 0 && mask[end - 1] === "\\" && end < mask.length) {
+      const nextStart = end + (mask[end] === "\r" ? 2 : 1);
+      const nl = mask.indexOf("\n", nextStart);
+      end = nl < 0 ? mask.length : mask[nl - 1] === "\r" ? nl - 1 : nl;
+    }
     at = end;
   }
   if (at >= 0) {
@@ -188,7 +192,7 @@ function detect({ lx, isErrorClass: isErrorClass_ }: DetectInput): FileDetection
 
   const used = identifiersIn(mask);
   const alreadyImported = imports.callees.length > 0;
-  const local = imports.callees.find((c) => !c.includes(".")) ?? imports.callees[0] ?? (used.has("identify") ? (used.has("callsign_identify") ? "__callsign_identify" : "callsign_identify") : "identify");
+  const local = imports.callees.find((c) => !c.includes(".")) ?? imports.callees[0] ?? (used.has("identify") ? (used.has("callsign_identify") ? "_callsign_identify" : "callsign_identify") : "identify");
   const eol = eolOf(source);
   const importEdit = alreadyImported
     ? null

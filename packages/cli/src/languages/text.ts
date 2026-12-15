@@ -6,8 +6,8 @@
 const OPENERS: Record<string, string> = { "(": ")", "[": "]", "{": "}" };
 const CLOSERS = new Set([")", "]", "}"]);
 
-export const isIdentStart = (ch: string | undefined) => ch !== undefined && /[A-Za-z_À-￿]/.test(ch);
-export const isIdent = (ch: string | undefined) => ch !== undefined && /[A-Za-z0-9_À-￿]/.test(ch);
+export const isIdentStart = (ch: string | undefined) => ch !== undefined && /[\p{L}_]/u.test(ch);
+export const isIdent = (ch: string | undefined) => ch !== undefined && /[\p{L}\p{N}_]/u.test(ch);
 
 /** `i` is at an opening bracket: the offset just after its matching close, or -1. */
 export function closeOf(mask: string, i: number): number {
@@ -78,7 +78,7 @@ export function readName(mask: string, i: number, seps: string[]): { name: strin
 
 /** The last segment of a qualified name: `pkg.errors.NotFound` -> `NotFound`. */
 export function lastSegment(name: string): string {
-  const m = /([A-Za-z_À-￿][\wÀ-￿]*)$/.exec(name);
+  const m = /([\p{L}_][\p{L}\p{N}_]*)$/u.exec(name);
   return m ? m[1]! : name;
 }
 
@@ -164,7 +164,7 @@ export function indentAt(text: string, start: number): number {
 
 /** Every identifier written in code (the mask), for picking a free name. */
 export function identifiersIn(mask: string): Set<string> {
-  return new Set(mask.match(/[A-Za-z_À-￿][\wÀ-￿]*/g) ?? []);
+  return new Set(mask.match(/[\p{L}_][\p{L}\p{N}_]*/gu) ?? []);
 }
 
 /** The offset just after the line holding `offset` (past its newline). */

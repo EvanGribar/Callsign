@@ -19,6 +19,7 @@ import { go } from "./native/go.js";
 import { python } from "./native/python.js";
 import { ruby } from "./native/ruby.js";
 import { braceSymbols, cFamilyFunction, type SymbolFinder } from "./symbols.js";
+import { identifiersIn, lastSegment } from "./text.js";
 
 /** A function keyword (`fn`, `func`, `fun`, `function`, `def`, `proc`) names the function; otherwise a C-family header. */
 function keywordFunction(header: string): string | null | undefined {
@@ -26,7 +27,6 @@ function keywordFunction(header: string): string | null | undefined {
   if (m) return m[1]!;
   return cFamilyFunction(header);
 }
-import { identifiersIn, lastSegment } from "./text.js";
 
 export const DETECTORS: Record<string, NativeDetector> = { python, go, java, kotlin, csharp, php, ruby };
 
@@ -94,7 +94,7 @@ export function scanForeign(file: string, source: string, lang: LanguageSpec, in
   const detector = lang.native ? DETECTORS[lang.native] : undefined;
   const own = index ?? buildForeignIndex([foreignFacts(source, lang)]);
   const detection = detector?.detect({ file, lx, isErrorClass: (name, options) => own.isErrorClass(lang.id, name, options) }) ?? null;
-  const symbol: SymbolFinder = detection?.symbol ?? braceSymbols(lx.mask, { cls: /\b(?:class|struct|impl|trait|interface|object|module|enum)\s+(?<name>\w+)/, fn: keywordFunction });
+  const symbol: SymbolFinder = detection?.symbol ?? braceSymbols(lx.mask, { cls: /(?<![:.])\b(?:class|struct|impl|trait|interface|object|module|enum)\s+(?<name>\w+)/, fn: keywordFunction });
 
   const ignoreLines = new Set<number>();
   for (const c of lx.comments) if (IGNORE_COMMENT.test(c.value)) ignoreLines.add(c.loc.end.line);

@@ -1,7 +1,9 @@
 /**
  * Which languages a project is written in, so `init` can write a config that covers all of them.
  */
+import { join } from "node:path";
 import { globSync } from "tinyglobby";
+import { isInsideRoot, isSymlink } from "../boundary.js";
 import { includeGlob, JS_EXTENSIONS, LANGUAGES, languageOf } from "./catalog.js";
 import { toPosix } from "../util.js";
 
@@ -69,7 +71,12 @@ export function detectLanguages(root: string): LanguageUse[] {
     dot: false,
     expandDirectories: false,
     followSymbolicLinks: false,
-  }).map(toPosix);
+  })
+    .map(toPosix)
+    .filter((f) => {
+      const abs = join(root, f);
+      return !isSymlink(abs) && isInsideRoot(root, abs);
+    });
   const counts = new Map<string, number>();
   for (const f of files) {
     const id = languageOf(f)?.id ?? "javascript";

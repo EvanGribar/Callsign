@@ -46,7 +46,7 @@ export interface Lexed {
 }
 
 const IDENT = /[A-Za-z0-9_$]/;
-const ESCAPE = /\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|[0-7]{1,3}|[\s\S])/y;
+const ESCAPE = /\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[0-7]{1,3}|[\s\S])/y;
 
 export function lex(source: string, lang: LanguageSpec): Lexed {
   const comments: LexComment[] = [];
@@ -275,11 +275,20 @@ export interface LiteralSyntax {
  */
 export function literalValue(str: LexString, source: string, syntax: LiteralSyntax): string | null {
   const raw = source.slice(str.contentStart, str.contentEnd);
-  if (syntax.interpolatingPrefix?.test(str.prefix)) return null;
-  if (syntax.interpolation && (!syntax.interpolatingOpen || syntax.interpolatingOpen.includes(str.open)) && syntax.interpolation.test(raw)) return null;
+  if (syntax.interpolatingPrefix && (syntax.interpolatingPrefix.test(str.prefix) || (str.open.includes("$") && syntax.interpolatingPrefix.test("$")))) {
+    return null;
+  }
+  const unescapedForInterp = syntax.singleQuoteRaw?.includes(str.open) ? raw : raw.replace(/\\[\s\S]/g, "");
+  if (syntax.interpolation && (!syntax.interpolatingOpen || syntax.interpolatingOpen.includes(str.open)) && syntax.interpolation.test(unescapedForInterp)) {
+    return null;
+  }
   if (syntax.singleQuoteRaw?.includes(str.open)) return raw.replace(/\\([\\'])/g, "$1");
-  if (/[rR@]/.test(str.prefix) || str.open === "`" || str.open.startsWith("[") || str.open.startsWith('@')) return raw;
-  return raw.replace(/\\(n|t|r|0|\\|"|'|`|\$|u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2})/g, (_, e: string) => {
+  if (str.open.startsWith("@")) return raw.replaceAll('""', '"');
+  if (/[rR]/.test(str.prefix) || str.open === "`" || str.open.startsWith("[")) return raw;
+  const escapes = syntax.interpolation?.source.includes("#")
+    ? /\\(n|t|r|0|\\|"|'|`|\$|#|u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2})/g
+    : /\\(n|t|r|0|\\|"|'|`|\$|u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2})/g;
+  return raw.replace(escapes, (_, e: string) => {
     switch (e[0]) {
       case "n":
         return "\n";

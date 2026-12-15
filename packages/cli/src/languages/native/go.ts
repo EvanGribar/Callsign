@@ -82,8 +82,9 @@ function imports(lx: Lexed): { list: GoImport[]; block: { close: number } | null
     } else {
       const s = m.index! + 6;
       const nl = mask.indexOf("\n", s);
-      spec(s, nl < 0 ? mask.length : nl);
-      lastSingle = nl < 0 ? mask.length : nl;
+      const end = nl < 0 ? mask.length : mask[nl - 1] === "\r" ? nl - 1 : nl;
+      spec(s, end);
+      lastSingle = end;
     }
   }
   return { list, block, lastSingle };
@@ -162,7 +163,7 @@ function detect({ lx }: DetectInput): FileDetection {
     if (imp.block) importEdit = { at: imp.block.close, text: `${stdOnly && imp.list.length ? eol : ""}\t${spec}${eol}` };
     else if (imp.lastSingle >= 0) importEdit = { at: imp.lastSingle, text: `${eol}import ${spec}` };
     else {
-      const pkg = /^package\s+\w+[^\n]*/m.exec(mask);
+      const pkg = /^package\s+\w+[^\r\n]*/m.exec(mask);
       const at = pkg ? pkg.index + pkg[0].length : 0;
       importEdit = { at, text: `${eol}${eol}import ${spec}` };
     }

@@ -195,6 +195,8 @@ function kotlinDeclarations(lx: Lexed): ClassDeclaration[] {
   const { mask } = lx;
   const out: ClassDeclaration[] = [];
   for (const m of mask.matchAll(/\bclass\s+([A-Za-z_]\w*)/g)) {
+    const prev = mask[m.index! - 1];
+    if (prev === ":" || prev === ".") continue;
     let k = skipSpaces(mask, m.index! + m[0].length, true);
     if (mask[k] === "<") k = skipSpaces(mask, Math.max(k, closeAngle(mask, k)), true);
     const mods = /^(?:(?:private|protected|internal|public)\s+)?(?:@\w+\s+)*constructor\s*/.exec(mask.slice(k, k + 80));
@@ -208,7 +210,9 @@ function kotlinDeclarations(lx: Lexed): ClassDeclaration[] {
       out.push({ name: m[1]!, bases: [] });
       continue;
     }
-    const end = Math.min(...["{", "\n\n"].map((t) => mask.indexOf(t, k)).filter((x) => x >= 0), mask.length);
+    const tail = mask.slice(k);
+    const stopMatch = /\{|\r?\n\s*\r?\n|\r?\n\s*(?:@\w+[^\n]*\s+)*(?:(?:private|protected|internal|public|open|sealed|abstract|data|enum|inner|annotation|value)\s+)*(?:class|interface|object|fun|val|var|typealias)\b/.exec(tail);
+    const end = stopMatch ? k + stopMatch.index : mask.length;
     const bases = splitTop(mask, k + 1, end)
       .map(([s]) => readName(mask, s, ["."])?.name)
       .filter((n): n is string => !!n)
@@ -229,7 +233,7 @@ export const java = cFamily({
   newlineEnds: false,
   syntax: {},
   pattern: () => null,
-  symbols: { cls: /\b(?:class|interface|enum|record)\s+(?<name>\w+)/, fn: cFamilyFunction },
+  symbols: { cls: /(?<![:.])\b(?:class|interface|enum|record)\s+(?<name>\w+)/, fn: cFamilyFunction },
   builtins: EMPTY,
   declarations: NONE,
   runtime: jvmRuntime(true),
@@ -242,7 +246,7 @@ export const kotlin = cFamily({
   syntax: { interpolation: /\$[{A-Za-z_]/ },
   pattern: (raw) => replaceInterpolations(raw, "${", false).replace(/\$[A-Za-z_]\w*/g, "${…}").replaceAll("$${…}", "${…}"),
   symbols: {
-    cls: /\b(?:class|interface|object)\s+(?<name>\w+)/,
+    cls: /(?<![:.])\b(?:class|interface|object)\s+(?<name>\w+)/,
     fn: (h) => {
       const m = /\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?(\w+)\s*\(/.exec(h);
       return m ? m[1]! : undefined;
@@ -259,7 +263,7 @@ export const csharp = cFamily({
   newlineEnds: false,
   syntax: { interpolatingPrefix: /\$/ },
   pattern: (raw) => replaceInterpolations(raw, "{", true).replaceAll("{{", "{").replaceAll("}}", "}"),
-  symbols: { cls: /\b(?:class|interface|enum|record|struct)\s+(?:class\s+|struct\s+)?(?<name>\w+)/, fn: cFamilyFunction },
+  symbols: { cls: /(?<![:.])\b(?:class|interface|enum|record|struct)\s+(?:class\s+|struct\s+)?(?<name>\w+)/, fn: cFamilyFunction },
   builtins: EMPTY,
   declarations: NONE,
   runtime: dotnetRuntime,
@@ -270,7 +274,7 @@ export const php = cFamily({
   seps: ["\\"],
   newlineEnds: false,
   syntax: { interpolation: /\$[A-Za-z_{]|\{\$/, interpolatingOpen: ['"'], singleQuoteRaw: ["'"] },
-  pattern: (raw) => replaceInterpolations(raw, "{$", false).replace(/\$[A-Za-z_]\w*(?:->\w+|\[[^\]]*\])*/g, "${…}"),
+  pattern: (raw) => replaceInterpolations(replaceInterpolations(raw, "{$", false), "${", false).replace(/\$[A-Za-z_]\w*(?:->\w+|\[[^\]]*\])*/g, "${…}"),
   symbols: {
     cls: /\b(?:class|interface|trait|enum)\s+(?<name>\w+)/,
     fn: (h) => {
