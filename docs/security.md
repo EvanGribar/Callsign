@@ -91,14 +91,14 @@ With the [GitHub CLI](https://cli.github.com/), download a file from the release
 was built by this repository's workflow:
 
 ```bash
-gh release download v0.5.0 --repo EvanGribar/Callsign --pattern 'callsign-cli-*.tgz'
-gh attestation verify callsign-cli-0.5.0.tgz --repo EvanGribar/Callsign
+gh release download v0.6.0 --repo EvanGribar/Callsign --pattern 'callsign-cli-*.tgz'
+gh attestation verify callsign-cli-0.6.0.tgz --repo EvanGribar/Callsign
 ```
 
 Without it, compare checksums:
 
 ```bash
-gh release download v0.5.0 --repo EvanGribar/Callsign --pattern SHA256SUMS
+gh release download v0.6.0 --repo EvanGribar/Callsign --pattern SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 

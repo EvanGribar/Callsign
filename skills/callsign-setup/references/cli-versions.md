@@ -8,16 +8,16 @@ Do not improvise or work around it. Upgrade first (see "Upgrade" in the `callsig
 or tell the user. Rows marked `unreleased` are on the main branch but in no release yet: do not
 rely on them, and do not install Callsign from anything but a release.
 
-Latest release this table knows: 0.5.0
+Latest release this table knows: 0.6.0
 
 | Command or option | First release |
 | --- | --- |
-| `callsign annotate` | unreleased |
-| `callsign annotate --apply` | unreleased |
-| `callsign annotate --file` | unreleased |
-| `callsign annotate --json` | unreleased |
-| `callsign annotate --plan` | unreleased |
-| `callsign annotate --write` | unreleased |
+| `callsign annotate` | 0.6.0 |
+| `callsign annotate --apply` | 0.6.0 |
+| `callsign annotate --file` | 0.6.0 |
+| `callsign annotate --json` | 0.6.0 |
+| `callsign annotate --plan` | 0.6.0 |
+| `callsign annotate --write` | 0.6.0 |
 | `callsign baseline` | 0.3.0 |
 | `callsign baseline --dry-run` | 0.3.0 |
 | `callsign baseline --json` | 0.3.0 |
@@ -29,19 +29,19 @@ Latest release this table knows: 0.5.0
 | `callsign check --changed` | 0.2.0 |
 | `callsign check --json` | 0.2.0 |
 | `callsign check --strict` | 0.3.0 |
-| `callsign context` | unreleased |
-| `callsign context --event` | unreleased |
-| `callsign context --json` | unreleased |
-| `callsign context --lines` | unreleased |
-| `callsign context --release` | unreleased |
+| `callsign context` | 0.6.0 |
+| `callsign context --event` | 0.6.0 |
+| `callsign context --json` | 0.6.0 |
+| `callsign context --lines` | 0.6.0 |
+| `callsign context --release` | 0.6.0 |
 | `callsign diff` | 0.3.0 |
 | `callsign diff --json` | 0.3.0 |
 | `callsign diff --markdown` | 0.3.0 |
 | `callsign doctor` | 0.3.0 |
 | `callsign doctor --fix` | 0.3.0 |
 | `callsign doctor --json` | 0.3.0 |
-| `callsign exposure` | unreleased |
-| `callsign exposure --json` | unreleased |
+| `callsign exposure` | 0.6.0 |
+| `callsign exposure --json` | 0.6.0 |
 | `callsign generate` | 0.2.0 |
 | `callsign generate --dry-run` | 0.2.0 |
 | `callsign generate --fix-duplicates` | 0.2.0 |
@@ -68,10 +68,10 @@ Latest release this table knows: 0.5.0
 | `callsign recover --json` | 0.5.0 |
 | `callsign recover --max-commits` | 0.5.0 |
 | `callsign scan` | 0.2.0 |
-| `callsign scan --expected` | unreleased |
-| `callsign scan --failures` | unreleased |
+| `callsign scan --expected` | 0.6.0 |
+| `callsign scan --failures` | 0.6.0 |
 | `callsign scan --json` | 0.2.0 |
-| `callsign scan --secondary` | unreleased |
+| `callsign scan --secondary` | 0.6.0 |
 | `callsign setup` | 0.4.0 |
 | `callsign setup --ci` | 0.4.0 |
 | `callsign setup --json` | 0.4.0 |
