@@ -10,7 +10,7 @@
  * understood, it should cause a site to be skipped, never rewritten unsafely.
  */
 
-import { patternNames, staticString, walk, type Node } from "./ast.js";
+import { patternNames, staticString, unwrapTs, walk, type Node } from "./ast.js";
 import { groupBy } from "./util.js";
 
 export interface Binding {
@@ -62,7 +62,8 @@ function nearest(ancestors: Node[], types: Set<string>): Node {
 type Import = { source: string; imported: string; omit?: string[] };
 
 /** The module a `require("...")` call with one static string argument loads, or null. */
-function requiredModule(init: Node | null | undefined): string | null {
+function requiredModule(raw: Node | null | undefined): string | null {
+  const init = raw ? unwrapTs(raw) : raw;
   return init?.type === "CallExpression" &&
     init.callee?.type === "Identifier" &&
     init.callee.name === "require" &&
@@ -81,7 +82,7 @@ function importedName(spec: Node): string {
  * The module identify() comes from: the core runtime, or its Next.js entry, whose `identify` is the
  * same function plus a digest. Moving an import between the two never changes a code.
  */
-function isRuntimeSource(source: unknown, runtimeModule: string): boolean {
+export function isRuntimeSource(source: unknown, runtimeModule: string): boolean {
   return source === runtimeModule || source === `${runtimeModule}/next`;
 }
 
@@ -112,13 +113,15 @@ export function collectBindings(program: Node, runtimeModule: string): Binding[]
   const addVariables = (node: Node, ancestors: Node[]) => {
     const scope = nearest(ancestors, node.kind === "var" ? FUNCTION_LIKE : BLOCK_LIKE);
     for (const decl of node.declarations as Node[]) {
-      const required = requiredModule(decl.init);
+      // `require("x") as T` and `(obj as T)` read the same value as without the cast.
+      const value: Node | null = decl.init ? unwrapTs(decl.init) : null;
+      const required = requiredModule(value);
       if (required !== null && decl.id.type === "Identifier") {
         // `const errors = require("x")` reads x's exports like `import * as errors from "x"`.
-        fromRequire.push({ binding: add(decl.id, scope, false, { source: required, imported: "*" }), requireAt: decl.init.callee.start });
+        fromRequire.push({ binding: add(decl.id, scope, false, { source: required, imported: "*" }), requireAt: value!.callee.start });
         continue;
       }
-      const init = decl.init?.type === "Identifier" ? decl.init : null;
+      const init = value?.type === "Identifier" ? value : null;
       if ((required === null && !init) || decl.id.type !== "ObjectPattern") {
         for (const id of patternNames(decl.id)) add(id, scope);
         continue;
@@ -141,7 +144,7 @@ export function collectBindings(program: Node, runtimeModule: string): Binding[]
           // `...rest` holds every other export of x, like a namespace import without the listed names.
           if (prop.argument.type === "Identifier" && !keys.includes(null)) {
             const omit = keys as string[];
-            fromRequire.push({ binding: add(prop.argument, scope, false, { source: required!, imported: "*", omit }), requireAt: decl.init.callee.start });
+            fromRequire.push({ binding: add(prop.argument, scope, false, { source: required!, imported: "*", omit }), requireAt: value!.callee.start });
           } else {
             for (const id of patternNames(prop.argument)) add(id, scope);
           }
@@ -150,7 +153,7 @@ export function collectBindings(program: Node, runtimeModule: string): Binding[]
         const key = keyOf(prop);
         if (prop.value.type === "Identifier" && key !== null) {
           const binding = add(prop.value, scope, isRuntimeSource(required, runtimeModule) && key === "identify", { source: required!, imported: key });
-          fromRequire.push({ binding, requireAt: decl.init.callee.start });
+          fromRequire.push({ binding, requireAt: value!.callee.start });
         } else {
           for (const id of patternNames(prop.value)) add(id, scope);
         }
@@ -159,6 +162,10 @@ export function collectBindings(program: Node, runtimeModule: string): Binding[]
   };
 
   walk(program, [], (node, ancestors) => {
+    // Ambient declarations (`declare const Error: ...`, `declare global { ... }`) describe values that exist
+    // elsewhere; they declare nothing in this file, so they must not shadow a built-in.
+    if (node.declare === true && (node.type === "VariableDeclaration" || node.type === "ClassDeclaration")) return;
+    if (ancestors.some((a) => a.type === "TSModuleDeclaration" && a.declare === true)) return;
     switch (node.type) {
       case "ImportDeclaration":
         addImport(node);

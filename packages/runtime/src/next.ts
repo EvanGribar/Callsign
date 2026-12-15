@@ -20,6 +20,9 @@ const NEXT_CONTROL_DIGESTS = new Set([
   "BAILOUT_TO_CLIENT_SIDE_RENDERING",
   "HANGING_PROMISE_REJECTION",
   "NEXT_PRERENDER_INTERRUPTED",
+  // Next.js 16.5+
+  "CLIENT_HOOK_DYNAMIC",
+  "INSTANT_VALIDATION_ERROR",
 ]);
 
 /**
@@ -27,17 +30,23 @@ const NEXT_CONTROL_DIGESTS = new Set([
  * forbidden(), dynamic-usage bailouts). These must be re-thrown, not handled.
  * Follows `cause` like Next's own `unstable_rethrow`.
  */
-export function isNextControlError(error: unknown, depth = 0): boolean {
+export function isNextControlError(error: unknown): boolean {
   // Never throws: thrown values can be anything, including revoked proxies,
   // whose `instanceof`, property reads and `in` checks all throw.
   try {
-    if (depth > 10 || error === null || (typeof error !== "object" && typeof error !== "function")) return false;
-    const digest = readDigest(error);
-    if (digest !== undefined && NEXT_CONTROL_DIGESTS.has(digest.split(";")[0]!)) return true;
-    const cause = Object.prototype.hasOwnProperty.call(error, "cause")
-      ? (error as { cause?: unknown }).cause
-      : undefined;
-    return cause !== undefined && cause !== error && isNextControlError(cause, depth + 1);
+    // `seen` stops cause cycles of any length (a -> b -> a); the cap bounds very long chains.
+    const seen = new Set<unknown>();
+    let current: unknown = error;
+    for (let depth = 0; depth <= 10; depth++) {
+      if (current === null || (typeof current !== "object" && typeof current !== "function")) return false;
+      if (seen.has(current)) return false;
+      seen.add(current);
+      const digest = readDigest(current);
+      if (digest !== undefined && NEXT_CONTROL_DIGESTS.has(digest.split(";")[0]!)) return true;
+      // Own or inherited (a prototype getter), like Next's own `unstable_rethrow`.
+      current = (current as { cause?: unknown }).cause;
+    }
+    return false;
   } catch {
     return false;
   }
@@ -135,7 +144,15 @@ export function withCallsign<Args extends unknown[]>(
  * Unregistered and Next.js control errors are left untouched.
  */
 export function exposeErrorCode<T>(error: T): T {
-  if (isNextControlError(error) || readDigest(error) !== undefined) return error;
+  if (isNextControlError(error)) return error;
+  // Like `attachDigest`: an existing digest (own or inherited, data or accessor) is never read or replaced.
+  try {
+    if (error === null || (typeof error !== "object" && typeof error !== "function") || "digest" in (error as object)) {
+      return error;
+    }
+  } catch {
+    return error;
+  }
   const code = findErrorCode(error);
   if (code === undefined || !CANONICAL_CODE.test(code)) return error;
   try {

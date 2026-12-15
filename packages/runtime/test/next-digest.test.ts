@@ -117,6 +117,16 @@ describe("readErrorReport", () => {
     expect(readErrorReport(new Error("x"))).toEqual({ code: null, reference: null, digest: null });
   });
 
+  it("does not report a code without the Callsign format, and rejects non-Crockford incident ids", () => {
+    const bad = Object.assign(new Error("x"), { [Symbol.for("callsign.code")]: "not-a-code" });
+    expect(readErrorReport(identifyCore(new Error("x"), "lower-case")).code).toBeNull();
+    expect(readErrorReport(bad).code).toBeNull();
+    // I, L, O and U are not Crockford base32
+    for (const id of ["01M9HQN008CAYR3G26AI", "01M9HQN008CAYR3G26AL", "01M9HQN008CAYR3G26AO", "01M9HQN008CAYR3G26AU"]) {
+      expect(parseErrorDigest(`${CODE}:${id}`)).toBeNull();
+    }
+  });
+
   it("treats malformed digests as plain digests", () => {
     for (const digest of [`${CODE}:short`, `lower-8f29c2a1:01M9HQN008CAYR3G26A1`, `${CODE}:01M9HQN008CAYR3G26A1:extra`, ""]) {
       expect(readErrorReport(Object.assign(new Error("x"), { digest })).code).toBeNull();
