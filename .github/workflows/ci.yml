@@ -64,12 +64,17 @@ jobs:
       - run: pnpm lifecycle:e2e
 
   action:
-    name: GitHub Action (runs on the example)
+    name: GitHub Action (runs on the example, ${{ matrix.os }})
     # A release PR pins a release that is not published yet, so the action cannot download it there.
     # The same goes for the commit that merges it: CI starts while the Release workflow is still
     # attaching the tarballs. The Release workflow verifies the published files itself.
     if: "${{ !startsWith(github.head_ref, 'release-please--') && !startsWith(github.event.head_commit.message, 'chore(main): release') }}"
-    runs-on: ubuntu-latest
+    # The action unpacks a tarball with whatever `tar` is on PATH (GNU tar on Windows runners, bsdtar on macOS).
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: read
     steps:
@@ -87,6 +92,7 @@ jobs:
           working-directory: examples/nextjs-app
           changed-only: true
       - name: The action reported success
+        shell: bash
         run: test "${{ steps.callsign.outputs.ok }}" = "true"
 
   maintenance-benchmark:

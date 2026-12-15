@@ -9,7 +9,7 @@
  * manifests. This command gathers them, keeps every code, and settles each
  * one's status from the source as it is now. It never touches source files.
  */
-import { copyFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isInsideRoot, resolveInside } from "./boundary.js";
 import { git } from "./changed.js";
@@ -29,7 +29,7 @@ import {
 } from "./registry.js";
 import { scanProject, type ScanProblem } from "./scan.js";
 import { splitSites } from "./sites.js";
-import { toPosix } from "./util.js";
+import { normalizeRelPosix } from "./util.js";
 
 export interface RecoverOptions {
   dryRun?: boolean;
@@ -82,7 +82,7 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
   const { namespace } = loaded.config;
   const root = loaded.root;
   const regPath = registryPath(root, loaded.config.registry);
-  const regRel = toPosix(loaded.config.registry).replace(/^\.\//, "");
+  const regRel = normalizeRelPosix(loaded.config.registry);
   const result: RecoverResult = {
     dryRun,
     sources: [],
@@ -152,8 +152,17 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
   if (existsSync(regPath)) {
     const text = readFileSync(regPath, "utf8");
     try {
-      onDisk = parseRegistryText(text).registry;
-      add("working-tree", regRel, onDisk);
+      const parsed = parseRegistryText(text).registry;
+      if (parsed.namespace === namespace) {
+        onDisk = parsed;
+        add("working-tree", regRel, onDisk);
+      } else {
+        // Readable but not this project's: it is replaced below, so keep a copy like any other unusable registry.
+        result.skipped.push({ source: regRel, reason: `its namespace is ${parsed.namespace}, not ${namespace}` });
+        result.corruptCopy = `${loaded.config.registry}.corrupt`;
+        const copy = resolveInside(root, result.corruptCopy, "registry backup");
+        if (!dryRun) copyFileSync(regPath, copy);
+      }
     } catch (err) {
       result.skipped.push({ source: regRel, reason: `unreadable: ${(err as Error).message}` });
       result.corruptCopy = `${loaded.config.registry}.corrupt`;
@@ -205,10 +214,12 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
 
   const { valid } = splitSites(scan, namespace);
   const { registry, changes } = reconcile(namespace, valid, merged);
-  result.registry.changes = changes;
+  // Report against what is on disk: that is the file being rewritten. (`changes` alone is relative to the
+  // merged records, so it misses a restored record that only differs from the file's.)
+  result.registry.changes = onDisk ? diffRegistries(onDisk, registry) : changes;
   result.registry.total = Object.keys(registry.errors).length;
   for (const code of Object.keys(registry.errors).sort()) {
-    if (onDisk?.errors[code]) continue;
+    if (onDisk?.errors[code] && JSON.stringify(onDisk.errors[code]) === JSON.stringify(registry.errors[code])) continue;
     result.recovered.push({ code, status: registry.errors[code]!.status, from: candidates.get(code)?.[0]?.from ?? "source" });
   }
   const before = onDisk ? serializeRegistry(onDisk) : null;
@@ -223,13 +234,57 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
   return result;
 }
 
-/** Release manifests in the usual places, as paths relative to the project root. */
+/** What changed from one registry to the next, by code. */
+function diffRegistries(from: Registry, to: Registry): RegistryChange[] {
+  const changes: RegistryChange[] = [];
+  for (const [code, entry] of Object.entries(to.errors)) {
+    const old = from.errors[code];
+    if (!old) changes.push({ code, change: "added" });
+    else if (old.status !== entry.status) changes.push({ code, change: entry.status === "retired" ? "retired" : "reactivated" });
+    else {
+      const fields = (["type", "file", "symbol", "kind", "message"] as const).filter((k) => old[k] !== entry[k]);
+      if (fields.length > 0) changes.push({ code, change: "updated", fields });
+    }
+  }
+  changes.sort((a, b) => a.code.localeCompare(b.code));
+  return changes;
+}
+
+const SEMVER = /(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/;
+
+/** Newest release first: by version when both names carry one, otherwise by modification time. */
+function compareManifests(root: string, a: string, b: string): number {
+  const va = SEMVER.exec(a);
+  const vb = SEMVER.exec(b);
+  if (va && vb) {
+    for (let i = 1; i <= 3; i++) {
+      const d = Number(vb[i]) - Number(va[i]);
+      if (d !== 0) return d;
+    }
+    // A release outranks its own pre-releases.
+    if (!va[4] !== !vb[4]) return va[4] ? 1 : -1;
+  } else if (va || vb) {
+    return va ? -1 : 1;
+  }
+  const d = mtime(join(root, b)) - mtime(join(root, a));
+  return d !== 0 ? d : a.localeCompare(b);
+}
+
+function mtime(file: string): number {
+  try {
+    return statSync(file).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+/** Release manifests in the usual places, as paths relative to the project root, newest release first. */
 function manifestFiles(root: string): string[] {
   const out: string[] = [];
   const top = readdirSafe(root).filter((f) => /^callsign-manifest-.+\.json$/.test(f));
   out.push(...top);
   for (const f of readdirSafe(join(root, ".callsign", "manifests"))) if (f.endsWith(".json")) out.push(`.callsign/manifests/${f}`);
-  return out.sort();
+  return out.sort((a, b) => compareManifests(root, a, b));
 }
 
 function readdirSafe(dir: string): string[] {
