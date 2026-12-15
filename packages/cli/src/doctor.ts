@@ -6,6 +6,8 @@ import { updateBaseline } from "./baseline.js";
 import { checkProject, type CheckResult } from "./check.js";
 import { CONFIG_FILE, ConfigError, RUNTIME_MODULE, loadConfig, type LoadedConfig } from "./config.js";
 import { generate } from "./generate.js";
+import { languageById } from "./languages/catalog.js";
+import type { Registry } from "./registry.js";
 import type { ScanResult } from "./scan.js";
 import { toPosix } from "./util.js";
 import { findWorkspace, listProjects, type Workspace } from "./workspaces.js";
@@ -160,11 +162,25 @@ async function diagnose(root: string, version: string): Promise<{ loaded: Loaded
   checks.push(checkWorkspace(root, ws, loaded));
   const rootPkg = ws && ws.root !== resolve(root) ? readPackageJson(ws.root) : null;
 
-  let checked: { result: CheckResult; scan: ScanResult } | null = null;
+  let checked: { result: CheckResult; scan: ScanResult; registry: Registry | null } | null = null;
   if (loaded) checked = await checkProject(loaded);
 
-  checks.push(checkCli(root, pkg, version, rootPkg));
-  checks.push(checkRuntime(root, pkg, version, checked ? checked.result.summary.identified : 0));
+  const scanFiles = checked?.scan.files ?? [];
+  const hasJs = checked ? scanFiles.some((f) => f.language === undefined) : true;
+  const jsIdentified = scanFiles
+    .filter((f) => f.language === undefined)
+    .flatMap((f) => f.sites)
+    .filter((s) => s.code !== null && s.type !== "failure-site").length;
+  const foreignNative = [
+    ...new Set(
+      scanFiles
+        .filter((f) => f.language !== undefined && f.instrument && f.sites.some((s) => s.code !== null && s.type !== "failure-site"))
+        .map((f) => languageById(f.language!)?.name ?? f.language!),
+    ),
+  ];
+
+  checks.push(checkCli(root, pkg, version, rootPkg, hasJs));
+  checks.push(checkRuntime(root, pkg, version, jsIdentified, foreignNative, hasJs));
   if (loaded && checked) {
     checks.push(checkSource(checked.result));
     checks.push(checkAmbiguous(checked.result));
@@ -172,7 +188,7 @@ async function diagnose(root: string, version: string): Promise<{ loaded: Loaded
     checks.push(skipped("check", "Skipped: the configuration is invalid"));
     checks.push(skipped("ambiguous", "Skipped: the configuration is invalid"));
   }
-  checks.push(loaded ? checkExposure(await exposureReport(loaded)) : skipped("exposure", "Skipped: the configuration is invalid"));
+  checks.push(loaded ? checkExposure(await exposureReport(loaded, checked ? { registry: checked.registry } : {})) : skipped("exposure", "Skipped: the configuration is invalid"));
   checks.push(checkCi(root, pkg));
   checks.push(checkAgents(root, version));
   checks.push(checkMonitoring(pkg, checked?.scan ?? null, version));
@@ -310,16 +326,19 @@ function installedVersion(root: string, name: string): string | null {
 function installHow(version: string): string {
   return `Install it from the GitHub release tarballs, never \`npm install\` by name: download callsign-runtime-${version}.tgz and callsign-cli-${version}.tgz from ${releaseUrl(version)}, check them against SHA256SUMS on that page, and install both from the files (or their release URLs) with the project's package manager`;
 }
-function installFix(action: "install-cli" | "install-runtime", version: string, instructions: string): DoctorFix {
-  return { action, command: null, autoFixable: false, instructions, docs: docsUrl(version, "install.md") };
+function installFix(action: "install-cli" | "install-runtime", version: string, instructions: string, page = "install.md"): DoctorFix {
+  return { action, command: null, autoFixable: false, instructions, docs: docsUrl(version, page) };
 }
 
-function checkCli(root: string, pkg: PackageJson | null, version: string, workspacePkg: PackageJson | null): DoctorCheck {
+function checkCli(root: string, pkg: PackageJson | null, version: string, workspacePkg: PackageJson | null, hasJs: boolean): DoctorCheck {
   // In a workspace, the CLI is often a dev dependency of the workspace root only.
   const own = declaredIn(pkg, CLI_PACKAGE);
   const atRoot = own ? null : declaredIn(workspacePkg, CLI_PACKAGE);
   const field = own ?? (atRoot ? (`${atRoot} of the workspace root` as const) : null);
   const installed = installedVersion(root, CLI_PACKAGE);
+  if (!field && !pkg && !hasJs) {
+    return { id: "cli", status: "skip", message: "No package.json (non-JavaScript project)", details: [`Running CLI: ${version}`], fix: null };
+  }
   if (!field) {
     return {
       id: "cli",
@@ -341,11 +360,33 @@ function checkCli(root: string, pkg: PackageJson | null, version: string, worksp
   return { id: "cli", status: "pass", message: "CLI installed", details: [`${CLI_PACKAGE} ${installed} (${field})`], fix: null };
 }
 
-function checkRuntime(root: string, pkg: PackageJson | null, version: string, identified: number): DoctorCheck {
+function checkRuntime(
+  root: string,
+  pkg: PackageJson | null,
+  version: string,
+  identified: number,
+  foreignNative: string[],
+  hasJs: boolean,
+): DoctorCheck {
   const field = declaredIn(pkg, RUNTIME_MODULE);
   const installed = installedVersion(root, RUNTIME_MODULE);
   const needed = identified > 0;
-  const fix = (instructions: string): DoctorFix => installFix("install-runtime", version, instructions);
+  const fix = (instructions: string, page = "install.md"): DoctorFix => installFix("install-runtime", version, instructions, page);
+  if (!pkg && !needed && !hasJs) {
+    if (foreignNative.length > 0) {
+      return {
+        id: "runtime",
+        status: "warn",
+        message: `${foreignNative.join(", ")} errors use Callsign's runtime library, which doctor does not verify yet`,
+        details: [],
+        fix: fix(
+          "Make sure each language's Callsign runtime library from runtimes/ in the Callsign repository is added to the project (these are not published on language registries yet).",
+          "languages.md",
+        ),
+      };
+    }
+    return { id: "runtime", status: "skip", message: "No runtime library needed (annotations only)", details: [], fix: null };
+  }
   if (!field) {
     return {
       id: "runtime",

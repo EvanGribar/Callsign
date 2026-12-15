@@ -41,7 +41,7 @@ export function retiredHistory(...registries: (Registry | null)[]): Map<string, 
   const out = new Map<string, RegistryEntry>();
   for (const registry of registries) {
     for (const [code, entry] of Object.entries(registry?.errors ?? {})) {
-      if (entry.status === "retired") out.set(code, entry);
+      if (entry.status === "retired" && !out.has(code)) out.set(code, entry);
     }
   }
   return out;

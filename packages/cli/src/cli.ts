@@ -12,6 +12,7 @@ import { doctor, type DoctorCheck, type DoctorResult } from "./doctor.js";
 import { CURRENT, DiffSourceError, diff, formatMarkdown, formatText } from "./diff.js";
 import { ManifestError, ManifestFileError, manifest } from "./manifests.js";
 import { context, eventCode, EventFileError, parseEvent, readEventFile, type ContextResult } from "./context.js";
+import type { LanguageUse } from "./languages/detect.js";
 import { init, inspect, type InitAdvice, inspectRelease, list, scanSummary, type InspectResult, type ListEntry, type ReleaseInspectResult, type ScanSummary } from "./project.js";
 import { describeThrowSummary, notableSkips } from "./throws.js";
 import { RegistryError } from "./registry.js";
@@ -127,6 +128,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         } else {
           io.out("Callsign\n");
           io.out(r.configCreated ? `Created ${r.configPath} (namespace ${r.namespace})` : `Using existing ${r.configPath}`);
+          printLanguages(io, r.languages);
           printSummary(io, r.summary);
           printAdvice(io, r.advice);
           io.out("\nRun `callsign generate --dry-run` to preview changes, then `callsign generate` to apply them.");
@@ -221,7 +223,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           const r = await planAnnotations(loaded, existing);
           writePlan(loaded, opts.file, r.plan);
           const counts = { entries: r.plan.entries.length, pending: r.plan.entries.filter((e) => e.decision === "pending").length, accepted: r.plan.entries.filter((e) => e.decision === "accept").length, rejected: r.plan.entries.filter((e) => e.decision === "reject").length };
-          if (opts.json) emitJson(io, "annotate", true, { mode: "plan", file: opts.file, ...counts, skippedExperimental: r.skippedExperimental, alreadyMarked: r.alreadyMarked });
+          if (opts.json) emitJson(io, "annotate", true, { mode: "plan", file: opts.file, ...counts, skippedExperimental: r.skippedExperimental, skippedUnsupported: r.skippedUnsupported, alreadyMarked: r.alreadyMarked });
           else {
             io.out(`Wrote ${opts.file}: ${counts.entries} entries (${counts.pending} to review, ${counts.accepted} accepted, ${counts.rejected} rejected). No source changed.`);
             io.out('Review each entry: set "decision" to "accept" or "reject" (and edit "label"), then run `callsign annotate --apply`.');
@@ -639,6 +641,15 @@ function printSetup(io: Io, r: SetupResult): void {
   io.out("\nReview the changes with git diff, then commit callsign.config.json, .callsign/errors.json and the source changes together.");
 }
 
+function printLanguages(io: Io, languages: LanguageUse[]): void {
+  if (languages.length === 0) return;
+  io.out("\nLanguages:");
+  for (const l of languages) {
+    const support = l.support === "native" ? "errors get codes" : "callsign:failure marks";
+    io.out(`  ${l.included ? "✓" : "-"} ${l.name}: ${l.files} file${l.files === 1 ? "" : "s"}, ${support}${l.included ? "" : ` (not covered: ${l.reason})`}`);
+  }
+}
+
 function printAdvice(io: Io, a: InitAdvice): void {
   if (a.unprovenThrows === 0) return;
   io.out(`\n${a.unprovenThrows} unproven throw${a.unprovenThrows === 1 ? "" : "s"}: Callsign cannot tell whether these create an error, so it leaves them alone.`);
@@ -799,7 +810,7 @@ function printGenerate(io: Io, r: GenerateResult): void {
     io.out(`  ~ ${c.code}${c.provisional ? " (provisional)" : ""}  ${describe(c)} (carried the retired code ${c.from}, ${r.dryRun ? "would get" : "given"} a new identifier)`);
   }
   for (const s of r.reused) {
-    io.out(`Retired code ${s.code} is used at ${describe(s)} for a different error. Run \`callsign generate --fix-reused\` to give it a new identifier.`);
+    io.out(`Retired code ${s.code} is used at ${describe(s)} for a different error. Run \`callsign generate --fix-reused\` to give it a new identifier.${s.reason ? ` Could not rewrite it: ${s.reason}` : ""}`);
   }
   for (const c of r.recoded) {
     io.out(`  ~ ${c.code}${c.provisional ? " (provisional)" : ""}  ${describe(c)} (copy of ${c.from}, ${r.dryRun ? "would get" : "given"} a new identifier)`);

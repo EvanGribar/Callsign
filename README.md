@@ -16,7 +16,9 @@ the software changes, so nobody has to maintain them by hand.
 agent to set it up, and from then on Claude Code, Codex or any other coding agent uses Callsign on
 its own while it works.
 
-It works on JavaScript and TypeScript projects. Everything runs on your own machine and lives in
+It works on JavaScript and TypeScript, finds and codes errors in Python, Go, Java, Kotlin, C#, PHP
+and Ruby, and lets you mark failures with a comment in 45 more languages (see
+[Languages](docs/languages.md)). Everything runs on your own machine and lives in
 your own repository: no account, hosted service or AI model is involved.
 
 > **Status:** pre-1.0, in active use. Callsign is distributed through

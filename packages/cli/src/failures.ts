@@ -24,6 +24,7 @@ import { parse } from "@babel/parser";
 import { forEachChild, staticString, unwrapTs, walk, type Node } from "./ast.js";
 import type { LoadedConfig } from "./config.js";
 import { discoverFiles, enclosingSymbol, pluginsFor, RECOVERABLE } from "./scan.js";
+import { languageOf } from "./languages/catalog.js";
 
 export type FailurePattern = "catch-block" | "failed-http-request" | "server-5xx-response";
 export type FailureHandling = "empty" | "default-value" | "log-only" | "surfaced" | "not-ok-branch" | "5xx-response";
@@ -397,7 +398,7 @@ function serverStatus(n: Node, src: string): number | null {
       if (init.type === "ObjectExpression") return responseInitStatus(init);
     }
   }
-  if (n.type === "NewExpression" && chainOf(n.callee, src) === "Response" && n.arguments[1]) {
+  if (n.type === "NewExpression" && /^(?:Next)?Response$/.test(chainOf(n.callee, src)) && n.arguments[1]) {
     const init = unwrapTs(n.arguments[1]);
     if (init.type === "ObjectExpression") return responseInitStatus(init);
   }
@@ -438,18 +439,28 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
   if (fatal) throw fatal;
 
   // Consecutive `//` lines are one comment: a sentence can run across them.
+  // `callsign-ignore` is read from each raw comment before merging: a comment on the line above it must
+  // not push the directive onto the second line of a merged comment and hide it.
   const comments: Comment[] = [];
+  const ignoreLines = new Set<number>();
+  const mergedIgnore = new Set<Comment>();
   for (const c of ast.comments ?? []) {
     const next: Comment = { value: c.value, start: c.start, end: c.end, startLine: c.loc.start.line, endLine: c.loc.end.line };
+    const ignores = /^\s*\*?\s*callsign-ignore\b/.test(c.value);
+    if (ignores) ignoreLines.add(next.endLine);
     const prev = comments[comments.length - 1];
     if (prev && next.startLine === prev.endLine + 1 && source.slice(prev.start, prev.start + 2) === "//" && source.slice(next.start, next.start + 2) === "//") {
       prev.value += `\n${next.value}`;
       prev.end = next.end;
       prev.endLine = next.endLine;
-    } else comments.push(next);
+      if (ignores) mergedIgnore.add(prev);
+    } else {
+      comments.push(next);
+      if (ignores) mergedIgnore.add(next);
+    }
   }
-  const ignoreLines = new Set<number>();
-  for (const c of comments) if (/^\s*\*?\s*callsign-ignore\b/.test(c.value)) ignoreLines.add(c.endLine);
+  // A directive that explains itself over several `//` lines covers the code after the last of them.
+  for (const c of mergedIgnore) ignoreLines.add(c.endLine);
 
   const sites: FailureSite[] = [];
   /** Try blocks of reported catch sites, and where each site starts: an ok-check inside one is the same failure. */
@@ -483,11 +494,11 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
 
   const enclosingFn = (ancestors: Node[]): Node | undefined => [...ancestors].reverse().find(isFunctionNode);
 
-  const add = (node: Node, ancestors: Node[], s: Omit<FailureSite, "file" | "line" | "column" | "symbol">): void => {
+  const add = (node: Node, ancestors: Node[], s: Omit<FailureSite, "file" | "line" | "column" | "symbol">, above?: Node): void => {
     if (seen.has(node.start)) return;
     seen.add(node.start);
     const line = node.loc.start.line;
-    if (ignoreLines.has(line - 1) || ignoreLines.has(line)) {
+    if (ignoreLines.has(line - 1) || ignoreLines.has(line) || (!!above && ignoreLines.has(above.loc.start.line - 1))) {
       counts.ignored++;
       return;
     }
@@ -501,6 +512,7 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
 
   const classifyCatch = (handlerBody: Node[], guardRoot: Node | Node[] | null, siteNode: Node, rangeNode: Node, aboveNode: Node, ancestors: Node[]): void => {
     counts.catchBlocks++;
+    const addCatch = (s: Omit<FailureSite, "file" | "line" | "column" | "symbol">): void => add(siteNode, ancestors, s, aboveNode);
     const h = blockHandling(handlerBody, source);
     const guard = guardOf(guardRoot, source);
     // A handler that returns a message is only evidence, not proof, that a person sees the failure. It is
@@ -513,7 +525,7 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
       const intent = intentNear(rangeNode, aboveNode, enclosingFn(ancestors), symbol);
       const quoted = h.returnsMessage.length > 60 ? `${h.returnsMessage.slice(0, 57)}...` : h.returnsMessage;
       if (!(h.handling === "default-value" || h.handling === "log-only")) counts.handledCatches++;
-      add(siteNode, ancestors, {
+      addCatch({
         pattern: "catch-block",
         handling: h.handling === "default-value" || h.handling === "log-only" ? h.handling : "surfaced",
         classification: intent ? "expected-outcome" : "failure-candidate",
@@ -539,7 +551,7 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
       const recognized = guard.dependency !== "probe" && guard.dependency !== "none" && guard.dependency !== "unknown";
       if (surfaced && recognized) {
         const how = h.wraps ? "wraps the failure and throws" : h.reports ? "reports the failure to an error tracker" : "shows the user an error";
-        add(siteNode, ancestors, {
+        addCatch({
           pattern: "catch-block",
           handling: "surfaced",
           classification: "failure-candidate",
@@ -608,7 +620,7 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
       reasons.push(`${symbol} is a predicate: returning a default is its answer`);
     }
     if (classification === "expected-outcome") priority = "secondary";
-    add(siteNode, ancestors, { pattern: "catch-block", handling: h.handling, classification, priority, confidence, dependency: guard.dependency, guarded: guard.guarded, reasons, evidence });
+    addCatch({ pattern: "catch-block", handling: h.handling, classification, priority, confidence, dependency: guard.dependency, guarded: guard.guarded, reasons, evidence });
     const added = sites[sites.length - 1];
     const guardNode = Array.isArray(guardRoot) ? null : guardRoot;
     if (added && startOf.has(added) && guardNode && guardNode.type === "BlockStatement") tryBlocks.push({ site: added, start: guardNode.start, end: guardNode.end, fn });
@@ -887,7 +899,8 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
 
 /** Scan a project for failure sites. Reads files only. */
 export async function scanFailures(loaded: LoadedConfig): Promise<FailureReport> {
-  const files = (await discoverFiles(loaded)).filter((f) => !NON_SHIPPED.test(f));
+  // Failure candidates come from JavaScript's control flow; other languages use explicit marks.
+  const files = (await discoverFiles(loaded)).filter((f) => !NON_SHIPPED.test(f) && languageOf(f) === null);
   const sites: FailureSite[] = [];
   const problems: { file: string; message: string }[] = [];
   const summary: FailureSummary = {

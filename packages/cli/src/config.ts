@@ -73,6 +73,12 @@ const configSchema = z
       )
       .default({}),
     /**
+     * Languages other than JavaScript: exception classes (by name, per language id) that Callsign
+     * cannot see declared in the project, such as ones from a library, to treat as exception
+     * classes. `{ "python": ["HTTPError"], "ruby": ["ActiveRecord::RecordNotFound"] }`.
+     */
+    errorClasses: z.record(z.string().min(1), z.array(z.string().min(1))).default({}),
+    /**
      * How `check` treats ambiguous error locations: `default` reports them without failing,
      * `strict` fails on every one, `baseline` fails only on ones not recorded in the baseline file.
      */
@@ -150,7 +156,7 @@ export function loadConfig(root: string): LoadedConfig {
   };
 }
 
-export function writeDefaultConfig(root: string, namespace: string): void {
+export function writeDefaultConfig(root: string, namespace: string, layout?: { include: string[]; exclude: string[] }): void {
   const path = resolveInside(root, CONFIG_FILE, CONFIG_FILE);
   const parsed = configSchema.safeParse({ namespace });
   if (!parsed.success) {
@@ -158,8 +164,8 @@ export function writeDefaultConfig(root: string, namespace: string): void {
   }
   const body = {
     namespace: parsed.data.namespace,
-    include: parsed.data.include,
-    exclude: ["**/*.test.*", "**/*.spec.*"],
+    include: layout?.include ?? parsed.data.include,
+    exclude: layout?.exclude ?? ["**/*.test.*", "**/*.spec.*"],
     registry: parsed.data.registry,
   };
   writeFileSync(path, JSON.stringify(body, null, 2) + "\n");

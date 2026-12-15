@@ -20,11 +20,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "@babel/parser";
-import { forEachChild, type Node } from "./ast.js";
+import { forEachChild, unwrapTs, type Node } from "./ast.js";
 import type { LoadedConfig } from "./config.js";
 import { ancestorsAt, collectMarks, type FailureIntent, type FailureMark } from "./failure-marks.js";
 import { loadRegistry, registryPath, type Registry } from "./registry.js";
-import { discoverFiles, pluginsFor, RECOVERABLE } from "./scan.js";
+import { languageOf } from "./languages/catalog.js";
+import { discoverFiles, enclosingSymbol, pluginsFor, RECOVERABLE } from "./scan.js";
 
 export type ExposureStatus =
   /** The mark's own code is written in its function (directly or through a constant in the same file). */
@@ -105,13 +106,23 @@ export interface ExposureReport {
 
 const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression", "ObjectMethod", "ClassMethod", "ClassPrivateMethod"]);
 const CODE_IN_TEXT = /(?<![A-Za-z0-9-])([A-Z][A-Z0-9]{1,9}-[0-9A-F]{8})(?![A-Za-z0-9-])/g;
-const GENERATED = /@generated|DO NOT EDIT|do not edit/;
+const GENERATED_TAG = /@generated\b/;
 
 const innermostFunction = (path: Node[]): Node | undefined => [...path].reverse().find((n) => FUNCTIONS.has(n.type));
 
-/** Strings of a literal or template element, with the offset of the node, or null for other nodes. */
+/**
+ * Whether the file opens with a header comment carrying the `@generated` tag (as `docs/cli.md`
+ * documents). Only the leading comments count: ordinary prose such as "do not edit error codes by
+ * hand" never marks a file as generated.
+ */
+export function isGeneratedFile(source: string): boolean {
+  const header = /^(?:\uFEFF|\s|#![^\n]*|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*/.exec(source)?.[0] ?? "";
+  return GENERATED_TAG.test(header);
+}
+
+/** Text of a string literal, template element or JSX text, or null for other nodes. */
 function textOf(node: Node): string | null {
-  if (node.type === "StringLiteral") return node.value as string;
+  if (node.type === "StringLiteral" || node.type === "JSXText") return node.value as string;
   if (node.type === "TemplateElement") return (node.value.cooked ?? node.value.raw) as string;
   return null;
 }
@@ -123,8 +134,9 @@ function moduleConstants(program: Node): Map<string, string> {
     if (decl?.type !== "VariableDeclaration" || decl.kind !== "const") return;
     for (const d of decl.declarations as Node[]) {
       if (d.id?.type !== "Identifier" || !d.init) continue;
-      if (d.init.type === "StringLiteral") out.set(d.id.name, d.init.value);
-      else if (d.init.type === "TemplateLiteral" && d.init.expressions.length === 0) out.set(d.id.name, d.init.quasis[0].value.cooked ?? "");
+      const init = unwrapTs(d.init);
+      if (init.type === "StringLiteral") out.set(d.id.name, init.value);
+      else if (init.type === "TemplateLiteral" && init.expressions.length === 0) out.set(d.id.name, init.quasis[0].value.cooked ?? "");
     }
   };
   for (const stmt of program.body as Node[]) take(stmt.type === "ExportNamedDeclaration" ? stmt.declaration : stmt);
@@ -220,8 +232,7 @@ export function analyzeSource(file: string, source: string, registry: Registry |
     }
     const fn = fnOf.get(m);
     const path = ancestorsAt(ast.program, m.anchor);
-    const symbolFn = fn;
-    const base = { file, line: m.line, symbol: symbolName(path, symbolFn), code: m.code, intent: m.intent, visibility: "unverified" as const };
+    const base = { file, line: m.line, symbol: enclosingSymbol(path), code: m.code, intent: m.intent, visibility: "unverified" as const };
     const done = (status: ExposureStatus, severity: ExposureSeverity, reason: string, references: ExposureReference[] = []): void => {
       findings.push({ ...base, status, severity, reason, references });
     };
@@ -271,16 +282,6 @@ export function analyzeSource(file: string, source: string, registry: Registry |
     }
   }
   return { findings, diagnostics };
-}
-
-function symbolName(path: Node[], fn: Node | undefined): string | null {
-  if (!fn) return null;
-  if (fn.id?.type === "Identifier") return fn.id.name as string;
-  if (fn.key?.type === "Identifier") return fn.key.name as string;
-  const idx = path.indexOf(fn);
-  const parent = idx > 0 ? path[idx - 1] : undefined;
-  if (parent?.type === "VariableDeclarator" && parent.id?.type === "Identifier") return parent.id.name as string;
-  return null;
 }
 
 const BOUNDARY_FILE = /(?:^|\/)app\/(?:.*\/)?(error|global-error)\.(?:[cm]?[jt]sx?)$/;
@@ -339,14 +340,19 @@ export function analyzeBoundary(file: string, source: string): BoundaryFinding |
   };
 }
 
-export async function exposureReport(loaded: LoadedConfig): Promise<ExposureReport> {
-  const registry = loadRegistry(registryPath(loaded.root, loaded.config.registry));
+/**
+ * `registry` is the registry the caller has already read (`null` when there is none or it could not
+ * be read); when it is left out, the registry is loaded here, and a corrupt one throws `RegistryError`.
+ */
+export async function exposureReport(loaded: LoadedConfig, options: { registry?: Registry | null } = {}): Promise<ExposureReport> {
+  const registry = options.registry !== undefined ? options.registry : loadRegistry(registryPath(loaded.root, loaded.config.registry));
   const findings: ExposureFinding[] = [];
   const problems: ExposureReport["problems"] = [];
   const diagnostics: ExposureDiagnostic[] = [];
   const boundaries: BoundaryFinding[] = [];
   for (const file of await discoverFiles(loaded)) {
-    if (file.endsWith(".d.ts")) continue;
+    // Exposure reads JavaScript's functions and error pages; marks in other languages are only registered.
+    if (file.endsWith(".d.ts") || languageOf(file) !== null) continue;
     let source: string;
     try {
       source = readFileSync(join(loaded.root, file), "utf8");
@@ -357,7 +363,7 @@ export async function exposureReport(loaded: LoadedConfig): Promise<ExposureRepo
     const boundary = analyzeBoundary(file, source);
     if (boundary) boundaries.push(boundary);
     if (!source.includes("callsign:failure")) continue;
-    if (GENERATED.test(source.slice(0, 400))) continue;
+    if (isGeneratedFile(source)) continue;
     try {
       const r = analyzeSource(file, source, registry, loaded.config.namespace);
       findings.push(...r.findings);
