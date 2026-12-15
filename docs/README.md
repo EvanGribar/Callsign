@@ -18,6 +18,8 @@ plain language. Each page below opens with a short summary, then goes into full 
 - [Install and upgrade](install.md): with a coding agent or by hand, CI setup, upgrades.
 - [GitHub Action](github-action.md): check and diff every pull request with one workflow step.
 - [Runtime and frameworks](runtime.md): show codes to users, return them from APIs, Next.js.
+- [Languages](languages.md): Python, Go, Java, Kotlin, C#, PHP and Ruby errors get codes too;
+  `callsign:failure` marks work in 45 more languages.
 - [Monorepos and workspaces](monorepos.md): one namespace per app or package, running everything
   from the root, and error classes shared between packages.
 

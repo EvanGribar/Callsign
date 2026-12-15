@@ -13,6 +13,8 @@ import { findDuplicates, readRegistry, reconcile, registryPath, serializeRegistr
 import { pluginsFor, scanProject, scanSource, type AmbiguousSite, type ErrorSite, type FileScan, type ScanProblem } from "./scan.js";
 import { splitSites, viewSite, type SiteView } from "./sites.js";
 import { groupBy } from "./util.js";
+import { languageOf } from "./languages/catalog.js";
+import type { ForeignIndex } from "./languages/foreign.js";
 
 export interface GenerateOptions {
   dryRun?: boolean;
@@ -137,6 +139,14 @@ function planWraps(fs: FileScan): WrapPlan {
   const marks = fs.sites.filter((s) => s.code === null && s.type === "failure-site");
   const pending = fs.sites.filter((s) => s.code === null && s.type !== "failure-site");
   if (pending.length === 0) return { local: fs.identifyLocal, needsImport: false, wrappable: [], marks, skipped: [] };
+  if (fs.language !== undefined) {
+    // Another language: its detector decided how to wrap and import (see languages/native).
+    if (!fs.instrument) {
+      const reason = "Callsign reads only annotations in this language; mark the failure with a callsign:failure comment";
+      return { local: null, needsImport: false, wrappable: [], marks, skipped: pending.map((s) => ({ file: s.file, line: s.line, reason })) };
+    }
+    return { local: "identify", needsImport: fs.instrument.importEdit !== null, wrappable: pending, marks, skipped: [] };
+  }
   const local = fs.identifyLocal ?? ["identify", "callsignIdentify", "__callsignIdentify"].find((n) => fs.isNameFree(n)) ?? null;
   if (!local) {
     const reason = "No unused name is available for identify() in this file";
@@ -193,6 +203,8 @@ const FUNCTION_NODES = new Set(["FunctionDeclaration", "FunctionExpression", "Ar
  */
 function shownCodeRanges(file: string, source: string, markStart: number, code: string): { ranges: { start: number; end: number }[]; refused: string | null } {
   const none = { ranges: [], refused: null };
+  // Other languages: the mark's code is rewritten, any copy of it shown in a message is not.
+  if (languageOf(file)) return none;
   let ast;
   try {
     ast = parse(source, { sourceType: "unambiguous", plugins: pluginsFor(file), errorRecovery: true });
@@ -244,12 +256,22 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
    */
   type Edit = { start: number; end: number; rank: number; site: ErrorSite; text: (code: string) => string; shown?: boolean; track?: boolean };
   const notes: Rewrite["notes"] = [];
-  // A wrap is two zero-width insertions around the site, never a copy of its source, so an edit
-  // nested inside the site (another wrap, a recoded code) is kept.
-  const wraps: Edit[] = plan.wrappable.flatMap((site) => [
-    { start: site.start, end: site.start, rank: 1, site, text: () => `${plan.local}(` },
-    { start: site.end, end: site.end, rank: 3, site, text: (code: string) => `, "${code}")`, track: true },
-  ]);
+  // For JS/TS, a wrap is two zero-width insertions around the site so nested edits inside the
+  // site are kept. Other languages rewrite through their own instrument (which may change the form,
+  // e.g. Ruby's `raise "x"` -> `Callsign.identify(RuntimeError.new("x"), ...)`).
+  const wraps: Edit[] = fs.instrument
+    ? plan.wrappable.map((site) => ({
+        start: site.start,
+        end: site.end,
+        rank: 1,
+        site,
+        track: true,
+        text: (code: string) => fs.instrument!.wrap(site.wrapText ?? fs.source.slice(site.start, site.end), code),
+      }))
+    : plan.wrappable.flatMap((site) => [
+        { start: site.start, end: site.start, rank: 1, site, text: () => `${plan.local}(` },
+        { start: site.end, end: site.end, rank: 3, site, text: (code: string) => `, "${code}")`, track: true },
+      ]);
   const edits: (Edit | { start: number; statement: string })[] = [
     ...wraps,
     ...plan.marks.map((site) => {
@@ -284,7 +306,9 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
       }),
   ];
   // Imports can follow executable statements. Apply every edit in original source coordinates.
-  if (plan.needsImport) {
+  if (plan.needsImport && fs.instrument?.importEdit) {
+    edits.push({ start: fs.instrument.importEdit.at, statement: fs.instrument.importEdit.text });
+  } else if (plan.needsImport) {
     const stmt = importStatement(moduleStyle(root, fs), plan.local!, runtimeModuleFor(root));
     edits.push({ start: fs.importInsertAt, statement: fs.importInsertPrefix + stmt + fs.importInsertSuffix });
   }
@@ -324,8 +348,8 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
 }
 
 /** Safety net: the rewritten file must still parse and contain exactly the codes we expect. Throws otherwise. */
-function verifyRewrite(fs: FileScan, out: Rewrite, recodable: ErrorSite[], index: ErrorIndex): void {
-  const after = scanSource(fs.file, out.text, index);
+function verifyRewrite(fs: FileScan, out: Rewrite, recodable: ErrorSite[], index: ErrorIndex, foreignIndex: ForeignIndex): void {
+  const after = scanSource(fs.file, out.text, index, foreignIndex);
   const codesAfter = after.sites.filter((s) => s.code !== null).map((s) => s.code!).sort();
   const expected = [
     ...fs.sites.filter((s) => s.code !== null && !recodable.includes(s)).map((s) => s.code!),
@@ -411,7 +435,7 @@ export async function generate(loaded: LoadedConfig, options: GenerateOptions = 
       for (const r of out.recoded) taken.delete(r.to.code!);
     };
     try {
-      verifyRewrite(fs, out, recodable, scan.index);
+      verifyRewrite(fs, out, recodable, scan.index, scan.foreignIndex);
     } catch (err) {
       undo(`Unsafe transformation: ${(err as Error).message}`);
       continue;
