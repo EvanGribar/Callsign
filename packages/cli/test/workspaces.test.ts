@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { entryCandidates, parsePnpmWorkspace, splitSpecifier } from "../src/workspaces.js";
+import { clearWorkspaceCache, entryCandidates, parsePnpmWorkspace, readWorkspace, splitSpecifier } from "../src/workspaces.js";
 import { fixture, type Fixture } from "./helpers.js";
 
 const config = (namespace: string) => JSON.stringify({ namespace, include: ["src/**/*.ts"] });
@@ -123,6 +123,48 @@ describe("workspaces", () => {
     expect(g.json.workspaces.map((w: any) => w.dir)).toEqual([".", "apps/api", "apps/web", "packages/errors"]);
     // The root project covers scripts/ and packages/shared (no config of its own), not the other projects.
     expect(g.json.workspaces[0].assigned.map((a: any) => a.file)).toEqual(["scripts/build.ts"]);
+  });
+
+  it("follows imports of a nested project's package from the root project that excludes it", async () => {
+    f = monorepo();
+    f.write("callsign.config.json", JSON.stringify({ namespace: "ROOT", include: ["**/*.ts"] }));
+    f.write("scripts/use.ts", 'import { NotFoundError } from "@acme/errors";\nexport function x() { throw new NotFoundError("s"); }\n');
+    const g = await f.cli("generate", "--json");
+    const root = g.json.workspaces.find((w: any) => w.dir === ".");
+    expect(root.ambiguous).toEqual([]);
+    expect(root.assigned.map((a: any) => [a.file, a.kind])).toEqual([["scripts/use.ts", "NotFoundError"]]);
+    expect(f.read("scripts/use.ts")).toMatch(/identify\(new NotFoundError\("s"\), "ROOT-[0-9A-F]{8}"\)/);
+  });
+
+  it("keeps workspace globs after comments and in multiline flow lists", () => {
+    expect(parsePnpmWorkspace("packages:\n  - apps/*\n# a comment\n  - 'packages/*'\n\n  # indented\n  - tools/*\ncatalog:\n  - x\n")).toEqual(["apps/*", "packages/*", "tools/*"]);
+    expect(parsePnpmWorkspace("packages:\n- apps/*\n- packages/*\nother: 1\n")).toEqual(["apps/*", "packages/*"]);
+    expect(parsePnpmWorkspace("packages: [\n  apps/*, # web\n  # skipped\n  \"packages/*\",\n  '!**/test/**'\n]\ncatalog: []\n")).toEqual(["apps/*", "packages/*", "!**/test/**"]);
+    expect(parsePnpmWorkspace("packages: # globs\n  - apps/*\n")).toEqual(["apps/*"]);
+  });
+
+  it("excludes everything below a negated directory with a trailing slash", () => {
+    f = monorepo();
+    f.write("pnpm-workspace.yaml", "packages:\n  - 'apps/*'\n  - 'packages/**'\n  - '!**/test/'\n");
+    f.write("packages/test/package.json", pkg("@acme/test"));
+    f.write("packages/test/sub/package.json", pkg("@acme/test-sub"));
+    clearWorkspaceCache();
+    const dirs = readWorkspace(f.root)!.packages.map((p) => p.dir);
+    expect(dirs).toContain("packages/errors");
+    expect(dirs).not.toContain("packages/test");
+    expect(dirs).not.toContain("packages/test/sub");
+  });
+
+  it("adds the Next.js runtime import when next is declared in a package below a single root config", async () => {
+    f = monorepo();
+    for (const dir of ["apps/web", "apps/api", "packages/errors"]) f.remove(`${dir}/callsign.config.json`);
+    f.write("callsign.config.json", JSON.stringify({ namespace: "ACME", include: ["**/src/**/*.ts"] }));
+    f.write("apps/web/package.json", pkg("web", { dependencies: { next: "15.0.0" } }));
+    f.write("apps/web/src/new.ts", 'export function x() { throw new Error("n"); }\n');
+    f.write("apps/api/src/new.ts", 'export function x() { throw new Error("n"); }\n');
+    await f.cli("generate", "--json");
+    expect(f.read("apps/web/src/new.ts")).toContain('from "@callsign/runtime/next"');
+    expect(f.read("apps/api/src/new.ts")).toContain('from "@callsign/runtime"');
   });
 
   it("supports one registry for the whole monorepo, following package imports inside it", async () => {

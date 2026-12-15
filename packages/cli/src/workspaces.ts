@@ -63,13 +63,18 @@ export function parsePnpmWorkspace(text: string): string[] {
   const start = lines.findIndex((l) => /^packages\s*:/.test(l));
   if (start < 0) return [];
   const unquote = (s: string) => s.trim().replace(/\s+#.*$/, "").replace(/^(['"])(.*)\1$/, "$2").trim();
-  const inline = lines[start]!.replace(/^packages\s*:/, "").trim();
+  const stripComment = (l: string) => l.replace(/^\s*#.*$/, "").replace(/\s+#.*$/, "");
+  const inline = stripComment(lines[start]!.replace(/^packages\s*:/, "")).trim();
   if (inline.startsWith("[")) {
-    return inline.replace(/^\[|\].*$/g, "").split(",").map(unquote).filter(Boolean);
+    // A flow list may continue over the following lines until its closing bracket.
+    let flow = inline;
+    for (let i = start + 1; i < lines.length && !flow.includes("]"); i++) flow += ` ${stripComment(lines[i]!)}`;
+    return flow.replace(/^\[|\].*$/g, "").split(",").map(unquote).filter(Boolean);
   }
   const out: string[] = [];
   for (const line of lines.slice(start + 1)) {
-    if (/^\S/.test(line)) break; // the next top-level key
+    if (/^\s*(#.*)?$/.test(line)) continue; // blank lines and comments, at any indentation
+    if (/^\S/.test(line) && !/^-(\s|$)/.test(line)) break; // the next top-level key (a list may sit at column 0)
     const m = /^\s*-\s*(.+)$/.exec(line);
     if (m) out.push(unquote(m[1]!));
   }
@@ -108,11 +113,16 @@ export function readWorkspace(root: string): Workspace | null {
   let ws: Workspace | null = null;
   if (declared) {
     const positive = declared.patterns.filter((p) => !p.startsWith("!")).map((p) => p.replace(/^\.\//, "").replace(/\/+$/, ""));
-    const negative = declared.patterns.filter((p) => p.startsWith("!")).map((p) => p.slice(1).replace(/^\.\//, "").replace(/\/+$/, ""));
+    const negative = declared.patterns.filter((p) => p.startsWith("!")).map((p) => p.slice(1).replace(/^\.\//, ""));
+    // `!dir/` names a directory: everything below it is excluded, not just its own package.json.
+    const excluded = negative.flatMap((n) => {
+      const dir = n.replace(/\/+$/, "");
+      return n.endsWith("/") && !dir.endsWith("/**") ? [`${dir}/package.json`, `${dir}/**`] : [`${dir}/package.json`];
+    });
     const found = positive.length
       ? globSync(positive.map((p) => `${p}/package.json`), {
           cwd: key,
-          ignore: ["**/node_modules/**", "**/.git/**", ...negative.map((n) => `${n}/package.json`)],
+          ignore: ["**/node_modules/**", "**/.git/**", ...excluded],
           onlyFiles: true,
           dot: false,
           expandDirectories: false,
@@ -272,6 +282,8 @@ export class WorkspaceModules {
     readonly workspace: Workspace,
     /** Absolute root of the importing project. */
     readonly projectRoot: string,
+    /** Directories (relative to `projectRoot`) of nested projects with their own config: scanned as those projects, not as part of this one. */
+    private readonly nested: string[] = [],
   ) {
     for (const p of workspace.packages) {
       if (!p.name || this.byName.has(p.name)) continue;
@@ -288,13 +300,15 @@ export class WorkspaceModules {
     if (!hit) return null;
     const root = join(this.workspace.root, hit.dir);
     const rel = toPosix(relative(this.projectRoot, root));
-    const inProject = rel === "" ? "." : rel.startsWith("..") || posix.isAbsolute(rel) ? null : rel;
+    // A package inside a nested project is not among this project's files: treat it as external.
+    const inNested = this.nested.some((d) => rel === d || rel.startsWith(`${d}/`));
+    const inProject = rel === "" ? "." : rel.startsWith("..") || posix.isAbsolute(rel) || inNested ? null : rel;
     return { root, inProject, candidates: entryCandidates(hit.pkg, parts.subpath) };
   }
 }
 
 /** Workspace import resolution for a project root, or null when it is not in a workspace. */
-export function workspaceModules(projectRoot: string): WorkspaceModules | null {
+export function workspaceModules(projectRoot: string, nested: () => string[] = () => []): WorkspaceModules | null {
   const ws = findWorkspace(projectRoot);
-  return ws && ws.packages.length ? new WorkspaceModules(ws, resolve(projectRoot)) : null;
+  return ws && ws.packages.length ? new WorkspaceModules(ws, resolve(projectRoot), nested()) : null;
 }
