@@ -283,6 +283,15 @@ export function constInitializers(program: Node): Map<number, Node> {
   return inits;
 }
 
+/** `Object.<method>(x, ...)` calls that change `x`; `keys`, `entries`, `values`, `freeze`... leave its properties alone. */
+const MUTATING_OBJECT_METHODS = new Set(["assign", "defineProperty", "defineProperties", "setPrototypeOf"]);
+
+/** A computed name (`Object[m](x)`) is not known to be harmless, so it counts as mutating. */
+function isMutatingObjectMethod(callee: Node): boolean {
+  const name = propName(callee);
+  return name === null || MUTATING_OBJECT_METHODS.has(name);
+}
+
 /** Record every binding that is written after its declaration, or declared more than once. */
 function markMutable(program: Node, scope: ScopeIndex): void {
   for (const d of scope.redeclared()) scope.mutable.add(d);
@@ -305,7 +314,7 @@ function markMutable(program: Node, scope: ScopeIndex): void {
         ? node.left
         : node.type === "UpdateExpression" || (node.type === "UnaryExpression" && node.operator === "delete")
           ? node.argument
-          : node.type === "CallExpression" && isGlobalObjectMethod(node.callee, scope)
+          : node.type === "CallExpression" && isGlobalObjectMethod(node.callee, scope) && isMutatingObjectMethod(node.callee)
             ? node.arguments[0]
             : null;
     let root = target ? unwrapTs(target) : null;
@@ -329,13 +338,19 @@ function collectExports(program: Node, scope: ScopeIndex, facts: FileFacts, decl
     if (stmt.type === "ExportNamedDeclaration" && stmt.exportKind !== "type") {
       const source = stmt.source?.value as string | undefined;
       for (const spec of (stmt.specifiers ?? []) as Node[]) {
+        // `export * as errors from "./errors"`: `errors` is that module's namespace.
+        if (spec.type === "ExportNamespaceSpecifier" && source !== undefined) {
+          exports.set((spec.exported.name ?? spec.exported.value) as string, { t: "import", file, source, imported: "*" });
+          continue;
+        }
         if (spec.type !== "ExportSpecifier" || spec.exportKind === "type") continue;
         const exported = (spec.exported.name ?? spec.exported.value) as string;
         const local = (spec.local.name ?? spec.local.value) as string;
         exports.set(exported, source !== undefined ? { t: "import", file, source, imported: local } : refOf(spec.local, scope, file));
       }
-    } else if (stmt.type === "ExportAllDeclaration" && stmt.exportKind !== "type" && !stmt.exported) {
-      facts.starExports.push(stmt.source.value as string);
+    } else if (stmt.type === "ExportAllDeclaration" && stmt.exportKind !== "type") {
+      if (!stmt.exported) facts.starExports.push(stmt.source.value as string);
+      else exports.set((stmt.exported.name ?? stmt.exported.value) as string, { t: "import", file, source: stmt.source.value as string, imported: "*" });
     } else if (stmt.type === "ExportDefaultDeclaration") {
       const d = unwrapTs(stmt.declaration);
       if (d.type === "Identifier") exports.set("default", refOf(d, scope, file));
@@ -349,6 +364,9 @@ function collectExports(program: Node, scope: ScopeIndex, facts: FileFacts, decl
     }
   }
 }
+
+/** Values written in place that `declare` can follow. */
+const INLINE_VALUES = new Set(["ClassExpression", "FunctionExpression", "ArrowFunctionExpression", "ObjectExpression"]);
 
 /** CommonJS: `module.exports = { A, B: C }`, `exports.A = A`, `module.exports.A = A`. */
 function collectCommonJsExport(e: Node, scope: ScopeIndex, facts: FileFacts, declare: Declare): void {
@@ -371,8 +389,21 @@ function collectCommonJsExport(e: Node, scope: ScopeIndex, facts: FileFacts, dec
   }
   if (isModuleExports(e.left) && right.type === "ObjectExpression") {
     for (const p of right.properties as Node[]) {
-      if (p.type !== "ObjectProperty" || p.computed || p.key.type !== "Identifier" || p.value.type !== "Identifier") continue;
-      exports.set(p.key.name, refOf(p.value, scope, file));
+      if ((p.type !== "ObjectProperty" && p.type !== "ObjectMethod") || p.computed || p.key.type !== "Identifier") continue;
+      if (p.type === "ObjectMethod") {
+        // `{ make() { ... } }`: a method declared in place.
+        if (p.kind !== "method") continue;
+        declare(p.start, p, p.key.name);
+        exports.set(p.key.name, { t: "local", file, decl: p.start });
+        continue;
+      }
+      const v = unwrapTs(p.value);
+      if (v.type === "Identifier") exports.set(p.key.name, refOf(v, scope, file));
+      else if (INLINE_VALUES.has(v.type)) {
+        // An inline class, function or nested object.
+        declare(v.start, v, p.key.name);
+        exports.set(p.key.name, { t: "local", file, decl: v.start });
+      }
     }
     return;
   }
@@ -539,10 +570,16 @@ export function collectFacts(
       if (ancestorIsExport) facts.exports.set(node.id.name, { t: "local", file, decl: node.id.start });
     } else if (node.type === "VariableDeclaration") {
       for (const d of node.declarations as Node[]) {
-        if (d.id?.type !== "Identifier" || !d.init) continue;
-        const init = unwrapTs(d.init);
+        if (!d.init) continue;
         // Only `const` bindings are trusted not to be reassigned.
         if (node.kind !== "const") continue;
+        if (d.id?.type === "ObjectPattern" || d.id?.type === "ArrayPattern") {
+          // `export const { NotFound } = codes`: each name is exported, read like `codes.NotFound`.
+          if (ancestorIsExport) for (const id of patternNames(d.id)) facts.exports.set(id.name, refOf(id, scope, file));
+          continue;
+        }
+        if (d.id?.type !== "Identifier") continue;
+        const init = unwrapTs(d.init);
         declare(d.id.start, init, d.id.name);
         if (init.type === "ClassExpression" && init.id) declare(init.id.start, init, init.id.name);
         if (ancestorIsExport) facts.exports.set(d.id.name, { t: "local", file, decl: d.id.start });
@@ -555,7 +592,7 @@ export function collectFacts(
     if (node.type === "ClassDeclaration" || node.type === "FunctionDeclaration" || node.type === "VariableDeclaration") {
       visitDecl(node, parent?.type === "ExportNamedDeclaration");
     }
-    if (node.type === "ClassExpression" && node.id && parent?.type !== "VariableDeclarator") declare(node.id.start, node, node.id.name);
+    if ((node.type === "ClassExpression" || node.type === "FunctionExpression") && node.id && parent?.type !== "VariableDeclarator") declare(node.id.start, node, node.id.name);
     forEachChild(node, (child) => walkAll(child, node));
   };
   walkAll(program, null);
@@ -683,11 +720,26 @@ export class ErrorIndex {
     return { t: "unknown", reason: `"${ref.source}" has no export named "${ref.imported}" that Callsign can follow` };
   }
 
+  /** The namespace import `ref` stands for, directly or through re-exports (`export * as ns from "..."`), or null. */
+  private namespaceOf(ref: Ref): Extract<Ref, { t: "import" }> | null {
+    let cur: Ref = ref;
+    for (let depth = 0; depth < 16 && cur.t === "import"; depth++) {
+      if (cur.imported === "*") return cur;
+      const target = this.resolveModule(cur.file, cur.source);
+      const next: Ref | undefined = target ? this.facts(target)?.exports.get(cur.imported) : undefined;
+      if (!next) return null;
+      cur = next;
+    }
+    return null;
+  }
+
   private derefMember(ref: Extract<Ref, { t: "member" }>, seen: Set<string>): Exclude<Ref, { t: "import" } | { t: "member" }> {
     // `import * as errors from "./errors"`: `errors.notFound` is that module's export.
-    if (ref.base.t === "import" && ref.base.imported === "*") {
-      if (ref.base.omit?.includes(ref.prop)) return { t: "unknown", reason: `\`${ref.prop}\` is left out of the object by \`...rest\`` };
-      const { omit: _, ...base } = ref.base;
+    // Also `import { errors } from "./index"` where index has `export * as errors from "./errors"`.
+    const ns = this.namespaceOf(ref.base);
+    if (ns) {
+      if (ns.omit?.includes(ref.prop)) return { t: "unknown", reason: `\`${ref.prop}\` is left out of the object by \`...rest\`` };
+      const { omit: _, ...base } = ns;
       return this.deref({ ...base, imported: ref.prop }, seen);
     }
     const base = this.deref(ref.base, seen);
@@ -814,7 +866,9 @@ export class ErrorIndex {
       if (p.how !== "new" && p.how !== "call") {
         return { ok: false, reason: `\`${fact.name}\` does not return a new error from every \`return\`` };
       }
-      const res = p.how === "new" ? this.constructs(p.ref) : this.creates(p.ref, seen);
+      // Each branch gets its own copy of `seen`: only a declaration already on this path is a cycle,
+      // not one that another `return` of the same factory also called.
+      const res = p.how === "new" ? this.constructs(p.ref) : this.creates(p.ref, new Set(seen));
       if (!res.ok) {
         const why = "reason" in res ? `is ambiguous: ${res.reason}` : "is already identified";
         return { ok: false, reason: `\`${fact.name}\` returns \`${p.name}(...)\`, which ${why}` };

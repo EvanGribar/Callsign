@@ -598,7 +598,9 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
   /** identify(<expr>, "CODE"): an identified site. */
   const considerIdentified = (node: Node, ancestors: Node[]) => {
     const [inner, codeArg] = node.arguments as Node[];
-    const code = staticString(codeArg);
+    // `"APP-12345678" as const` is the literal itself; only the literal is a code to rewrite.
+    const codeNode = codeArg ? unwrapTs(codeArg) : codeArg;
+    const code = staticString(codeNode);
     if (!inner || inner.type === "SpreadElement" || code === null) return;
     const c = classifyExpr(inner);
     sites.push({
@@ -611,8 +613,8 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
       start: inner.start,
       end: inner.end,
       identifyUsable: true,
-      codeStart: codeArg!.start,
-      codeEnd: codeArg!.end,
+      codeStart: codeNode!.start,
+      codeEnd: codeNode!.end,
     });
   };
 

@@ -20,7 +20,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "@babel/parser";
-import { forEachChild, type Node } from "./ast.js";
+import { forEachChild, unwrapTs, type Node } from "./ast.js";
 import type { LoadedConfig } from "./config.js";
 import { ancestorsAt, collectMarks, type FailureIntent, type FailureMark } from "./failure-marks.js";
 import { loadRegistry, registryPath, type Registry } from "./registry.js";
@@ -123,8 +123,9 @@ function moduleConstants(program: Node): Map<string, string> {
     if (decl?.type !== "VariableDeclaration" || decl.kind !== "const") return;
     for (const d of decl.declarations as Node[]) {
       if (d.id?.type !== "Identifier" || !d.init) continue;
-      if (d.init.type === "StringLiteral") out.set(d.id.name, d.init.value);
-      else if (d.init.type === "TemplateLiteral" && d.init.expressions.length === 0) out.set(d.id.name, d.init.quasis[0].value.cooked ?? "");
+      const init = unwrapTs(d.init);
+      if (init.type === "StringLiteral") out.set(d.id.name, init.value);
+      else if (init.type === "TemplateLiteral" && init.expressions.length === 0) out.set(d.id.name, init.quasis[0].value.cooked ?? "");
     }
   };
   for (const stmt of program.body as Node[]) take(stmt.type === "ExportNamedDeclaration" ? stmt.declaration : stmt);
