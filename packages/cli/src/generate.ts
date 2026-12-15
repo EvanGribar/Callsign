@@ -63,7 +63,7 @@ export interface GenerateResult {
   recoded: (SiteView & { from: string; provisional: boolean })[];
   invalid: SiteView[];
   /** Errors carrying a code that was retired from a different error. They keep it unless `--fix-reused`, and the retired record is never overwritten. */
-  reused: SiteView[];
+  reused: (SiteView & { reason?: string })[];
   /** Errors given a new code by --fix-reused: `from` is the retired code they carried. */
   recodedReused: (SiteView & { from: string; provisional: boolean })[];
   /** `resolvedConflict`: the registry had git merge conflict markers, and both sides were combined. */
@@ -237,25 +237,37 @@ function shownCodeRanges(file: string, source: string, markStart: number, code: 
  * Edits are applied from the end of the file backwards so offsets stay valid.
  */
 function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () => string, root: string): Rewrite {
-  type Edit = { start: number; end: number; site: ErrorSite; text: (code: string) => string; shown?: boolean };
+  /**
+   * `rank` orders edits that start at the same offset (lower runs first; the edits run from the end
+   * of the file backwards, so a later edit lands in front of an earlier one): replacements, then
+   * wrap openers, marks, wrap closers, the import.
+   */
+  type Edit = { start: number; end: number; rank: number; site: ErrorSite; text: (code: string) => string; shown?: boolean; track?: boolean };
   const notes: Rewrite["notes"] = [];
+  // A wrap is two zero-width insertions around the site, never a copy of its source, so an edit
+  // nested inside the site (another wrap, a recoded code) is kept.
+  const wraps: Edit[] = plan.wrappable.flatMap((site) => [
+    { start: site.start, end: site.start, rank: 1, site, text: () => `${plan.local}(` },
+    { start: site.end, end: site.end, rank: 3, site, text: (code: string) => `, "${code}")`, track: true },
+  ]);
   const edits: (Edit | { start: number; statement: string })[] = [
-    ...plan.wrappable.map((site) => ({
-      start: site.start,
-      end: site.end,
-      site,
-      text: (code: string) => `${plan.local}(${fs.source.slice(site.start, site.end)}, "${code}")`,
-    })),
+    ...wraps,
     ...plan.marks.map((site) => {
       const comment = fs.source.slice(site.start, site.end);
       const marker = /callsign:failure(?:\[[^\]\n]*\])?/.exec(comment)!;
       const insertAt = site.start + marker.index + marker[0].length;
-      return { start: insertAt, end: insertAt, site, text: (code: string) => ` ${code}` };
+      // Text stuck to the marker (`failure[user-facing]Label`) must stay apart from the new code.
+      const valueEnd = site.end - (comment.startsWith("/*") ? 2 : 0);
+      const next = fs.source[insertAt];
+      const stuck = insertAt < valueEnd && next !== undefined && !/\s/.test(next);
+      return { start: insertAt, end: insertAt, rank: 2, site, text: (code: string) => ` ${code}${stuck ? " " : ""}`, track: true };
     }),
     ...recodable.map((site) => ({
       start: site.codeStart!,
       end: site.codeEnd!,
+      rank: 0,
       site,
+      track: true,
       text: (code: string) => {
         if (site.type === "failure-site") return code;
         const quote = fs.source[site.codeStart!]!;
@@ -268,7 +280,7 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
       .flatMap((site) => {
         const shown = shownCodeRanges(fs.file, fs.source, site.start, site.code!);
         if (shown.refused) notes.push({ site, reason: shown.refused });
-        return shown.ranges.map((r) => ({ ...r, site, text: (code: string) => code, shown: true }));
+        return shown.ranges.map((r) => ({ ...r, rank: 0, site, text: (code: string) => code, shown: true }));
       }),
   ];
   // Imports can follow executable statements. Apply every edit in original source coordinates.
@@ -276,7 +288,17 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
     const stmt = importStatement(moduleStyle(root, fs), plan.local!, runtimeModuleFor(root));
     edits.push({ start: fs.importInsertAt, statement: fs.importInsertPrefix + stmt + fs.importInsertSuffix });
   }
-  edits.sort((x, y) => y.start - x.start);
+  // Backwards by offset. At one offset: replacements first, openers (inner before outer, so the outer
+  // ends up in front), marks, closers (outer before inner, so the inner closes first), then the import.
+  const rankOf = (e: Edit | { start: number; statement: string }) => ("statement" in e ? 4 : e.rank);
+  edits.sort((x, y) => {
+    if (y.start !== x.start) return y.start - x.start;
+    const rx = rankOf(x);
+    const ry = rankOf(y);
+    if (rx !== ry) return rx - ry;
+    if ("statement" in x || "statement" in y) return 0;
+    return rx === 1 ? x.site.end - y.site.end : rx === 3 ? x.site.start - y.site.start : 0;
+  });
 
   let text = fs.source;
   const assigned: ErrorSite[] = [];
@@ -294,6 +316,7 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
       continue;
     }
     text = `${text.slice(0, edit.start)}${edit.text(code)}${text.slice(edit.end)}`;
+    if (!edit.track) continue; // a wrap's opener: the closer records the site
     if (edit.site.code === null) assigned.unshift({ ...edit.site, code });
     else recoded.unshift({ from: edit.site, to: { ...edit.site, code } });
   }
@@ -413,8 +436,15 @@ export async function generate(loaded: LoadedConfig, options: GenerateOptions = 
 
   result.duplicates = unfixedDuplicates(resolutions, recodedOld, failedCopies, options.fixDuplicates ?? false);
 
-  const recodedReusedSites = new Set(result.recodedReused.map((r) => `${r.file}:${r.line}`));
-  result.reused = result.reused.filter((r) => !recodedReusedSites.has(`${r.file}:${r.line}`));
+  const siteKey = (s: { file: string; line: number; column: number }) => `${s.file}:${s.line}:${s.column}`;
+  const recodedReusedSites = new Set(result.recodedReused.map(siteKey));
+  result.reused = result.reused.filter((r) => !recodedReusedSites.has(siteKey(r)));
+  // A reused site that --fix-reused could not rewrite says why.
+  for (const [site, reason] of failedCopies) {
+    if (!reusedSet.has(site)) continue;
+    const view = result.reused.find((r) => siteKey(r) === siteKey(site));
+    if (view) view.reason = reason;
+  }
   const { registry, changes } = reconcile(namespace, [...valid.filter((s) => !recodedOld.has(s)), ...newSites], previous);
   result.registry.changes = changes;
   const current = existsSync(regPath) ? readFileSync(regPath, "utf8") : null;
@@ -432,6 +462,9 @@ function unfixedDuplicates(
 ): GenerateResult["duplicates"] {
   const out: GenerateResult["duplicates"] = [];
   for (const r of resolutions) {
+    // A retired code carried by several errors stops being a duplicate once --fix-reused has given
+    // all but one of them a new code.
+    if (r.sites.filter((s) => !recodedOld.has(s)).length <= 1) continue;
     const unfixed = r.copies.filter((s) => !recodedOld.has(s));
     if (fixDuplicates && r.original && unfixed.length === 0) continue;
     const failures = unfixed.map((s) => failedCopies.get(s)).filter((x): x is string => x !== undefined);
