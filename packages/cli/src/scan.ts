@@ -7,7 +7,7 @@ import { globSync } from "tinyglobby";
 import { isInsideRoot, isSymlink } from "./boundary.js";
 import { CONFIG_FILE, ConfigError, loadConfig, RUNTIME_MODULE, type LoadedConfig } from "./config.js";
 import { messagePattern, staticString, unwrapTs, walk, type Node } from "./ast.js";
-import { collectBindings, ScopeIndex } from "./scope.js";
+import { collectBindings, isRuntimeSource, ScopeIndex } from "./scope.js";
 import { aliasResolver } from "./aliases.js";
 import {
   calleeRef,
@@ -388,8 +388,14 @@ function parseFile(file: string, source: string): ParsedFile {
   }
   const program = ast.program;
   const scope = new ScopeIndex(collectBindings(program, RUNTIME_MODULE));
-  const isRuntimeIdentify = (callee: Node | undefined) =>
-    callee?.type === "Identifier" && scope.resolve(callee.name, callee.start)?.runtimeIdentify === true;
+  const isRuntimeIdentify = (callee: Node | undefined) => {
+    if (callee?.type === "Identifier") return scope.resolve(callee.name, callee.start)?.runtimeIdentify === true;
+    // `rt.identify(...)` where `rt` is `import * as rt from "@callsign/runtime"` or `const rt = require("@callsign/runtime")`.
+    if (callee?.type !== "MemberExpression" || callee.computed || callee.object?.type !== "Identifier") return false;
+    if (callee.property?.type !== "Identifier" || callee.property.name !== "identify") return false;
+    const from = scope.resolve(callee.object.name, callee.object.start)?.import;
+    return from !== undefined && from.imported === "*" && isRuntimeSource(from.source, RUNTIME_MODULE) && !from.omit?.includes("identify");
+  };
   return {
     file,
     source,
@@ -571,6 +577,8 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
       return;
     }
     if (e.type === "Identifier") {
+      // `// callsign-ignore` above `throw err` leaves the variable's initializer alone.
+      if (ignoreLines.has(e.loc.start.line) || ignoreLines.has(e.loc.start.line - 1)) return;
       // Only a `const` declared in the function that throws it: one from an outer scope may be a
       // shared object created once (`const TIMEOUT = new Error(); ... throw TIMEOUT;`).
       const fn = [...ancestors].reverse().find((a) => FUNCTIONS.has(a.type));
@@ -634,10 +642,10 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
   };
 
   /** Source ranges whose sites and ambiguities belong to a thrown value, following held `const`s and `?:` branches. */
-  const thrownRanges = (raw: Node | undefined, ranges: [number, number][] = [], seen = new Set<number>()): [number, number][] => {
+  const thrownRanges = (raw: Node | undefined, ranges: [number, number, number][] = [], seen = new Set<number>()): [number, number, number][] => {
     if (!raw || raw.type === "SpreadElement") return ranges;
     const e = unwrapTs(raw);
-    ranges.push([e.start, e.end]);
+    ranges.push([e.start, e.end, e.loc.start.line]);
     if (e.type === "ConditionalExpression") {
       thrownRanges(e.consequent, ranges, seen);
       thrownRanges(e.alternate, ranges, seen);
@@ -674,7 +682,8 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
       return { ...base, outcome, skipKind: null, reason: null, codes: outcome === "registered" ? codes : [] };
     }
     const skip = (skipKind: SkipKind, reason: string): ThrowAccount => ({ ...base, outcome: "skipped", skipKind, reason, codes: [] });
-    if (ignoreLines.has(node.loc.start.line) || ignoreLines.has(node.loc.start.line - 1) || (e && (ignoreLines.has(e.loc.start.line) || ignoreLines.has(e.loc.start.line - 1)))) {
+    // The throw itself, or a value it follows (a held `const`'s initializer), is marked // callsign-ignore.
+    if (ignoreLines.has(node.loc.start.line) || ignoreLines.has(node.loc.start.line - 1) || ranges.some(([, , line]) => ignoreLines.has(line) || ignoreLines.has(line - 1))) {
       return skip("ignored", "the line is marked // callsign-ignore");
     }
     if (!e) return skip("other", "nothing is thrown");
@@ -719,7 +728,7 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
   // A Set visits entries added while iterating, so `const a = c ? b : new X()` with a held `b` is followed too.
   for (const decl of heldErrors) {
     const e = unwrapTs(constInits.get(decl)!);
-    if (e.type === "ConditionalExpression" || e.type === "NewExpression" || e.type === "CallExpression") {
+    if (e.type === "ConditionalExpression" || e.type === "NewExpression" || e.type === "CallExpression" || e.type === "Identifier") {
       considerValue(e, declaratorAncestors.get(decl) ?? []);
     }
   }
