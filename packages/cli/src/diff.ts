@@ -7,7 +7,7 @@ import { git } from "./changed.js";
 import type { LoadedConfig } from "./config.js";
 import { ManifestFileError, locateManifest, readManifest } from "./manifests.js";
 import { loadRegistry, parseRegistryText, registryPath, type Registry } from "./registry.js";
-import { toPosix } from "./util.js";
+import { normalizeRelPosix } from "./util.js";
 import { relative, sep, isAbsolute } from "node:path";
 
 /** The value that names the registry in the working tree. */
@@ -104,7 +104,7 @@ function resolveCommit(root: string, ref: string): string | null {
  */
 function readSide(loaded: LoadedConfig, ref: string, mergeBase: boolean): Side {
   const root = loaded.root;
-  const regRel = toPosix(loaded.config.registry).replace(/^\.\//, "");
+  const regRel = normalizeRelPosix(loaded.config.registry);
   if (ref === CURRENT) {
     const source: DiffSource = { ref, type: "current", path: regRel, release: null, commit: null, namespace: null };
     return fromRegistry(source, loadRegistry(registryPath(root, loaded.config.registry)));

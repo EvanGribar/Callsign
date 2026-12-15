@@ -36,8 +36,8 @@ export function fromVariable() {
   throw new Ctor("variable constructor");
 }
 
-export function fromCondition(strict: boolean) {
-  throw new (strict ? TypeError : RangeError)("conditional constructor");
+export function fromCondition(strict: boolean, Fallback: typeof RangeError) {
+  throw new (strict ? TypeError : Fallback)("conditional constructor");
 }
 
 export function primitive() {

@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 import { check, generate, loadConfig } from "../../packages/cli/dist/index.js";
 import { isLossless } from "./lib/accuracy.mjs";
 import { measureDetection, parseFile, TEST_FILES } from "./lib/measure.mjs";
-import { REPORTERS } from "./lib/reporters.mjs";
+import { parseJsonReport, parseList, REPORTERS } from "./lib/reporters.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../..");
@@ -44,7 +44,7 @@ const write = flag("--write");
 // Default outside this repo and outside any dot folder: Express's static-file tests use
 // `send`, which refuses to serve paths with a dot segment, so a hidden cache breaks them.
 const cache = resolve(option("--cache") ?? join(tmpdir(), "callsign-compat-repos"));
-const only = option("--repos")?.toLowerCase().split(",");
+const only = parseList(option("--repos"))?.map((s) => s.toLowerCase());
 const out = option("--out");
 
 const { repos: allRepos } = JSON.parse(readFileSync(join(here, "repos.json"), "utf8"));
@@ -128,7 +128,8 @@ function testSuite(repo, dir, label) {
   else if (existsSync(report)) raw = readFileSync(report, "utf8");
   if (!raw.trim()) throw new Error(`${repo.name}: test run (${label}) produced no report (exit ${res.status})\n${res.stderr.slice(-2000)}`);
   const parse = REPORTERS[repo.tests.reporter];
-  const parsed = parse(repo.tests.reporter.endsWith("json") ? JSON.parse(raw.slice(raw.indexOf("{"))) : raw, dir);
+  const input = repo.tests.reporter.endsWith("json") ? parseJsonReport(raw, `${repo.name}: test run (${label}) (exit ${res.status})`, res.stderr) : raw;
+  const parsed = parse(input, dir);
   return { ...parsed, exitCode: res.status, seconds: seconds(res.ms) };
 }
 
