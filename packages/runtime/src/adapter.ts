@@ -66,5 +66,27 @@ export function handleError<Req>(
     // A failing mapper falls back to the default response.
     custom = undefined;
   }
-  return toProblemDetails(error, { status: errorStatus(error), instance, ...custom, incidentId: info.incidentId });
+  return toProblemDetails(error, mergeProblemOptions({ status: errorStatus(error), instance }, custom, info.incidentId));
+}
+
+/**
+ * Layer caller-supplied problem options over the defaults. Keys the caller set
+ * to `undefined` do not clobber a default, and `incidentId` (a string, or
+ * `false` to omit it) is honored; otherwise the handled incident's id is used.
+ */
+export function mergeProblemOptions(
+  defaults: ProblemOptions,
+  custom: ProblemOptions | undefined,
+  incidentId: string,
+): ProblemOptions {
+  const merged: ProblemOptions = { ...defaults };
+  if (custom !== null && typeof custom === "object") {
+    for (const [key, value] of Object.entries(custom)) {
+      if (value !== undefined) (merged as Record<string, unknown>)[key] = value;
+    }
+  }
+  if (merged.incidentId !== false && (typeof merged.incidentId !== "string" || merged.incidentId.length === 0)) {
+    merged.incidentId = incidentId;
+  }
+  return merged;
 }

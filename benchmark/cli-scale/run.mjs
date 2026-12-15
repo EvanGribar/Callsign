@@ -75,7 +75,7 @@ async function single(sites, runs) {
     out.steps["check --changed (1% of files edited)"] = step(root, ["check", "--changed", "--json"], { runs, expect: [0, 1] });
     out.steps["check (1% of files edited)"] = step(root, ["check", "--json"], { runs, expect: [0, 1] });
     out.steps["generate (reconcile 1% edited)"] = step(root, ["generate", "--json"], { runs: 1 });
-    out.registryEntries = json(step(root, ["check", "--json"], { runs: 1 })).registry?.entries ?? null;
+    out.registryEntries = json(step(root, ["check", "--json"], { runs: 1 })).summary?.identified ?? null;
     return out;
   } finally {
     rmSync(root, { recursive: true, force: true });

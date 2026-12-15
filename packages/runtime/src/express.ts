@@ -3,7 +3,7 @@
  * `express` and only uses the Node.js response methods Express builds on.
  */
 import { defaultLog, handleError, type ErrorHandlerOptions, type ErrorInfo } from "./adapter.js";
-import { PROBLEM_CONTENT_TYPE } from "./http.js";
+import { PROBLEM_CONTENT_TYPE, stringifyProblem } from "./http.js";
 
 /** The parts of an Express request this handler reads. */
 export interface ExpressRequestLike {
@@ -63,6 +63,6 @@ export function callsignErrorHandler(options: CallsignErrorHandlerOptions = {}) 
     res.removeHeader?.("etag");
     res.setHeader("content-type", PROBLEM_CONTENT_TYPE);
     res.setHeader("cache-control", "no-store");
-    res.end(JSON.stringify(problem));
+    res.end(stringifyProblem(problem));
   };
 }
