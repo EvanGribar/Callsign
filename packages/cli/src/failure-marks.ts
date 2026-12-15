@@ -55,7 +55,8 @@ export function collectMarks(comments: Node[], source: string): FailureMark[] {
   const out: FailureMark[] = [];
   for (const c of comments) {
     const value = c.value as string;
-    const bodyStart = c.start + 2;
+    // Babel comments start with `//` or `/*`; the lexer gives other languages' openers (`#`, `--`, `(*`) a bodyStart.
+    const bodyStart = (c as { bodyStart?: number }).bodyStart ?? c.start + 2;
     const firstLine = value.split(/\r?\n/, 1)[0]!;
     const m = MARK.exec(firstLine);
     if (!m) continue;

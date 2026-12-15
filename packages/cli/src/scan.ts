@@ -27,6 +27,9 @@ import { packageErrors } from "./packages.js";
 import { ancestorsAt, collectMarks, FAILURE_SITE, MARK_KIND, type FailureMark } from "./failure-marks.js";
 import { toPosix } from "./util.js";
 import { workspaceModules } from "./workspaces.js";
+import { languageOf } from "./languages/catalog.js";
+import { buildForeignIndex, foreignFacts, scanForeign, type ForeignFacts, type ForeignIndex } from "./languages/foreign.js";
+import type { Instrument } from "./languages/native/common.js";
 
 export { SUPPORTED_CONSTRUCTORS };
 
@@ -63,6 +66,11 @@ export interface ErrorSite {
   /** For identified sites: byte offsets of the code string literal (quotes included). */
   codeStart: number | null;
   codeEnd: number | null;
+  /**
+   * Languages other than JavaScript: the expression to wrap when it is not the source text as
+   * written (Python `raise ValueError` is wrapped as `ValueError()`). Never shown or stored.
+   */
+  wrapText?: string;
 }
 
 /**
@@ -96,6 +104,13 @@ export interface FileScan {
   importInsertPrefix: string;
   importInsertSuffix: string;
   moduleKind: "esm" | "cjs" | "unknown";
+  /** The file's language id from the catalog; absent for JavaScript and TypeScript. */
+  language?: string;
+  /**
+   * Languages other than JavaScript: how `generate` wraps an error and imports the runtime, or
+   * null when the language has annotations only.
+   */
+  instrument?: Instrument | null;
 }
 
 export interface ScanProblem {
@@ -112,6 +127,8 @@ export interface ScanResult {
   throws: ThrowAccount[];
   /** Error classes and factories known across the scanned files. */
   index: ErrorIndex;
+  /** Exception classes known across the scanned files in other languages. */
+  foreignIndex: ForeignIndex;
 }
 
 export async function discoverFiles(loaded: LoadedConfig): Promise<string[]> {
@@ -237,18 +254,22 @@ function applyGitignore(loaded: LoadedConfig, files: string[]): string[] {
 }
 
 export async function scanProject(loaded: LoadedConfig): Promise<ScanResult> {
-  const { parsed, problems, index } = indexProject(loaded, new Map());
-  const files = parsed.map((p) => classify(p, index));
-  return { files, problems, sites: files.flatMap((f) => f.sites), ambiguous: files.flatMap((f) => f.ambiguous), throws: files.flatMap((f) => f.throws), index };
+  const { parsed, foreign, problems, index } = indexProject(loaded, new Map());
+  const foreignIndex = buildForeignIndex(foreign.map((f) => f.facts), loaded.config.errorClasses);
+  const files = [...parsed.map((p) => classify(p, index)), ...foreign.map((f) => scanForeign(f.file, f.source, languageOf(f.file)!, foreignIndex))].sort((a, b) =>
+    a.file < b.file ? -1 : a.file > b.file ? 1 : 0,
+  );
+  return { files, problems, sites: files.flatMap((f) => f.sites), ambiguous: files.flatMap((f) => f.ambiguous), throws: files.flatMap((f) => f.throws), index, foreignIndex };
 }
 
 /** Workspace package root -> its index (null while it is being built, to stop import cycles). */
 type IndexCache = Map<string, ErrorIndex | null>;
 
 /** Parse a project's files and build its error index. */
-function indexProject(loaded: LoadedConfig, cache: IndexCache): { parsed: ParsedFile[]; problems: ScanProblem[]; index: ErrorIndex } {
+function indexProject(loaded: LoadedConfig, cache: IndexCache): { parsed: ParsedFile[]; foreign: ForeignFile[]; problems: ScanProblem[]; index: ErrorIndex } {
   const fileNames = discoverFilesSync(loaded);
   const parsed: ParsedFile[] = [];
+  const foreign: ForeignFile[] = [];
   const problems: ScanProblem[] = [];
   for (const file of fileNames) {
     let source: string;
@@ -256,6 +277,12 @@ function indexProject(loaded: LoadedConfig, cache: IndexCache): { parsed: Parsed
       source = readFileSync(join(loaded.root, file), "utf8");
     } catch (err) {
       problems.push({ file, message: `Unreadable file: ${(err as Error).message}` });
+      continue;
+    }
+    const lang = languageOf(file);
+    if (lang) {
+      // Any other language: read by the lexer, which never fails.
+      foreign.push({ file, source, facts: foreignFacts(source, lang) });
       continue;
     }
     try {
@@ -269,7 +296,14 @@ function indexProject(loaded: LoadedConfig, cache: IndexCache): { parsed: Parsed
     packages: packageErrors(loaded.config.packageErrors),
     workspace: workspaceHook(loaded, cache),
   });
-  return { parsed, problems, index };
+  return { parsed, foreign, problems, index };
+}
+
+/** A file in a language other than JavaScript, read but not yet classified. */
+interface ForeignFile {
+  file: string;
+  source: string;
+  facts: ForeignFacts;
 }
 
 /**
@@ -441,7 +475,9 @@ function parseFile(file: string, source: string): ParsedFile {
  * imported from other scanned files are recognized; without it, only
  * declarations in this file are known.
  */
-export function scanSource(file: string, source: string, index?: ErrorIndex): FileScan {
+export function scanSource(file: string, source: string, index?: ErrorIndex, foreignIndex?: ForeignIndex): FileScan {
+  const lang = languageOf(file);
+  if (lang) return scanForeign(file, source, lang, foreignIndex);
   const parsed = parseFile(file, source);
   const own = index ? index.with(parsed.facts) : new ErrorIndex(new Map([[file, parsed.facts]]));
   return classify(parsed, own);
