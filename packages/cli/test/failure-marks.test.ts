@@ -181,6 +181,22 @@ describe("explicit failure annotations", () => {
       expect(JSON.stringify(fixed.json.skipped)).toContain("Shown code not updated");
     });
 
+    it("updates a code written as JSX text", async () => {
+      const jsx = (mark: string, code: string) => `export function Save() {\n  try {\n    run();\n  } catch (e) {\n    ${mark}\n    return <p>Error (code ${code})</p>;\n  }\n}\n`;
+      fx = fixture({ "src/a.tsx": jsx("// callsign:failure Save failed", "APP-00000000") }, { namespace: "APP", include: ["src/**/*.tsx"] });
+      await fx.cli("generate");
+      const code = CODE_ANY.exec(fx.read("src/a.tsx"))![1]!;
+      fx.write("src/a.tsx", fx.read("src/a.tsx").replaceAll("APP-00000000", code));
+      fx.write("src/b.tsx", jsx(`// callsign:failure ${code} Save failed`, code).replace("function Save(", "function Save2("));
+      const fixed = await fx.cli("generate", "--fix-duplicates", "--json");
+      expect(fixed.code, JSON.stringify(fixed)).toBe(0);
+      const bSrc = fx.read("src/b.tsx");
+      const copy = CODE_ANY.exec(bSrc)![1]!;
+      expect(copy).not.toBe(code);
+      expect(bSrc).toContain(`<p>Error (code ${copy})</p>`);
+      expect(bSrc).not.toContain(code);
+    });
+
     it("refuses a code inside a nested function", async () => {
       const code = await setup('    return show("x", "CODE", e);', '    const render = () => show("x", "CODE", e);\n    return render();');
       const fixed = await fx.cli("generate", "--fix-duplicates", "--json");
