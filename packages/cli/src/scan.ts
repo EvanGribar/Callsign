@@ -7,7 +7,7 @@ import { globSync } from "tinyglobby";
 import { isInsideRoot, isSymlink } from "./boundary.js";
 import { CONFIG_FILE, ConfigError, loadConfig, RUNTIME_MODULE, type LoadedConfig } from "./config.js";
 import { messagePattern, staticString, unwrapTs, walk, type Node } from "./ast.js";
-import { collectBindings, ScopeIndex } from "./scope.js";
+import { collectBindings, isRuntimeSource, ScopeIndex } from "./scope.js";
 import { aliasResolver } from "./aliases.js";
 import {
   calleeRef,
@@ -388,8 +388,14 @@ function parseFile(file: string, source: string): ParsedFile {
   }
   const program = ast.program;
   const scope = new ScopeIndex(collectBindings(program, RUNTIME_MODULE));
-  const isRuntimeIdentify = (callee: Node | undefined) =>
-    callee?.type === "Identifier" && scope.resolve(callee.name, callee.start)?.runtimeIdentify === true;
+  const isRuntimeIdentify = (callee: Node | undefined) => {
+    if (callee?.type === "Identifier") return scope.resolve(callee.name, callee.start)?.runtimeIdentify === true;
+    // `rt.identify(...)` where `rt` is `import * as rt from "@callsign/runtime"` or `const rt = require("@callsign/runtime")`.
+    if (callee?.type !== "MemberExpression" || callee.computed || callee.object?.type !== "Identifier") return false;
+    if (callee.property?.type !== "Identifier" || callee.property.name !== "identify") return false;
+    const from = scope.resolve(callee.object.name, callee.object.start)?.import;
+    return from !== undefined && from.imported === "*" && isRuntimeSource(from.source, RUNTIME_MODULE) && !from.omit?.includes("identify");
+  };
   return {
     file,
     source,
@@ -486,10 +492,27 @@ function importInsertion(program: Node, source: string): { at: number; prefix: s
   const body = program.body as Node[];
   const directives = (program.directives ?? []) as Node[];
   const lastImport = [...body].reverse().find((s) => s.type === "ImportDeclaration");
-  if (lastImport) return { at: afterTrailingComment(source, lastImport.end!), prefix: "\n", suffix: "" };
-  if (directives.length > 0) return { at: afterTrailingComment(source, directives[directives.length - 1]!.end!), prefix: "\n", suffix: "" };
-  if (body.length > 0) return { at: body[0]!.start, prefix: "", suffix: "\n\n" };
-  return { at: source.length, prefix: "\n", suffix: "" };
+  const eol = source.includes("\r\n") ? "\r\n" : "\n";
+  if (lastImport) return { at: afterTrailingComment(source, lastImport.end!), prefix: eol, suffix: "" };
+  if (directives.length > 0) return { at: afterTrailingComment(source, directives[directives.length - 1]!.end!), prefix: eol, suffix: "" };
+  if (body.length > 0) return { at: attachedCommentsStart(body[0]!, source), prefix: "", suffix: eol + eol };
+  return { at: source.length, prefix: eol, suffix: "" };
+}
+
+/**
+ * Where a statement's own leading comments start (`// @ts-expect-error`, `// eslint-disable-next-line`,
+ * JSDoc): the comments that touch it with no blank line between. An import inserted at the statement
+ * itself would split them from it. A header comment set off by a blank line is not attached.
+ */
+function attachedCommentsStart(statement: Node, source: string): number {
+  let start = statement.start!;
+  const comments = ((statement.leadingComments ?? []) as Node[]).filter((c) => c.end! <= start);
+  for (let i = comments.length - 1; i >= 0; i--) {
+    const c = comments[i]!;
+    if (/\n[ \t]*\r?\n/.test(source.slice(c.end!, start))) break;
+    start = c.start!;
+  }
+  return start;
 }
 
 const PRIMITIVE_NODES = new Set(["StringLiteral", "NumericLiteral", "BooleanLiteral", "NullLiteral", "BigIntLiteral", "TemplateLiteral", "BinaryExpression", "RegExpLiteral"]);
@@ -554,6 +577,8 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
       return;
     }
     if (e.type === "Identifier") {
+      // `// callsign-ignore` above `throw err` leaves the variable's initializer alone.
+      if (ignoreLines.has(e.loc.start.line) || ignoreLines.has(e.loc.start.line - 1)) return;
       // Only a `const` declared in the function that throws it: one from an outer scope may be a
       // shared object created once (`const TIMEOUT = new Error(); ... throw TIMEOUT;`).
       const fn = [...ancestors].reverse().find((a) => FUNCTIONS.has(a.type));
@@ -617,10 +642,10 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
   };
 
   /** Source ranges whose sites and ambiguities belong to a thrown value, following held `const`s and `?:` branches. */
-  const thrownRanges = (raw: Node | undefined, ranges: [number, number][] = [], seen = new Set<number>()): [number, number][] => {
+  const thrownRanges = (raw: Node | undefined, ranges: [number, number, number][] = [], seen = new Set<number>()): [number, number, number][] => {
     if (!raw || raw.type === "SpreadElement") return ranges;
     const e = unwrapTs(raw);
-    ranges.push([e.start, e.end]);
+    ranges.push([e.start, e.end, e.loc.start.line]);
     if (e.type === "ConditionalExpression") {
       thrownRanges(e.consequent, ranges, seen);
       thrownRanges(e.alternate, ranges, seen);
@@ -657,7 +682,8 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
       return { ...base, outcome, skipKind: null, reason: null, codes: outcome === "registered" ? codes : [] };
     }
     const skip = (skipKind: SkipKind, reason: string): ThrowAccount => ({ ...base, outcome: "skipped", skipKind, reason, codes: [] });
-    if (ignoreLines.has(node.loc.start.line) || ignoreLines.has(node.loc.start.line - 1) || (e && (ignoreLines.has(e.loc.start.line) || ignoreLines.has(e.loc.start.line - 1)))) {
+    // The throw itself, or a value it follows (a held `const`'s initializer), is marked // callsign-ignore.
+    if (ignoreLines.has(node.loc.start.line) || ignoreLines.has(node.loc.start.line - 1) || ranges.some(([, , line]) => ignoreLines.has(line) || ignoreLines.has(line - 1))) {
       return skip("ignored", "the line is marked // callsign-ignore");
     }
     if (!e) return skip("other", "nothing is thrown");
@@ -702,7 +728,7 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
   // A Set visits entries added while iterating, so `const a = c ? b : new X()` with a held `b` is followed too.
   for (const decl of heldErrors) {
     const e = unwrapTs(constInits.get(decl)!);
-    if (e.type === "ConditionalExpression" || e.type === "NewExpression" || e.type === "CallExpression") {
+    if (e.type === "ConditionalExpression" || e.type === "NewExpression" || e.type === "CallExpression" || e.type === "Identifier") {
       considerValue(e, declaratorAncestors.get(decl) ?? []);
     }
   }
@@ -710,8 +736,11 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
   const throws = throwNodes.map(({ node, ancestors }) => accountForThrow(node, ancestors));
 
   let moduleKind: FileScan["moduleKind"] = "unknown";
-  if (/\.(mjs|mts)$/.test(file) || hasEsmSyntax) moduleKind = "esm";
-  else if (/\.(cjs|cts)$/.test(file) || hasRequire) moduleKind = "cjs";
+  // The extension decides first: a `.cts` file may hold `import type` and is still CommonJS.
+  if (/\.(mjs|mts)$/.test(file)) moduleKind = "esm";
+  else if (/\.(cjs|cts)$/.test(file)) moduleKind = "cjs";
+  else if (hasEsmSyntax) moduleKind = "esm";
+  else if (hasRequire) moduleKind = "cjs";
 
   for (const m of marks) {
     sites.push({
