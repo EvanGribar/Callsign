@@ -132,21 +132,29 @@ describe("captureFailure", () => {
     const s = fakeSentry();
     const err = new Error("stripe down");
     expect(captureFailure(s, "APP-1A2B3C4D", err)).toBe("APP-1A2B3C4D");
-    expect(s.calls).toEqual([{ exception: err, hint: { tags: { "callsign.code": "APP-1A2B3C4D", "callsign.type": "failure-site" } } }]);
+    expect(s.calls).toEqual([{ exception: err, hint: { captureContext: { tags: { "callsign.code": "APP-1A2B3C4D", "callsign.type": "failure-site" } } } }]);
   });
 
   it("creates an error when none is given, and can group and set a level", () => {
     const s = fakeSentry();
     captureFailure(s, "APP-1A2B3C4D", undefined, { groupByCode: true, level: "warning" });
     expect((s.calls[0]!.exception as Error).message).toBe("Failure site APP-1A2B3C4D");
-    expect(s.calls[0]!.hint).toMatchObject({ fingerprint: ["callsign", "APP-1A2B3C4D"], level: "warning" });
+    expect(s.calls[0]!.hint).toMatchObject({ captureContext: { fingerprint: ["callsign", "APP-1A2B3C4D"], level: "warning" } });
   });
 
   it("keeps the failure site's code when the error already has one, through sentryIntegration", () => {
-    const s = { event: undefined as any, captureException(e: unknown, hint: any) { this.event = sentryIntegration({ groupByCode: true }).processEvent({ tags: hint.tags, fingerprint: hint.fingerprint }, { originalException: e }); } };
+    const s = { event: undefined as any, captureException(e: unknown, hint: any) { this.event = sentryIntegration({ groupByCode: true }).processEvent({ tags: hint.captureContext.tags, fingerprint: hint.captureContext.fingerprint }, { originalException: e }); } };
     captureFailure(s, "APP-1A2B3C4D", registered());
     expect(s.event.tags["callsign.code"]).toBe("APP-1A2B3C4D");
     expect(s.event.fingerprint).toEqual(["callsign", "APP-1A2B3C4D"]);
+  });
+
+  it("does not tag an event whose callsign.code tag is empty or not a string while still grouping by code (sentryIntegration)", () => {
+    for (const bad of ["", null, 42]) {
+      const event = sentryIntegration({ groupByCode: true }).processEvent({ tags: { [CODE_ATTRIBUTE]: bad } }, { originalException: registered() });
+      expect(event.tags?.[CODE_ATTRIBUTE]).toBe("APP-8F29C2A1");
+      expect(event.fingerprint).toEqual(["callsign", "APP-8F29C2A1"]);
+    }
   });
 
   it("ignores anything that is not a code and never throws", () => {

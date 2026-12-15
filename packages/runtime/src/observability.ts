@@ -63,7 +63,7 @@ export function sentryIntegration(options: SentryIntegrationOptions = {}): {
         const existing = event.tags?.[CODE_ATTRIBUTE];
         const code = typeof existing === "string" && existing.length > 0 ? existing : findErrorCode(hint?.originalException);
         if (code === undefined) return event;
-        if (existing === undefined) event.tags = { ...event.tags, [CODE_ATTRIBUTE]: code };
+        if (typeof existing !== "string" || existing.length === 0) event.tags = { ...event.tags, [CODE_ATTRIBUTE]: code };
         if (options.groupByCode && !(event.fingerprint && event.fingerprint.length > 0)) {
           event.fingerprint = ["callsign", code];
         }
@@ -155,7 +155,9 @@ export const TYPE_ATTRIBUTE = "callsign.type";
 export interface SentryCaptureLike {
   captureException(
     exception: unknown,
-    hint?: { tags?: { [key: string]: string }; fingerprint?: string[]; level?: "error" | "warning" | "info" },
+    hint?: {
+      captureContext?: { tags?: { [key: string]: string }; fingerprint?: string[]; level?: "error" | "warning" | "info" };
+    },
   ): unknown;
 }
 
@@ -195,10 +197,14 @@ export function captureFailure(
   if (typeof code !== "string" || !CODE_SHAPE.test(code)) return undefined;
   try {
     const exception = error === undefined ? new Error(`Failure site ${code}`) : error;
+    // `{ captureContext }` is understood by `Sentry` itself and by a `Scope`; a bare `{ tags, level }`
+    // hint is only parsed by the top-level function, so a Scope would silently drop it.
     sentry.captureException(exception, {
-      tags: { [CODE_ATTRIBUTE]: code, [TYPE_ATTRIBUTE]: "failure-site" },
-      ...(options.groupByCode ? { fingerprint: ["callsign", code] } : {}),
-      ...(options.level ? { level: options.level } : {}),
+      captureContext: {
+        tags: { [CODE_ATTRIBUTE]: code, [TYPE_ATTRIBUTE]: "failure-site" },
+        ...(options.groupByCode ? { fingerprint: ["callsign", code] } : {}),
+        ...(options.level ? { level: options.level } : {}),
+      },
     });
     return code;
   } catch {

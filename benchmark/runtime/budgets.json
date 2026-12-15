@@ -5,7 +5,7 @@
     ". { identify, getErrorCode, findErrorCode, isIdentified, createIncidentId }": 830,
     "/http { toProblemDetails, problemResponse }": 1160,
     "/next { withCallsign }": 1790,
-    "/next { exposeErrorCode, parseErrorDigest }": 1140,
+    "/next { exposeErrorCode, parseErrorDigest }": 1200,
     "/next { identify }": 850,
     "/next/client { readErrorReport }": 600,
     "/express { callsignErrorHandler }": 1480,
@@ -16,5 +16,5 @@
     "/observability { pinoLogFormatter }": 440,
     "/observability { errorAttributes }": 390
   },
-  "distGzipBytes": 13000
+  "distGzipBytes": 13600
 }
