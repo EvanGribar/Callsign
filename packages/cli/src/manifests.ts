@@ -5,14 +5,14 @@ import { z } from "zod";
 import { git } from "./changed.js";
 import { checkProject, type CheckIssue } from "./check.js";
 import type { LoadedConfig } from "./config.js";
-import { CODE_PATTERN } from "./ids.js";
+import { CODE_PATTERN, NAMESPACE_PATTERN } from "./ids.js";
 import { emptyRegistry } from "./registry.js";
 import { formatIssues, versionProblem } from "./util.js";
 
 const manifestSchema = z.object({
   schemaVersion: z.union([z.literal(1), z.literal(2)]),
-  namespace: z.string(),
-  release: z.string(),
+  namespace: z.string().regex(NAMESPACE_PATTERN, "invalid namespace format"),
+  release: z.string().min(1),
   commit: z.string().nullable(),
   errors: z.record(
     z.string().regex(CODE_PATTERN, "invalid identifier format"),
@@ -24,9 +24,9 @@ const manifestSchema = z.object({
       symbol: z.string().nullable(),
       kind: z.string().nullable(),
       message: z.string().nullable(),
-    }),
+    }).strict(),
   ),
-});
+}).strict();
 
 export type ManifestFile = z.output<typeof manifestSchema>;
 

@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
 
+/** A namespace: 2-10 uppercase letters or digits, starting with a letter. */
+export const NAMESPACE_PATTERN = /^[A-Z][A-Z0-9]{1,9}$/;
 export const CODE_PATTERN = /^([A-Z][A-Z0-9]{1,9})-([0-9A-F]{8})$/;
 
 export function isValidCode(code: string, namespace?: string): boolean {

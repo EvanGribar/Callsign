@@ -42,18 +42,39 @@ const STATUS_TITLES: Record<number, string> = {
   401: "Unauthorized",
   403: "Forbidden",
   404: "Not Found",
+  402: "Payment Required",
   405: "Method Not Allowed",
+  406: "Not Acceptable",
+  408: "Request Timeout",
   409: "Conflict",
   410: "Gone",
+  411: "Length Required",
+  412: "Precondition Failed",
   413: "Content Too Large",
+  414: "URI Too Long",
   415: "Unsupported Media Type",
+  416: "Range Not Satisfiable",
+  417: "Expectation Failed",
+  418: "I'm a Teapot",
+  421: "Misdirected Request",
   422: "Unprocessable Content",
+  423: "Locked",
+  424: "Failed Dependency",
+  425: "Too Early",
+  426: "Upgrade Required",
+  428: "Precondition Required",
   429: "Too Many Requests",
+  431: "Request Header Fields Too Large",
+  451: "Unavailable For Legal Reasons",
   500: "Internal Server Error",
   501: "Not Implemented",
   502: "Bad Gateway",
   503: "Service Unavailable",
   504: "Gateway Timeout",
+  505: "HTTP Version Not Supported",
+  507: "Insufficient Storage",
+  508: "Loop Detected",
+  511: "Network Authentication Required",
 };
 
 function validStatus(status: number | undefined): number {
@@ -79,12 +100,43 @@ export function toProblemDetails(error: unknown, options: ProblemOptions = {}): 
   return problem;
 }
 
+function stringifyOrUndefined(value: unknown): string | undefined {
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * `JSON.stringify` for a problem that never throws. Extension members that
+ * cannot be serialized (circular references, BigInt, a throwing `toJSON`) are
+ * dropped one by one, so the rest of the problem is still sent.
+ */
+export function stringifyProblem(problem: ProblemDetails): string {
+  const whole = stringifyOrUndefined(problem);
+  if (whole !== undefined) return whole;
+  const safe: Record<string, unknown> = {};
+  try {
+    for (const key of Object.keys(problem)) {
+      const value = (problem as Record<string, unknown>)[key];
+      if (stringifyOrUndefined(value) !== undefined) safe[key] = value;
+    }
+  } catch {
+    // Exotic problem object: fall through to the minimal body.
+  }
+  const partial = stringifyOrUndefined(safe);
+  if (partial !== undefined) return partial;
+  const status = validStatus(problem?.status);
+  return JSON.stringify({ type: "about:blank", title: STATUS_TITLES[status] ?? "Error", status });
+}
+
 /** Create a `Response` with an `application/problem+json` body. */
-export function problemResponse(problem: ProblemDetails, init: { headers?: Record<string, string> } = {}): Response {
+export function problemResponse(problem: ProblemDetails, init: { headers?: HeadersInit } = {}): Response {
   const headers = new Headers(init.headers);
   headers.set("content-type", PROBLEM_CONTENT_TYPE);
   headers.set("cache-control", "no-store");
-  return new Response(JSON.stringify(problem), {
+  return new Response(stringifyProblem(problem), {
     status: problem.status,
     headers,
   });

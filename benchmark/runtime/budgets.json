@@ -3,18 +3,18 @@
   "gzipBytes": {
     ". { identify, getErrorCode }": 340,
     ". { identify, getErrorCode, findErrorCode, isIdentified, createIncidentId }": 830,
-    "/http { toProblemDetails, problemResponse }": 1160,
-    "/next { withCallsign }": 1790,
+    "/http { toProblemDetails, problemResponse }": 1560,
+    "/next { withCallsign }": 2220,
     "/next { exposeErrorCode, parseErrorDigest }": 1200,
     "/next { identify }": 850,
     "/next/client { readErrorReport }": 600,
-    "/express { callsignErrorHandler }": 1480,
-    "/hono { callsignErrorHandler }": 1520,
-    "/fastify { callsignErrorHandler }": 1500,
+    "/express { callsignErrorHandler }": 1960,
+    "/hono { callsignErrorHandler }": 1960,
+    "/fastify { callsignErrorHandler }": 2020,
     "/observability { sentryIntegration }": 510,
     "/observability { recordSpanError }": 460,
     "/observability { pinoLogFormatter }": 440,
     "/observability { errorAttributes }": 390
   },
-  "distGzipBytes": 13600
+  "distGzipBytes": 15000
 }
