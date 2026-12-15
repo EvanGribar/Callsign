@@ -1,0 +1,16 @@
+{
+  "name": "callsign/runtime",
+  "description": "Carry persistent Callsign error codes on PHP exceptions.",
+  "type": "library",
+  "license": "MIT",
+  "homepage": "https://github.com/EvanGribar/Callsign",
+  "require": {
+    "php": ">=8.0"
+  },
+  "autoload": {
+    "files": ["src/callsign.php"]
+  },
+  "scripts": {
+    "test": "php tests/run.php"
+  }
+}

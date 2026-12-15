@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "callsign-runtime"
+version = "0.5.0"
+description = "Callsign runtime for Python: carry persistent error codes on exceptions."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.8"
+authors = [{ name = "Evan Gribar" }]
+keywords = ["errors", "error-codes", "exceptions", "observability"]
+
+[project.urls]
+Homepage = "https://github.com/EvanGribar/Callsign"
+
+[tool.setuptools.packages.find]
+where = ["src"]

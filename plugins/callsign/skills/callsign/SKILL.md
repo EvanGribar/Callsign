@@ -1,6 +1,6 @@
 ---
 name: callsign
-description: Look up and maintain Callsign error codes (like APP-8F29C2A1) in JavaScript and TypeScript projects that have a callsign.config.json. Use whenever you see an error code of that shape in a bug report, Sentry or PostHog issue, trace, log line, error page, API response or test failure; when you add, change, move or delete a throw, error class, error factory or Promise.reject; before finishing any task that changed source code in such a project; and when `callsign check` fails in CI.
+description: Look up and maintain Callsign error codes (like APP-8F29C2A1) in projects that have a callsign.config.json (JavaScript, TypeScript, Python, Go, Java, Kotlin, C#, PHP, Ruby, and failure comments in 45 more). Use whenever you see an error code of that shape in a bug report, Sentry or PostHog issue, trace, log line, error page, API response or test failure; when you add, change, move or delete a throw/raise, error class or error factory; before finishing any task that changed source code in such a project; and when `callsign check` fails in CI.
 ---
 
 # Working in a project that uses Callsign
