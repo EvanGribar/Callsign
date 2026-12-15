@@ -1,6 +1,6 @@
 ---
 name: callsign-setup
-description: Install, configure or upgrade Callsign, which gives every error in a JavaScript or TypeScript project a permanent code (like APP-8F29C2A1) that leads straight to the failing line. Use when asked to set up or upgrade Callsign, to add error codes, error IDs or traceable errors to a JS/TS project, or to make bug reports and production errors easier to trace back to the code.
+description: Install, configure or upgrade Callsign, which gives every error in a project a permanent code (like APP-8F29C2A1) that leads straight to the failing line. Use when asked to set up or upgrade Callsign, to add error codes, error IDs or traceable errors to a project (JavaScript, TypeScript, Python, Go, Java, Kotlin, C#, PHP, Ruby; comment marks in many more), or to make bug reports and production errors easier to trace back to the code.
 ---
 
 # Setting up Callsign
@@ -18,7 +18,7 @@ correct. Everything runs locally: no account, service or AI model.
 ## When to use this skill
 
 - The user asks to set up, install, add or upgrade Callsign.
-- The user wants error codes, error IDs or traceable errors in a JavaScript or TypeScript project.
+- The user wants error codes, error IDs or traceable errors in a project, in any language.
 
 If `callsign.config.json` already exists, Callsign is already set up: use the `callsign` skill for
 day-to-day work, and come back here only to upgrade (step 8) or to add the agent instructions
@@ -150,7 +150,12 @@ pnpm, or your package manager's equivalent for local binaries. Never a bare `npx
 missing, npx would download an unrelated `callsign` package from the npm registry. If the command
 is not found, go back to step 3. By default Callsign scans every
 JavaScript and TypeScript file in the project, skipping gitignored files, `node_modules` and build
-output. Before the real `generate`, add tests, fixtures or scripts that should not get identifiers to
+output. `init` also reports other languages it found (`languages` in the JSON) and includes them:
+Python, Go, Java, Kotlin, C#, PHP and Ruby errors get codes too, and their programs need that
+language's small runtime library to carry them (see `docs/languages.md` in the Callsign repository:
+tell the user which one to add, since it is not on their package registry yet). Other languages get
+`callsign:failure` comment marks only. The CLI itself always runs on Node, whatever the project's
+language. Before the real `generate`, add tests, fixtures or scripts that should not get identifiers to
 `exclude` in `callsign.config.json` (for example `"exclude": ["**/*.test.*"]`). Show the user the
 dry-run summary first when the project has many errors, but never quote, store or commit a dry-run
 code: they are provisional (`provisional: true` in the JSON). Take the codes you report from the
