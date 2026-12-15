@@ -4,7 +4,7 @@
 // SDK sends are what is checked.
 import * as Sentry from "@sentry/core";
 import { describe, expect, it } from "vitest";
-import { sentryIntegration } from "../src/observability.js";
+import { captureFailure, sentryIntegration } from "../src/observability.js";
 import { identify } from "../src/next.js";
 
 const CODE = "APP-8F29C2A1";
@@ -84,5 +84,31 @@ describe("the real Sentry SDK with identify from @callsign/runtime/next", () => 
       expect(event.contexts?.Error).toEqual({ digest: error.digest });
       expect(JSON.stringify({ ...event, contexts: undefined, extra: undefined })).not.toContain(error.digest);
     }
+  });
+});
+
+describe("captureFailure on a real Sentry Scope", () => {
+  it("keeps tags, fingerprint and level (a Scope does not parse bare hints)", async () => {
+    const events: Sentry.Event[] = [];
+    const client = new TestClient({
+      dsn: "https://public@example.com/1",
+      integrations: [],
+      transport: () => Sentry.createTransport({ recordDroppedEvent: () => {} }, async () => ({ statusCode: 200 })),
+      stackParser: () => [],
+      beforeSend: (event: Sentry.Event) => {
+        events.push(event);
+        return null;
+      },
+    } as never);
+    const scope = new Sentry.Scope();
+    scope.setClient(client);
+    client.init();
+    captureFailure(scope, CODE, new Error("x"), { groupByCode: true, level: "warning" });
+    await client.flush(500);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(events).toHaveLength(1);
+    expect(events[0]!.tags).toMatchObject({ "callsign.code": CODE, "callsign.type": "failure-site" });
+    expect(events[0]!.fingerprint).toEqual(["callsign", CODE]);
+    expect(events[0]!.level).toBe("warning");
   });
 });

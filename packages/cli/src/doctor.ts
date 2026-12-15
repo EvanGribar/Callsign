@@ -7,6 +7,7 @@ import { checkProject, type CheckResult } from "./check.js";
 import { CONFIG_FILE, ConfigError, RUNTIME_MODULE, loadConfig, type LoadedConfig } from "./config.js";
 import { CiCoverage, isDirectory, readTextFile, type CiProject } from "./ci-coverage.js";
 import { generate } from "./generate.js";
+import type { Registry } from "./registry.js";
 import { codeOnly, importsModule, usesName } from "./wiring.js";
 import type { ScanResult } from "./scan.js";
 import { toPosix } from "./util.js";
@@ -162,7 +163,7 @@ async function diagnose(root: string, version: string): Promise<{ loaded: Loaded
   checks.push(checkWorkspace(root, ws, loaded));
   const rootPkg = ws && ws.root !== resolve(root) ? readPackageJson(ws.root) : null;
 
-  let checked: { result: CheckResult; scan: ScanResult } | null = null;
+  let checked: { result: CheckResult; scan: ScanResult; registry: Registry | null } | null = null;
   if (loaded) checked = await checkProject(loaded);
 
   checks.push(checkCli(root, pkg, version, rootPkg));
@@ -174,7 +175,7 @@ async function diagnose(root: string, version: string): Promise<{ loaded: Loaded
     checks.push(skipped("check", "Skipped: the configuration is invalid"));
     checks.push(skipped("ambiguous", "Skipped: the configuration is invalid"));
   }
-  checks.push(loaded ? checkExposure(await exposureReport(loaded)) : skipped("exposure", "Skipped: the configuration is invalid"));
+  checks.push(loaded ? checkExposure(await exposureReport(loaded, checked ? { registry: checked.registry } : {})) : skipped("exposure", "Skipped: the configuration is invalid"));
   checks.push(checkCi(root, pkg));
   checks.push(checkAgents(root, version));
   if (checked) {
