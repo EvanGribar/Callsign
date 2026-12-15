@@ -62,7 +62,7 @@ Error code: SHOP-F208F4C2 (incident 01M98Y2GQ2WPANGBWVRS)
 
 The page wraps its data loading in `withExposedErrorCode`, which puts the registered
 identifier into the `digest` that Next.js passes to `error.tsx`. The boundary reads it
-with `parseErrorDigest`. See [app/orders/[id]/page.tsx](app/orders/[id]/page.tsx) and
+with `readErrorReport` (from `@callsign/runtime/next/client`). See [app/orders/[id]/page.tsx](app/orders/[id]/page.tsx) and
 [error.tsx](app/orders/[id]/error.tsx). `instrumentation.ts` logs every server error with
 its code and digest.
 

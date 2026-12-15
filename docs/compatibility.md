@@ -24,7 +24,7 @@ goal, and the tests below already enforce them.
 | **`--json` output** | The envelope (`schemaVersion`, `command`, `ok`, `error`) and every field that shipped stay, with the same JSON types. New fields may appear, so consumers must ignore fields they do not know. |
 | **Issue types and fix actions** | `check` issue `type` values and fix `action` names are not renamed or removed. New ones may be added in a minor version, so handle an unknown one as "a problem to show". |
 | **Files in your repository** | `callsign.config.json`, `.callsign/errors.json`, `.callsign/baseline.json` and release manifests written by any earlier release of the same major version are read by every later one, and reconciling them never changes a code. |
-| **`@callsign/runtime`** | Every export of every subpath (`.`, `/http`, `/next`, `/observability`, `/express`, `/hono`, `/fastify`), in ESM and CommonJS, keeps its name and kind (function, class, constant). The attached code stays under `Symbol.for("callsign.code")`, and the runtime stays free of dependencies. |
+| **`@callsign/runtime`** | Every export of every subpath (`.`, `/http`, `/next`, `/next/client`, `/observability`, `/express`, `/hono`, `/fastify`), in ESM and CommonJS, keeps its name and kind (function, class, constant). The attached code stays under `Symbol.for("callsign.code")`, and the runtime stays free of dependencies. |
 | **HTTP responses** | The RFC 9457 body (`code`, `incidentId`) and the telemetry key `callsign.code`. |
 | **The spec** | The rules in [the specification](spec.md) and the schemas in [`spec/schemas/`](../spec/schemas/). |
 

@@ -42,8 +42,13 @@ export const server = createServer(async (request, response) => {
     await Sentry.captureException(error);
     // The client sees a safe reference only: the code and an incident id, never the message or stack.
     const declined = error instanceof PaymentDeclined;
-    const problem = toProblemDetails(error, { status: declined ? 402 : 500, instance: request.url });
-    response.writeHead(problem.status, { "content-type": PROBLEM_CONTENT_TYPE });
+    const problem = toProblemDetails(error, {
+      status: declined ? 402 : 500,
+      // 402 has no built-in title, so name it. The instance is the path only, never the query string.
+      ...(declined ? { title: "Payment Required" } : {}),
+      instance: new URL(request.url, "http://localhost").pathname,
+    });
+    response.writeHead(problem.status, { "content-type": PROBLEM_CONTENT_TYPE, "cache-control": "no-store" });
     response.end(JSON.stringify(problem));
   }
 });

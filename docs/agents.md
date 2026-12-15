@@ -176,8 +176,8 @@ lets an agent look a code up in the registry, leave existing codes alone, give n
 fix a failing check. Those steps are deterministic and covered by tests.
 
 We did **not** find evidence that a Callsign code makes an agent debug faster, more accurately or
-with fewer tokens. Two small pilots (16 runs in total, on a 30-task suite and a harder 6-task suite)
-found no difference between groups: every run located the error and fixed it, with or without a
+with fewer tokens. Four small pilots (a 30-task suite, a harder 6-task suite, synthetic incidents and a real application;
+40 runs in total) found no difference between groups: every run located the error and fixed it, with or without a
 code. They show the harness works; they don't show an advantage for Callsign, and we don't claim
 one. Larger multi-service codebases and log-only incidents are possible future research, not planned
 work. See the [benchmark README](../benchmark/README.md) for the pilot results and limitations.

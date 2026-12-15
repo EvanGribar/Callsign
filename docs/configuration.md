@@ -135,7 +135,7 @@ you should not need to edit it.
 
 | Field | Meaning |
 |---|---|
-| `schemaVersion` | Format version, currently `1` |
+| `schemaVersion` | Format version: `1`, or `2` once the registry holds a failure site (an explicit [failure annotation](failure-annotations.md)). Never downgraded |
 | `namespace` | Must match the config's `namespace`, or `check` reports `registry-invalid` |
 | `errors` | One entry per code, keyed by code |
 | `status` | `active` (present in source) or `retired` (removed from source; kept forever and never reused) |
