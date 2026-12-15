@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { AGENTS_SNIPPET } from "./agents-snippet.js";
+import { resolveInside } from "./boundary.js";
 import { check, type CheckResult } from "./check.js";
 import { CONFIG_FILE, ConfigError, loadConfig } from "./config.js";
 import { AGENTS_HEADING, checkAgents, checkCi, doctor, readPackageJson, upToRepoRoot } from "./doctor.js";
@@ -179,7 +180,8 @@ function setupCi(root: string, pkg: ReturnType<typeof readPackageJson>, version:
   if (!isGitHub(gitRoot)) {
     return { id: "ci", status: "skipped", message: `Not a GitHub repository: add \`${pm.runner} check\` to your CI next to the tests`, files: [] };
   }
-  const file = join(gitRoot, ".github", "workflows", "callsign.yml");
+  // The workflow belongs to the repository, which may be a parent of the project.
+  const file = resolveInside(gitRoot, ".github/workflows/callsign.yml", "CI workflow");
   if (existsSync(file)) return { id: "ci", status: "skipped", message: "A .github/workflows/callsign.yml exists but does not run callsign check: fix it by hand", files: [] };
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, workflowFor(version, toPosix(relative(gitRoot, root)) || "."));
@@ -192,7 +194,7 @@ function setupAgents(root: string, version: string, pm: PackageManager, namespac
   const existing = checkAgents(root, version);
   if (existing.status === "pass") return { id: "agents", status: "skipped", message: `Agent instructions already there (${existing.details.join(", ")})`, files: [] };
   const target = ["AGENTS.md", "CLAUDE.md"].find((f) => existsSync(join(root, f))) ?? "AGENTS.md";
-  const file = join(root, target);
+  const file = resolveInside(root, target, "agent instructions");
   const block = AGENTS_SNIPPET.replaceAll("npx --no -- callsign", pm.runner).replaceAll("APP-8F29C2A1", `${namespace}-8F29C2A1`);
   const current = existsSync(file) ? readFileSync(file, "utf8") : "";
   if (AGENTS_HEADING.test(current)) return { id: "agents", status: "skipped", message: `${target} already has the Error codes section`, files: [] };

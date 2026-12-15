@@ -9,6 +9,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
+import { isInsideRoot } from "./boundary.js";
 
 /** Candidate project-relative paths (before adding extensions) for an aliased import, or null when no alias applies. */
 export type AliasResolver = (from: string, source: string) => string[] | null;
@@ -75,6 +76,7 @@ function readConfig(root: string, file: string, seen: Set<string>): Aliases | nu
   if (seen.has(file)) return null;
   seen.add(file);
   let json: { extends?: unknown; compilerOptions?: { baseUrl?: unknown; paths?: unknown } };
+  if (!isInsideRoot(root, join(root, file))) return null;
   try {
     json = JSON.parse(stripJsonComments(readFileSync(join(root, file), "utf8")));
   } catch {

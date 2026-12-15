@@ -11,6 +11,7 @@
  */
 import { copyFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { isInsideRoot, resolveInside } from "./boundary.js";
 import { git } from "./changed.js";
 import type { LoadedConfig } from "./config.js";
 import { isValidCode } from "./ids.js";
@@ -156,7 +157,8 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
     } catch (err) {
       result.skipped.push({ source: regRel, reason: `unreadable: ${(err as Error).message}` });
       result.corruptCopy = `${loaded.config.registry}.corrupt`;
-      if (!dryRun) copyFileSync(regPath, `${regPath}.corrupt`);
+      const copy = resolveInside(root, result.corruptCopy, "registry backup");
+      if (!dryRun) copyFileSync(regPath, copy);
     }
   }
 
@@ -182,6 +184,7 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
   // 5. Release manifests: codes and locations as shipped.
   for (const file of manifestFiles(root)) {
     try {
+      if (!isInsideRoot(root, join(root, file))) throw new Error("resolves outside the project root");
       const m = readManifest(join(root, file));
       if (m.namespace !== namespace) throw new Error(`its namespace is ${m.namespace}, not ${namespace}`);
       const registry = emptyRegistry(namespace);
