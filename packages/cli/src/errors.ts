@@ -67,7 +67,12 @@ export type Ref =
   | { t: "unknown"; reason: string };
 
 /** How a factory produces its return value. */
-type Produced = { how: "new" | "call"; ref: Ref; name: string } | { how: "identify" } | { how: "other" };
+type Produced =
+  | { how: "new" | "call"; ref: Ref; name: string }
+  /** The function's own `index`th parameter, returned as is (a wrapper that annotates and returns its argument). */
+  | { how: "param"; index: number }
+  | { how: "identify" }
+  | { how: "other" };
 
 interface ClassFact {
   name: string;
@@ -443,7 +448,10 @@ export function collectFacts(
       const b = scope.resolve(e.name, e.start);
       const local = b && !scope.mutable.has(b.declStart) && b.scopeStart >= fn.start && b.scopeEnd <= fn.end;
       const init = local ? constInits.get(b.declStart) : undefined;
-      return init ? produced(init, fn, depth + 1) : [{ how: "other" }];
+      if (init) return produced(init, fn, depth + 1);
+      // A parameter that is never reassigned: the function hands its argument back.
+      const index = local ? (fn.params as Node[]).findIndex((p) => p.type === "Identifier" && p.start === b.declStart) : -1;
+      return index >= 0 ? [{ how: "param", index }] : [{ how: "other" }];
     }
     if (e.type === "NewExpression" || e.type === "CallExpression") {
       if (e.type === "CallExpression" && isRuntimeIdentify(e.callee)) return [{ how: "identify" }];
@@ -788,6 +796,22 @@ export class ErrorIndex {
     const sup = this.constructs(cls.superRef, seen);
     if (sup.ok) return { ok: true, kind: cls.name };
     return { ok: false, reason: `class \`${cls.name}\` is not known to extend Error: ${"reason" in sup ? sup.reason : ""}` };
+  }
+
+  /**
+   * For a function in scanned source that returns its own `index`th parameter on every
+   * path (`const mark = (e) => { e.flag = true; return e; }`), that index; otherwise null.
+   * `mark(new Error())` then creates an error exactly when the argument does.
+   */
+  passesThrough(ref: Ref): number | null {
+    const r = this.deref(ref);
+    if (r.t !== "local") return null;
+    const facts = this.facts(r.file);
+    const fact = facts?.factories.get(r.decl);
+    if (!facts || !fact || facts.mutable.has(r.decl) || fact.fallsThrough) return null;
+    const first = fact.returns[0];
+    if (first?.how !== "param") return null;
+    return fact.returns.every((p) => p.how === "param" && p.index === first.index) ? first.index : null;
   }
 
   /** Whether `<ref>(...)` returns a new error: a built-in called without `new`, or an error factory. */

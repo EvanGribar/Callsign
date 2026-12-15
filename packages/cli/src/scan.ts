@@ -497,11 +497,53 @@ const PRIMITIVE_NODES = new Set(["StringLiteral", "NumericLiteral", "BooleanLite
 function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
   const { file, source, program, scope, identifyLocal, isRuntimeIdentify, constInits, ignoreLines, marks } = parsed;
 
+  /**
+   * `new (a ?? B)(...)`, `new (a || B)(...)`, `new (c ? A : B)(...)`: the constructors it may be,
+   * or null when the callee is not a conditional or logical expression.
+   */
+  const constructorBranches = (callee: Node): Node[] | null => {
+    const c = unwrapTs(callee);
+    if (c.type === "ConditionalExpression") return [c.consequent, c.alternate].flatMap((b: Node) => constructorBranches(b) ?? [unwrapTs(b)]);
+    if (c.type === "LogicalExpression" && (c.operator === "??" || c.operator === "||")) {
+      return [c.left, c.right].flatMap((b: Node) => constructorBranches(b) ?? [unwrapTs(b)]);
+    }
+    return null;
+  };
+
+  /** A `new` whose constructor is one of several: an error site only when every one is a known error class. */
+  const classifyBranches = (e: Node, branches: Node[]): Classified => {
+    const kinds = new Set<string | null>();
+    for (const b of branches) {
+      const ref = calleeRef(b, scope, file);
+      if (!ref) return { type: "ambiguous", reason: "a constructor in the conditional is not a name or a property of a name" };
+      const res = index.constructs(ref);
+      if (!res.ok) {
+        return { type: "ambiguous", reason: "reason" in res ? `a constructor in the conditional is ambiguous: ${res.reason}` : "a constructor in the conditional is already identified" };
+      }
+      kinds.add(res.kind);
+    }
+    const kind = kinds.size === 1 ? [...kinds][0]! : null;
+    // The message is known when every possible class takes it from the same argument.
+    const positions = new Set([...kinds].map((k) => (k ? messageArgument(k) : 0)));
+    const arg = positions.size === 1 ? (e.arguments[[...positions][0]!] as Node | undefined) : undefined;
+    return fromResolution({ ok: true, kind }, staticString(arg), messagePattern(arg));
+  };
+
+  /** `mark(new Error("x"))` where `mark` is a function that returns its argument: that argument. */
+  const passedThrough = (e: Node): Node | undefined => {
+    if (e.type !== "CallExpression" || isRuntimeIdentify(e.callee) || isObjectAssign(e, scope)) return undefined;
+    const ref = calleeRef(e.callee, scope, file);
+    const at = ref ? index.passesThrough(ref) : null;
+    return at === null ? undefined : (e.arguments[at] as Node | undefined) ?? undefined;
+  };
+
   /** Does this expression create a new error object? */
   const classifyExpr = (raw: Node | undefined): Classified => {
     if (!raw || raw.type === "SpreadElement") return { type: "ignore" };
     const e = unwrapTs(raw);
     if (e.type === "NewExpression") {
+      const branches = constructorBranches(e.callee);
+      if (branches) return classifyBranches(e, branches);
       const ref = calleeRef(e.callee, scope, file);
       if (!ref) return { type: "ambiguous", reason: "the constructor is not a name or a property of a name" };
       const res = index.constructs(ref);
@@ -514,6 +556,9 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
       if (isObjectAssign(e, scope)) return classifyExpr(e.arguments[0]);
       const ref = calleeRef(e.callee, scope, file);
       if (!ref) return { type: "ambiguous", reason: "the function is not a name or a property of a name" };
+      // `mark(new Error("x"))` where `mark` returns its argument: the error is the argument.
+      const through = passedThrough(e);
+      if (through) return classifyExpr(through);
       const builtin = e.callee.type === "Identifier" && ref.t === "global" && CALLABLE_CONSTRUCTORS.has(e.callee.name);
       const arg = builtin ? (e.arguments[messageArgument(e.callee.name)] as Node | undefined) : undefined;
       return fromResolution(index.creates(ref), staticString(arg), messagePattern(arg));
@@ -562,6 +607,9 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
       if (local && constInits.has(b.declStart)) heldErrors.add(b.declStart);
       return;
     }
+    // A wrapper that returns its argument: the error is what is passed in, and that is what gets identified.
+    const through = passedThrough(e);
+    if (through) return considerValue(through, ancestors);
     consider(e, ancestors);
   };
 
@@ -621,7 +669,9 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
     if (!raw || raw.type === "SpreadElement") return ranges;
     const e = unwrapTs(raw);
     ranges.push([e.start, e.end]);
-    if (e.type === "ConditionalExpression") {
+    const through = passedThrough(e);
+    if (through) thrownRanges(through, ranges, seen);
+    else if (e.type === "ConditionalExpression") {
       thrownRanges(e.consequent, ranges, seen);
       thrownRanges(e.alternate, ranges, seen);
     } else if (e.type === "Identifier") {
