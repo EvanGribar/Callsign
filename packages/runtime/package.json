@@ -183,11 +183,11 @@
   },
   "devDependencies": {
     "@opentelemetry/api": "^1.10.0",
-    "@sentry/core": "^11.24.0",
+    "@sentry/core": "^11.27.0",
     "@types/express": "^5.0.6",
     "express": "^5.3.0",
-    "fastify": "^5.12.8",
-    "hono": "^5.0.0",
+    "fastify": "^5.12.9",
+    "hono": "^5.0.2",
     "pino": "^10.4.0"
   }
 }
