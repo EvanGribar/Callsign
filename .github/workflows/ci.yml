@@ -64,12 +64,17 @@ jobs:
       - run: pnpm lifecycle:e2e
 
   action:
-    name: GitHub Action (runs on the example)
+    name: GitHub Action (runs on the example, ${{ matrix.os }})
     # A release PR pins a release that is not published yet, so the action cannot download it there.
     # The same goes for the commit that merges it: CI starts while the Release workflow is still
     # attaching the tarballs. The Release workflow verifies the published files itself.
     if: "${{ !startsWith(github.head_ref, 'release-please--') && !startsWith(github.event.head_commit.message, 'chore(main): release') }}"
-    runs-on: ubuntu-latest
+    # The action unpacks a tarball with whatever `tar` is on PATH (GNU tar on Windows runners, bsdtar on macOS).
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: read
     steps:
@@ -87,24 +92,8 @@ jobs:
           working-directory: examples/nextjs-app
           changed-only: true
       - name: The action reported success
+        shell: bash
         run: test "${{ steps.callsign.outputs.ok }}" = "true"
-
-  benchmark:
-    name: Agent benchmark (validate tasks, no model)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm bench:validate
-      - name: Pipeline smoke test (oracle agent)
-        run: node benchmark/bench.mjs run --agent oracle --reps 1 --tasks T01,T15,T27 --out "$RUNNER_TEMP/bench-oracle"
 
   maintenance-benchmark:
     name: Maintenance benchmark (deterministic, no model)
@@ -183,6 +172,86 @@ jobs:
       # Real Express, Hono and Fastify with the packaged runtime, the Next.js handlers, the Sentry,
       # OpenTelemetry and Pino helpers, and a two-package monorepo, all from the tarballs.
       - run: node scripts/verify-packaged-integrations.mjs release
+      # Upgrade safety, with the published previous release: no existing code changes, and the old
+      # CLI refuses (and changes nothing in) a project that uses failure annotations.
+      - run: node scripts/verify-upgrade.mjs --new release
+        if: matrix.pm == 'npm'
+
+  next-error-pages:
+    name: Next.js error pages (production build, Next ${{ matrix.next }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { next: "14.2.35", react: "18.3.1" }
+          - { next: "15.5.29", react: "19.3.1" }
+          - { next: "16.5.1", react: "19.3.1" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm pack:release
+      # A real production build per Next.js version with the packed runtime: what every kind of error
+      # page receives (server errors, server actions, root layout, default page), that nothing
+      # internal leaks, and that occurrences stay distinct. Next.js does not document a custom
+      # digest as a contract, so this is what keeps it true.
+      - run: node scripts/verify-next-boundaries.mjs --runtime release --next ${{ matrix.next }} --react ${{ matrix.react }} --browser-required
+
+  languages:
+    name: Other languages (runtime libraries + generate, check, compile, run)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.24"
+          cache: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "8.0.x"
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: "8.3"
+          coverage: none
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "3.3"
+      - run: pnpm install --frozen-lockfile
+      # Each runtime library's own tests.
+      - run: python runtimes/python/tests/test_callsign.py
+      - run: go vet ./... && go test ./...
+        working-directory: runtimes/go/callsign
+      - run: mvn -B -q verify
+        working-directory: runtimes/jvm
+      - run: dotnet test runtimes/dotnet/test/Callsign.Runtime.Tests
+      - run: php runtimes/php/tests/run.php
+      - run: ruby runtimes/ruby/test/test_callsign.rb
+      # Every native language end to end: generate writes the wrappers, check passes, the program
+      # compiles against the runtime library and prints the codes the registry holds. Kotlin uses
+      # the kotlinc that ships on the runner image.
+      - run: kotlinc -version
+      - run: pnpm build && node scripts/languages-e2e.mjs --require-all
 
   workflows:
     name: Workflow security checks (pinned actions, least privilege)

@@ -5,9 +5,12 @@ import { isSymlink, resolveInside } from "./boundary.js";
 import { CONFIG_FILE, loadConfig, writeDefaultConfig, type Enforcement as EnforcementLevel, type LoadedConfig } from "./config.js";
 import { locateManifest, readManifest } from "./manifests.js";
 import { emptyRegistry, findDuplicates, loadRegistry, registryPath, type Registry, type RegistryEntry } from "./registry.js";
-import { scanProject, scanSource, type AmbiguousSite, type ErrorSite, type ScanProblem } from "./scan.js";
+import { discoverFiles, scanProject, scanSource, type AmbiguousSite, type ErrorSite, type ScanProblem } from "./scan.js";
+import { languageOf } from "./languages/catalog.js";
+import { buildForeignIndex } from "./languages/foreign.js";
 import { splitSites, viewSite, type SiteView } from "./sites.js";
 import { toPosix } from "./util.js";
+import { configFor, detectLanguages, type LanguageUse } from "./languages/detect.js";
 
 // ---------------------------------------------------------------- init
 
@@ -33,6 +36,11 @@ export interface InitResult {
   namespace: string;
   summary: ScanSummary;
   advice: InitAdvice;
+  /**
+   * The languages found in the project, and whether the config covers each. Only a new config is
+   * written from this; an existing one is left as it is.
+   */
+  languages: LanguageUse[];
 }
 
 /** Up to this many unproven throws, fixing each one (making it provable) is practical: suggest `strict`. */
@@ -76,14 +84,23 @@ export function adviseEnforcement(summary: ScanSummary, current: EnforcementLeve
 
 export async function init(root: string, namespace = "APP"): Promise<InitResult> {
   let configCreated = false;
+  let languages = detectLanguages(root);
   if (!existsSync(join(root, CONFIG_FILE))) {
-    writeDefaultConfig(root, namespace);
+    writeDefaultConfig(root, namespace, configFor(languages));
     configCreated = true;
   }
   const loaded = loadConfig(root);
+  if (!configCreated) {
+    // An existing config decides what is covered: report that, not what a new one would do.
+    const covered = new Set((await discoverFiles(loaded)).map((f) => languageOf(f)?.id ?? "javascript"));
+    languages = languages.map((l) => {
+      const included = covered.has(l.id);
+      return included === l.included ? l : { ...l, included, reason: included ? "covered by include in the config" : `not covered by include in the config (${l.reason})` };
+    });
+  }
   const summary = await scanSummary(loaded);
   const advice = adviseEnforcement(summary, loaded.config.enforcement);
-  return { configPath: CONFIG_FILE, configCreated, namespace: loaded.config.namespace, summary, advice };
+  return { configPath: CONFIG_FILE, configCreated, namespace: loaded.config.namespace, summary, advice, languages };
 }
 
 // ---------------------------------------------------------------- scan
@@ -158,11 +175,14 @@ export async function inspect(loaded: LoadedConfig, code: string): Promise<Inspe
       const target = resolveInside(loaded.root, entry.file, "registry entry file");
       if (isSymlink(target)) throw new Error("symlink");
       const source = readFileSync(target, "utf8");
-      site = scanSource(entry.file, source).sites.find((s) => s.code === code);
+      const foreignIndex = languageOf(entry.file) ? buildForeignIndex([], loaded.config.errorClasses) : undefined;
+      site = scanSource(entry.file, source, undefined, foreignIndex).sites.find((s) => s.code === code);
     } catch {
       // fall through to a full scan
     }
-    if (!site) site = (await scanProject(loaded)).sites.find((s) => s.code === code);
+    // A single-file scan cannot resolve an error class or factory imported from another file (its kind,
+    // message and messagePattern stay null), so fall back to the project scan, as `scan` would report it.
+    if (!site || site.kind === null) site = (await scanProject(loaded)).sites.find((s) => s.code === code) ?? site;
   }
 
   return {

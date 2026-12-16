@@ -4,6 +4,7 @@
  * its response; the decision about what a client sees lives here.
  */
 import { createIncidentId, findErrorCode } from "./index.js";
+import { logSafely } from "./log.js";
 import { toProblemDetails, type ProblemDetails, type ProblemOptions } from "./http.js";
 
 export interface ErrorInfo<Req> {
@@ -57,11 +58,7 @@ export function handleError<Req>(
   log: (error: unknown, info: ErrorInfo<Req>) => void = defaultLog,
 ): ProblemDetails {
   const info: ErrorInfo<Req> = { code: findErrorCode(error), incidentId: createIncidentId(), request };
-  try {
-    (options.onError ?? log)(error, info);
-  } catch {
-    // A failing logger must not turn a handled error into an unhandled one.
-  }
+  void logSafely(() => (options.onError ?? log)(error, info));
   let custom: ProblemOptions | undefined;
   try {
     custom = typeof options.problem === "function" ? options.problem(error, info) : options.problem;
@@ -69,5 +66,27 @@ export function handleError<Req>(
     // A failing mapper falls back to the default response.
     custom = undefined;
   }
-  return toProblemDetails(error, { status: errorStatus(error), instance, ...custom, incidentId: info.incidentId });
+  return toProblemDetails(error, mergeProblemOptions({ status: errorStatus(error), instance }, custom, info.incidentId));
+}
+
+/**
+ * Layer caller-supplied problem options over the defaults. Keys the caller set
+ * to `undefined` do not clobber a default, and `incidentId` (a string, or
+ * `false` to omit it) is honored; otherwise the handled incident's id is used.
+ */
+export function mergeProblemOptions(
+  defaults: ProblemOptions,
+  custom: ProblemOptions | undefined,
+  incidentId: string,
+): ProblemOptions {
+  const merged: ProblemOptions = { ...defaults };
+  if (custom !== null && typeof custom === "object") {
+    for (const [key, value] of Object.entries(custom)) {
+      if (value !== undefined) (merged as Record<string, unknown>)[key] = value;
+    }
+  }
+  if (merged.incidentId !== false && (typeof merged.incidentId !== "string" || merged.incidentId.length === 0)) {
+    merged.incidentId = incidentId;
+  }
+  return merged;
 }

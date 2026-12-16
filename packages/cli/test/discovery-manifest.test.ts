@@ -39,6 +39,31 @@ describe(".gitignore-aware discovery", () => {
     ]);
   });
 
+  it("applies the repository's .gitignore and exclude file when run from inside a subpackage", async () => {
+    fx = fixture(
+      {
+        ".gitignore": "generated/\n/root-only.ts\n/apps/web/anchored.ts\n",
+        ".git/info/exclude": "scratch.ts\n",
+        "apps/.gitignore": "*.mid.ts\n",
+        "apps/web/callsign.config.json": JSON.stringify(ALL),
+        "apps/web/src/a.ts": THROW,
+        "apps/web/src/generated/b.ts": THROW,
+        "apps/web/src/scratch.ts": THROW,
+        "apps/web/src/x.mid.ts": THROW,
+        "apps/web/anchored.ts": THROW,
+        "apps/web/root-only.ts": THROW,
+      },
+      null,
+    );
+    const web = join(fx.root, "apps/web");
+    expect(await discoverFiles(loadConfig(web))).toEqual(["root-only.ts", "src/a.ts"]);
+  });
+
+  it("does not read ignore files above a project that is not in a repository", async () => {
+    fx = fixture({ ".gitignore": "src/\n", "app/callsign.config.json": JSON.stringify(ALL), "app/src/a.ts": THROW }, null);
+    expect(await discoverFiles(loadConfig(join(fx.root, "app")))).toEqual(["src/a.ts"]);
+  });
+
   it("honors .git/info/exclude", async () => {
     fx = fixture({ "src/a.ts": THROW, "src/scratch.ts": THROW }, ALL);
     mkdirSync(join(fx.root, ".git/info"), { recursive: true });

@@ -1,13 +1,13 @@
 import type { SkipKind, ThrowAccount } from "./throws.js";
 import { existsSync, readFileSync } from "node:fs";
-import { join, posix, relative } from "node:path";
+import { dirname, join, posix, relative, resolve } from "node:path";
 import { parse, type ParserPlugin } from "@babel/parser";
 import ignore, { type Ignore } from "ignore";
 import { globSync } from "tinyglobby";
-import { isInsideRoot, isSymlink } from "./boundary.js";
+import { insideRootChecker, isInsideRoot, isSymlink } from "./boundary.js";
 import { CONFIG_FILE, ConfigError, loadConfig, RUNTIME_MODULE, type LoadedConfig } from "./config.js";
 import { messagePattern, staticString, unwrapTs, walk, type Node } from "./ast.js";
-import { collectBindings, ScopeIndex } from "./scope.js";
+import { collectBindings, isRuntimeSource, ScopeIndex } from "./scope.js";
 import { aliasResolver } from "./aliases.js";
 import {
   calleeRef,
@@ -27,6 +27,9 @@ import { packageErrors } from "./packages.js";
 import { ancestorsAt, collectMarks, FAILURE_SITE, MARK_KIND, type FailureMark } from "./failure-marks.js";
 import { toPosix } from "./util.js";
 import { workspaceModules } from "./workspaces.js";
+import { languageOf } from "./languages/catalog.js";
+import { buildForeignIndex, foreignFacts, scanForeign, type ForeignFacts, type ForeignIndex } from "./languages/foreign.js";
+import type { Instrument } from "./languages/native/common.js";
 
 export { SUPPORTED_CONSTRUCTORS };
 
@@ -63,6 +66,11 @@ export interface ErrorSite {
   /** For identified sites: byte offsets of the code string literal (quotes included). */
   codeStart: number | null;
   codeEnd: number | null;
+  /**
+   * Languages other than JavaScript: the expression to wrap when it is not the source text as
+   * written (Python `raise ValueError` is wrapped as `ValueError()`). Never shown or stored.
+   */
+  wrapText?: string;
 }
 
 /**
@@ -96,6 +104,13 @@ export interface FileScan {
   importInsertPrefix: string;
   importInsertSuffix: string;
   moduleKind: "esm" | "cjs" | "unknown";
+  /** The file's language id from the catalog; absent for JavaScript and TypeScript. */
+  language?: string;
+  /**
+   * Languages other than JavaScript: how `generate` wraps an error and imports the runtime, or
+   * null when the language has annotations only.
+   */
+  instrument?: Instrument | null;
 }
 
 export interface ScanProblem {
@@ -112,6 +127,8 @@ export interface ScanResult {
   throws: ThrowAccount[];
   /** Error classes and factories known across the scanned files. */
   index: ErrorIndex;
+  /** Exception classes known across the scanned files in other languages. */
+  foreignIndex: ForeignIndex;
 }
 
 export async function discoverFiles(loaded: LoadedConfig): Promise<string[]> {
@@ -149,11 +166,12 @@ function discoverFilesSync(loaded: LoadedConfig): string[] {
   });
   // Never read or rewrite anything outside the project, or reached through a symlink
   // (a symlink can point outside the root, or alias a file that is already scanned).
+  const insideRoot = insideRootChecker(loaded.root);
   const normalized = files
     .map(toPosix)
     .filter((f) => {
       const abs = join(loaded.root, f);
-      return !isSymlink(abs) && isInsideRoot(loaded.root, abs) && !nested.some((d) => f.startsWith(d));
+      return !isSymlink(abs) && insideRoot(abs) && !nested.some((d) => f.startsWith(d));
     });
   const filtered = loaded.config.gitignore ? applyGitignore(loaded, normalized) : normalized;
   return filtered.sort();
@@ -163,6 +181,18 @@ interface IgnoreScope {
   /** Directory of the ignore file, relative to root, with trailing slash ("" for root). */
   dir: string;
   matcher: Ignore;
+  /** Path from the ignore file's directory to the project root, with trailing slash ("" when it is inside the project). */
+  base?: string;
+}
+
+/** The nearest directory at or above `root` that holds a `.git`, or null outside a repository. */
+function findRepoRoot(root: string): string | null {
+  for (let current = resolve(root); ; ) {
+    if (existsSync(join(current, ".git"))) return current;
+    const parent = dirname(current);
+    if (parent === current) return null;
+    current = parent;
+  }
 }
 
 /**
@@ -181,17 +211,33 @@ function applyGitignore(loaded: LoadedConfig, files: string[]): string[] {
     followSymbolicLinks: false,
   });
   const scopes: IgnoreScope[] = [];
-  const excludeFile = join(loaded.root, ".git/info/exclude");
-  if (existsSync(excludeFile)) {
-    scopes.push({ dir: "", matcher: ignore().add(readFileSync(excludeFile, "utf8")) });
+  // When the project sits inside a larger repository (a package of a monorepo), git also applies the
+  // ignore files of every directory above it, up to the repository root, and the repository's exclude file.
+  const rootAbs = resolve(loaded.root);
+  const repoRoot = findRepoRoot(rootAbs);
+  const above: string[] = [];
+  if (repoRoot) {
+    for (let d = dirname(rootAbs); !relative(repoRoot, d).startsWith(".."); d = dirname(d)) {
+      above.unshift(d);
+      if (d === repoRoot) break;
+    }
   }
-  for (const f of ignoreFiles.map(toPosix)) {
-    const dir = f.slice(0, f.length - ".gitignore".length);
+  const addIgnoreFile = (path: string, scope: Omit<IgnoreScope, "matcher">) => {
     try {
-      scopes.push({ dir, matcher: ignore().add(readFileSync(join(loaded.root, f), "utf8")) });
+      if (existsSync(path)) scopes.push({ ...scope, matcher: ignore().add(readFileSync(path, "utf8")) });
     } catch {
       // Unreadable ignore file: fall back to not ignoring by it.
     }
+  };
+  const baseFrom = (d: string) => `${toPosix(relative(d, rootAbs))}/`;
+  if (repoRoot && repoRoot !== rootAbs) addIgnoreFile(join(repoRoot, ".git/info/exclude"), { dir: "", base: baseFrom(repoRoot) });
+  else if (isInsideRoot(loaded.root, join(loaded.root, ".git/info/exclude"))) addIgnoreFile(join(loaded.root, ".git/info/exclude"), { dir: "" });
+  for (const d of above) addIgnoreFile(join(d, ".gitignore"), { dir: "", base: baseFrom(d) });
+  for (const f of ignoreFiles.map(toPosix)) {
+    const dir = f.slice(0, f.length - ".gitignore".length);
+    const path = join(loaded.root, f);
+    if (!isInsideRoot(loaded.root, path)) continue;
+    addIgnoreFile(path, { dir });
   }
   scopes.sort((a, b) => a.dir.split("/").length - b.dir.split("/").length || a.dir.localeCompare(b.dir));
   if (scopes.length === 0) return files;
@@ -200,7 +246,7 @@ function applyGitignore(loaded: LoadedConfig, files: string[]): string[] {
     let ignored = false;
     for (const scope of scopes) {
       if (!file.startsWith(scope.dir)) continue;
-      const result = scope.matcher.test(file.slice(scope.dir.length));
+      const result = scope.matcher.test((scope.base ?? "") + file.slice(scope.dir.length));
       if (result.ignored) ignored = true;
       else if (result.unignored) ignored = false;
     }
@@ -209,18 +255,22 @@ function applyGitignore(loaded: LoadedConfig, files: string[]): string[] {
 }
 
 export async function scanProject(loaded: LoadedConfig): Promise<ScanResult> {
-  const { parsed, problems, index } = indexProject(loaded, new Map());
-  const files = parsed.map((p) => classify(p, index));
-  return { files, problems, sites: files.flatMap((f) => f.sites), ambiguous: files.flatMap((f) => f.ambiguous), throws: files.flatMap((f) => f.throws), index };
+  const { parsed, foreign, problems, index } = indexProject(loaded, new Map());
+  const foreignIndex = buildForeignIndex(foreign.map((f) => f.facts), loaded.config.errorClasses);
+  const files = [...parsed.map((p) => classify(p, index)), ...foreign.map((f) => scanForeign(f.file, f.source, languageOf(f.file)!, foreignIndex))].sort((a, b) =>
+    a.file < b.file ? -1 : a.file > b.file ? 1 : 0,
+  );
+  return { files, problems, sites: files.flatMap((f) => f.sites), ambiguous: files.flatMap((f) => f.ambiguous), throws: files.flatMap((f) => f.throws), index, foreignIndex };
 }
 
 /** Workspace package root -> its index (null while it is being built, to stop import cycles). */
 type IndexCache = Map<string, ErrorIndex | null>;
 
 /** Parse a project's files and build its error index. */
-function indexProject(loaded: LoadedConfig, cache: IndexCache): { parsed: ParsedFile[]; problems: ScanProblem[]; index: ErrorIndex } {
+function indexProject(loaded: LoadedConfig, cache: IndexCache): { parsed: ParsedFile[]; foreign: ForeignFile[]; problems: ScanProblem[]; index: ErrorIndex } {
   const fileNames = discoverFilesSync(loaded);
   const parsed: ParsedFile[] = [];
+  const foreign: ForeignFile[] = [];
   const problems: ScanProblem[] = [];
   for (const file of fileNames) {
     let source: string;
@@ -228,6 +278,12 @@ function indexProject(loaded: LoadedConfig, cache: IndexCache): { parsed: Parsed
       source = readFileSync(join(loaded.root, file), "utf8");
     } catch (err) {
       problems.push({ file, message: `Unreadable file: ${(err as Error).message}` });
+      continue;
+    }
+    const lang = languageOf(file);
+    if (lang) {
+      // Any other language: read by the lexer, which never fails.
+      foreign.push({ file, source, facts: foreignFacts(source, lang) });
       continue;
     }
     try {
@@ -239,9 +295,16 @@ function indexProject(loaded: LoadedConfig, cache: IndexCache): { parsed: Parsed
   const index = new ErrorIndex(new Map(parsed.map((p) => [p.file, p.facts])), {
     aliases: aliasResolver(loaded.root, loaded.config.tsconfig),
     packages: packageErrors(loaded.config.packageErrors),
-    workspace: workspaceHook(loaded.root, cache),
+    workspace: workspaceHook(loaded, cache),
   });
-  return { parsed, problems, index };
+  return { parsed, foreign, problems, index };
+}
+
+/** A file in a language other than JavaScript, read but not yet classified. */
+interface ForeignFile {
+  file: string;
+  source: string;
+  facts: ForeignFacts;
 }
 
 /**
@@ -249,8 +312,8 @@ function indexProject(loaded: LoadedConfig, cache: IndexCache): { parsed: Parsed
  * project resolves to its scanned files; one outside it is indexed on demand
  * (read only, with its own config when it has one) and asked about the export.
  */
-function workspaceHook(projectRoot: string, cache: IndexCache): WorkspaceHook | null {
-  const modules = workspaceModules(projectRoot);
+function workspaceHook(loaded: LoadedConfig, cache: IndexCache): WorkspaceHook | null {
+  const modules = workspaceModules(loaded.root, () => nestedProjects(loaded));
   if (!modules) return null;
   return {
     paths(source) {
@@ -386,8 +449,14 @@ function parseFile(file: string, source: string): ParsedFile {
   }
   const program = ast.program;
   const scope = new ScopeIndex(collectBindings(program, RUNTIME_MODULE));
-  const isRuntimeIdentify = (callee: Node | undefined) =>
-    callee?.type === "Identifier" && scope.resolve(callee.name, callee.start)?.runtimeIdentify === true;
+  const isRuntimeIdentify = (callee: Node | undefined) => {
+    if (callee?.type === "Identifier") return scope.resolve(callee.name, callee.start)?.runtimeIdentify === true;
+    // `rt.identify(...)` where `rt` is `import * as rt from "@callsign/runtime"` or `const rt = require("@callsign/runtime")`.
+    if (callee?.type !== "MemberExpression" || callee.computed || callee.object?.type !== "Identifier") return false;
+    if (callee.property?.type !== "Identifier" || callee.property.name !== "identify") return false;
+    const from = scope.resolve(callee.object.name, callee.object.start)?.import;
+    return from !== undefined && from.imported === "*" && isRuntimeSource(from.source, RUNTIME_MODULE) && !from.omit?.includes("identify");
+  };
   return {
     file,
     source,
@@ -407,7 +476,9 @@ function parseFile(file: string, source: string): ParsedFile {
  * imported from other scanned files are recognized; without it, only
  * declarations in this file are known.
  */
-export function scanSource(file: string, source: string, index?: ErrorIndex): FileScan {
+export function scanSource(file: string, source: string, index?: ErrorIndex, foreignIndex?: ForeignIndex): FileScan {
+  const lang = languageOf(file);
+  if (lang) return scanForeign(file, source, lang, foreignIndex);
   const parsed = parseFile(file, source);
   const own = index ? index.with(parsed.facts) : new ErrorIndex(new Map([[file, parsed.facts]]));
   return classify(parsed, own);
@@ -484,10 +555,27 @@ function importInsertion(program: Node, source: string): { at: number; prefix: s
   const body = program.body as Node[];
   const directives = (program.directives ?? []) as Node[];
   const lastImport = [...body].reverse().find((s) => s.type === "ImportDeclaration");
-  if (lastImport) return { at: afterTrailingComment(source, lastImport.end!), prefix: "\n", suffix: "" };
-  if (directives.length > 0) return { at: afterTrailingComment(source, directives[directives.length - 1]!.end!), prefix: "\n", suffix: "" };
-  if (body.length > 0) return { at: body[0]!.start, prefix: "", suffix: "\n\n" };
-  return { at: source.length, prefix: "\n", suffix: "" };
+  const eol = source.includes("\r\n") ? "\r\n" : "\n";
+  if (lastImport) return { at: afterTrailingComment(source, lastImport.end!), prefix: eol, suffix: "" };
+  if (directives.length > 0) return { at: afterTrailingComment(source, directives[directives.length - 1]!.end!), prefix: eol, suffix: "" };
+  if (body.length > 0) return { at: attachedCommentsStart(body[0]!, source), prefix: "", suffix: eol + eol };
+  return { at: source.length, prefix: eol, suffix: "" };
+}
+
+/**
+ * Where a statement's own leading comments start (`// @ts-expect-error`, `// eslint-disable-next-line`,
+ * JSDoc): the comments that touch it with no blank line between. An import inserted at the statement
+ * itself would split them from it. A header comment set off by a blank line is not attached.
+ */
+function attachedCommentsStart(statement: Node, source: string): number {
+  let start = statement.start!;
+  const comments = ((statement.leadingComments ?? []) as Node[]).filter((c) => c.end! <= start);
+  for (let i = comments.length - 1; i >= 0; i--) {
+    const c = comments[i]!;
+    if (/\n[ \t]*\r?\n/.test(source.slice(c.end!, start))) break;
+    start = c.start!;
+  }
+  return start;
 }
 
 const PRIMITIVE_NODES = new Set(["StringLiteral", "NumericLiteral", "BooleanLiteral", "NullLiteral", "BigIntLiteral", "TemplateLiteral", "BinaryExpression", "RegExpLiteral"]);
@@ -495,11 +583,53 @@ const PRIMITIVE_NODES = new Set(["StringLiteral", "NumericLiteral", "BooleanLite
 function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
   const { file, source, program, scope, identifyLocal, isRuntimeIdentify, constInits, ignoreLines, marks } = parsed;
 
+  /**
+   * `new (a ?? B)(...)`, `new (a || B)(...)`, `new (c ? A : B)(...)`: the constructors it may be,
+   * or null when the callee is not a conditional or logical expression.
+   */
+  const constructorBranches = (callee: Node): Node[] | null => {
+    const c = unwrapTs(callee);
+    if (c.type === "ConditionalExpression") return [c.consequent, c.alternate].flatMap((b: Node) => constructorBranches(b) ?? [unwrapTs(b)]);
+    if (c.type === "LogicalExpression" && (c.operator === "??" || c.operator === "||")) {
+      return [c.left, c.right].flatMap((b: Node) => constructorBranches(b) ?? [unwrapTs(b)]);
+    }
+    return null;
+  };
+
+  /** A `new` whose constructor is one of several: an error site only when every one is a known error class. */
+  const classifyBranches = (e: Node, branches: Node[]): Classified => {
+    const kinds = new Set<string | null>();
+    for (const b of branches) {
+      const ref = calleeRef(b, scope, file);
+      if (!ref) return { type: "ambiguous", reason: "a constructor in the conditional is not a name or a property of a name" };
+      const res = index.constructs(ref);
+      if (!res.ok) {
+        return { type: "ambiguous", reason: "reason" in res ? `a constructor in the conditional is ambiguous: ${res.reason}` : "a constructor in the conditional is already identified" };
+      }
+      kinds.add(res.kind);
+    }
+    const kind = kinds.size === 1 ? [...kinds][0]! : null;
+    // The message is known when every possible class takes it from the same argument.
+    const positions = new Set([...kinds].map((k) => (k ? messageArgument(k) : 0)));
+    const arg = positions.size === 1 ? (e.arguments[[...positions][0]!] as Node | undefined) : undefined;
+    return fromResolution({ ok: true, kind }, staticString(arg), messagePattern(arg));
+  };
+
+  /** `mark(new Error("x"))` where `mark` is a function that returns its argument: that argument. */
+  const passedThrough = (e: Node): Node | undefined => {
+    if (e.type !== "CallExpression" || isRuntimeIdentify(e.callee) || isObjectAssign(e, scope)) return undefined;
+    const ref = calleeRef(e.callee, scope, file);
+    const at = ref ? index.passesThrough(ref) : null;
+    return at === null ? undefined : (e.arguments[at] as Node | undefined) ?? undefined;
+  };
+
   /** Does this expression create a new error object? */
   const classifyExpr = (raw: Node | undefined): Classified => {
     if (!raw || raw.type === "SpreadElement") return { type: "ignore" };
     const e = unwrapTs(raw);
     if (e.type === "NewExpression") {
+      const branches = constructorBranches(e.callee);
+      if (branches) return classifyBranches(e, branches);
       const ref = calleeRef(e.callee, scope, file);
       if (!ref) return { type: "ambiguous", reason: "the constructor is not a name or a property of a name" };
       const res = index.constructs(ref);
@@ -512,6 +642,9 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
       if (isObjectAssign(e, scope)) return classifyExpr(e.arguments[0]);
       const ref = calleeRef(e.callee, scope, file);
       if (!ref) return { type: "ambiguous", reason: "the function is not a name or a property of a name" };
+      // `mark(new Error("x"))` where `mark` returns its argument: the error is the argument.
+      const through = passedThrough(e);
+      if (through) return classifyExpr(through);
       const builtin = e.callee.type === "Identifier" && ref.t === "global" && CALLABLE_CONSTRUCTORS.has(e.callee.name);
       const arg = builtin ? (e.arguments[messageArgument(e.callee.name)] as Node | undefined) : undefined;
       return fromResolution(index.creates(ref), staticString(arg), messagePattern(arg));
@@ -552,6 +685,8 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
       return;
     }
     if (e.type === "Identifier") {
+      // `// callsign-ignore` above `throw err` leaves the variable's initializer alone.
+      if (ignoreLines.has(e.loc.start.line) || ignoreLines.has(e.loc.start.line - 1)) return;
       // Only a `const` declared in the function that throws it: one from an outer scope may be a
       // shared object created once (`const TIMEOUT = new Error(); ... throw TIMEOUT;`).
       const fn = [...ancestors].reverse().find((a) => FUNCTIONS.has(a.type));
@@ -560,6 +695,9 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
       if (local && constInits.has(b.declStart)) heldErrors.add(b.declStart);
       return;
     }
+    // A wrapper that returns its argument: the error is what is passed in, and that is what gets identified.
+    const through = passedThrough(e);
+    if (through) return considerValue(through, ancestors);
     consider(e, ancestors);
   };
 
@@ -596,7 +734,9 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
   /** identify(<expr>, "CODE"): an identified site. */
   const considerIdentified = (node: Node, ancestors: Node[]) => {
     const [inner, codeArg] = node.arguments as Node[];
-    const code = staticString(codeArg);
+    // `"APP-12345678" as const` is the literal itself; only the literal is a code to rewrite.
+    const codeNode = codeArg ? unwrapTs(codeArg) : codeArg;
+    const code = staticString(codeNode);
     if (!inner || inner.type === "SpreadElement" || code === null) return;
     const c = classifyExpr(inner);
     sites.push({
@@ -609,17 +749,19 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
       start: inner.start,
       end: inner.end,
       identifyUsable: true,
-      codeStart: codeArg!.start,
-      codeEnd: codeArg!.end,
+      codeStart: codeNode!.start,
+      codeEnd: codeNode!.end,
     });
   };
 
   /** Source ranges whose sites and ambiguities belong to a thrown value, following held `const`s and `?:` branches. */
-  const thrownRanges = (raw: Node | undefined, ranges: [number, number][] = [], seen = new Set<number>()): [number, number][] => {
+  const thrownRanges = (raw: Node | undefined, ranges: [number, number, number][] = [], seen = new Set<number>()): [number, number, number][] => {
     if (!raw || raw.type === "SpreadElement") return ranges;
     const e = unwrapTs(raw);
-    ranges.push([e.start, e.end]);
-    if (e.type === "ConditionalExpression") {
+    ranges.push([e.start, e.end, e.loc.start.line]);
+    const through = passedThrough(e);
+    if (through) thrownRanges(through, ranges, seen);
+    else if (e.type === "ConditionalExpression") {
       thrownRanges(e.consequent, ranges, seen);
       thrownRanges(e.alternate, ranges, seen);
     } else if (e.type === "Identifier") {
@@ -655,7 +797,8 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
       return { ...base, outcome, skipKind: null, reason: null, codes: outcome === "registered" ? codes : [] };
     }
     const skip = (skipKind: SkipKind, reason: string): ThrowAccount => ({ ...base, outcome: "skipped", skipKind, reason, codes: [] });
-    if (ignoreLines.has(node.loc.start.line) || ignoreLines.has(node.loc.start.line - 1) || (e && (ignoreLines.has(e.loc.start.line) || ignoreLines.has(e.loc.start.line - 1)))) {
+    // The throw itself, or a value it follows (a held `const`'s initializer), is marked // callsign-ignore.
+    if (ignoreLines.has(node.loc.start.line) || ignoreLines.has(node.loc.start.line - 1) || ranges.some(([, , line]) => ignoreLines.has(line) || ignoreLines.has(line - 1))) {
       return skip("ignored", "the line is marked // callsign-ignore");
     }
     if (!e) return skip("other", "nothing is thrown");
@@ -700,7 +843,7 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
   // A Set visits entries added while iterating, so `const a = c ? b : new X()` with a held `b` is followed too.
   for (const decl of heldErrors) {
     const e = unwrapTs(constInits.get(decl)!);
-    if (e.type === "ConditionalExpression" || e.type === "NewExpression" || e.type === "CallExpression") {
+    if (e.type === "ConditionalExpression" || e.type === "NewExpression" || e.type === "CallExpression" || e.type === "Identifier") {
       considerValue(e, declaratorAncestors.get(decl) ?? []);
     }
   }
@@ -708,8 +851,11 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
   const throws = throwNodes.map(({ node, ancestors }) => accountForThrow(node, ancestors));
 
   let moduleKind: FileScan["moduleKind"] = "unknown";
-  if (/\.(mjs|mts)$/.test(file) || hasEsmSyntax) moduleKind = "esm";
-  else if (/\.(cjs|cts)$/.test(file) || hasRequire) moduleKind = "cjs";
+  // The extension decides first: a `.cts` file may hold `import type` and is still CommonJS.
+  if (/\.(mjs|mts)$/.test(file)) moduleKind = "esm";
+  else if (/\.(cjs|cts)$/.test(file)) moduleKind = "cjs";
+  else if (hasEsmSyntax) moduleKind = "esm";
+  else if (hasRequire) moduleKind = "cjs";
 
   for (const m of marks) {
     sites.push({

@@ -277,6 +277,7 @@ Issue kinds (`type`):
 | `registry-history-modified` | (compared with a base) A retired record, or the namespace, differs from the base |
 | `identifier-changed` | (compared with a base) A code that was active at the base was replaced by a new code on the same error |
 | `integrity-base-unavailable` | A base was requested but its registry could not be read |
+| `stale-code-reference` | (exposure `strict` only) A failure annotation's function shows an older, retired code of the same failure and not its current one |
 
 A check passes (`ok: true`) only when it reports no issues. Every issue carries a **fix hint**:
 
@@ -342,7 +343,7 @@ message changed, possibly also moved) or unchanged. Schema:
 ## 9. Versioning and compatibility
 
 - Every file format and JSON result has a `schemaVersion` (the baseline calls it `version`) that is
-  `1` today. A change that makes old files invalid raises it. Readers must refuse a version they do
+  `1` today, except the registry and release manifests, which are `2` once they hold a failure site. A change that makes old files invalid raises it. Readers must refuse a version they do
   not know rather than guess: a version newer than the reader's means "written by a newer
   implementation, upgrade", and the reader must not rewrite or regenerate the file.
 - A new version is introduced only with a new major version of the spec, together with a documented
@@ -355,7 +356,7 @@ message changed, possibly also moved) or unchanged. Schema:
 - Codes are forever. A new version of the spec may change how codes are found, never what a
   published code refers to.
 - This spec is versioned together with the reference implementation for now. It is at the level of
-  the TypeScript tools' version 0.3.
+  the TypeScript tools' version 0.5.0, plus the failure annotations (`schemaVersion` 2) that follow it.
 
 ## 10. Conformance
 
@@ -371,7 +372,7 @@ An implementation is compatible when it:
 
 `spec/conformance/valid/` and `spec/conformance/invalid/` hold example documents, named by the
 schema they belong to (`registry-…`, `manifest-…`, `baseline-…`, `check-result-…`,
-`diff-result-…`, `problem-details-…`). A valid file must pass its schema and an invalid one must
+`diff-result-…`, `problem-details-…`, `exposure-result-…`). A valid file must pass its schema and an invalid one must
 fail it. Any JSON Schema 2020-12 validator will do; the reference implementation uses Ajv. To add a
 case, drop a file in the right folder; the test in `packages/cli/test/spec.test.ts` picks it up.
 

@@ -1,6 +1,6 @@
 ---
 name: callsign
-description: Look up and maintain Callsign error codes (like APP-8F29C2A1) in JavaScript and TypeScript projects that have a callsign.config.json. Use whenever you see an error code of that shape in a bug report, Sentry or PostHog issue, trace, log line, error page, API response or test failure; when you add, change, move or delete a throw, error class, error factory or Promise.reject; before finishing any task that changed source code in such a project; and when `callsign check` fails in CI.
+description: Look up and maintain Callsign error codes (like APP-8F29C2A1) in projects that have a callsign.config.json (JavaScript, TypeScript, Python, Go, Java, Kotlin, C#, PHP, Ruby, and failure comments in 45 more). Use whenever you see an error code of that shape in a bug report, Sentry or PostHog issue, trace, log line, error page, API response or test failure; when you add, change, move or delete a throw/raise, error class or error factory; before finishing any task that changed source code in such a project; and when `callsign check` fails in CI.
 ---
 
 # Working in a project that uses Callsign
@@ -39,6 +39,7 @@ Always run the project's locally installed CLI:
 - pnpm: `pnpm exec callsign <command>`
 - yarn: `yarn callsign <command>`
 - bun: `bun run callsign <command>`
+- Python / Go (`.callsign/cli/`): `node .callsign/cli/callsign.js <command>`
 
 Never run a bare `npx callsign`. An unrelated package with that name exists on the npm registry, and
 npx would download it if the local install were missing. If the command is not found, Callsign is
@@ -128,6 +129,33 @@ change anything, make the smallest fix, and add or update a test that reproduces
   like any other. Never write the code by hand, never mark harmless fallbacks (an optional prefetch,
   an allowed parse failure), and never mark every `scan --failures` candidate in bulk: the report
   is only a list of suggestions. Needs a Callsign release newer than 0.5.0.
+- **Failures a person sees.** The ones that matter most are where the app shows a message to a user
+  (a server action that returns "Error adding item to cart", an API error response, an error page).
+  Mark that failure, run step 3, then show the code **and** a per-occurrence reference next to the
+  message: `return reportFailure("Error adding item to cart", "APP-1A2B3C4D", e)`, where the helper
+  builds `"... (code APP-1A2B3C4D, ref <createIncidentId()>)"`. The code is the same every time; the
+  reference is new every time. Check that the message is actually **visible** to a person (a
+  screen-reader-only element is not). Log only the code, the reference and the kind of failure: never
+  log the raw error by default, because its message, query or cause can hold tokens or personal data;
+  send the error itself to the project's error tracker, which scrubs it. Never put internal detail in
+  what the user sees. Do **not** code validation messages ("Please enter a valid email") or normal
+  business outcomes ("Item not found in cart" when the item was removed): they are answers, not
+  failures. Keep the code string in the same function as its mark: when a copy gets a new code,
+  `generate --fix-duplicates` updates the string there only if that is unambiguous, and otherwise
+  reports "Shown code not updated" for you to fix by hand. Write the mark as
+  `// callsign:failure[user-facing] <label>` (or `[internal]` for a failure that is only logged); then
+  `callsign exposure` reports, from source only, whether the code is written in its function. It never
+  proves a person sees it, and it covers failure annotations only. Failure annotations need Callsign
+  0.6.0 or newer: on 0.5.0 or older do not add them, and never delete or regenerate the registry to
+  get past its "upgrade Callsign" message. A worked example is in [`examples/commerce-reference`](https://github.com/EvanGribar/Callsign/tree/main/examples/commerce-reference).
+- **Next.js error pages:** in production Next.js shows an error page only a digest, not the message.
+  A server error carries its code to `error.tsx`, `global-error.tsx` and Next.js's default page only if
+  it was thrown with `identify` from `@callsign/runtime/next` (`generate` writes that import when `next`
+  is a dependency; changing an existing import by hand changes no code). To show it, read
+  `readErrorReport(error)` from `@callsign/runtime/next/client`: `code` and `reference` are `null` when
+  there are none, and you never fill one in yourself. Keep the page's own design; add only the code and
+  reference. Wrap an entry point in `withExposedErrorCode` only when a coded error is re-thrown inside
+  another error. Needs a Callsign release newer than 0.5.0. See the [runtime guide](https://github.com/EvanGribar/Callsign/blob/main/docs/runtime.md).
 - **Reviewing many candidates:** run `callsign annotate --plan`. It writes `.callsign/annotation-plan.json`
   and changes no source. Read each entry's `snippet`, `reasons` and `guarded` call, and the code around it, then set
   `decision` to `"accept"` only when a person would need to act on that failure (a real dependency

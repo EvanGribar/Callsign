@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
+import { resolveInside } from "./boundary.js";
 import { formatIssues } from "./util.js";
 
 export const CONFIG_FILE = "callsign.config.json";
@@ -9,9 +10,15 @@ export const RUNTIME_MODULE = "@callsign/runtime";
 /** How strictly `check` treats ambiguous error locations. */
 export const ENFORCEMENT_LEVELS = ["default", "strict", "baseline"] as const;
 export type Enforcement = (typeof ENFORCEMENT_LEVELS)[number];
+export const EXPOSURE_LEVELS = ["report", "strict"] as const;
+export type ExposureLevel = (typeof EXPOSURE_LEVELS)[number];
 
 const DEFAULT_EXCLUDE = [
+  "**/.callsign/**",
   "**/node_modules/**",
+  "**/.venv/**",
+  "**/venv/**",
+  "**/__pycache__/**",
   "**/dist/**",
   "**/build/**",
   "**/out/**",
@@ -70,10 +77,22 @@ const configSchema = z
       )
       .default({}),
     /**
+     * Languages other than JavaScript: exception classes (by name, per language id) that Callsign
+     * cannot see declared in the project, such as ones from a library, to treat as exception
+     * classes. `{ "python": ["HTTPError"], "ruby": ["ActiveRecord::RecordNotFound"] }`.
+     */
+    errorClasses: z.record(z.string().min(1), z.array(z.string().min(1))).default({}),
+    /**
      * How `check` treats ambiguous error locations: `default` reports them without failing,
      * `strict` fails on every one, `baseline` fails only on ones not recorded in the baseline file.
      */
     enforcement: z.enum(ENFORCEMENT_LEVELS).optional(),
+    /**
+     * What `check` does with failure-annotation exposure (see `callsign exposure`): `report` (default)
+     * changes nothing; `strict` fails only on a provably stale reference: a function that shows a
+     * retired code and not its own.
+     */
+    exposure: z.enum(EXPOSURE_LEVELS).default("report"),
     /** Older spelling of `"enforcement": "strict"`. */
     strict: z.boolean().optional(),
     /** Where `callsign baseline` records existing ambiguous locations. */
@@ -141,16 +160,16 @@ export function loadConfig(root: string): LoadedConfig {
   };
 }
 
-export function writeDefaultConfig(root: string, namespace: string): void {
-  const path = join(root, CONFIG_FILE);
+export function writeDefaultConfig(root: string, namespace: string, layout?: { include: string[]; exclude: string[] }): void {
+  const path = resolveInside(root, CONFIG_FILE, CONFIG_FILE);
   const parsed = configSchema.safeParse({ namespace });
   if (!parsed.success) {
     throw new ConfigError("Invalid namespace", parsed.error.issues.map((i) => i.message));
   }
   const body = {
     namespace: parsed.data.namespace,
-    include: parsed.data.include,
-    exclude: ["**/*.test.*", "**/*.spec.*"],
+    include: layout?.include ?? parsed.data.include,
+    exclude: layout?.exclude ?? ["**/*.test.*", "**/*.spec.*"],
     registry: parsed.data.registry,
   };
   writeFileSync(path, JSON.stringify(body, null, 2) + "\n");

@@ -5,3 +5,14 @@ coverage/
 .DS_Store
 release/
 npm-shrinkwrap.json
+
+# Runtime libraries for other languages
+runtimes/jvm/target/
+runtimes/dotnet/**/bin/
+runtimes/dotnet/**/obj/
+runtimes/php/vendor/
+runtimes/python/build/
+runtimes/python/dist/
+__pycache__/
+*.egg-info/
+*.pyc

@@ -6,13 +6,14 @@ API or write it to your logs. It never exposes internal details such as messages
 to users, and it never makes up a code for an error Callsign does not know.
 
 The package has no dependencies, works in Node.js, browsers and edge runtimes, and ships both ES
-module and CommonJS builds. It has seven entry points:
+module and CommonJS builds. It has eight entry points:
 
 | Import from | For |
 |---|---|
 | `@callsign/runtime` | Attaching and reading codes, and making incident ids |
 | `@callsign/runtime/http` | Safe error responses for any HTTP framework ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details) |
 | `@callsign/runtime/next` | Next.js App Router helpers |
+| `@callsign/runtime/next/client` | `readErrorReport`: read the code and reference on a Next.js error page, with none of the server helpers |
 | `@callsign/runtime/express`, `/hono`, `/fastify` | One-line error handlers for Express, Hono and Fastify |
 | `@callsign/runtime/observability` | Putting codes into Sentry, OpenTelemetry, Pino and PostHog |
 
@@ -90,7 +91,7 @@ The response is a `500` with content type `application/problem+json` and `cache-
 | `detail` | none | Client-safe explanation. Never filled in from the error automatically. |
 | `instance` | none | URI of this occurrence, such as the request path |
 | `incidentId` | a new id | Use this id, or `false` to omit it |
-| `extensions` | none | Extra fields. They cannot override `status`, `code` or `incidentId`. |
+| `extensions` | none | Extra fields. They cannot override `status`, `code` or `incidentId`. A member that cannot be serialized to JSON (a circular reference, a `BigInt`, a throwing `toJSON`) is left out of the response instead of failing it. |
 
 `code` is present only when the error (or something in its `cause` chain) has a registered code.
 Messages, stack traces and source locations are never included unless you pass them yourself.
@@ -138,37 +139,78 @@ export const POST = withCallsign(handler, {
 });
 ```
 
-### Pages and Server Components: `withExposedErrorCode` and `parseErrorDigest`
+### Error pages: the code reaches `error.tsx` and the default page
 
-In production, Next.js hides server error messages from the browser and gives `error.tsx` only an
-opaque `digest`. `withExposedErrorCode` puts the code and an incident id into that digest, and
-`parseErrorDigest` reads them back in the error boundary:
+In production, Next.js replaces a server error's message with a generic one and gives the browser
+only `error.digest`. It keeps a digest that is already set on the error. So Callsign sets one, and
+the code reaches the error page without wrapping anything:
 
-```tsx
-// app/orders/[id]/page.tsx (Server Component)
-import { withExposedErrorCode } from "@callsign/runtime/next";
+```ts
+// anywhere on the server (Server Component, Server Action, lib code), written by `callsign generate`
+import { identify } from "@callsign/runtime/next";
 
-export default async function OrderPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  const order = await withExposedErrorCode(() => getOrder(id));
-  return <Order order={order} />;
-}
+throw identify(new Error("Payment failed"), "APP-8F29C2A1");
 ```
 
+`generate` imports `identify` from `@callsign/runtime/next` in projects that depend on `next`, and
+from `@callsign/runtime` elsewhere. Both are the same to Callsign: an existing project can change the
+import by hand and no code changes. The Next.js `identify` also gives the error a `digest` of the form
+`APP-8F29C2A1:01M98Y2GQ2WPANGBWVRS`: the **stable code**, then a **reference** that is new for every
+error. It is a plain property, like the digest Next.js sets itself, so it appears in Next.js's own
+error log line. An error that already has a digest is left alone.
+
+What the page receives, measured on production builds of Next.js 14, 15 and 16
+(`scripts/verify-next-boundaries.mjs`, run in CI):
+
+| Where the error is thrown | Code reaches the page |
+|---|---|
+| Server Component, Server Action (form or `try/catch`), root layout (`global-error`) | Yes, when thrown with the Next.js `identify` |
+| Next.js's default error page (no `error.tsx`) | Yes: it prints the digest, so the code appears with no UI work |
+| A browser (client) component | Yes: the code is on the error object |
+| Server error with no code | No code is made up: only Next.js's own hash |
+| Server error thrown with the core `identify` (`@callsign/runtime`) | **No**: Next.js reduces it to a hash. Use the Next.js entry |
+| `notFound()`, `redirect()` | Untouched |
+
+Next.js does not document a custom digest as a contract. If a future version stops respecting it,
+the code degrades to Next.js's hash and nothing unsafe is shown; the CI job above would fail first.
+
+**Showing it.** Callsign ships no page or component. Read the data and render it your way:
+
 ```tsx
-// app/orders/[id]/error.tsx
+// app/error.tsx
 "use client";
-import { parseErrorDigest } from "@callsign/runtime/next";
+import { readErrorReport } from "@callsign/runtime/next/client";
 
-export default function OrderError({ error }: { error: Error & { digest?: string } }) {
-  const ref = parseErrorDigest(error.digest); // { code, incidentId } or null
-  return <p>Something went wrong. {ref && `Error code: ${ref.code}`}</p>;
+export default function ErrorPage({ error }: { error: Error & { digest?: string } }) {
+  const { code, reference } = readErrorReport(error); // each is null when there is none
+  return <p>Something went wrong.{code && ` Error code ${code}${reference ? `, ref ${reference}` : ""}`}</p>;
 }
 ```
 
-The digest has the form `APP-8F29C2A1:01M98Y2GQ2WPANGBWVRS`. Unregistered errors, Next.js control
-errors and errors that already have a digest are left alone. `exposeErrorCode(error)` does the same
-for a single error you are about to re-throw, for example in a Server Action.
+`readErrorReport` never throws and never makes up a code. It also returns `digest`, Next.js's own
+hash, when the error has no code. It is in a separate entry, `@callsign/runtime/next/client`, that
+imports none of the server helpers, so it adds about 0.5 kB gzipped to a client bundle. The
+occurrence reference differs every time the failure happens; the code does not. The `digest` it
+returns is an arbitrary string: it may be Next.js's hash or a value another library set, so treat it
+as opaque and never display it as a trusted message. A code is only reported when it has the
+Callsign format, and if the error's own code and the digest's code disagree, no reference is
+returned. Sentry: with the real SDK the code tag and the `["callsign", code]` fingerprint are the
+same across occurrences and the reference is not in the grouping inputs (verified at SDK level in
+the tests). How the Sentry backend groups events was not run.
+`callsign exposure` lists your `error.tsx` and `global-error.tsx` files and notes the ones that never
+read a code (a note, never a failure; reading is not showing).
+
+**Errors wrapped in another error.** If a coded error is caught and re-thrown inside a new error, the
+new error has no digest. Wrap the entry point with `withExposedErrorCode`, which finds the code in
+the `cause` chain and sets the digest (`exposeErrorCode(error)` does it for a single error):
+
+```tsx
+const order = await withExposedErrorCode(() => getOrder(id));
+```
+
+Cost, measured: a throw with the core `identify` adds about 0.16 µs over a plain throw; the Next.js
+`identify` adds about 1.1 µs, which is the cost of creating the reference
+([runtime benchmark](../benchmark/runtime/README.md)).
 
 ### Logging every server error: `createOnRequestError`
 
@@ -264,6 +306,8 @@ these hooks.
 **In short:** add one line to the monitoring setup you already have, and every production error that
 has a code carries it as `callsign.code`. Whoever picks up the report (a person or a coding agent)
 copies the code and runs `callsign inspect <code>` to get the exact file and line.
+
+**Status:** Sentry is the flagship integration and gets new work. The OpenTelemetry, Pino and PostHog helpers are frozen: they keep working and are tested for compatibility, but get no new features.
 
 ```ts
 import {

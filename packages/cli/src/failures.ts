@@ -24,6 +24,7 @@ import { parse } from "@babel/parser";
 import { forEachChild, staticString, unwrapTs, walk, type Node } from "./ast.js";
 import type { LoadedConfig } from "./config.js";
 import { discoverFiles, enclosingSymbol, pluginsFor, RECOVERABLE } from "./scan.js";
+import { languageOf } from "./languages/catalog.js";
 
 export type FailurePattern = "catch-block" | "failed-http-request" | "server-5xx-response";
 export type FailureHandling = "empty" | "default-value" | "log-only" | "surfaced" | "not-ok-branch" | "5xx-response";
@@ -51,6 +52,7 @@ export type FailureDependency =
 export type FailureEvidence =
   | "logs-error"
   | "shows-user-message"
+  | "returns-message"
   | "returns-failure-result"
   | "responds-with-5xx"
   | "author-comment";
@@ -237,6 +239,8 @@ function callsIn(root: Node | Node[] | null | undefined, src: string): Call[] {
 const CLEANUP = /(?:^|\.)(?:unlink|unlinkSync|rm|rmSync|rmdir|rmdirSync|removeFile|removeDir|close|destroy|dispose|disconnect|kill|quit|cleanup|cleanUp|release|abort|cancel)$/;
 
 /** Reads: when one fails and the code carries on with a default, the data was usually optional. */
+/** Calls that often check input. The name alone does not make a failure expected, so this only lowers the priority. */
+const VALIDATION = /(?:^|\.)(?:safeParse\w*|parse\w*|validate\w*|verify\w*|assert\w*|check\w*|coerce|decode|cast)$/i;
 const READ = /(?:^|\.)(?:get|mget|hget|read\w*|fetch\w*|load\w*|find\w*|list\w*|count|exists|has|query|select|lookup|resolve\w*|peek|ping|xrange|lrange|stat\w*|head)$/;
 
 const isProbe = (chain: string): boolean => PROBE.some((re) => re.test(chain));
@@ -298,13 +302,36 @@ function guardOf(root: Node | Node[] | null | undefined, src: string): Guard {
 
 type Handling = "rethrows" | "empty" | "default-value" | "log-only" | "handled";
 
-function blockHandling(stmts: Node[], src: string): { handling: Handling; logs: boolean; userMessage: boolean; wraps: boolean; reports: boolean } {
+/** The text of a plain message a handler hands back (`return "Error adding item"`, `{ error: "..." }`), or null. */
+function returnedMessage(arg: Node | null | undefined): string | null {
+  if (!arg) return null;
+  const n = unwrapTs(arg);
+  if (n.type === "StringLiteral") return n.value.trim() ? n.value : null;
+  if (n.type === "TemplateLiteral") {
+    const text = n.quasis.map((q: Node) => q.value.cooked ?? "").join("");
+    return text.trim() ? text : null;
+  }
+  if (n.type === "ObjectExpression") {
+    for (const prop of n.properties as Node[]) {
+      const key = prop.type === "ObjectProperty" && prop.key?.type === "Identifier" ? (prop.key.name as string) : null;
+      if (key && /^(?:error|message|errorMessage|err)$/i.test(key)) {
+        const m = returnedMessage(prop.value);
+        if (m) return m;
+      }
+    }
+  }
+  return null;
+}
+
+function blockHandling(stmts: Node[], src: string): { handling: Handling; logs: boolean; userMessage: boolean; wraps: boolean; reports: boolean; returnsMessage: string | null } {
+  let returnsMessage: string | null = null;
   let logs = false;
   let userMessage = false;
   let tracker = false;
   let throws = false;
   let wraps = false;
   visit(stmts, (n) => {
+    if (n.type === "ReturnStatement" && returnsMessage === null) returnsMessage = returnedMessage(n.argument);
     if (n.type === "ThrowStatement") {
       throws = true;
       if (n.argument && unwrapTs(n.argument).type !== "Identifier") wraps = true;
@@ -316,9 +343,9 @@ function blockHandling(stmts: Node[], src: string): { handling: Handling; logs: 
       if (isUserMessage(c)) userMessage = true;
     }
   });
-  if (throws) return { handling: "rethrows", logs, userMessage, wraps, reports: tracker };
-  if (tracker) return { handling: "handled", logs, userMessage, wraps, reports: true };
-  if (stmts.length === 0) return { handling: "empty", logs, userMessage, wraps, reports: false };
+  if (throws) return { handling: "rethrows", logs, userMessage, wraps, reports: tracker, returnsMessage };
+  if (tracker) return { handling: "handled", logs, userMessage, wraps, reports: true, returnsMessage };
+  if (stmts.length === 0) return { handling: "empty", logs, userMessage, wraps, reports: false, returnsMessage };
   let onlyLogsAndDefaults = true;
   for (const s of stmts) {
     const ok =
@@ -331,8 +358,8 @@ function blockHandling(stmts: Node[], src: string): { handling: Handling; logs: 
           (s.expression.type === "AssignmentExpression" && s.expression.left.type === "Identifier" && isLiteralDefault(s.expression.right))));
     if (!ok) onlyLogsAndDefaults = false;
   }
-  if (!onlyLogsAndDefaults) return { handling: "handled", logs, userMessage, wraps, reports: false };
-  return { handling: logs ? "log-only" : "default-value", logs, userMessage, wraps, reports: false };
+  if (!onlyLogsAndDefaults) return { handling: "handled", logs, userMessage, wraps, reports: false, returnsMessage };
+  return { handling: logs ? "log-only" : "default-value", logs, userMessage, wraps, reports: false, returnsMessage };
 }
 
 const isFunctionNode = (n: Node | undefined): boolean => !!n && FUNCTIONS.has(n.type);
@@ -371,7 +398,7 @@ function serverStatus(n: Node, src: string): number | null {
       if (init.type === "ObjectExpression") return responseInitStatus(init);
     }
   }
-  if (n.type === "NewExpression" && chainOf(n.callee, src) === "Response" && n.arguments[1]) {
+  if (n.type === "NewExpression" && /^(?:Next)?Response$/.test(chainOf(n.callee, src)) && n.arguments[1]) {
     const init = unwrapTs(n.arguments[1]);
     if (init.type === "ObjectExpression") return responseInitStatus(init);
   }
@@ -412,18 +439,28 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
   if (fatal) throw fatal;
 
   // Consecutive `//` lines are one comment: a sentence can run across them.
+  // `callsign-ignore` is read from each raw comment before merging: a comment on the line above it must
+  // not push the directive onto the second line of a merged comment and hide it.
   const comments: Comment[] = [];
+  const ignoreLines = new Set<number>();
+  const mergedIgnore = new Set<Comment>();
   for (const c of ast.comments ?? []) {
     const next: Comment = { value: c.value, start: c.start, end: c.end, startLine: c.loc.start.line, endLine: c.loc.end.line };
+    const ignores = /^\s*\*?\s*callsign-ignore\b/.test(c.value);
+    if (ignores) ignoreLines.add(next.endLine);
     const prev = comments[comments.length - 1];
     if (prev && next.startLine === prev.endLine + 1 && source.slice(prev.start, prev.start + 2) === "//" && source.slice(next.start, next.start + 2) === "//") {
       prev.value += `\n${next.value}`;
       prev.end = next.end;
       prev.endLine = next.endLine;
-    } else comments.push(next);
+      if (ignores) mergedIgnore.add(prev);
+    } else {
+      comments.push(next);
+      if (ignores) mergedIgnore.add(next);
+    }
   }
-  const ignoreLines = new Set<number>();
-  for (const c of comments) if (/^\s*\*?\s*callsign-ignore\b/.test(c.value)) ignoreLines.add(c.endLine);
+  // A directive that explains itself over several `//` lines covers the code after the last of them.
+  for (const c of mergedIgnore) ignoreLines.add(c.endLine);
 
   const sites: FailureSite[] = [];
   /** Try blocks of reported catch sites, and where each site starts: an ok-check inside one is the same failure. */
@@ -451,13 +488,17 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
     return null;
   };
 
+  /** A server action: marked `"use server"` itself or by its file. The caller of one renders what it returns. */
+  const fileUseServer = ((ast.program.directives ?? []) as Node[]).some((d) => d.value?.value === "use server");
+  const serverAction = (fn: Node | undefined): boolean => fileUseServer || (!!fn && ((fn.body?.directives ?? []) as Node[]).some((d) => d.value?.value === "use server"));
+
   const enclosingFn = (ancestors: Node[]): Node | undefined => [...ancestors].reverse().find(isFunctionNode);
 
-  const add = (node: Node, ancestors: Node[], s: Omit<FailureSite, "file" | "line" | "column" | "symbol">): void => {
+  const add = (node: Node, ancestors: Node[], s: Omit<FailureSite, "file" | "line" | "column" | "symbol">, above?: Node): void => {
     if (seen.has(node.start)) return;
     seen.add(node.start);
     const line = node.loc.start.line;
-    if (ignoreLines.has(line - 1) || ignoreLines.has(line)) {
+    if (ignoreLines.has(line - 1) || ignoreLines.has(line) || (!!above && ignoreLines.has(above.loc.start.line - 1))) {
       counts.ignored++;
       return;
     }
@@ -471,8 +512,37 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
 
   const classifyCatch = (handlerBody: Node[], guardRoot: Node | Node[] | null, siteNode: Node, rangeNode: Node, aboveNode: Node, ancestors: Node[]): void => {
     counts.catchBlocks++;
+    const addCatch = (s: Omit<FailureSite, "file" | "line" | "column" | "symbol">): void => add(siteNode, ancestors, s, aboveNode);
     const h = blockHandling(handlerBody, source);
     const guard = guardOf(guardRoot, source);
+    // A handler that returns a message is only evidence, not proof, that a person sees the failure. It is
+    // promoted to a reportable failure when something corroborates it: a server action ("use server"),
+    // whose return value the caller renders. A validation-looking call does not make it expected (the name
+    // proves nothing), but it lowers the priority, because the message may be the answer to bad input.
+    if (h.returnsMessage && h.handling !== "rethrows" && guard.dependency !== "probe" && guard.dependency !== "none" && serverAction(enclosingFn(ancestors))) {
+      const validation = !!guard.guarded && VALIDATION.test(guard.guarded);
+      const symbol = enclosingSymbol(ancestors);
+      const intent = intentNear(rangeNode, aboveNode, enclosingFn(ancestors), symbol);
+      const quoted = h.returnsMessage.length > 60 ? `${h.returnsMessage.slice(0, 57)}...` : h.returnsMessage;
+      if (!(h.handling === "default-value" || h.handling === "log-only")) counts.handledCatches++;
+      addCatch({
+        pattern: "catch-block",
+        handling: h.handling === "default-value" || h.handling === "log-only" ? h.handling : "surfaced",
+        classification: intent ? "expected-outcome" : "failure-candidate",
+        priority: intent || validation ? "secondary" : "primary",
+        confidence: intent ? "medium" : validation || guard.dependency === "unknown" ? "low" : "medium",
+        dependency: guard.dependency,
+        guarded: guard.guarded,
+        reasons: intent
+          ? ["the author documents this as intentional"]
+          : [
+              `returns the message "${quoted}" from a server action around ${guard.guarded ?? "a call"}: the caller probably shows it to a person (not verified)`,
+              ...(validation ? [`${guard.guarded} may be input validation; if so this message is an expected outcome, not a failure`] : []),
+            ],
+        evidence: intent ? ["author-comment"] : h.logs ? ["returns-message", "logs-error"] : ["returns-message"],
+      });
+      return;
+    }
     if (h.handling === "rethrows" || h.handling === "handled") {
       counts.handledCatches++;
       // Surfaced, not swallowed: a secondary failure site when it wraps and rethrows, shows the user an error
@@ -481,7 +551,7 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
       const recognized = guard.dependency !== "probe" && guard.dependency !== "none" && guard.dependency !== "unknown";
       if (surfaced && recognized) {
         const how = h.wraps ? "wraps the failure and throws" : h.reports ? "reports the failure to an error tracker" : "shows the user an error";
-        add(siteNode, ancestors, {
+        addCatch({
           pattern: "catch-block",
           handling: "surfaced",
           classification: "failure-candidate",
@@ -550,7 +620,7 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
       reasons.push(`${symbol} is a predicate: returning a default is its answer`);
     }
     if (classification === "expected-outcome") priority = "secondary";
-    add(siteNode, ancestors, { pattern: "catch-block", handling: h.handling, classification, priority, confidence, dependency: guard.dependency, guarded: guard.guarded, reasons, evidence });
+    addCatch({ pattern: "catch-block", handling: h.handling, classification, priority, confidence, dependency: guard.dependency, guarded: guard.guarded, reasons, evidence });
     const added = sites[sites.length - 1];
     const guardNode = Array.isArray(guardRoot) ? null : guardRoot;
     if (added && startOf.has(added) && guardNode && guardNode.type === "BlockStatement") tryBlocks.push({ site: added, start: guardNode.start, end: guardNode.end, fn });
@@ -829,7 +899,8 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
 
 /** Scan a project for failure sites. Reads files only. */
 export async function scanFailures(loaded: LoadedConfig): Promise<FailureReport> {
-  const files = (await discoverFiles(loaded)).filter((f) => !NON_SHIPPED.test(f));
+  // Failure candidates come from JavaScript's control flow; other languages use explicit marks.
+  const files = (await discoverFiles(loaded)).filter((f) => !NON_SHIPPED.test(f) && languageOf(f) === null);
   const sites: FailureSite[] = [];
   const problems: { file: string; message: string }[] = [];
   const summary: FailureSummary = {

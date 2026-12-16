@@ -9,13 +9,16 @@ print JSON for scripts and coding agents.
 | Command | Purpose | Changes files? |
 |---|---|---|
 | [`callsign init`](#init) | Create `callsign.config.json` and report what Callsign would identify | Creates the config if missing |
+| [`callsign setup`](#setup) | One step from "installed" to "`check` passes in CI": config, identifiers, a CI check and agent instructions | Yes |
 | [`callsign scan`](#scan) | List every supported error location | No |
+| [`callsign annotate`](#annotate) | Add [failure annotations](failure-annotations.md) after review (`--plan`, then `--apply`) | Only with `--apply --write` |
 | [`callsign generate`](#generate) | Assign codes to new errors and update the registry | Yes (not with `--dry-run`) |
 | [`callsign check`](#check) | Validate codes and registry, with a fix for each problem; exit 1 on problems | No |
 | [`callsign doctor`](#doctor) | Check the whole setup (packages, config, registry, CI, agent instructions, monitoring, framework adapters) and say how to fix each problem | Only with `--fix` |
 | [`callsign baseline`](#baseline) | Record existing ambiguous locations so only new ones fail ([baseline enforcement](#enforcement-levels)) | Yes (not with `--dry-run`) |
 | [`callsign recover`](#recover) | Rebuild a lost or damaged registry from git history and release manifests, losing no code | Yes (not with `--dry-run`) |
 | [`callsign inspect <code>`](#inspect) | Look up one code | No |
+| [`callsign exposure`](#exposure) | Check, from source only, that each failure annotation's code is written in its function | No |
 | [`callsign context [code]`](#context) | Everything to debug one code in one answer: location, source, history, release and a Sentry event | No |
 | [`callsign list`](#list) | List registered codes | No |
 | [`callsign manifest`](#manifest) | Snapshot codes and their lines for a release | Only with `--out` |
@@ -79,9 +82,13 @@ When a command cannot run (exit code 2), the result carries an `error` instead:
 | `config-invalid` | `callsign.config.json` is not valid JSON or fails validation |
 | `registry-invalid` | The registry is not valid JSON or fails validation |
 | `outside-project` | A configured or given path resolves outside the project root |
+| `usage` | The command line itself is wrong (a missing required argument or option, an unknown flag). With `--json` this is the same envelope, on stdout, and nothing is written to stderr |
+| `event-invalid` | (`context --event`) The event file is missing, not a regular file, over 8 MB, or not a JSON object |
+| `workspace-root` | (`manifest`) Run at a workspace root; a manifest is one project's release, so run it in a package |
 | `internal` | Anything else; please report it |
 | `invalid-identifier` | (`inspect`, exit 1) The argument is not a well-formed code |
 | `not-found` | (`inspect`, exit 1) The code is not in the registry |
+| `no-code` | (`context`, exit 1) No code was given and the `--event` has no `callsign.code` tag |
 | `registry-inconsistent` | (`manifest`, exit 1) `check` does not pass; the `issues` field lists why |
 
 ### Error locations
@@ -149,14 +156,14 @@ callsign setup [--namespace <NS>] [--ci auto|none] [--no-agents] [--single-proje
 Everything between "the CLI is installed" and "`callsign check` passes in CI", in one command.
 Safe to run again: it never overwrites a file it did not create.
 
-1. **Config:** runs [`init`](#init). The namespace is `--namespace`, else made from the package name
-   in `package.json` (`@acme/billing-api` becomes `BILLINGAPI`), else `APP`.
+1. **Config:** runs [`init`](#init). The namespace is `--namespace`, else made from the project name
+   in `package.json`, `pyproject.toml` or `go.mod` (`@acme/billing-api` becomes `BILLINGAPI`), else `APP`.
 2. **Identifiers:** runs [`generate`](#generate), which changes source files (review with `git diff`).
 3. **CI:** unless CI already runs `callsign check`, adds `.github/workflows/callsign.yml`, which uses
    the [Callsign action](github-action.md) pinned to the running version. Only in a GitHub
    repository; elsewhere it tells you the command to add. `--ci none` skips this.
 4. **Agent instructions:** adds the "Error codes (Callsign)" block to `AGENTS.md` (or `CLAUDE.md`
-   when that is the file you have), written for your package manager. `--no-agents` skips this.
+   when that is the file you have), written for your package manager or `.callsign/cli/callsign.js`. `--no-agents` skips this.
 5. **Check and what is left:** runs [`check`](#check) and [`doctor`](#doctor), and lists the open
    warnings: unproven throws (with the recommended enforcement level), web framework adapters,
    monitoring helpers.
@@ -166,7 +173,7 @@ At a workspace root with member packages and no root config, it stops (exit 2) a
 namespace; `--single-project` gives the whole repository one instead.
 
 Exit 1 when identifiers could not be generated or the final check fails. JSON fields: `namespace`,
-`packageManager`, `steps` (`{ id, status: done|skipped|failed, message, files }`), `init`,
+`packageManager` (`null` in non-JavaScript projects), `runner`, `steps` (`{ id, status: done|skipped|failed, message, files }`), `init`,
 `generate`, `check` and `nextSteps`.
 
 ## scan
@@ -378,6 +385,7 @@ to protect. The result's `integrity` says what was compared: `{ base, commit, co
 | `registry-code-removed` | (`--base` only) A code that was in the registry at the base is gone | `restore-registry-history` | Restore the registry from the base branch, then `generate` |
 | `registry-history-modified` | (`--base` only) A retired record, or the namespace, differs from the base | `restore-registry-history` | Restore it from the base branch, then `generate` |
 | `identifier-changed` | (`--base` only) An error's code was replaced by a new one | `revert-identifier-change` | Put the original code back; or accept it with `--allow-identifier-changes` |
+| `stale-code-reference` | (`"exposure": "strict"` only) A failure annotation's function shows an older, retired code of the same failure and not its current one | `update-shown-code` | Put the code from the `callsign:failure` comment in the message in place of the retired one |
 | `integrity-base-unavailable` | (`--base` only) The registry at the base could not be read | `fetch-base-history` | Fetch full history (`fetch-depth: 0`) or leave out `--base` |
 
 Issues carry `file` and `line` when they point at source, and `code` when they concern one code.
@@ -471,7 +479,9 @@ Callsign still analyzes the whole project (error classes in one file decide what
 error in another), then filters what it reports:
 
 - Kept: issues whose `file` changed. A deleted file counts, so a code you removed shows up.
-- Always kept: `parse-error`, `registry-invalid`, `registry-conflict` and `registry-missing`, because they make the
+- Always kept: `parse-error`, `registry-invalid`, `registry-conflict`, `registry-missing`,
+  `baseline-missing`, `baseline-invalid`, `registry-code-removed`, `registry-history-modified` and
+  `integrity-base-unavailable`, because they make the
   result unreliable. If the registry file itself changed, every `registry-out-of-date` issue is
   kept too.
 - Not shown: everything else, counted in `scope.hiddenIssues`.
@@ -531,7 +541,7 @@ Callsign doctor (0.2.0)
 | `runtime` | `@callsign/runtime` is a regular dependency, installed, at the CLI's version | `fail` when source calls `identify()` but the runtime is missing; otherwise `warn` (missing, a dev dependency, or a different version) |
 | `check` | `callsign check` passes, at the configured enforcement level | `fail`, with the issue counts by type |
 | `ambiguous` | There are no ambiguous locations, or `strict`/`baseline` enforcement covers them | `warn` under default enforcement |
-| `ci` | A CI file runs `callsign check`, directly or through a `package.json` script | `warn` |
+| `ci` | A CI file runs `callsign check` for this project, directly or through a `package.json` script (in a monorepo: from the project, or from a workspace root that lists it; a `--cwd`, `working-directory` or `--filter` for another package does not count) | `warn` |
 | `agents` | `AGENTS.md` or `CLAUDE.md` has the [`## Error codes (Callsign)`](agents.md#add-callsign-to-your-agent-instructions) section | `warn` |
 | `monitoring` | Each Sentry, OpenTelemetry, Pino or PostHog dependency has its [`@callsign/runtime/observability`](runtime.md) helper in the scanned source | `warn` per tool without it; `skip` when the project uses none of them |
 | `framework` | Each Next.js, Express, Hono or Fastify dependency has its [adapter](runtime.md#express-hono-and-fastify) (`@callsign/runtime/next`, `/express`, `/hono`, `/fastify`) imported in the scanned source | `warn` per framework without it; `skip` when the project uses none of them |
@@ -731,6 +741,46 @@ the project for `callsign-manifest-<version>.json`, `.callsign/manifests/<versio
 `status: "retired"`. Exit 1 when the code is not in that manifest (`not-in-manifest`); exit 2 when
 the manifest cannot be found (`manifest-not-found`) or read (`manifest-invalid`).
 
+## exposure
+
+**In short:** for each failure annotation (`// callsign:failure`), checks whether its code is written
+in its own function, where a message could show it. It only reads source and only reports. It
+**cannot** prove that a person sees the code, so every result says `visibility: "unverified"`. It
+covers failure annotations, not every error Callsign manages (throws are not covered).
+
+```bash
+callsign exposure [--json]
+```
+
+Exit code `0` unless Callsign could not run. At a workspace root it reports every project, like [`check`](#check).
+
+| Status | Meaning |
+|---|---|
+| `referenced` | The code is in a string, a template or a same-file constant in the function |
+| `not-referenced` | No string in the function holds it. Codes built at runtime or kept in another file are invisible to static analysis. Expected for `[internal]` failures |
+| `stale-reference` | The function shows an older, retired code that the registry records for **this same failure** (same file and function) and not its current code. The only `violation` |
+| `ambiguous` | Callsign cannot tell, and says why: several marks in one function, the code only in a nested function, another registered code instead of its own, any other retired code (it may be a legitimate historical mapping, comparison or recovery path), a mark outside a function |
+| `unassigned` | The mark has no code yet (`generate`) |
+
+Severity is `ok`, `info`, `warning` or `violation`. A reference to another registered code is not an
+error by itself, and a code that is in the project's namespace but not in the registry is only a
+warning. Only `source` files the project already scans are read: never documentation, generated
+files (`@generated` header), `.d.ts` files, dependencies or release manifests.
+
+If a file with annotations cannot be parsed, the report lists it under `problems`, says it is
+incomplete, and `doctor` does not report the check as passing. A misspelled intent bracket
+(`[internl]`) appears under `diagnostics` as a non-blocking `invalid-intent` note; the mark counts
+as `unspecified`. Brackets need a release newer than 0.5.0 (see
+[failure annotations](failure-annotations.md)).
+
+For Next.js projects it also lists the `error.*` and `global-error.*` files under `app/` and notes
+which ones never read a Callsign code (`boundaries` in the JSON). Only a real call to a runtime reader counts; comments, strings and unused imports do not, and a namespace import, `require` or unparseable file is reported as `unclear`. That is a note only: it never
+fails `check`, and reading a code is not showing it.
+
+With `"exposure": "strict"` in `callsign.config.json`, `callsign check` fails on `stale-reference`
+only (issue `stale-code-reference`). `check` is unchanged by default. `doctor` shows the same
+information as "reference integrity".
+
 ## context
 
 **In short:** `inspect` tells you where a code lives. `context` is the same lookup plus everything
@@ -767,7 +817,8 @@ never as a file path; only `--release` can point at a manifest file.
 
 Errors (exit 1): `no-code` (no argument and the event has no `callsign.code`: it did not come from
 a registered error, so read its stack trace), `invalid-identifier`, `not-found`. A file that is not
-a JSON object is `event-invalid` (exit 2).
+a JSON object, or a missing, oversized or unreadable event file, is `event-invalid` (exit 2). An empty
+identifier argument is `invalid-identifier`, not `no-code`.
 
 ## list
 

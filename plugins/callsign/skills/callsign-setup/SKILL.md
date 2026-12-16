@@ -1,6 +1,6 @@
 ---
 name: callsign-setup
-description: Install, configure or upgrade Callsign, which gives every error in a JavaScript or TypeScript project a permanent code (like APP-8F29C2A1) that leads straight to the failing line. Use when asked to set up or upgrade Callsign, to add error codes, error IDs or traceable errors to a JS/TS project, or to make bug reports and production errors easier to trace back to the code.
+description: Install, configure or upgrade Callsign, which gives every error in a project a permanent code (like APP-8F29C2A1) that leads straight to the failing line. Use when asked to set up or upgrade Callsign, to add error codes, error IDs or traceable errors to a project (JavaScript, TypeScript, Python, Go, Java, Kotlin, C#, PHP, Ruby; comment marks in many more), or to make bug reports and production errors easier to trace back to the code.
 ---
 
 # Setting up Callsign
@@ -18,7 +18,7 @@ correct. Everything runs locally: no account, service or AI model.
 ## When to use this skill
 
 - The user asks to set up, install, add or upgrade Callsign.
-- The user wants error codes, error IDs or traceable errors in a JavaScript or TypeScript project.
+- The user wants error codes, error IDs or traceable errors in a project, in any language.
 
 If `callsign.config.json` already exists, Callsign is already set up: use the `callsign` skill for
 day-to-day work, and come back here only to upgrade (step 8) or to add the agent instructions
@@ -38,12 +38,13 @@ else ever claims the name. Install from the tarballs attached to a GitHub releas
 
 ## 1. Check the project
 
-- Node.js 22.12 or newer is required for the CLI.
+- Node.js 22.12 or newer is required for the CLI (even in Python or Go repositories; no `package.json` is required).
 - If `callsign.config.json` already exists, Callsign is set up. Skip to step 5.
-- Find the package manager from the lockfile: `pnpm-lock.yaml` (pnpm), `package-lock.json` (npm),
+- For JavaScript/TypeScript projects, find the package manager from the lockfile: `pnpm-lock.yaml` (pnpm), `package-lock.json` (npm),
   `yarn.lock` (yarn), `bun.lock` or `bun.lockb` (bun). In a monorepo (`pnpm-workspace.yaml` or
   `workspaces` in the root `package.json`), install the CLI as a dev dependency of the workspace
   root and the runtime into each app or package that throws errors, unless the user says otherwise.
+- For Python or Go repositories without `package.json`, the one-command installer installs `@callsign/cli` into `.callsign/cli/` (keeping the repo root clean) and wires the Python wheel or Go module.
 
 ## 2. Pick the release
 
@@ -52,13 +53,13 @@ URLs are final, and you can download it without the GitHub API, `gh` or a login.
 release only if the user asks for one, and then read its notes first.
 
 <!-- callsign:pinned-release:start -->
-Pinned release: **v0.5.0**
+Pinned release: **v0.6.0**
 
 | File | URL | SHA-256 |
 | --- | --- | --- |
-| runtime | https://github.com/EvanGribar/Callsign/releases/download/v0.5.0/callsign-runtime-0.5.0.tgz | `6433abd2a03fff3f88435c25d4a55b0acd5be916a3e840525240a59cb5777949` |
-| cli | https://github.com/EvanGribar/Callsign/releases/download/v0.5.0/callsign-cli-0.5.0.tgz | `14a461e217863b5306de3c3558b692edecb395ab288c0dcdebd4a9e1ae8d95b4` |
-| installer | https://github.com/EvanGribar/Callsign/releases/download/v0.5.0/callsign-install.mjs | `a11214cb7a1fbfcd0614e340a7dfa1b148c7c03edcf7eae60d4807e892405902` |
+| runtime | https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign-runtime-0.6.0.tgz | `95e105f0da770378bac24f0009c77895a0bb0748bd25890c2331dbbe403c0065` |
+| cli | https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign-cli-0.6.0.tgz | `0b1bcae3bfe2d1050de066ee439771c4ed6bef36f5f70eb10b0902ba0c716209` |
+| installer | https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign-install.mjs | `73a29cae1f8008787755f555272f585554b39150db9de67c056997362f4f5a78` |
 <!-- callsign:pinned-release:end -->
 
 Both packages share one version. Always install the runtime and the CLI from the same release, and
@@ -83,15 +84,20 @@ echo "<installer hash>  $tmp/callsign-install.mjs" | sha256sum -c -   # macOS: s
 node "$tmp/callsign-install.mjs" --namespace APP   # drop --namespace to derive it from package.json
 ```
 
-The installer checks both tarballs against hashes it carries, installs them by URL with the
-project's package manager, then runs `callsign setup`: config, identifiers, a GitHub Actions check
-(only in a GitHub repository), the agent instructions, and a final `check`. It prints what is left
-(web framework, monitoring, unproven throws): follow [references/frameworks.md](references/frameworks.md),
-[references/monitoring.md](references/monitoring.md) and [references/enforcement.md](references/enforcement.md)
-for those, then go to step 7. Setup is safe to run again. In a monorepo it asks for one setup per
-package (`callsign --cwd <package> setup --namespace NS`): read
-[references/monorepos.md](references/monorepos.md). Pass `--no-agents` or `--ci none` to leave those
-alone, and `--no-setup` to install only.
+The installer checks every artifact against hashes it carries, installs `@callsign/runtime` and
+`@callsign/cli` with the project's package manager (or installs `@callsign/cli` into
+`.callsign/cli/` and wires the Python wheel / Go module in projects without `package.json`), then
+runs `callsign setup`: config (deriving the namespace from `package.json`, `pyproject.toml` or
+`go.mod`), identifiers, a GitHub Actions check (only in a GitHub repository), the agent
+instructions, and a final `check`. It prints what is left (web framework, monitoring, unproven
+throws, or Python/Go runtime steps if no venv/`go` toolchain ran): follow
+[references/frameworks.md](references/frameworks.md),
+[references/monitoring.md](references/monitoring.md) and
+[references/enforcement.md](references/enforcement.md) for those, then go to step 7. Setup is safe
+to run again. In a monorepo it asks for one setup per package
+(`callsign --cwd <package> setup --namespace NS`): read [references/monorepos.md](references/monorepos.md).
+Pass `--no-agents` or `--ci none` to leave those alone, `--vendor-python` to copy `callsign/__init__.py`
+into a Python repo instead of using a virtualenv, and `--no-setup` to install only.
 
 ## 3. Install
 
@@ -146,11 +152,18 @@ npx --no -- callsign check --json                  # must exit 0
 ```
 
 Always run the locally installed CLI: `npx --no -- callsign` with npm, `pnpm exec callsign` with
-pnpm, or your package manager's equivalent for local binaries. Never a bare `npx callsign`: if the local install is
+pnpm, `node .callsign/cli/callsign.js` in non-JavaScript repositories installed with `.callsign/cli/`,
+or your package manager's equivalent for local binaries. Never a bare `npx callsign`: if the local install is
 missing, npx would download an unrelated `callsign` package from the npm registry. If the command
 is not found, go back to step 3. By default Callsign scans every
 JavaScript and TypeScript file in the project, skipping gitignored files, `node_modules` and build
-output. Before the real `generate`, add tests, fixtures or scripts that should not get identifiers to
+output. `init` also reports other languages it found (`languages` in the JSON) and includes them:
+Python, Go, Java, Kotlin, C#, PHP and Ruby errors get codes too, and their programs need that
+language's small runtime library to carry them (Python installs from the GitHub release wheel or
+`--vendor-python`, Go via `go get github.com/EvanGribar/Callsign/runtimes/go/callsign@vX.Y.Z`; see
+`docs/languages.md` in the Callsign repository for Java, Kotlin, C#, PHP and Ruby). Other languages get
+`callsign:failure` comment marks only. The CLI itself always runs on Node, whatever the project's
+language. Before the real `generate`, add tests, fixtures or scripts that should not get identifiers to
 `exclude` in `callsign.config.json` (for example `"exclude": ["**/*.test.*"]`). Show the user the
 dry-run summary first when the project has many errors, but never quote, store or commit a dry-run
 code: they are provisional (`provisional: true` in the JSON). Take the codes you report from the
@@ -174,7 +187,7 @@ In a monorepo, run `init` once per app or package, each with its own namespace: 
   On GitHub Actions, prefer the Callsign action: `uses: EvanGribar/Callsign@v<pinned release>` after
   `actions/checkout` (with `fetch-depth: 0`) and `actions/setup-node` (Node 22.12+). It verifies its
   CLI by SHA-256, runs `check`, and adds `diff` to pull requests. Inputs: `working-directory`,
-  `enforcement`, `changed-only`, `diff`, `comment`.
+  `enforcement`, `changed-only`, `registry-history`, `allow-identifier-changes`, `diff`, `comment`.
   It exits 1 when an error has no identifier, an identifier is duplicated, or the registry is stale.
 - **Scripts (optional):** add `"errors:check": "callsign check"` to `package.json` scripts.
 - **Stricter CI (optional, ask the user first):** failing CI on errors Callsign cannot prove, or
@@ -245,6 +258,12 @@ from a newer tag if the user asked for one. Then run
 `callsign generate --json` (a newer version may recognize more errors), `callsign check --json`
 and `callsign doctor --json` (it warns if the two packages ended up on different versions), and
 commit any changes. Read the release notes for changes to the registry or commands.
+
+Failure annotations (`// callsign:failure`, including the `[user-facing]` and `[internal]` brackets)
+need Callsign **0.6.0 or newer**. Never run 0.5.0 or older on a project that uses them, and never
+install a build from `main`. An old CLI refuses such a project ("schemaVersion is 2 ... upgrade
+Callsign") and changes nothing: do not delete or regenerate `.callsign/errors.json` to get past
+that message; upgrade. Upgrading never changes a code a project already has.
 
 ## Safety
 

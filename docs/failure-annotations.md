@@ -54,6 +54,85 @@ Rules:
   duplicate: `check` reports it and `generate --fix-duplicates` gives the copy its own code.
 - To stop tracking a failure site, delete the comment. The code is retired, never reused.
 
+## Who should see the code: intent
+
+A mark can say whether its code is meant to be shown to people:
+
+```ts
+// callsign:failure[user-facing] SHOP-8681E9C0 Add to cart failed   (a person is meant to see the code)
+// callsign:failure[internal] SHOP-1A2B3C4D Retry queue is full     (logs and tools only)
+// callsign:failure SHOP-9F8E7D6C Invoice sync failed               (unspecified: nothing stated)
+```
+
+The bracket comes right after `callsign:failure`, before the code. Only `[user-facing]` and
+`[internal]` are intent. A misspelled one such as `[internl]` is **not** silently treated as intent:
+the mark counts as `unspecified` and `callsign exposure` (and `doctor`) report a non-blocking
+`invalid-intent` note naming it. A mark without a bracket is `unspecified`, so existing marks keep working. `generate` writes the
+code after the bracket. Intent lives in the source comment only; it is not stored in the registry,
+so no file format changed.
+
+**Older versions.** Failure annotations need Callsign **0.6.0 or newer**. Releases up to 0.5.0 do
+not know them, and fail safe: they ignore a mark that has no code yet, and they refuse a project
+whose registry holds a failure site (`schemaVersion 2`, "upgrade Callsign"), changing nothing. This
+is tested on every change against the published 0.5.0 (`scripts/verify-upgrade.mjs`), together
+with the other direction: upgrading a project keeps every code it already has. Never delete or
+regenerate the registry to get around that message; upgrade Callsign instead. (Builds taken from
+`main` between the annotation work and 0.6.0 are not releases: do not run them on a real project.)
+
+Intent only changes how a missing code is described by [`callsign exposure`](cli.md#exposure): an
+`[internal]` failure with no code in its message is fine, a `[user-facing]` one is a warning.
+It never makes anything fail.
+
+## Checking that the code is still shown
+
+`callsign exposure` checks, in source only, whether each mark's code is written in its own
+function, and reports ambiguity instead of guessing. It covers **failure annotations only**, not
+every error Callsign manages, and it cannot prove that a person sees a code (a hidden element, a
+condition or a build step is invisible to it). Every result says `visibility: "unverified"`.
+See [`exposure`](cli.md#exposure).
+
+## Showing the code to the person who sees the failure
+
+A code only helps if it reaches the person who reports the failure. Callsign does **not** do this
+step for you and does not yet check that it was done: an agent or a person has to put the code in
+the message. When the failing place shows a message to a user, put the **code** and a **reference**
+next to it:
+
+```ts
+} catch (e) {
+  // callsign:failure SHOP-8681E9C0 addItem: addToCart failed and the user sees a message
+  return reportFailure("Error adding item to cart", "SHOP-8681E9C0", e);
+}
+```
+
+where `reportFailure` (about ten lines in your own app) makes the message
+`Error adding item to cart (code SHOP-8681E9C0, ref 01M98Y1JXQXC2Y72EZ8C)`:
+
+| | What it is | Changes |
+|---|---|---|
+| **Code** | Names the failure: this place in your software | Never. It survives moves, renames and rewording |
+| **Reference** (incident id, `createIncidentId()`) | Names this one occurrence | Every time |
+
+- **Make sure the message is visible.** In the Commerce reference app the message sat in a
+  screen-reader-only element, so a sighted shopper would have seen nothing. That needed a separate edit.
+- **Do not log the raw error by default.** An error's message, query or cause can hold tokens,
+  addresses or personal data. Log the code, the reference and the kind of failure, and send the
+  error itself to an error tracker that scrubs and restricts data. (`withCallsign`'s default log
+  line does include the error; replace it with `onError` if your errors can carry secrets.)
+- **Never put internal detail in what the user sees.**
+- **Do not code validation messages** (`"Please enter a valid email"`) **or normal business
+  outcomes** (`"Item not found in cart"`): they answer the user's input; they are not a failure of
+  the software.
+
+Keep the code string in the same function as its mark. When a copy of the function gets a new code
+(`generate --fix-duplicates`), Callsign updates that string too, but only when it is unambiguous:
+exact matches inside strings and templates of the innermost function around the mark. If the function
+holds several marks, or the code appears inside a nested function, nothing is rewritten and
+`generate` reports "Shown code not updated" so you can fix it by hand.
+
+The [`examples/commerce-reference`](../examples/commerce-reference/README.md) run does all of this on
+the Vercel Commerce storefront and tests it in a browser.
+
 ## What it changes in your files
 
 - Source: only the comment text gains the code.

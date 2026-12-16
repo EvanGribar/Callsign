@@ -3,8 +3,13 @@
  * so it works with any Next.js version that uses Web `Request`/`Response`
  * route handlers, and adds nothing to client bundles unless imported there.
  */
-import { createIncidentId, findErrorCode } from "./index.js";
+import { createIncidentId, findErrorCode, getErrorCode, identify as identifyCore } from "./index.js";
+import { CANONICAL_CODE, parseErrorDigest, readDigest, readErrorReport, type ErrorReport } from "./next-client.js";
+import { mergeProblemOptions } from "./adapter.js";
 import { problemResponse, toProblemDetails, type ProblemOptions } from "./http.js";
+import { logSafely } from "./log.js";
+
+export { parseErrorDigest, readErrorReport, type ErrorReport };
 
 /** Digest prefixes Next.js uses for control-flow errors (redirect(), notFound(), dynamic bailouts...). */
 const NEXT_CONTROL_DIGESTS = new Set([
@@ -15,34 +20,33 @@ const NEXT_CONTROL_DIGESTS = new Set([
   "BAILOUT_TO_CLIENT_SIDE_RENDERING",
   "HANGING_PROMISE_REJECTION",
   "NEXT_PRERENDER_INTERRUPTED",
+  // Next.js 16.5+
+  "CLIENT_HOOK_DYNAMIC",
+  "INSTANT_VALIDATION_ERROR",
 ]);
-
-function readDigest(error: unknown): string | undefined {
-  if (error === null || (typeof error !== "object" && typeof error !== "function")) return undefined;
-  try {
-    const digest = (error as { digest?: unknown }).digest;
-    return typeof digest === "string" ? digest : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 /**
  * True for errors Next.js throws to control rendering (redirect(), notFound(),
  * forbidden(), dynamic-usage bailouts). These must be re-thrown, not handled.
  * Follows `cause` like Next's own `unstable_rethrow`.
  */
-export function isNextControlError(error: unknown, depth = 0): boolean {
+export function isNextControlError(error: unknown): boolean {
   // Never throws: thrown values can be anything, including revoked proxies,
   // whose `instanceof`, property reads and `in` checks all throw.
   try {
-    if (depth > 10 || error === null || (typeof error !== "object" && typeof error !== "function")) return false;
-    const digest = readDigest(error);
-    if (digest !== undefined && NEXT_CONTROL_DIGESTS.has(digest.split(";")[0]!)) return true;
-    const cause = Object.prototype.hasOwnProperty.call(error, "cause")
-      ? (error as { cause?: unknown }).cause
-      : undefined;
-    return cause !== undefined && cause !== error && isNextControlError(cause, depth + 1);
+    // `seen` stops cause cycles of any length (a -> b -> a); the cap bounds very long chains.
+    const seen = new Set<unknown>();
+    let current: unknown = error;
+    for (let depth = 0; depth <= 10; depth++) {
+      if (current === null || (typeof current !== "object" && typeof current !== "function")) return false;
+      if (seen.has(current)) return false;
+      seen.add(current);
+      const digest = readDigest(current);
+      if (digest !== undefined && NEXT_CONTROL_DIGESTS.has(digest.split(";")[0]!)) return true;
+      // Own or inherited (a prototype getter), like Next's own `unstable_rethrow`.
+      current = (current as { cause?: unknown }).cause;
+    }
+    return false;
   } catch {
     return false;
   }
@@ -109,11 +113,7 @@ export function withCallsign<Args extends unknown[]>(
       rethrow(error);
       const request = asRequest(args[0]);
       const info: CallsignErrorInfo = { code: findErrorCode(error), incidentId: createIncidentId(), request };
-      try {
-        onError(error, info);
-      } catch {
-        // A failing logger must not turn a handled error into an unhandled one.
-      }
+      void logSafely(() => onError(error, info));
       let custom: ProblemOptions | undefined;
       try {
         custom = typeof options.problem === "function" ? options.problem(error, info) : options.problem;
@@ -128,13 +128,11 @@ export function withCallsign<Args extends unknown[]>(
         instance = undefined;
       }
       return problemResponse(
-        toProblemDetails(error, { instance, ...custom, incidentId: info.incidentId }),
+        toProblemDetails(error, mergeProblemOptions({ instance }, custom, info.incidentId)),
       );
     }
   };
 }
-
-const DIGEST_PATTERN = /^([A-Z][A-Z0-9]{1,9}-[0-9A-F]{8})(?::([0-9A-Z]{20}))?$/;
 
 /**
  * Make a registered error's identifier visible to Next.js error boundaries.
@@ -146,13 +144,21 @@ const DIGEST_PATTERN = /^([A-Z][A-Z0-9]{1,9}-[0-9A-F]{8})(?::([0-9A-Z]{20}))?$/;
  * Unregistered and Next.js control errors are left untouched.
  */
 export function exposeErrorCode<T>(error: T): T {
-  if (isNextControlError(error) || readDigest(error) !== undefined) return error;
+  if (isNextControlError(error)) return error;
+  // Like `attachDigest`: an existing digest (own or inherited, data or accessor) is never read or replaced.
+  try {
+    if (error === null || (typeof error !== "object" && typeof error !== "function") || "digest" in (error as object)) {
+      return error;
+    }
+  } catch {
+    return error;
+  }
   const code = findErrorCode(error);
-  if (code === undefined) return error;
+  if (code === undefined || !CANONICAL_CODE.test(code)) return error;
   try {
     Object.defineProperty(error as object, "digest", {
       value: `${code}:${createIncidentId()}`,
-      enumerable: false,
+      enumerable: true,
       writable: true,
       configurable: true,
     });
@@ -172,16 +178,6 @@ export async function withExposedErrorCode<T>(fn: () => T | Promise<T>): Promise
   } catch (error) {
     throw exposeErrorCode(error);
   }
-}
-
-/**
- * Parse a digest produced by `exposeErrorCode`. Safe to use in client
- * components (`error.tsx`). Returns null for other digests.
- */
-export function parseErrorDigest(digest: string | undefined | null): { code: string; incidentId: string | null } | null {
-  if (typeof digest !== "string") return null;
-  const m = DIGEST_PATTERN.exec(digest);
-  return m ? { code: m[1]!, incidentId: m[2] ?? null } : null;
 }
 
 /**
@@ -209,7 +205,7 @@ export function createOnRequestError(
     context: { routeType?: string } | undefined,
   ): void => {
     if (isNextControlError(error)) return;
-    try {
+    void logSafely(() =>
       log({
         code: findErrorCode(error),
         digest: readDigest(error),
@@ -217,9 +213,44 @@ export function createOnRequestError(
         method: request?.method,
         routeType: context?.routeType,
         error,
-      });
-    } catch {
-      // never throw from instrumentation
-    }
+      }),
+    );
   };
+}
+
+/**
+ * `identify()` for Next.js projects: the same as the core `identify`, plus a `digest`.
+ *
+ * Next.js keeps a digest that is already set on an error and sends it to `error.tsx` and the default
+ * error page, while it replaces the message with a generic one in production. So a coded error
+ * thrown anywhere on the server reaches the page as `CODE:INCIDENT` without wrapping the caller.
+ *
+ * - The code is the stable one; the incident id is new for each error object (one per `identify` call).
+ * - It is a plain data property, like the one Next.js sets itself, so it behaves the same everywhere:
+ *   it is printed in Next.js's own error log line, it is the same on every read, and it is a string.
+ *   (A lazy getter was measured and rejected: it costs more per throw than creating the id, and
+ *   Node prints a getter as `[Getter/Setter]`, so the log line would not show the reference.)
+ * - An error that already has a `digest` (Next.js control flow, another library, a getter) is left
+ *   alone: the check does not read it.
+ * - The error's type, message, stack and cause do not change.
+ * - Frozen, non-extensible and exotic objects are returned as `identify` returns them. Never throws.
+ */
+export function identify<T>(error: T, code: string): T {
+  const result = identifyCore(error, code);
+  attachDigest(result);
+  return result;
+}
+
+function attachDigest(error: unknown): void {
+  try {
+    if (error === null || (typeof error !== "object" && typeof error !== "function")) return;
+    // Own or inherited, data or accessor: an existing digest is never touched or even read.
+    if ("digest" in (error as object)) return;
+    const code = getErrorCode(error);
+    // Only a canonical Callsign code goes into a digest the user may see; anything else gets none.
+    if (code === undefined || !CANONICAL_CODE.test(code)) return;
+    Object.defineProperty(error, "digest", { value: `${code}:${createIncidentId()}`, writable: true, enumerable: true, configurable: true });
+  } catch {
+    // Frozen, sealed, a throwing Proxy trap: leave the error as it is.
+  }
 }

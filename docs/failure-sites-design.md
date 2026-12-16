@@ -1,7 +1,7 @@
 # Failure sites: registry design
 
-**In short:** When failure sites can get codes, they will be stored in the registry as an optional
-`type` field on each entry (`"error"` by default, `"failure-site"` for the new kind), and a
+**In short:** Failure sites that a person or agent marks explicitly are stored in the registry as an optional
+`type` field on each entry (absent for errors, `"failure-site"` for the new kind), and a
 registry only moves to `schemaVersion` 2 once it contains a failure site. This page records why we
 chose that over reusing the `kind` field with a reserved prefix like `@failure/`. The registry field and lazy version
 bump are implemented for explicit marks (see [failure annotations](failure-annotations.md));
@@ -36,9 +36,10 @@ Use the field, with a lazy version bump.
   "written by a newer Callsign: upgrade" (`versionProblem`), the documented failure mode, instead of
   a confusing validation error or silent retirement.
 - `kind` keeps meaning "error class name", and `message` keeps meaning "static message". A failure
-  site gets `type: "failure-site"`, `kind` set to its pattern (`catch-block`, `server-5xx-response`,
-  …) and `message` set to a stable text for the guarded call (for example `stripe.invoices.list`), so
-  the existing identity matching (kind plus symbol plus message) can tell two sites in one function apart.
+  site gets `type: "failure-site"`, `kind: "annotation"` and, as `message`, the label written in its
+  `// callsign:failure` comment, so the existing identity matching (kind plus symbol plus message)
+  can tell two sites in one function apart. Entries for errors have no `type` at all: the schema
+  accepts only `"failure-site"`, never `"error"`.
 - Release manifests, baselines, `diff`, `recover` and `check --base` read the same `type` field.
   Each needs a schema update, a spec section and a compatibility record when this ships.
 

@@ -51,9 +51,9 @@ describe("scanSource: detection", () => {
     );
     expect(required.sites[0]?.code).toBe("APP-00000002");
 
-    // A user-defined identify() is not ours.
+    // A user-defined identify() is not ours: it never counts as a code, and only passes the new error through.
     const foreign = scanSource("a.ts", `function identify(e: any, c: string) { return e; }\nthrow identify(new Error("x"), "APP-00000003");`);
-    expect(foreign.sites).toEqual([]);
+    expect(foreign.sites.map((s) => s.code)).toEqual([null]);
   });
 
   it("names enclosing symbols for methods, arrows and object members", () => {

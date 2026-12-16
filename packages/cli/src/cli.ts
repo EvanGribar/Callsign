@@ -11,17 +11,19 @@ import { generate, type GenerateResult } from "./generate.js";
 import { doctor, type DoctorCheck, type DoctorResult } from "./doctor.js";
 import { CURRENT, DiffSourceError, diff, formatMarkdown, formatText } from "./diff.js";
 import { ManifestError, ManifestFileError, manifest } from "./manifests.js";
-import { context, eventCode, EventFileError, parseEvent, type ContextResult } from "./context.js";
+import { context, eventCode, EventFileError, parseEvent, readEventFile, type ContextResult } from "./context.js";
+import type { LanguageUse } from "./languages/detect.js";
 import { init, inspect, type InitAdvice, inspectRelease, list, scanSummary, type InspectResult, type ListEntry, type ReleaseInspectResult, type ScanSummary } from "./project.js";
 import { describeThrowSummary, notableSkips } from "./throws.js";
-import { RegistryError } from "./registry.js";
+import { RegistryError, loadRegistry, registryPath } from "./registry.js";
 import { setup, type SetupResult } from "./setup.js";
 import type { AmbiguousSite } from "./scan.js";
+import { exposureReport, type ExposureReport } from "./exposure.js";
 import { scanFailures, type FailureReport } from "./failures.js";
 import { applyPlan, DEFAULT_PLAN, planAnnotations, readPlan, writePlan } from "./annotate.js";
 import { existsSync } from "node:fs";
 import { describeSite as describe, stripControls } from "./util.js";
-import { checkWorkspace, describeProject, fromRoot, loadProjects, WorkspaceRootError, type LoadedProject, type WorkspaceCheckResult } from "./workspace-run.js";
+import { checkWorkspace, describeProject, diffWorkspace, fromRoot, loadProjects, WorkspaceRootError, type LoadedProject, type WorkspaceCheckResult } from "./workspace-run.js";
 import { clearWorkspaceCache, listProjects } from "./workspaces.js";
 
 /** The CLI version, from its package.json (release-please bumps it there). */
@@ -65,6 +67,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
   let exitCode: number = EXIT.ok;
   clearWorkspaceCache();
   const program = new Command();
+  const jsonRequested = argv.includes("--json");
   program
     .name("callsign")
     .description("Automatic, persistent error identifiers for humans and agents.")
@@ -72,7 +75,8 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .option("--cwd <dir>", "project root", ".")
     .showHelpAfterError()
     .exitOverride()
-    .configureOutput({ writeOut: (t) => io.out(t), writeErr: (t) => io.err(t) });
+    // With --json, stdout is the contract: a usage error is reported as the JSON envelope, not as text on stderr.
+    .configureOutput({ writeOut: (t) => io.out(t), writeErr: (t) => (jsonRequested ? undefined : io.err(t)) });
 
   const root = () => resolvePath(program.opts<{ cwd: string }>().cwd);
   /**
@@ -124,6 +128,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         } else {
           io.out("Callsign\n");
           io.out(r.configCreated ? `Created ${r.configPath} (namespace ${r.namespace})` : `Using existing ${r.configPath}`);
+          printLanguages(io, r.languages);
           printSummary(io, r.summary);
           printAdvice(io, r.advice);
           io.out("\nRun `callsign generate --dry-run` to preview changes, then `callsign generate` to apply them.");
@@ -210,7 +215,9 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       guard("annotate", async (opts: { plan?: boolean; apply?: boolean; write?: boolean; file: string; json?: boolean }) => {
         if (!!opts.plan === !!opts.apply) throw new ConfigError("use exactly one of --plan or --apply");
         if (opts.write && !opts.apply) throw new ConfigError("--write needs --apply");
-        if (workspace()) throw new ConfigError("run annotate inside one package of the workspace (use --cwd <package>)");
+        if (listProjects(root())) {
+          throw new WorkspaceRootError("annotate works on one project at a time; run it inside one package of the workspace", [`callsign --cwd <package dir> annotate ${opts.plan ? "--plan" : "--apply"}`]);
+        }
         const loaded = loadConfig(root());
         if (opts.plan) {
           const abs = resolveInside(loaded.root, opts.file, "--file");
@@ -218,7 +225,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           const r = await planAnnotations(loaded, existing);
           writePlan(loaded, opts.file, r.plan);
           const counts = { entries: r.plan.entries.length, pending: r.plan.entries.filter((e) => e.decision === "pending").length, accepted: r.plan.entries.filter((e) => e.decision === "accept").length, rejected: r.plan.entries.filter((e) => e.decision === "reject").length };
-          if (opts.json) emitJson(io, "annotate", true, { mode: "plan", file: opts.file, ...counts, skippedExperimental: r.skippedExperimental, alreadyMarked: r.alreadyMarked });
+          if (opts.json) emitJson(io, "annotate", true, { mode: "plan", file: opts.file, ...counts, skippedExperimental: r.skippedExperimental, skippedUnsupported: r.skippedUnsupported, alreadyMarked: r.alreadyMarked });
           else {
             io.out(`Wrote ${opts.file}: ${counts.entries} entries (${counts.pending} to review, ${counts.accepted} accepted, ${counts.rejected} rejected). No source changed.`);
             io.out('Review each entry: set "decision" to "accept" or "reject" (and edit "label"), then run `callsign annotate --apply`.');
@@ -367,8 +374,9 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       guard("inspect", async (rawCode: string, opts: { manifest?: string; json?: boolean }) => {
         const code = rawCode.trim().toUpperCase();
         const ws = workspace();
-        // In a workspace, the namespace says which project the code belongs to.
-        const owner = ws?.find((p) => code.startsWith(`${p.loaded.config.namespace}-`));
+        // In a workspace, the namespace says which project the code belongs to (and the registry, when
+        // several projects share a namespace).
+        const owner = ws ? ownerOf(ws, code) : undefined;
         const loaded = owner?.loaded ?? loadConfig(root());
         const project = owner ? { workspace: owner.dir } : {};
         const fail = (type: string, message: string, extra: object = {}) => {
@@ -402,6 +410,30 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     );
 
   program
+    .command("exposure")
+    .description("Report whether failure annotations (// callsign:failure) have their code written in their function (report only)")
+    .option("--json", "machine-readable output")
+    .action(
+      guard("exposure", async (opts: { json?: boolean }) => {
+        const ws = workspace();
+        if (ws) {
+          const results = await inOrder(ws, async (p) => ({ ...describeProject(p), ...(await exposureReport(p.loaded)) }));
+          if (opts.json) emitJson(io, "exposure", true, { workspaces: results });
+          else
+            ws.forEach((p, i) => {
+              heading(p, i === 0);
+              printExposure(io, results[i]!);
+            });
+          return EXIT.ok;
+        }
+        const report = await exposureReport(loadConfig(root()));
+        if (opts.json) emitJson(io, "exposure", true, { ...report });
+        else printExposure(io, report);
+        return EXIT.ok;
+      }),
+    );
+
+  program
     .command("context")
     .description("Everything needed to debug one code: location, source, history, release and (optionally) a Sentry event")
     .argument("[code]", "error identifier, e.g. APP-8F29C2A1 (read from the event when omitted)")
@@ -413,18 +445,20 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       guard("context", async (rawCode: string | undefined, opts: { event?: string; release?: string; lines: string; json?: boolean }) => {
         const radius = Number(opts.lines);
         if (!Number.isInteger(radius) || radius < 0 || radius > 200) throw new ConfigError("--lines must be a whole number from 0 to 200");
-        const event = opts.event === undefined ? undefined : parseEvent(readFileSync(opts.event === "-" ? 0 : resolvePath(root(), opts.event), "utf8"));
+        const event = opts.event === undefined ? undefined : parseEvent(readEventFile(opts.event === "-" ? 0 : resolvePath(root(), opts.event)));
         const fail = (type: string, message: string) => {
           if (opts.json) emitJson(io, "context", false, { error: { type, message } });
           else io.err(message);
           return EXIT.failed;
         };
+        // An empty identifier argument is a bad argument, not a missing code: do not blame the event for it.
+        if (rawCode !== undefined && rawCode.trim() === "") return fail("invalid-identifier", "The identifier argument is empty (expected a code such as APP-8F29C2A1)");
         const code = (rawCode ?? (event ? eventCode(event) : null) ?? "").trim().toUpperCase();
         if (code === "") {
           return fail("no-code", event ? "The event has no callsign.code tag, so it did not come from a registered error. Read its stack trace instead." : "Give a code or an --event file.");
         }
         const ws = workspace();
-        const owner = ws?.find((p) => code.startsWith(`${p.loaded.config.namespace}-`));
+        const owner = ws ? ownerOf(ws, code) : undefined;
         const loaded = owner?.loaded ?? loadConfig(root());
         if (!isValidCode(code)) return fail("invalid-identifier", `${code} is not a valid identifier (expected ${loaded.config.namespace}-XXXXXXXX)`);
         if (ws && !owner) return fail("not-found", `No project in this workspace uses the namespace of ${code}`);
@@ -521,15 +555,15 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       guard("diff", async (from: string, to: string, opts: { markdown?: boolean; json?: boolean }) => {
         const ws = workspace();
         if (ws) {
-          const results = ws.map((p) => ({ ...describeProject(p), ...diff(p.loaded, from, to) }));
+          const results = diffWorkspace(root(), ws, from, to);
           if (opts.json) emitJson(io, "diff", true, { workspaces: results });
           else
             ws.forEach((p, i) => {
               const r = results[i]!;
-              if (opts.markdown) io.out(`${i === 0 ? "" : "\n"}### ${p.dir === "." ? "Workspace root" : p.dir} (${p.loaded.config.namespace})\n\n${formatMarkdown(r)}`);
+              if (opts.markdown) io.out(`${i === 0 ? "" : "\n"}### ${p.dir === "." ? "Workspace root" : p.dir} (${p.loaded.config.namespace})\n\n${"skipped" in r ? `Skipped: ${r.skipped.message}` : formatMarkdown(r)}`);
               else {
                 heading(p, i === 0);
-                io.out(formatText(r));
+                io.out("skipped" in r ? `Skipped: ${r.skipped.message}` : formatText(r));
               }
             });
           return EXIT.ok;
@@ -571,6 +605,12 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     await program.parseAsync(argv, { from: "user" });
   } catch (err) {
     if (err instanceof CommanderError) {
+      // A usage error (missing argument, unknown option) under --json is still exit 2, with the JSON envelope.
+      if (jsonRequested && err.exitCode !== 0 && err.code !== "commander.version") {
+        const command = argv.find((a) => program.commands.some((c) => c.name() === a)) ?? "callsign";
+        emitJson(io, command, false, { error: { type: "usage", message: err.message.replace(/^error: /, ""), details: [] } });
+        return EXIT.error;
+      }
       return err.code === "commander.helpDisplayed" || err.code === "commander.version" || err.exitCode === 0
         ? EXIT.ok
         : EXIT.error;
@@ -612,6 +652,15 @@ function printSetup(io: Io, r: SetupResult): void {
     io.out("Run `callsign doctor` for the full list.");
   }
   io.out("\nReview the changes with git diff, then commit callsign.config.json, .callsign/errors.json and the source changes together.");
+}
+
+function printLanguages(io: Io, languages: LanguageUse[]): void {
+  if (languages.length === 0) return;
+  io.out("\nLanguages:");
+  for (const l of languages) {
+    const support = l.support === "native" ? "errors get codes" : "callsign:failure marks";
+    io.out(`  ${l.included ? "✓" : "-"} ${l.name}: ${l.files} file${l.files === 1 ? "" : "s"}, ${support}${l.included ? "" : ` (not covered: ${l.reason})`}`);
+  }
 }
 
 function printAdvice(io: Io, a: InitAdvice): void {
@@ -660,6 +709,16 @@ function printCheck(io: Io, r: CheckResult): void {
   }
 }
 
+/**
+ * The project of a workspace that a code belongs to: the one whose namespace starts it. When several
+ * projects share the namespace, the first whose registry has the code (else the first of them).
+ */
+function ownerOf(projects: LoadedProject[], code: string): LoadedProject | undefined {
+  const sharing = projects.filter((p) => code.startsWith(`${p.loaded.config.namespace}-`));
+  if (sharing.length < 2) return sharing[0];
+  return sharing.find((p) => loadRegistry(registryPath(p.loaded.root, p.loaded.config.registry))?.errors[code] !== undefined) ?? sharing[0];
+}
+
 /** Run `fn` on each item, one after another (projects can share files, so never in parallel). */
 async function inOrder<T, R>(items: T[], fn: (item: T) => Promise<R>): Promise<R[]> {
   const out: R[] = [];
@@ -673,18 +732,30 @@ function printWorkspaceCheck(io: Io, r: WorkspaceCheckResult): void {
       io.err(`Callsign: checking all of ${w.dir} because ${w.scope.fallbackReason}.`);
     }
   }
+  const changed = r.workspaces.flatMap((w) => (w.scope.mode === "changed" ? [w.scope] : []));
+  const hidden = changed.reduce((n, s) => n + s.hiddenIssues, 0);
+  const scopeNote = changed.length
+    ? ` (${changed.reduce((n, s) => n + s.changedFiles.length, 0)} changed files since ${changed[0]!.base}${hidden ? `; ${hidden} issues in unchanged files not shown` : ""})`
+    : "";
   const projects = `${r.summary.projects} projects`;
   if (r.ok) {
-    io.out(`Callsign check passed (${projects}). ${r.summary.identified} identified error locations in ${r.summary.filesAnalyzed} files.`);
+    io.out(`Callsign check passed (${projects})${scopeNote}. ${r.summary.identified} identified error locations in ${r.summary.filesAnalyzed} files.`);
     for (const w of r.workspaces) io.out(`  ${w.dir === "." ? "workspace root" : w.dir} (${w.namespace}): ${w.summary.identified} identified`);
+    const compared = r.workspaces.flatMap((w) => (w.integrity?.compared ? [w.integrity] : []));
+    if (compared.length) io.out(`Registry history compared with ${compared[0]!.base} (${compared[0]!.commit?.slice(0, 12)}) in ${compared.length} of ${projects}: nothing lost or rewritten.`);
     return;
   }
-  io.out(`Callsign check failed (${projects}).\n`);
+  io.out(`Callsign check failed (${projects})${scopeNote}.\n`);
   for (const i of r.issues) {
     io.out(i.file ? `${i.line ? `${i.file}:${i.line}` : i.file}\n  ${i.message}` : `  ${i.workspace}: ${i.message}`);
     io.out(`  Fix: ${i.fix.instructions}`);
   }
   if (r.autoFixable) io.out("\nRun `callsign generate` here to fix all of these.");
+  else if (r.issues.every((i) => i.type === "baseline-stale")) io.out("\nRun `callsign baseline --prune` here to fix all of these.");
+  if (r.issues.some((i) => i.type === "retired-code-reused")) io.out("Retired codes: run `callsign generate --fix-reused --dry-run` here to see which errors would get new identifiers.");
+  if (r.issues.some((i) => i.type === "duplicate-identifier")) {
+    io.out("Duplicate identifiers: run `callsign generate --fix-duplicates --dry-run` here to see which copies can get new identifiers.");
+  }
 }
 
 const DOCTOR_MARK: Record<DoctorCheck["status"], string> = { pass: "✓", warn: "!", fail: "✗", skip: "-" };
@@ -774,7 +845,7 @@ function printGenerate(io: Io, r: GenerateResult): void {
     io.out(`  ~ ${c.code}${c.provisional ? " (provisional)" : ""}  ${describe(c)} (carried the retired code ${c.from}, ${r.dryRun ? "would get" : "given"} a new identifier)`);
   }
   for (const s of r.reused) {
-    io.out(`Retired code ${s.code} is used at ${describe(s)} for a different error. Run \`callsign generate --fix-reused\` to give it a new identifier.`);
+    io.out(`Retired code ${s.code} is used at ${describe(s)} for a different error. Run \`callsign generate --fix-reused\` to give it a new identifier.${s.reason ? ` Could not rewrite it: ${s.reason}` : ""}`);
   }
   for (const c of r.recoded) {
     io.out(`  ~ ${c.code}${c.provisional ? " (provisional)" : ""}  ${describe(c)} (copy of ${c.from}, ${r.dryRun ? "would get" : "given"} a new identifier)`);
@@ -832,6 +903,33 @@ function printAmbiguous(io: Io, ambiguous: AmbiguousSite[]): void {
   if (ambiguous.length === 0) return;
   io.out(`\nAmbiguous (not transformed; wrap with identify() by hand if they should have identifiers):`);
   for (const a of ambiguous) io.out(`  ${a.file}:${a.line}:${a.column}  ${a.expression}\n      ${a.reason}`);
+}
+
+function printExposure(io: Io, r: ExposureReport): void {
+  const n = r.summary;
+  io.out(`Failure annotations: ${n.failureAnnotations} (scope: failure annotations only, not every Callsign-managed error)`);
+  const printBoundaries = (): void => {
+    if (r.boundaries.length === 0) return;
+    io.out(`\nNext.js error pages: ${r.boundaries.length} (does the page read a Callsign code? Reading is not showing: visibility stays unverified)`);
+    for (const b of r.boundaries) io.out(`  ${b.severity === "ok" ? "OK  " : "NOTE"}  ${b.file}  ${b.status === "reads-code" ? "reads a code" : b.status === "unclear" ? "unclear" : "does not read a code"}${b.severity === "ok" ? "" : `\n      ${b.reason}`}`);
+  };
+  if (n.failureAnnotations === 0) {
+    io.out("Nothing to check. Mark a failure with `// callsign:failure[user-facing] <label>` to track it.");
+    printBoundaries();
+    return;
+  }
+  io.out(`  code written in its function: ${n.byStatus.referenced}   not found there: ${n.byStatus["not-referenced"]}   unclear: ${n.byStatus.ambiguous}   stale: ${n.byStatus["stale-reference"]}   no code yet: ${n.byStatus.unassigned}`);
+  io.out("This checks the source only. Callsign cannot prove that a person sees a code: visibility is unverified for every entry.");
+  for (const f of r.findings) {
+    if (f.severity === "ok") continue;
+    io.out(`\n  ${f.severity.toUpperCase()}  ${f.file}:${f.line}${f.symbol ? ` (${f.symbol})` : ""}  ${f.code ?? "(no code)"}  [${f.intent}]`);
+    io.out(`      ${f.reason}`);
+    for (const ref of f.references.filter((x) => x.kind !== "own")) io.out(`      mentions ${ref.code} (${ref.kind.replace("-", " ")}) on line ${ref.line}`);
+  }
+  printBoundaries();
+  for (const d of r.diagnostics) io.out(`\n  NOTE  ${d.file}:${d.line}  ${d.message}`);
+  if (r.problems.length > 0) io.err("\nThis report is incomplete: some files could not be read or parsed.");
+  for (const p of r.problems) io.err(`  ${p.file}: ${p.message}`);
 }
 
 function printContext(io: Io, r: ContextResult): void {

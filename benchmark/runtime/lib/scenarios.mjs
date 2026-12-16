@@ -117,6 +117,19 @@ export async function buildGroups(rt) {
         },
       },
       {
+        name: "Callsign (Next.js entry): identify(new Error) with digest, throw, catch",
+        role: "callsign",
+        fn(n) {
+          for (let i = 0; i < n; i++) {
+            try {
+              throw rt.next.identify(new Error("boom"), CODE);
+            } catch (e) {
+              keep(e);
+            }
+          }
+        },
+      },
+      {
         name: "plain: new Error (no throw)",
         role: "baseline",
         fn(n) {
@@ -177,6 +190,7 @@ export async function buildGroups(rt) {
     { name: "plain try/catch, failure", role: "baseline", fn: async (n) => { for (let i = 0; i < n; i++) keep(await nextPlain(webRequest)); }, async: true },
     { name: "withCallsign handler, failure", role: "callsign", fn: async (n) => { for (let i = 0; i < n; i++) keep(await nextCallsign(webRequest)); }, async: true },
     { name: "exposeErrorCode (identified)", fn: (n) => { for (let i = 0; i < n; i++) keep(rt.next.exposeErrorCode(identify(new Error("x"), CODE))); } },
+    { name: "readErrorReport (digest from the server)", fn: (n) => { const e = Object.assign(new Error("x"), { digest: `${CODE}:01ARZ3NDEKTSV4RRFFQ69G5FAV` }); for (let i = 0; i < n; i++) keep(rt.nextClient.readErrorReport(e)); } },
     { name: "parseErrorDigest", fn: (n) => { for (let i = 0; i < n; i++) keep(rt.next.parseErrorDigest(`${CODE}:01ARZ3NDEKTSV4RRFFQ69G5FAV`)); } },
   ]);
 

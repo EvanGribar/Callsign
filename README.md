@@ -16,7 +16,9 @@ the software changes, so nobody has to maintain them by hand.
 agent to set it up, and from then on Claude Code, Codex or any other coding agent uses Callsign on
 its own while it works.
 
-It works on JavaScript and TypeScript projects. Everything runs on your own machine and lives in
+It works on JavaScript and TypeScript, finds and codes errors in Python, Go, Java, Kotlin, C#, PHP
+and Ruby, and lets you mark failures with a comment in 45 more languages (see
+[Languages](docs/languages.md)). Everything runs on your own machine and lives in
 your own repository: no account, hosted service or AI model is involved.
 
 > **Status:** pre-1.0, in active use. Callsign is distributed through
@@ -141,14 +143,15 @@ works](docs/how-it-works.md) explains this in depth.
 ## Running it yourself
 
 Callsign does not need an agent: every command works the same for a person, a script or CI. Every
-release has a one-command installer that installs both packages and runs
-`callsign setup` (config, codes, a CI check and agent instructions): see
-[Install](docs/install.md#option-2-one-command). To set it up by hand, install both packages from a GitHub release (Callsign is not on the npm
+release has a one-command installer (`callsign-install.mjs`) that works in JavaScript/TypeScript
+projects as well as Python and Go repositories without `package.json`: see
+[Install](docs/install.md#option-2-one-command) and [Languages](docs/languages.md). To set up a
+JS/TS project by hand, install both packages from a GitHub release (Callsign is not on the npm
 registry), then run four commands:
 
 ```bash
-npm install https://github.com/EvanGribar/Callsign/releases/download/v0.5.0/callsign-runtime-0.5.0.tgz
-npm install --save-dev https://github.com/EvanGribar/Callsign/releases/download/v0.5.0/callsign-cli-0.5.0.tgz
+npm install https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign-runtime-0.6.0.tgz
+npm install --save-dev https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign-cli-0.6.0.tgz
 
 npx --no -- callsign init --namespace APP   # look at the project and report what it found
 npx --no -- callsign generate --dry-run     # preview the changes
@@ -187,14 +190,30 @@ failed request to the exact line, with an automated test that proves it. The
 [lifecycle reference app](examples/lifecycle) goes further: one test runs setup, the CI check, a release
 manifest, a deploy, a production error and a fixed release, end to end.
 
-## What Callsign is not
+## What Callsign is for, and what it is not
 
-- **Not a monitoring service.** There is no dashboard, account or data leaving your machine. Use
-  it alongside the logging and error tracking you already have.
+Callsign owns the lifecycle of application error codes, not the lifecycle of errors. Its goal is
+to make codes easy to put in place, show to users, look up, and keep correct, so that a
+user-reported error is easier for a developer or a coding agent to investigate. It does that for
+the failures a person can actually report: the ones that reach a user.
+
+- **Not a debugging platform.** It does not find root causes, fix bugs on its own or replace your
+  debugger. A code says where a failure comes from, not why it happened. Whether codes make
+  debugging faster has been tested three times and not shown; Callsign makes no such claim
+  ([the results are kept](benchmark/README.md)).
+- **Not a monitoring service.** There is no dashboard, account or data leaving your machine. It
+  works alongside the tools you already use. Sentry is the main integration; Callsign does not
+  compete with it.
 - **Not AI.** Codes are assigned by reading the code's structure, not by a model.
-- **Not magic.** Callsign only labels errors it can prove are errors. It does not catch every
-  possible failure and does not explain root causes. See [Supported
-  patterns](docs/supported-patterns.md) for exactly what it covers today.
+- **Not magic.** Callsign only labels errors it can prove are errors, and failures you or your
+  agent mark. It does not give a code to every error message: validation messages and normal
+  business outcomes are not failures. See [Supported patterns](docs/supported-patterns.md) and
+  [Failure annotations](docs/failure-annotations.md).
+
+[Commerce reference run](examples/commerce-reference/README.md): one failure a shopper sees on a real
+Next.js storefront gets a stable code, shows it with a per-occurrence reference (checked in a browser
+against a stubbed store), resolves to its source, and keeps its code through a move, a rename and a
+reworded message. Showing the code is still done by an agent or a person, and Callsign does not yet verify it.
 
 ## License
 

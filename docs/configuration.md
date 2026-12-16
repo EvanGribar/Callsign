@@ -30,8 +30,14 @@ Lives at the project root. Every field is optional. `callsign init` writes one l
 | `packageErrors` | `{}` | Extra [error classes, factories and class factories from packages](#package-errors) |
 | `enforcement` | `"default"` | How `check` treats ambiguous locations: `"default"`, `"strict"` or `"baseline"` ([enforcement levels](cli.md#enforcement-levels)) |
 | `baseline` | `".callsign/baseline.json"` | Where `callsign baseline` records existing ambiguous locations for `"enforcement": "baseline"` |
+| `exposure` | `"report"` | `"strict"` makes `check` fail when a failure annotation shows an older, retired code of the same failure and not its current one. Never fails on warnings or ambiguity ([`exposure`](cli.md#exposure)) |
+| `errorClasses` | `{}` | Exception classes from libraries, per language, for [Python, Kotlin and Ruby](languages.md#which-names-are-exception-classes): `{ "python": ["requests.HTTPError"] }` |
 | `strict` | none | Older spelling of `"enforcement": "strict"`; cannot be combined with another level |
 | `$schema` | none | Allowed, for editor tooling; ignored by Callsign |
+
+`include` also decides which [other languages](languages.md) are read: a file in one of them is
+scanned when a pattern matches it (`"app/**/*.py"`). `callsign init` writes patterns for the
+languages it finds.
 
 Unknown fields are rejected, so typos fail loudly (exit code 2) instead of being ignored. Without a
 config file, Callsign uses the defaults.
@@ -129,7 +135,7 @@ you should not need to edit it.
 
 | Field | Meaning |
 |---|---|
-| `schemaVersion` | Format version, currently `1` |
+| `schemaVersion` | Format version: `1`, or `2` once the registry holds a failure site (an explicit [failure annotation](failure-annotations.md)). Never downgraded |
 | `namespace` | Must match the config's `namespace`, or `check` reports `registry-invalid` |
 | `errors` | One entry per code, keyed by code |
 | `status` | `active` (present in source) or `retired` (removed from source; kept forever and never reused) |

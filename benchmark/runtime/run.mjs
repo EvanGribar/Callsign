@@ -85,6 +85,7 @@ async function main() {
     core: await load("index.js"),
     http: await load("http.js"),
     next: await load("next.js"),
+    nextClient: await load("next-client.js"),
     express: await load("express.js"),
     hono: await load("hono.js"),
     fastify: await load("fastify.js"),

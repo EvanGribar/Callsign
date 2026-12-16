@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { isLossless, unwrap } from "../lib/accuracy.mjs";
 import { classifyThrow, normalizeReason, throwsIn } from "../lib/measure.mjs";
-import { mochaJson, nodeTap, vitestJson } from "../lib/reporters.mjs";
+import { mochaJson, nodeTap, parseJsonReport, parseList, vitestJson } from "../lib/reporters.mjs";
 
 const codes = new Set(["APP-1A2B3C", "APP-4D5E6F"]);
 
@@ -74,4 +74,24 @@ test("reporters read failures by name", () => {
   const n = nodeTap(tap);
   assert.deepEqual(n.failures, ["suite > inner"]);
   assert.deepEqual([n.total, n.passed, n.failed, n.skipped], [3, 1, 1, 1]);
+});
+
+test("parseList trims entries and drops empty ones", () => {
+  assert.deepEqual(parseList("express, hono"), ["express", "hono"]);
+  assert.deepEqual(parseList(" express ,,hono, "), ["express", "hono"]);
+  assert.equal(parseList(undefined), undefined);
+});
+
+test("parseJsonReport skips log lines before the report", () => {
+  assert.deepEqual(parseJsonReport('warn: x\n{"a":1}', "repo"), { a: 1 });
+});
+
+test("parseJsonReport reports a missing or broken report with context, not a bare SyntaxError", () => {
+  assert.throws(() => parseJsonReport("no braces here", "hono: test run (before)", "boom"), (e) => {
+    assert.ok(!(e instanceof SyntaxError));
+    assert.match(e.message, /^hono: test run \(before\): the output has no JSON report/);
+    assert.match(e.message, /boom/);
+    return true;
+  });
+  assert.throws(() => parseJsonReport('{"a":', "hono: test run (before)"), /^Error: hono: test run \(before\): the JSON report cannot be read/);
 });

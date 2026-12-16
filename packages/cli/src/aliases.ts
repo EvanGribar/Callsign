@@ -9,9 +9,14 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
+import { isInsideRoot } from "./boundary.js";
 
-/** Candidate project-relative paths (before adding extensions) for an aliased import, or null when no alias applies. */
-export type AliasResolver = (from: string, source: string) => string[] | null;
+/**
+ * Candidate project-relative paths (before adding extensions) for an aliased import, or null when no alias applies.
+ * `viaPaths` is false when only the `baseUrl` fallback produced the candidates: a bare package specifier such as
+ * `@nestjs/common` matches that too, so it must not be reported as an alias that failed to resolve.
+ */
+export type AliasResolver = (from: string, source: string) => { candidates: string[]; viaPaths: boolean } | null;
 
 interface Aliases {
   /** Project-relative directory that `paths` targets are relative to. */
@@ -75,6 +80,7 @@ function readConfig(root: string, file: string, seen: Set<string>): Aliases | nu
   if (seen.has(file)) return null;
   seen.add(file);
   let json: { extends?: unknown; compilerOptions?: { baseUrl?: unknown; paths?: unknown } };
+  if (!isInsideRoot(root, join(root, file))) return null;
   try {
     json = JSON.parse(stripJsonComments(readFileSync(join(root, file), "utf8")));
   } catch {
@@ -90,7 +96,16 @@ function readConfig(root: string, file: string, seen: Set<string>): Aliases | nu
     if (!target) continue;
     const withExt = target.endsWith(".json") ? target : `${target}.json`;
     const inherited = readConfig(root, withExt, seen);
-    if (inherited) result = inherited;
+    if (inherited) {
+      // TypeScript 5 applies array entries in order, each overriding option by option rather than wholesale.
+      const hasPaths = inherited.paths.length > 0;
+      const baseUrl = inherited.baseUrl ?? result.baseUrl;
+      result = {
+        baseUrl,
+        paths: hasPaths ? inherited.paths : result.paths,
+        pathsBase: baseUrl ?? (hasPaths ? inherited.pathsBase : result.pathsBase),
+      };
+    }
   }
   const opts = json.compilerOptions ?? {};
   let pathsDefinedHere = false;
@@ -121,18 +136,19 @@ function match(pattern: string, source: string): { score: number; star: string }
   return { score: prefix.length, star: source.slice(prefix.length, source.length - suffix.length) };
 }
 
-function resolveWith(aliases: Aliases, source: string): string[] | null {
+function resolveWith(aliases: Aliases, source: string): { candidates: string[]; viaPaths: boolean } | null {
   let best: { score: number; star: string; targets: string[] } | null = null;
   for (const [pattern, targets] of aliases.paths) {
     const m = match(pattern, source);
     if (m && (!best || m.score > best.score)) best = { ...m, targets };
   }
   if (best) {
-    return best.targets.map((t) => inside(posix.join(aliases.pathsBase, t.replaceAll("*", () => best!.star)))).filter((t): t is string => t !== null);
+    const candidates = best.targets.map((t) => inside(posix.join(aliases.pathsBase, t.replaceAll("*", () => best!.star)))).filter((t): t is string => t !== null);
+    return { candidates, viaPaths: true };
   }
   if (aliases.baseUrl !== null) {
     const p = inside(posix.join(aliases.baseUrl, source));
-    if (p) return [p];
+    if (p) return { candidates: [p], viaPaths: false };
   }
   return null;
 }

@@ -1,10 +1,15 @@
+import { exposureReport, type ExposureReport } from "./exposure.js";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { AGENTS_SNIPPET } from "./agents-snippet.js";
 import { updateBaseline } from "./baseline.js";
 import { checkProject, type CheckResult } from "./check.js";
 import { CONFIG_FILE, ConfigError, RUNTIME_MODULE, loadConfig, type LoadedConfig } from "./config.js";
+import { CiCoverage, isDirectory, readTextFile, type CiProject } from "./ci-coverage.js";
 import { generate } from "./generate.js";
+import { languageById } from "./languages/catalog.js";
+import type { Registry } from "./registry.js";
+import { codeOnly, importsModule, usesName } from "./wiring.js";
 import type { ScanResult } from "./scan.js";
 import { toPosix } from "./util.js";
 import { findWorkspace, listProjects, type Workspace } from "./workspaces.js";
@@ -23,7 +28,7 @@ import { findWorkspace, listProjects, type Workspace } from "./workspaces.js";
 
 export type DoctorStatus = "pass" | "warn" | "fail" | "skip";
 
-export type DoctorCheckId = "config" | "workspace" | "cli" | "runtime" | "check" | "ambiguous" | "ci" | "agents" | "monitoring" | "framework";
+export type DoctorCheckId = "config" | "workspace" | "cli" | "runtime" | "check" | "ambiguous" | "ci" | "agents" | "monitoring" | "framework" | "exposure";
 
 export interface DoctorFix {
   action:
@@ -99,10 +104,10 @@ const MONITORING = [
 
 /** Web frameworks and the `@callsign/runtime` adapter that puts the code in their error responses. */
 const FRAMEWORKS = [
-  { name: "Next.js", dep: "next", module: "next", where: "wrap route handlers with withCallsign()" },
-  { name: "Express", dep: "express", module: "express", where: "add app.use(callsignErrorHandler()) after the routes" },
-  { name: "Hono", dep: "hono", module: "hono", where: "add app.onError(callsignErrorHandler())" },
-  { name: "Fastify", dep: "fastify", module: "fastify", where: "add fastify.setErrorHandler(callsignErrorHandler())" },
+  { name: "Next.js", dep: "next", module: "next", helpers: ["withCallsign", "createOnRequestError"], where: "wrap route handlers with withCallsign()" },
+  { name: "Express", dep: "express", module: "express", helpers: ["callsignErrorHandler"], where: "add app.use(callsignErrorHandler()) after the routes" },
+  { name: "Hono", dep: "hono", module: "hono", helpers: ["callsignErrorHandler"], where: "add app.onError(callsignErrorHandler())" },
+  { name: "Fastify", dep: "fastify", module: "fastify", helpers: ["callsignErrorHandler"], where: "add fastify.setErrorHandler(callsignErrorHandler())" },
 ] as const;
 
 export interface PackageJson {
@@ -159,11 +164,25 @@ async function diagnose(root: string, version: string): Promise<{ loaded: Loaded
   checks.push(checkWorkspace(root, ws, loaded));
   const rootPkg = ws && ws.root !== resolve(root) ? readPackageJson(ws.root) : null;
 
-  let checked: { result: CheckResult; scan: ScanResult } | null = null;
+  let checked: { result: CheckResult; scan: ScanResult; registry: Registry | null } | null = null;
   if (loaded) checked = await checkProject(loaded);
 
-  checks.push(checkCli(root, pkg, version, rootPkg));
-  checks.push(checkRuntime(root, pkg, version, checked ? checked.result.summary.identified : 0));
+  const scanFiles = checked?.scan.files ?? [];
+  const hasJs = checked ? scanFiles.some((f) => f.language === undefined) : true;
+  const jsIdentified = scanFiles
+    .filter((f) => f.language === undefined)
+    .flatMap((f) => f.sites)
+    .filter((s) => s.code !== null && s.type !== "failure-site").length;
+  const foreignNative = [
+    ...new Set(
+      scanFiles
+        .filter((f) => f.language !== undefined && f.instrument && f.sites.some((s) => s.code !== null && s.type !== "failure-site"))
+        .map((f) => f.language!),
+    ),
+  ];
+
+  checks.push(checkCli(root, pkg, version, rootPkg, hasJs));
+  checks.push(checkRuntime(root, pkg, version, jsIdentified, foreignNative, hasJs));
   if (loaded && checked) {
     checks.push(checkSource(checked.result));
     checks.push(checkAmbiguous(checked.result));
@@ -171,10 +190,16 @@ async function diagnose(root: string, version: string): Promise<{ loaded: Loaded
     checks.push(skipped("check", "Skipped: the configuration is invalid"));
     checks.push(skipped("ambiguous", "Skipped: the configuration is invalid"));
   }
+  checks.push(loaded ? checkExposure(await exposureReport(loaded, checked ? { registry: checked.registry } : {})) : skipped("exposure", "Skipped: the configuration is invalid"));
   checks.push(checkCi(root, pkg));
   checks.push(checkAgents(root, version));
-  checks.push(checkMonitoring(pkg, checked?.scan ?? null, version));
-  checks.push(checkFramework(pkg, checked?.scan ?? null, version));
+  if (checked) {
+    checks.push(checkMonitoring(pkg, checked.scan, version));
+    checks.push(checkFramework(pkg, checked.scan, version));
+  } else {
+    checks.push(skipped("monitoring", "Skipped: the configuration is invalid"));
+    checks.push(skipped("framework", "Skipped: the configuration is invalid"));
+  }
   return { loaded, checks };
 }
 
@@ -240,7 +265,8 @@ function checkWorkspace(root: string, ws: Workspace | null, loaded: LoadedConfig
     }
   });
   const details = namespaces.map((n) => `${n.dir === "." ? "workspace root" : n.dir}: ${n.namespace ?? "invalid config"}${n.dir === here ? " (this project)" : ""}`);
-  const mine = loaded?.config.namespace;
+  // Defaults (no callsign.config.json here) are not a namespace anyone chose, so they cannot clash.
+  const mine = loaded?.fromFile ? loaded.config.namespace : undefined;
   const clash = mine ? namespaces.filter((n) => n.dir !== here && n.namespace === mine).map((n) => n.dir) : [];
   if (clash.length) {
     return {
@@ -308,16 +334,133 @@ function installedVersion(root: string, name: string): string | null {
 function installHow(version: string): string {
   return `Install it from the GitHub release tarballs, never \`npm install\` by name: download callsign-runtime-${version}.tgz and callsign-cli-${version}.tgz from ${releaseUrl(version)}, check them against SHA256SUMS on that page, and install both from the files (or their release URLs) with the project's package manager`;
 }
-function installFix(action: "install-cli" | "install-runtime", version: string, instructions: string): DoctorFix {
-  return { action, command: null, autoFixable: false, instructions, docs: docsUrl(version, "install.md") };
+function installFix(action: "install-cli" | "install-runtime", version: string, instructions: string, page = "install.md"): DoctorFix {
+  return { action, command: null, autoFixable: false, instructions, docs: docsUrl(version, page) };
 }
 
-function checkCli(root: string, pkg: PackageJson | null, version: string, workspacePkg: PackageJson | null): DoctorCheck {
+const GO_MODULE = "github.com/EvanGribar/Callsign/runtimes/go/callsign";
+
+function localCliStatus(root: string): { declared: boolean; installed: string | null } {
+  const dir = join(root, ".callsign", "cli");
+  const pkg = readPackageJson(dir);
+  const declared = declaredIn(pkg, CLI_PACKAGE) !== null;
+  const installed = installedVersion(dir, CLI_PACKAGE);
+  return { declared, installed };
+}
+
+function pythonRuntimeStatus(root: string): string | null {
+  for (const rel of ["callsign.py", "callsign/__init__.py", "src/callsign/__init__.py"]) {
+    if (existsSync(join(root, rel))) return `Python: callsign-runtime (vendored at ${rel})`;
+  }
+  for (const dir of upToRepoRoot(root)) {
+    const manifestFiles = ["pyproject.toml", "setup.py", "setup.cfg", "Pipfile", "uv.lock", "poetry.lock", "pdm.lock"];
+    try {
+      for (const f of readdirSync(dir)) {
+        if (/^requirements.*\.txt$/i.test(f)) manifestFiles.push(f);
+      }
+      const reqDir = join(dir, "requirements");
+      if (isDirectory(reqDir)) {
+        for (const f of readdirSync(reqDir)) if (/\.txt$/i.test(f)) manifestFiles.push(`requirements/${f}`);
+      }
+    } catch {}
+    for (const rel of manifestFiles) {
+      const text = readTextFile(join(dir, rel), (p) => readFileSync(p, "utf8"));
+      if (text && /\bcallsign[-_]runtime\b/i.test(text)) return `Python: callsign-runtime (${shown(root, dir, rel)})`;
+    }
+    for (const venv of [".venv", "venv"]) {
+      const venvDir = join(dir, venv);
+      if (!isDirectory(venvDir)) continue;
+      if (existsSync(join(venvDir, "Lib", "site-packages", "callsign", "__init__.py"))) {
+        return `Python: callsign-runtime (${shown(root, dir, venv)})`;
+      }
+      const libDir = join(venvDir, "lib");
+      if (isDirectory(libDir)) {
+        try {
+          for (const py of readdirSync(libDir)) {
+            if (/^python\d/i.test(py) && existsSync(join(libDir, py, "site-packages", "callsign", "__init__.py"))) {
+              return `Python: callsign-runtime (${shown(root, dir, venv)})`;
+            }
+          }
+        } catch {}
+      }
+    }
+  }
+  return null;
+}
+
+function goRuntimeStatus(root: string): string | null {
+  for (const dir of upToRepoRoot(root)) {
+    const mod = readTextFile(join(dir, "go.mod"), (p) => readFileSync(p, "utf8"));
+    if (mod && mod.includes(GO_MODULE)) return `Go: callsign (${shown(root, dir, "go.mod")})`;
+    const vendored = join(dir, "vendor", ...GO_MODULE.split("/"));
+    if (isDirectory(vendored)) {
+      try {
+        if (readdirSync(vendored).some((f) => f.endsWith(".go"))) return `Go: callsign (${shown(root, dir, "vendor")})`;
+      } catch {}
+    }
+  }
+  return null;
+}
+
+function foreignRuntimeDetails(root: string, version: string, foreignIds: string[]): {
+  verified: string[];
+  missingIds: string[];
+  unverifiedNames: string[];
+  instructions: string;
+} {
+  const verified: string[] = [];
+  const missingIds: string[] = [];
+  const unverifiedNames: string[] = [];
+  const steps: string[] = [];
+
+  for (const id of foreignIds) {
+    if (id === "python") {
+      const hit = pythonRuntimeStatus(root);
+      if (hit) verified.push(hit);
+      else {
+        missingIds.push("python");
+        steps.push(`Python: run \`pip install https://github.com/EvanGribar/Callsign/releases/download/v${version}/callsign_runtime-${version}-py3-none-any.whl\` (or add it to pyproject.toml / requirements.txt).`);
+      }
+    } else if (id === "go") {
+      const hit = goRuntimeStatus(root);
+      if (hit) verified.push(hit);
+      else {
+        missingIds.push("go");
+        steps.push(`Go: run \`go get ${GO_MODULE}@v${version}\`.`);
+      }
+    } else {
+      const name = languageById(id)?.name ?? id;
+      unverifiedNames.push(name);
+    }
+  }
+  if (unverifiedNames.length > 0) {
+    steps.push(`Make sure the ${unverifiedNames.join(", ")} runtime library from runtimes/ in the Callsign repository is added to the project.`);
+  }
+  return { verified, missingIds, unverifiedNames, instructions: steps.join(" ") };
+}
+
+function checkCli(root: string, pkg: PackageJson | null, version: string, workspacePkg: PackageJson | null, hasJs: boolean): DoctorCheck {
   // In a workspace, the CLI is often a dev dependency of the workspace root only.
   const own = declaredIn(pkg, CLI_PACKAGE);
   const atRoot = own ? null : declaredIn(workspacePkg, CLI_PACKAGE);
   const field = own ?? (atRoot ? (`${atRoot} of the workspace root` as const) : null);
   const installed = installedVersion(root, CLI_PACKAGE);
+  if (!field && !pkg && !hasJs) {
+    const local = localCliStatus(root);
+    if (local.installed) {
+      return { id: "cli", status: "pass", message: "CLI installed", details: [`${CLI_PACKAGE} ${local.installed} (.callsign/cli)`], fix: null };
+    }
+    if (local.declared) {
+      return {
+        id: "cli",
+        status: "warn",
+        message: `${CLI_PACKAGE} is configured in .callsign/cli but not installed`,
+        details: [`Running CLI: ${version}`],
+        fix: { action: "install-cli", command: null, autoFixable: false, instructions: "Run `npm --prefix .callsign/cli ci` (or `npm --prefix .callsign/cli install`).", docs: docsUrl(version, "install.md") },
+      };
+    }
+    return { id: "cli", status: "skip", message: "No package.json (non-JavaScript project)", details: [`Running CLI: ${version}`], fix: null };
+  }
   if (!field) {
     return {
       id: "cli",
@@ -339,11 +482,39 @@ function checkCli(root: string, pkg: PackageJson | null, version: string, worksp
   return { id: "cli", status: "pass", message: "CLI installed", details: [`${CLI_PACKAGE} ${installed} (${field})`], fix: null };
 }
 
-function checkRuntime(root: string, pkg: PackageJson | null, version: string, identified: number): DoctorCheck {
+function checkRuntime(
+  root: string,
+  pkg: PackageJson | null,
+  version: string,
+  identified: number,
+  foreignNative: string[],
+  hasJs: boolean,
+): DoctorCheck {
   const field = declaredIn(pkg, RUNTIME_MODULE);
   const installed = installedVersion(root, RUNTIME_MODULE);
   const needed = identified > 0;
-  const fix = (instructions: string): DoctorFix => installFix("install-runtime", version, instructions);
+  const fix = (instructions: string, page = "install.md"): DoctorFix => installFix("install-runtime", version, instructions, page);
+  const foreign = foreignRuntimeDetails(root, version, foreignNative);
+  if (!pkg && !needed && !hasJs) {
+    if (foreignNative.length > 0) {
+      if (foreign.missingIds.length === 0 && foreign.unverifiedNames.length === 0) {
+        return { id: "runtime", status: "pass", message: "Runtime installed", details: foreign.verified, fix: null };
+      }
+      const names = [...foreign.missingIds.map((id) => languageById(id)?.name ?? id), ...foreign.unverifiedNames];
+      const msg =
+        foreign.missingIds.length > 0 && foreign.unverifiedNames.length === 0
+          ? `${names.join(", ")} runtime library is not configured for this project`
+          : `${names.join(", ")} errors use Callsign's runtime library`;
+      return {
+        id: "runtime",
+        status: "warn",
+        message: msg,
+        details: foreign.verified,
+        fix: fix(foreign.instructions, "languages.md"),
+      };
+    }
+    return { id: "runtime", status: "skip", message: "No runtime library needed (annotations only)", details: [], fix: null };
+  }
   if (!field) {
     return {
       id: "runtime",
@@ -351,7 +522,7 @@ function checkRuntime(root: string, pkg: PackageJson | null, version: string, id
       message: needed
         ? `${RUNTIME_MODULE} is not in package.json, but ${identified} errors call identify() from it`
         : `${RUNTIME_MODULE} is not in package.json`,
-      details: [],
+      details: foreign.verified,
       fix: fix(`Add ${RUNTIME_MODULE} as a regular dependency (the app imports it at run time). ${installHow(version)}.`),
     };
   }
@@ -360,7 +531,7 @@ function checkRuntime(root: string, pkg: PackageJson | null, version: string, id
       id: "runtime",
       status: needed ? "fail" : "warn",
       message: `${RUNTIME_MODULE} is in package.json but not installed`,
-      details: [],
+      details: foreign.verified,
       fix: fix("Run the project's package manager install (npm install, pnpm install, ...)."),
     };
   }
@@ -369,7 +540,7 @@ function checkRuntime(root: string, pkg: PackageJson | null, version: string, id
       id: "runtime",
       status: "warn",
       message: `${RUNTIME_MODULE} is a dev dependency, but the app imports it at run time`,
-      details: [`${RUNTIME_MODULE} ${installed}`],
+      details: [`${RUNTIME_MODULE} ${installed}`, ...foreign.verified],
       fix: fix(`Move ${RUNTIME_MODULE} from devDependencies to dependencies in package.json, then install.`),
     };
   }
@@ -378,11 +549,21 @@ function checkRuntime(root: string, pkg: PackageJson | null, version: string, id
       id: "runtime",
       status: "warn",
       message: `${RUNTIME_MODULE} ${installed} does not match the CLI (${version})`,
-      details: [],
+      details: foreign.verified,
       fix: { action: "match-versions", command: null, autoFixable: false, instructions: `Install ${RUNTIME_MODULE} and ${CLI_PACKAGE} from the same GitHub release (${releaseUrl(version)}), at the same version, so the runtime and the registry format agree.`, docs: docsUrl(version, "install.md") },
     };
   }
-  return { id: "runtime", status: "pass", message: "Runtime installed", details: [`${RUNTIME_MODULE} ${installed} (${field})`], fix: null };
+  if (foreign.missingIds.length > 0 || foreign.unverifiedNames.length > 0) {
+    const names = [...foreign.missingIds.map((id) => languageById(id)?.name ?? id), ...foreign.unverifiedNames];
+    return {
+      id: "runtime",
+      status: "warn",
+      message: `${names.join(", ")} runtime library is not configured for this project`,
+      details: [`${RUNTIME_MODULE} ${installed} (${field})`, ...foreign.verified],
+      fix: fix(foreign.instructions, "languages.md"),
+    };
+  }
+  return { id: "runtime", status: "pass", message: "Runtime installed", details: [`${RUNTIME_MODULE} ${installed} (${field})`, ...foreign.verified], fix: null };
 }
 
 // ---------------------------------------------------------------- source and registry
@@ -447,6 +628,26 @@ function checkAmbiguous(r: CheckResult): DoctorCheck {
   };
 }
 
+/** Reference integrity of failure annotations. It never claims that a person sees a code. */
+function checkExposure(r: ExposureReport): DoctorCheck {
+  const n = r.summary.failureAnnotations;
+  const incomplete = r.problems.length > 0;
+  if (n === 0 && !incomplete) return { id: "exposure", status: "skip", message: "No failure annotations (// callsign:failure) to check", details: [], fix: null };
+  const s = r.summary.byStatus;
+  const details = [`Source check only; visibility is unverified. Covers failure annotations, not every error.`, `${s.referenced} write their code in their function, ${s["not-referenced"]} do not, ${s.ambiguous} unclear, ${s["stale-reference"]} stale, ${s.unassigned} without a code`];
+  if (incomplete) details.unshift(`Incomplete: ${r.problems.length} file(s) could not be read or parsed (${r.problems.map((p) => p.file).join(", ")}), so their annotations were not checked`);
+  for (const dg of r.diagnostics) details.push(`${dg.file}:${dg.line}: ${dg.message}`);
+  if (incomplete) return { id: "exposure", status: "warn", message: `Exposure analysis is incomplete: ${r.problems.length} file(s) could not be parsed`, details, fix: { action: "fix-check-issues", command: "callsign exposure --json", autoFixable: false, instructions: "Fix the syntax errors in the listed files, then run `callsign exposure` again." } };
+  if (r.summary.violations === 0 && r.summary.warnings === 0 && r.diagnostics.length === 0) return { id: "exposure", status: "pass", message: `${n} failure annotations have consistent code references`, details, fix: null };
+  return {
+    id: "exposure",
+    status: "warn",
+    message: `${r.summary.violations + r.summary.warnings + r.diagnostics.length} note(s) on ${n} failure annotations (code references)`,
+    details,
+    fix: { action: "fix-check-issues", command: "callsign exposure --json", autoFixable: false, instructions: "Run `callsign exposure` to see each one with its reason. A stale reference (an older code of the same failure shown instead of the current one) should be fixed; a misspelled intent such as `[internl]` is read as unspecified; a missing code is expected for failures marked `[internal]`." },
+  };
+}
+
 // ---------------------------------------------------------------- CI
 
 /**
@@ -469,47 +670,51 @@ function shown(root: string, dir: string, file: string): string {
   return toPosix(relative(root, join(dir, file)));
 }
 
-/** CI config files at well-known paths, relative to the project root. */
-function ciFiles(root: string): string[] {
-  const files: string[] = [];
+/** CI config files at well-known paths: relative to the project root, and the directory (a repository level) each belongs to. */
+function ciFiles(root: string): { file: string; dir: string }[] {
+  const files: { file: string; dir: string }[] = [];
   for (const dir of upToRepoRoot(root)) {
     const workflows = join(dir, ".github", "workflows");
-    if (existsSync(workflows)) {
-      for (const f of readdirSync(workflows)) if (/\.ya?ml$/.test(f)) files.push(shown(root, dir, `.github/workflows/${f}`));
+    if (isDirectory(workflows)) {
+      for (const f of readdirSync(workflows)) if (/\.ya?ml$/.test(f)) files.push({ file: shown(root, dir, `.github/workflows/${f}`), dir });
     }
     for (const f of [".gitlab-ci.yml", ".circleci/config.yml", "azure-pipelines.yml", "bitbucket-pipelines.yml", "Jenkinsfile", ".buildkite/pipeline.yml"]) {
-      if (existsSync(join(dir, f))) files.push(shown(root, dir, f));
+      if (existsSync(join(dir, f))) files.push({ file: shown(root, dir, f), dir });
     }
   }
   return files;
 }
 
-const CHECK_COMMAND = /\bcallsign(?:\.js)?\s+(?:--cwd\s+\S+\s+)?check\b/;
-/** The first-party GitHub Action (`uses: EvanGribar/Callsign@v0.3.1`), which runs `callsign check`. */
-const CHECK_ACTION = /\buses:\s*["']?[\w.-]+\/callsign@/i;
+/** The project's package.json scripts, and the workspace root's when the project is a package below it. */
+function ciProject(root: string, pkg: PackageJson | null): CiProject {
+  const ws = findWorkspace(root);
+  const rootPkg = ws && ws.root !== resolve(root) ? readPackageJson(ws.root) : null;
+  return {
+    root,
+    name: pkg?.name ?? null,
+    own: pkg?.scripts ? { base: root, scripts: pkg.scripts } : null,
+    workspaceRoot: ws && rootPkg?.scripts ? { base: ws.root, scripts: rootPkg.scripts } : null,
+  };
+}
 
 export function checkCi(root: string, pkg: PackageJson | null): DoctorCheck {
-  const scripts = Object.entries(pkg?.scripts ?? {})
-    .filter(([, cmd]) => CHECK_COMMAND.test(cmd))
-    .map(([name]) => name);
   const files = ciFiles(root);
-  const runsScript = (text: string) =>
-    scripts.some((s) => new RegExp(`\\b(?:npm|pnpm|yarn|bun)\\s+(?:run\\s+)?${s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w:-])`).test(text));
-  const found = files.filter((f) => {
-    const text = readFileSync(join(root, f), "utf8");
-    return CHECK_COMMAND.test(text) || CHECK_ACTION.test(text) || runsScript(text);
+  const project = ciProject(root, pkg);
+  const found = files.filter(({ file, dir }) => {
+    const text = readTextFile(join(root, file), (p) => readFileSync(p, "utf8"));
+    return text !== null && new CiCoverage(dir, project).runsCheck(text);
   });
-  if (found.length > 0) return { id: "ci", status: "pass", message: "CI runs callsign check", details: found, fix: null };
+  if (found.length > 0) return { id: "ci", status: "pass", message: "CI runs callsign check", details: found.map((f) => f.file), fix: null };
   return {
     id: "ci",
     status: "warn",
     message: files.length ? "CI does not run callsign check" : "No CI configuration found",
-    details: files,
+    details: files.map((f) => f.file),
     fix: {
       action: "add-ci-check",
       command: null,
       autoFixable: false,
-      instructions: "Add a step that runs the project's local CLI (e.g. `npx --no -- callsign check` or `pnpm exec callsign check`) next to the tests in CI. On GitHub Actions you can use the Callsign action instead: `uses: EvanGribar/Callsign@v<release>`.",
+      instructions: "Add a step that runs the project's local CLI (e.g. `npx --no -- callsign check` or `pnpm exec callsign check`) next to the tests in CI. On GitHub Actions you can use the Callsign action instead: `uses: EvanGribar/Callsign@v<release>`. In a monorepo the step must run for this project (its directory, a `working-directory`, `--cwd` or `--filter`, or the workspace root).",
     },
   };
 }
@@ -518,9 +723,9 @@ export function checkCi(root: string, pkg: PackageJson | null): DoctorCheck {
 
 export function checkAgents(root: string, version: string): DoctorCheck {
   const candidates = upToRepoRoot(root).flatMap((dir) =>
-    ["AGENTS.md", "CLAUDE.md"].filter((f) => existsSync(join(dir, f))).map((f) => shown(root, dir, f)),
+    ["AGENTS.md", "CLAUDE.md"].filter((f) => readTextFile(join(dir, f), (p) => readFileSync(p, "utf8")) !== null).map((f) => shown(root, dir, f)),
   );
-  const found = candidates.filter((f) => AGENTS_HEADING.test(readFileSync(join(root, f), "utf8")));
+  const found = candidates.filter((f) => AGENTS_HEADING.test(readTextFile(join(root, f), (p) => readFileSync(p, "utf8")) ?? ""));
   if (found.length > 0) return { id: "agents", status: "pass", message: "Agent instructions found", details: found, fix: null };
   const target = candidates[0] ?? "AGENTS.md";
   return {
@@ -540,14 +745,14 @@ export function checkAgents(root: string, version: string): DoctorCheck {
 
 // ---------------------------------------------------------------- monitoring
 
-function checkMonitoring(pkg: PackageJson | null, scan: ScanResult | null, version: string): DoctorCheck {
+function checkMonitoring(pkg: PackageJson | null, scan: ScanResult, version: string): DoctorCheck {
   const deps = Object.keys({ ...pkg?.dependencies, ...pkg?.devDependencies, ...pkg?.optionalDependencies });
   const used = MONITORING.filter((m) => deps.some(m.match));
   if (used.length === 0) {
     return { id: "monitoring", status: "skip", message: "No Sentry, OpenTelemetry, Pino or PostHog dependency", details: [], fix: null };
   }
-  const sources = (scan?.files ?? []).map((f) => f.source).filter((s) => s.includes(`${RUNTIME_MODULE}/observability`));
-  const wired = used.filter((m) => sources.some((s) => s.includes(m.helper)));
+  const sources = scan.files.map((f) => codeOnly(f.source)).filter((s) => importsModule(s, `${RUNTIME_MODULE}/observability`));
+  const wired = used.filter((m) => sources.some((s) => usesName(s, m.helper)));
   const missing = used.filter((m) => !wired.includes(m));
   const details = used.map((m) => `${m.name}: ${wired.includes(m) ? `${m.helper}() in use` : `${m.helper}() not found`}`);
   if (missing.length === 0) {
@@ -570,14 +775,17 @@ function checkMonitoring(pkg: PackageJson | null, scan: ScanResult | null, versi
 
 // ---------------------------------------------------------------- framework
 
-function checkFramework(pkg: PackageJson | null, scan: ScanResult | null, version: string): DoctorCheck {
+function checkFramework(pkg: PackageJson | null, scan: ScanResult, version: string): DoctorCheck {
   const deps = new Set(Object.keys({ ...pkg?.dependencies, ...pkg?.devDependencies, ...pkg?.optionalDependencies }));
   const used = FRAMEWORKS.filter((f) => deps.has(f.dep));
   if (used.length === 0) {
     return { id: "framework", status: "skip", message: "No Next.js, Express, Hono or Fastify dependency", details: [], fix: null };
   }
-  const sources = (scan?.files ?? []).map((f) => f.source);
-  const wired = used.filter((f) => sources.some((s) => s.includes(`${RUNTIME_MODULE}/${f.module}`)));
+  // The adapter itself has to be used. Importing something else from the same entry (`identify` from
+  // `@callsign/runtime/next`, which `generate` adds) does not wire an error response, and neither does a
+  // mention in a comment or a string.
+  const sources = scan.files.map((f) => codeOnly(f.source));
+  const wired = used.filter((f) => sources.some((s) => importsModule(s, `${RUNTIME_MODULE}/${f.module}`) && f.helpers.some((h) => usesName(s, h))));
   const missing = used.filter((f) => !wired.includes(f));
   const details = used.map((f) => `${f.name}: ${RUNTIME_MODULE}/${f.module} ${wired.includes(f) ? "in use" : "not found"}`);
   if (missing.length === 0) {

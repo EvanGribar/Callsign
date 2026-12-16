@@ -18,7 +18,7 @@ import { git } from "./changed.js";
 import type { LoadedConfig } from "./config.js";
 import { isSameError, parseRegistryText, type Location, type Registry, type RegistryEntry } from "./registry.js";
 import type { ErrorSite } from "./scan.js";
-import { toPosix } from "./util.js";
+import { normalizeRelPosix } from "./util.js";
 
 /** A retired code that source uses for a different error. */
 export interface Reuse {
@@ -41,7 +41,7 @@ export function retiredHistory(...registries: (Registry | null)[]): Map<string, 
   const out = new Map<string, RegistryEntry>();
   for (const registry of registries) {
     for (const [code, entry] of Object.entries(registry?.errors ?? {})) {
-      if (entry.status === "retired") out.set(code, entry);
+      if (entry.status === "retired" && !out.has(code)) out.set(code, entry);
     }
   }
   return out;
@@ -77,7 +77,7 @@ export function readBaseRegistry(loaded: LoadedConfig, base: string): BaseRegist
   } catch {
     return { ok: false, base, reason: `${base} has no common ancestor with HEAD (a shallow clone? use fetch-depth: 0)` };
   }
-  const path = toPosix(loaded.config.registry).replace(/^\.\//, "");
+  const path = normalizeRelPosix(loaded.config.registry);
   let text: string;
   try {
     // `./` makes the path relative to the project root, not the repository root.

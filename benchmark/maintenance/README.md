@@ -73,12 +73,12 @@ The homemade lint is meant to be a fair baseline, the script a team would actual
 entry is still used. It does not parse code, so it does not compare the catalog's file, function
 or message with the source.
 
-The hand-written codes are the same ones the agent benchmark's group B2 uses (`USER_NOT_FOUND`,
+The hand-written codes are the same ones the former agent pilot's group B2 uses (`USER_NOT_FOUND`,
 derived from the message), on the same fixture.
 
 ## The scripted history
 
-The project is the agent benchmark's [fixture](../fixture): an order and payment API with 14 source
+The project is the shared [fixture](../fixture): an order and payment API with 14 source
 files and 32 error locations. Both forms of it start identical except for how errors are coded.
 
 | Step | What happens |

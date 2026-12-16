@@ -12,7 +12,9 @@
         { "type": "json", "path": "packages/cli/package.json", "jsonpath": "$.version" },
         { "type": "json", "path": "packages/runtime/package.json", "jsonpath": "$.version" },
         { "type": "json", "path": "plugins/callsign/.claude-plugin/plugin.json", "jsonpath": "$.version" },
-        { "type": "json", "path": "plugins/callsign/plugin.json", "jsonpath": "$.version" }
+        { "type": "json", "path": "plugins/callsign/plugin.json", "jsonpath": "$.version" },
+        { "type": "generic", "path": "runtimes/python/pyproject.toml" },
+        { "type": "generic", "path": "runtimes/python/src/callsign/__init__.py" }
       ]
     }
   }

@@ -1,7 +1,8 @@
 # Checking the whole setup
 
 `callsign check` covers the codes. `callsign doctor --json` covers everything around them: the
-config, both packages, CI, the agent instructions, monitoring helpers and framework adapters. Run it when the user asks
+config, the workspace, both packages, CI, the agent instructions, monitoring helpers, framework adapters
+and the failure annotations (`exposure`). Run it when the user asks
 whether Callsign is working, after an upgrade, or when a command behaves unexpectedly.
 
 - Each entry in `checks` has a `status` (`pass`, `warn`, `fail`, `skip`) and, when it is not

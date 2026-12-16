@@ -37,21 +37,24 @@ agent uses Callsign after that.
 
 ## Option 2: one command
 
-From your project folder (where `package.json` is), with Node.js 22.12 or newer. Every release
-attaches `callsign-install.mjs`. Take the version from the
-[releases page](https://github.com/EvanGribar/Callsign/releases), where `SHA256SUMS` also lists the
-installer's hash.
+From your project folder (JavaScript/TypeScript with `package.json`, or Python/Go without one),
+with Node.js 22.12 or newer. Every release attaches `callsign-install.mjs`. Take the version from
+the [releases page](https://github.com/EvanGribar/Callsign/releases), where `SHA256SUMS` also lists
+the installer's hash.
 
 ```bash
-curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v<version>/callsign-install.mjs
+curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign-install.mjs
 node callsign-install.mjs --namespace APP
 ```
 
-The installer carries the SHA-256 of both package tarballs, refuses to install anything that does
-not match, installs them by their release URLs with your package manager (npm, pnpm, Yarn or Bun,
-from your lockfile), then runs [`callsign setup`](cli.md#setup), which:
+The installer checks every download against its SHA-256 hash and refuses to install anything that
+does not match. In a JavaScript/TypeScript project it installs both `@callsign/runtime` and
+`@callsign/cli` with your package manager (npm, pnpm, Yarn or Bun, from your lockfile). In a
+Python or Go repository without `package.json`, it installs `@callsign/cli` into `.callsign/cli/`
+and sets up the Python wheel or Go module (see [Languages](languages.md)), then runs
+[`callsign setup`](cli.md#setup), which:
 
-1. creates `callsign.config.json` (the namespace comes from `--namespace`, or from your package name),
+1. creates `callsign.config.json` (the namespace comes from `--namespace`, or from `package.json`, `pyproject.toml` or `go.mod`),
 2. gives every error a code and writes `.callsign/errors.json`,
 3. adds a GitHub Actions workflow that runs `callsign check` (only in a GitHub repository, and only
    if CI does not already run it),
@@ -69,11 +72,11 @@ write by hand. Review `git diff` and commit. In a monorepo it asks for one setup
 ### 1. Install the packages
 
 Each [GitHub release](https://github.com/EvanGribar/Callsign/releases) has two package tarballs
-and a `SHA256SUMS` file. Install them by their versioned URLs (shown here for v0.5.0):
+and a `SHA256SUMS` file. Install them by their versioned URLs (shown here for v0.6.0):
 
 ```bash
-npm install https://github.com/EvanGribar/Callsign/releases/download/v0.5.0/callsign-runtime-0.5.0.tgz
-npm install --save-dev https://github.com/EvanGribar/Callsign/releases/download/v0.5.0/callsign-cli-0.5.0.tgz
+npm install https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign-runtime-0.6.0.tgz
+npm install --save-dev https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign-cli-0.6.0.tgz
 ```
 
 With pnpm, use `pnpm add` (and `pnpm add -D`) with the same URLs. Your `package.json` records the
@@ -150,6 +153,15 @@ Install the new release's two URLs the same way. Then run `callsign generate` on
 version may recognize more errors or record more detail in the registry, and commit any changes.
 The [changelog](../CHANGELOG.md) lists what changed in each release.
 
+**Minimum version for failure annotations.** `// callsign:failure` marks (with or without the
+`[user-facing]` / `[internal]` bracket) need **0.6.0 or newer**. 0.5.0 and older do not know them:
+they ignore a mark that has no code and refuse a project whose registry holds a failure site, with
+"upgrade Callsign", changing nothing. Do not run them on such a project, do not delete or regenerate
+the registry to get past the message, and do not install a build from `main`. Upgrading never
+changes a code a project already has; CI proves this against the published previous release on every
+change (`scripts/verify-upgrade.mjs`). Pin the version in CI by pinning the release: the setup
+installer and `uses: EvanGribar/Callsign@v<version>` both run exactly that release.
+
 The agent plugin and skills update separately: they are read from this repository's default branch,
 and your agent picks up a new plugin version through its usual plugin update mechanism.
 
@@ -158,8 +170,8 @@ and your agent picks up a new plugin version through its usual plugin update mec
 Each release includes `SHA256SUMS`. To check a tarball by hand:
 
 ```bash
-curl -LO https://github.com/EvanGribar/Callsign/releases/download/v0.5.0/callsign-cli-0.5.0.tgz
-curl -LO https://github.com/EvanGribar/Callsign/releases/download/v0.5.0/SHA256SUMS
+curl -LO https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign-cli-0.6.0.tgz
+curl -LO https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 

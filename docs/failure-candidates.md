@@ -4,8 +4,8 @@
 an error: a `catch` block ignores a failed request, a response comes back not ok and the code
 moves on, a route answers `500`. `callsign scan --failures` finds those places and tells you which
 look like real failures and which are normal. It only reports. It changes no file, adds no code,
-and never makes `check` fail. It is experimental: the output may change before failure sites can
-get codes.
+and never makes `check` fail. It is experimental: the output may change. A candidate gets a code only when you mark it with a
+[failure annotation](failure-annotations.md); `scan --failures` never does.
 
 ## Words used
 
@@ -24,7 +24,7 @@ Three patterns, nothing else yet:
 
 | Pattern | What it is |
 | --- | --- |
-| `catch-block` | A `catch` block or `.catch()` handler that ignores the failure (`empty`), continues with a default (`default-value`), or only logs it (`log-only`). Handlers that rethrow, report to an error tracker (Sentry and similar) or do real work with the error are not failure sites |
+| `catch-block` | A `catch` block or `.catch()` handler that ignores the failure (`empty`), continues with a default (`default-value`), or only logs it (`log-only`). A handler that returns a message (`return "Error adding item to cart"`, `return { error: "..." }`) is reported first only when it is in a **server action** (`"use server"`, in the file or the function), because a returned string alone does not show that a person sees it (evidence `returns-message`, confidence low or medium, reason says "not verified"). A validation-looking call (`parse`, `validate`, `check...`) lowers the priority but is not assumed to be an expected outcome; input probes such as `JSON.parse` stay expected. Handlers that rethrow, report to an error tracker (Sentry and similar) or do real work with the error are not failure sites |
 | `failed-http-request` (experimental) | `if (!res.ok)` (or `res.ok ? … : null`) on a response, answered with a default or by logging and continuing. A not-ok branch that throws, shows the user a message or returns a failure result is handled, so it is not reported |
 | `server-5xx-response` | A server response with a literal 5xx status (`res.status(500)`, `NextResponse.json(…, { status: 503 })`, `new Response(…, { status: 502 })`, Hono `c.json(…, 500)`, Koa `ctx.status = 500`, Fastify `reply.code(500)`). 4xx responses are not reported |
 

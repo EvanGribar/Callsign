@@ -1,0 +1,11 @@
+{
+  "$comment": "Eligible pool, fixed before screening. Application: Actual Budget (actualbudget/actual, TypeScript, master). Pool = every fix commit from 2026-06-10 to 2026-12-05 whose message contains 'fix', touching packages/sync-server/src or packages/loot-core/src/server, with at most 6 files changed including at least one test file and one non-test source file. Categories were assigned by reading the commit titles only. Import-format, schedule-logic and UI-only fixes were left out of the pilot categories because they match none of the four failure types Evan asked for.",
+  "categories": {
+    "async-processing": ["e82ea4dc3", "6aa9dba61", "ff26fbe94", "5f60f2971", "ef0f0614a"],
+    "configuration": ["a353f6a0b", "7cd04aaf0", "fa10ddb9d", "02e80e3a9", "4227d37f2"],
+    "downstream-api": ["4422b72e1", "617fe6319", "53dae19f7", "9cb9b72c4", "4556e9e24", "80c9d05ee", "a31cfe751"],
+    "data-state": ["8f2b8fcb6", "668c96fdc", "1e68c8271", "3883a0060", "5897cfa65", "06a4e7b72"]
+  },
+  "seed": 20261210,
+  "note": "e82ea4dc3 was run once (fails before, passes after) as a feasibility check on the screening script before this file was written; it was not read for any other purpose."
+}

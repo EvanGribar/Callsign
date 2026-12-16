@@ -6,6 +6,49 @@ After 0.1.0, [release-please](https://github.com/googleapis/release-please) writ
 from [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [RELEASING.md](RELEASING.md).
 
+## [0.6.0](https://github.com/EvanGribar/Callsign/compare/v0.5.0...v0.6.0) (2026-12-15)
+
+
+### Features
+
+* **action:** compare the registry with the base branch on pull requests ([#69](https://github.com/EvanGribar/Callsign/issues/69)) ([4f71286](https://github.com/EvanGribar/Callsign/commit/4f71286c7b5bf3b920e6494b50ff0fa86f693c75))
+* add multi-language support (native codes for 7 languages, annotations for 45) ([#120](https://github.com/EvanGribar/Callsign/issues/120)) ([cb72cb5](https://github.com/EvanGribar/Callsign/commit/cb72cb5cc3bddfe55e309368fd122a4cd17df199))
+* callsign context command and captureFailure for Sentry ([#76](https://github.com/EvanGribar/Callsign/issues/76)) ([386b97e](https://github.com/EvanGribar/Callsign/commit/386b97e68ba91c15eedd9d9b1819b6137550fa59))
+* **cli:** check that failure codes are still written in source (`callsign exposure`) ([#87](https://github.com/EvanGribar/Callsign/issues/87)) ([e9d5de9](https://github.com/EvanGribar/Callsign/commit/e9d5de9ea97ff0916be9a824979ddfb8b139ed6f))
+* **cli:** report failure candidates with scan --failures (report only) ([#71](https://github.com/EvanGribar/Callsign/issues/71)) ([0a71895](https://github.com/EvanGribar/Callsign/commit/0a71895907939f6ebd36bea87b4d654d47f0d28b))
+* **cli:** reviewed failure annotations (annotate --plan/--apply) ([#75](https://github.com/EvanGribar/Callsign/issues/75)) ([887bdfe](https://github.com/EvanGribar/Callsign/commit/887bdfe3898d33849def568f0250eb76ea7d1986))
+* codes that reach users, demonstrated on Vercel Commerce (scope reset) ([#86](https://github.com/EvanGribar/Callsign/issues/86)) ([6585aee](https://github.com/EvanGribar/Callsign/commit/6585aeeffcea934089afa3aa8e06177a3616da8a))
+* error codes reach Next.js error pages (identify from @callsign/runtime/next, readErrorReport) ([#89](https://github.com/EvanGribar/Callsign/issues/89)) ([cc1c45b](https://github.com/EvanGribar/Callsign/commit/cc1c45b8bae912ba64ac536331c699e11e6e1eba))
+* explicit failure annotations (// callsign:failure) ([#73](https://github.com/EvanGribar/Callsign/issues/73)) ([dc3d8dd](https://github.com/EvanGribar/Callsign/commit/dc3d8dd2cfa7f98c3c6056c7c3ee3841f6f06647))
+* **failures:** lower-priority tier for surfaced failures, plus caveated human labels ([#72](https://github.com/EvanGribar/Callsign/issues/72)) ([94809d6](https://github.com/EvanGribar/Callsign/commit/94809d6e182be12e89d3bfe1c1f8963cab6ea5a3))
+* resolve conditional constructors and pass-through wrappers; fix compat script bugs ([#127](https://github.com/EvanGribar/Callsign/issues/127)) ([bfb9daf](https://github.com/EvanGribar/Callsign/commit/bfb9daf525b76196d60d7a98d95e31a9f8d28462))
+
+
+### Bug Fixes
+
+* align spec schemas, runtime validators and docs (workspace envelopes, registry/manifest strictness) ([#125](https://github.com/EvanGribar/Callsign/issues/125)) ([2369e76](https://github.com/EvanGribar/Callsign/commit/2369e763eadcd5592b8d10eced59102226d8baef)), closes [#107](https://github.com/EvanGribar/Callsign/issues/107)
+* CLI JSON error envelope, context --event errors, recover edge cases, canonical registry paths ([#133](https://github.com/EvanGribar/Callsign/issues/133)) ([2e8bc8a](https://github.com/EvanGribar/Callsign/commit/2e8bc8a23fb663a80edb7aab082ad9fd2148c672))
+* close static-analysis gaps that made fresh error calls ambiguous ([#119](https://github.com/EvanGribar/Callsign/issues/119)) ([93f89d1](https://github.com/EvanGribar/Callsign/commit/93f89d1b2cf5d2c199edb73a565838f5f4797455)), closes [#94](https://github.com/EvanGribar/Callsign/issues/94)
+* close the project-boundary bypass through dangling symlinks ([#110](https://github.com/EvanGribar/Callsign/issues/110)) ([8fa9a70](https://github.com/EvanGribar/Callsign/commit/8fa9a70974293f0d578122f10daaeed7ef365d1a)), closes [#91](https://github.com/EvanGribar/Callsign/issues/91)
+* doctor framework/CI detection, setup reused codes, and workspace-root CLI commands ([#130](https://github.com/EvanGribar/Callsign/issues/130)) ([c3cd0b4](https://github.com/EvanGribar/Callsign/commit/c3cd0b4e14806a90d5badf720924a3c7abeea092)), closes [#100](https://github.com/EvanGribar/Callsign/issues/100)
+* exposure symbols match the scan, JSX text counts as shown, strict check survives a bad registry ([#113](https://github.com/EvanGribar/Callsign/issues/113)) ([01d9ba6](https://github.com/EvanGribar/Callsign/commit/01d9ba6feed816f51dec50692e21e77240eb3538)), closes [#97](https://github.com/EvanGribar/Callsign/issues/97)
+* generate keeps nested edits, unspaced failure marks, and reports --fix-reused correctly ([#116](https://github.com/EvanGribar/Callsign/issues/116)) ([e01efad](https://github.com/EvanGribar/Callsign/commit/e01efadcb8b7771d2677316c34d3b5d8c28f648c)), closes [#95](https://github.com/EvanGribar/Callsign/issues/95)
+* GitHub Action comment token, per-folder comments, shallow checkouts, and release/CI gaps ([#131](https://github.com/EvanGribar/Callsign/issues/131)) ([6b70e8d](https://github.com/EvanGribar/Callsign/commit/6b70e8d4200be51b7aa5bbcb20b5c5ba21c46174)), closes [#106](https://github.com/EvanGribar/Callsign/issues/106)
+* harden runtime core, problem details and Fastify adapter edge cases ([#121](https://github.com/EvanGribar/Callsign/issues/121)) ([63de2f1](https://github.com/EvanGribar/Callsign/commit/63de2f148cc39a4b6f2e35fa341d7aa40d3d2729))
+* honor callsign-ignore and NextResponse in failure scan; make annotate plan/apply reliable ([#122](https://github.com/EvanGribar/Callsign/issues/122)) ([32765d7](https://github.com/EvanGribar/Callsign/commit/32765d7fc630ac37f6790c16c6eed8d5c2cf11d2)), closes [#98](https://github.com/EvanGribar/Callsign/issues/98)
+* keep package errors working under tsconfig baseUrl, merge array extends, resolve bare "." and ".." ([#112](https://github.com/EvanGribar/Callsign/issues/112)) ([ba3d487](https://github.com/EvanGribar/Callsign/commit/ba3d487a427539f17b3f937ccec614442f3cd98b)), closes [#93](https://github.com/EvanGribar/Callsign/issues/93)
+* keep the base branch's retired record when merging registry history ([#111](https://github.com/EvanGribar/Callsign/issues/111)) ([b32815d](https://github.com/EvanGribar/Callsign/commit/b32815d86e52bd9935533bb6f80d527f18909ebf)), closes [#92](https://github.com/EvanGribar/Callsign/issues/92)
+* make the test suite and verification scripts pass on Windows (CRLF checkouts, GIT_EDITOR) ([#114](https://github.com/EvanGribar/Callsign/issues/114)) ([e333685](https://github.com/EvanGribar/Callsign/commit/e3336850bc2c3e76bd11061d657b30e7860c837d)), closes [#105](https://github.com/EvanGribar/Callsign/issues/105)
+* Next.js 16 control digests, digest getters, client report validation, Sentry Scope captures ([#118](https://github.com/EvanGribar/Callsign/issues/118)) ([190e1eb](https://github.com/EvanGribar/Callsign/commit/190e1eb27794951bba73846d8c7934c9326e2f02))
+* preserve late imports, normalize problem headers, and contain async logger rejections ([#90](https://github.com/EvanGribar/Callsign/issues/90)) ([8dc2cd1](https://github.com/EvanGribar/Callsign/commit/8dc2cd198d0034eb508ea8873a4b44a27b996c38))
+* resolve nested-config workspace imports; harden pnpm-workspace parsing, gitignore ancestry and Next detection ([#123](https://github.com/EvanGribar/Callsign/issues/123)) ([613d8ae](https://github.com/EvanGribar/Callsign/commit/613d8aea450be510faf709c34f2bd39586822ae0)), closes [#99](https://github.com/EvanGribar/Callsign/issues/99)
+* scan rt.identify namespaces and const alias chains; inspect resolves cross-file errors ([#117](https://github.com/EvanGribar/Callsign/issues/117)) ([e2d56a1](https://github.com/EvanGribar/Callsign/commit/e2d56a1cb9cd954996153345adb1156d708abef5)), closes [#96](https://github.com/EvanGribar/Callsign/issues/96)
+
+
+### Performance Improvements
+
+* cache boundary realpaths, batch git for check --changed, parse once in annotate ([#124](https://github.com/EvanGribar/Callsign/issues/124)) ([97f11c0](https://github.com/EvanGribar/Callsign/commit/97f11c08f61ccb74a93f58b60a5f72c349179191)), closes [#104](https://github.com/EvanGribar/Callsign/issues/104)
+
 ## [0.5.0](https://github.com/EvanGribar/Callsign/compare/v0.4.0...v0.5.0) (2026-12-10)
 
 
