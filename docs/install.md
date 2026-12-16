@@ -48,8 +48,13 @@ node callsign-install.mjs --namespace APP
 ```
 
 The installer checks every download against its SHA-256 hash and refuses to install anything that
-does not match. In a JavaScript/TypeScript project it installs both `@callsign/runtime` and
-`@callsign/cli` with your package manager (npm, pnpm, Yarn or Bun, from your lockfile). In a
+does not match, then installs those verified copies with your package manager (npm, pnpm, Yarn or
+Bun, from your lockfile) and records the release URL in `package.json` and the lockfile — with the
+integrity hash computed from the verified bytes, so later installs are pinned to exactly what was
+checked. (Passing the URL to the package manager would download each tarball a second time, after
+the check, so the installer installs the verified files instead and rewrites the recorded specs
+back to the URL; if that rewrite cannot be verified, it restores your `package.json` and lockfiles
+and fails.) In a
 Python or Go repository without `package.json`, it installs `@callsign/cli` into `.callsign/cli/`
 and sets up the Python wheel or Go module (see [Languages](languages.md)), then runs
 [`callsign setup`](cli.md#setup), which:

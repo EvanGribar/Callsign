@@ -13,7 +13,7 @@ of materials, and can be verified with one command. To report a vulnerability, s
 | CLI (`callsign ...`) | Source files that match `include`, `callsign.config.json`, the registry, the baseline, release manifests, git history (for `--changed` and `diff`) | Only: source files, when you run `generate` (adds or changes the code in an error); the registry; the baseline; `callsign.config.json` (`init`); `manifest --out`; and CI and `AGENTS.md` files (`setup`) | None |
 | Runtime (`@callsign/runtime`) | Nothing | Nothing | None. It has no dependencies. |
 | GitHub Action | Your checkout | The job summary, and a pull request comment only if you turn `comment` on | Downloads the pinned CLI release from GitHub, and its few dependencies from the npm registry (see below) |
-| Installer (`callsign-install.mjs`) | `package.json` | What your package manager writes, plus `callsign setup`'s files | Downloads two tarballs from the GitHub release and checks their SHA-256 first |
+| Installer (`callsign-install.mjs`) | `package.json` | What your package manager writes, plus `callsign setup`'s files | Downloads two tarballs from the GitHub release, checks their SHA-256, and installs those verified copies (recording the release URL and the integrity computed from them); on failure it restores `package.json` and the lockfiles |
 
 Callsign **parses** your code with Babel. It does not run, import or evaluate it, so a malicious
 file in a pull request cannot execute anything through Callsign.
