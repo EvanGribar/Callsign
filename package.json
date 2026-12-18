@@ -33,9 +33,9 @@
     "bench:compat": "pnpm build && node benchmark/compat/run.mjs",
     "bench:failures": "pnpm build && node benchmark/failures/run.mjs",
     "bench:runtime": "pnpm build && node benchmark/runtime/run.mjs",
-    "bench:runtime:check": "pnpm build && node --test \"benchmark/runtime/test/*.test.mjs\" && node benchmark/runtime/run.mjs --check && node benchmark/runtime/run.mjs --smoke > /dev/null",
+    "bench:runtime:check": "pnpm build && node --test \"benchmark/runtime/test/*.test.mjs\" && node benchmark/runtime/run.mjs --check && node -e \"import('node:child_process').then(m=>m.execFileSync(process.execPath,['benchmark/runtime/run.mjs','--smoke'],{stdio:['ignore','ignore','inherit']}))\"",
     "bench:cli-scale": "pnpm build && node benchmark/cli-scale/run.mjs",
-    "bench:cli-scale:check": "pnpm build && node --test \"benchmark/cli-scale/test/*.test.mjs\" && node benchmark/cli-scale/run.mjs --smoke > /dev/null",
+    "bench:cli-scale:check": "pnpm build && node --test \"benchmark/cli-scale/test/*.test.mjs\" && node -e \"import('node:child_process').then(m=>m.execFileSync(process.execPath,['benchmark/cli-scale/run.mjs','--smoke'],{stdio:['ignore','ignore','inherit']}))\"",
     "bench:maintenance:check": "pnpm build && node --test \"benchmark/maintenance/test/*.test.mjs\" && node benchmark/maintenance/run.mjs --check"
   },
   "devDependencies": {
