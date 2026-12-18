@@ -146,3 +146,28 @@ describe("generate inserts the import with care", () => {
     expect(out).not.toContain('import { identify }');
   });
 });
+
+describe("generate rejects registry namespace mismatch (#151)", () => {
+  it("fails with registry-invalid before modifying source files or reconciling the registry", async () => {
+    const source = `export function f() {\n  throw new Error("boom");\n}\n`;
+    const foreign = JSON.stringify({
+      schemaVersion: 1,
+      namespace: "SHOP",
+      errors: {
+        "SHOP-00000001": { status: "active", file: "src/other.ts", symbol: "g", kind: "Error", message: "other" },
+      },
+    }, null, 2) + "\n";
+    fx = fixture({
+      "src/a.ts": source,
+      [REGISTRY]: foreign,
+    });
+
+    const r = await fx.cli("generate", "--json");
+    expect(r.code).toBe(2);
+    expect(r.json.ok).toBe(false);
+    expect(r.json.error.type).toBe("registry-invalid");
+    expect(r.json.error.message).toBe("Registry namespace SHOP does not match config namespace APP");
+    expect(fx.read("src/a.ts")).toBe(source);
+    expect(fx.read(REGISTRY)).toBe(foreign);
+  });
+});

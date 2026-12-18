@@ -9,7 +9,7 @@ import { resolveDuplicate, type DuplicateResolution } from "./duplicates.js";
 import type { ErrorIndex } from "./errors.js";
 import { findReuses, retiredHistory } from "./integrity.js";
 import { mintCode, randomHex, type IdSource } from "./ids.js";
-import { findDuplicates, readRegistry, reconcile, registryPath, serializeRegistry, writeRegistry, type RegistryChange } from "./registry.js";
+import { findDuplicates, readRegistry, reconcile, RegistryError, registryPath, serializeRegistry, writeRegistry, type RegistryChange } from "./registry.js";
 import { pluginsFor, scanProject, scanSource, type AmbiguousSite, type ErrorSite, type FileScan, type ScanProblem } from "./scan.js";
 import { splitSites, viewSite, type SiteView } from "./sites.js";
 import { groupBy } from "./util.js";
@@ -374,6 +374,12 @@ export async function generate(loaded: LoadedConfig, options: GenerateOptions = 
   const { namespace } = loaded.config;
   const regPath = registryPath(loaded.root, loaded.config.registry);
   const { registry: previous, conflicted } = readRegistry(regPath);
+  if (previous && previous.namespace !== namespace) {
+    throw new RegistryError(
+      `Registry namespace ${previous.namespace} does not match config namespace ${namespace}`,
+      [`Restore the intended namespace in ${loaded.config.registry} or callsign.config.json, then run generate`],
+    );
+  }
   const scan = await scanProject(loaded);
 
   const result: GenerateResult = {

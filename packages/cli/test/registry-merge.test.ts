@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
-import { conflictSides } from "../src/registry.js";
+import { conflictSides, reconcile, serializeRegistry } from "../src/registry.js";
 import { fixture, type Fixture } from "./helpers.js";
 
 let fx: Fixture;
@@ -75,5 +75,41 @@ describe("registry merge conflicts", () => {
     expect(conflictSides("<<<<<<< HEAD\nb\n||||||| base\nz\n=======\nc\n>>>>>>> x\n")).toEqual(["b\n", "c\n"]);
     expect(conflictSides("{}\n")).toBeNull();
     expect(() => conflictSides("<<<<<<< HEAD\nb\n")).toThrow(/unbalanced/);
+  });
+});
+
+describe("registry $schema preservation (#155)", () => {
+  it("preserves optional $schema in serializeRegistry and omits it when absent", () => {
+    const schemaUrl = "https://callsign.dev/schemas/errors-v1.json";
+    const withSchema = serializeRegistry({
+      $schema: schemaUrl,
+      schemaVersion: 1,
+      namespace: "APP",
+      errors: {},
+    });
+    expect(JSON.parse(withSchema).$schema).toBe(schemaUrl);
+    expect(Object.keys(JSON.parse(withSchema))).toEqual(["$schema", "schemaVersion", "namespace", "errors"]);
+
+    const withoutSchema = serializeRegistry({
+      schemaVersion: 1,
+      namespace: "APP",
+      errors: {},
+    });
+    expect("$schema" in JSON.parse(withoutSchema)).toBe(false);
+    expect(Object.keys(JSON.parse(withoutSchema))).toEqual(["schemaVersion", "namespace", "errors"]);
+  });
+
+  it("preserves $schema across reconcile and generate", async () => {
+    const schemaUrl = "https://callsign.dev/schemas/errors-v1.json";
+    const { registry } = reconcile("APP", [], { $schema: schemaUrl, schemaVersion: 1, namespace: "APP", errors: {} });
+    expect(registry.$schema).toBe(schemaUrl);
+
+    fx = fixture({
+      "src/a.ts": file("APP-00000001", "a"),
+      ".callsign/errors.json": JSON.stringify({ $schema: schemaUrl, schemaVersion: 1, namespace: "APP", errors: {} }, null, 2) + "\n",
+    });
+    const gen = await fx.cli("generate", "--json");
+    expect(gen.code).toBe(0);
+    expect(JSON.parse(fx.read(".callsign/errors.json")).$schema).toBe(schemaUrl);
   });
 });
