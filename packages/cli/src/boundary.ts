@@ -18,6 +18,10 @@ function within(root: string, target: string): boolean {
   return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
+function errCode(err: unknown): string | undefined {
+  return (err as NodeJS.ErrnoException | undefined)?.code;
+}
+
 /** Linux's limit on the links followed while resolving one path. */
 const MAX_LINKS = 40;
 
@@ -46,7 +50,16 @@ function realpathLoose(p: string): string | null {
       continue;
     }
     if (++links > MAX_LINKS) return null;
-    let target = readlinkSync(next);
+    let target: string;
+    try {
+      target = readlinkSync(next);
+    } catch (err) {
+      const code = errCode(err);
+      if (code === "ENOENT" || code === "ENOTDIR" || code === "EINVAL" || code === "ELOOP") {
+        return null;
+      }
+      throw err;
+    }
     // Windows collapses ".." in a link target as text; POSIX first follows the links before it.
     if (windows) target = resolve(real, target);
     if (isAbsolute(target)) {
@@ -120,7 +133,9 @@ export function resolveInside(root: string, path: string, what: string): string 
 export function isSymlink(path: string): boolean {
   try {
     return lstatSync(path).isSymbolicLink();
-  } catch {
-    return false;
+  } catch (err) {
+    const code = errCode(err);
+    if (code === "ENOENT" || code === "ENOTDIR") return false;
+    throw err;
   }
 }

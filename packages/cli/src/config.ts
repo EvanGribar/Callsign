@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute } from "node:path";
 import { z } from "zod";
 import { resolveInside } from "./boundary.js";
 import { formatIssues } from "./util.js";
@@ -31,7 +31,7 @@ const DEFAULT_EXCLUDE = [
 ];
 
 function isProjectRelative(p: string): boolean {
-  return !isAbsolute(p) && !/^[a-zA-Z]:/.test(p) && !p.split(/[\\/]/).includes("..");
+  return !isAbsolute(p) && !/^(?:[a-zA-Z]:|[\\/])/.test(p) && !p.split(/[\\/]/).includes("..");
 }
 
 const configSchema = z
@@ -107,6 +107,9 @@ const configSchema = z
     if (c.strict === true && c.enforcement !== undefined && c.enforcement !== "strict") {
       ctx.addIssue({ code: "custom", path: ["strict"], message: `"strict": true conflicts with "enforcement": "${c.enforcement}"; remove "strict"` });
     }
+    if (c.strict === false && c.enforcement === "strict") {
+      ctx.addIssue({ code: "custom", path: ["strict"], message: `"strict": false conflicts with "enforcement": "strict"; remove "strict"` });
+    }
   })
   .transform(({ strict, enforcement, ...rest }) => ({
     ...rest,
@@ -135,7 +138,7 @@ export class ConfigError extends Error {
 }
 
 export function loadConfig(root: string): LoadedConfig {
-  const path = join(root, CONFIG_FILE);
+  const path = resolveInside(root, CONFIG_FILE, CONFIG_FILE);
   let raw: unknown = {};
   const fromFile = existsSync(path);
   if (fromFile) {
