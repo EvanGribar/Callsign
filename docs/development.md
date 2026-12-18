@@ -8,13 +8,16 @@ and pnpm.
 | Path | What it is |
 |---|---|
 | [`packages/cli`](../packages/cli) | `@callsign/cli`: scanner (Babel parser plus lexical scope analysis), registry and the `callsign` command |
-| [`packages/runtime`](../packages/runtime) | `@callsign/runtime`: the dependency-free runtime, with `/http` and `/next` entry points |
+| [`packages/runtime`](../packages/runtime) | `@callsign/runtime`: the dependency-free runtime, with `./http`, `./next`, `./next/client`, `./observability`, `./express`, `./hono` and `./fastify` entry points |
+| [`runtimes`](../runtimes) | Native runtime libraries for Python, Go, Java/Kotlin, .NET, PHP and Ruby |
 | [`examples/nextjs-app`](../examples/nextjs-app) | Next.js demo app and its end-to-end test |
 | [`examples/lifecycle`](../examples/lifecycle) | Reference app and test for the whole lifecycle: setup, CI check, manifest, deploy, production error, fix |
 | [`skills`](../skills) | Agent skills, the source of truth for skills.sh and the plugin |
 | [`plugins/callsign`](../plugins/callsign) | The Claude Code and Codex plugin (skills copied from `skills/`) |
 | [`benchmark`](../benchmark) | Agent effectiveness benchmark, the deterministic [maintenance benchmark](../benchmark/maintenance/README.md) and the [real-world compatibility benchmark](../benchmark/compat/README.md) and the [CLI scale benchmark](../benchmark/cli-scale/README.md) (not part of either package) |
 | [`compat`](../compat) | Records of every past release (projects, `--json` shapes, runtime exports), replayed by the tests; see [Compatibility](compatibility.md) |
+| [`spec`](../spec) | Language-neutral Callsign specification, JSON Schemas and conformance fixtures |
+| [`docs`](../docs) | User and contributor documentation |
 | [`scripts`](../scripts) | Release packing, tarball verification, compatibility capture and plugin sync scripts |
 
 ## Commands
@@ -30,10 +33,16 @@ pnpm pack:release   # build the release tarballs and SHA256SUMS into release/
 pnpm verify:tarball --serve release  # install the demo from those tarballs by URL, build, e2e
 pnpm plugins:sync   # copy skills/ into the agent plugin after editing a skill
 pnpm plugins:check  # fail if the plugin's skills or versions are out of step (runs in CI)
+pnpm skills:sync    # build, sync skill-compat/versioned URLs and plugins/callsign/skills/
+pnpm skills:check   # build, check skill compat, plugin sync and agent docs (runs in CI)
+node scripts/check-workflows.mjs  # check GitHub Actions SHA pinning, permissions and injection safety
+pnpm bench:maintenance:check      # deterministic maintenance benchmark regression check
+pnpm bench:runtime:check          # runtime size budgets and zero-dependency check
 pnpm bench:maintenance --write  # re-run the maintenance benchmark and update its results
 pnpm bench:runtime             # time and size cost of @callsign/runtime (timings are machine-specific)
 pnpm bench:cli-scale          # CLI speed and memory on 1k, 10k and 100k error locations (a few minutes)
 pnpm bench:compat --tests       # run Callsign on pinned open-source projects and their test suites
+pnpm build && node scripts/languages-e2e.mjs --require-all  # end-to-end tests across native runtimes
 ```
 
 Inside the demo app, run the CLI with `pnpm callsign <command>`.
@@ -49,7 +58,7 @@ Inside the demo app, run the CLI with `pnpm callsign <command>`.
 - Give the PR a [Conventional Commits](https://www.conventionalcommits.org/) title (`feat: ...`,
   `fix: ...`, `docs: ...`). PRs are squash-merged, and release-please builds the version bump and
   the changelog entry from those titles, so don't edit `CHANGELOG.md` by hand.
-- If you edit a skill in `skills/`, run `pnpm plugins:sync`.
+- If you edit a skill in `skills/`, run `pnpm skills:sync` (and verify with `pnpm skills:check`).
 
 ## Releasing
 
