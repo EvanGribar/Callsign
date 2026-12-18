@@ -137,7 +137,7 @@ export function problemResponse(problem: ProblemDetails, init: { headers?: Heade
   headers.set("content-type", PROBLEM_CONTENT_TYPE);
   headers.set("cache-control", "no-store");
   return new Response(stringifyProblem(problem), {
-    status: problem.status,
+    status: validStatus(problem?.status),
     headers,
   });
 }
