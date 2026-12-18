@@ -62,6 +62,15 @@ describe("toProblemDetails (RFC 9457)", () => {
     expect(toProblemDetails(null, { status: 200 }).status).toBe(500);
     expect(toProblemDetails(null, { status: 99.5 }).status).toBe(500);
   });
+
+  it("problemResponse validates problem.status and clamps invalid values to 500", () => {
+    for (const bad of [0, 99, 200, 204, 304, 399, 600, 999, 404.5, NaN, Infinity, -Infinity, undefined]) {
+      const res = problemResponse({ type: "about:blank", title: "Error", status: bad as number });
+      expect(res.status).toBe(500);
+    }
+    expect(problemResponse({ type: "about:blank", title: "Not Found", status: 404 }).status).toBe(404);
+    expect(problemResponse({ type: "about:blank", title: "Service Unavailable", status: 503 }).status).toBe(503);
+  });
 });
 
 describe("withCallsign (route handlers)", () => {
@@ -176,6 +185,62 @@ describe("withCallsign (route handlers)", () => {
     const body = await (await handler()).json();
     expect(body.instance).toBeUndefined();
     expect(body.code).toBeUndefined();
+  });
+
+  it("reuses an existing incident ID from error.digest when the digest matches", async () => {
+    const existingIncident = "01M9HQN008CAYR3G26A1";
+    const onError = vi.fn();
+    const err = Object.assign(identify(new Error("boom"), "APP-8F29C2A1"), {
+      digest: `APP-8F29C2A1:${existingIncident}`,
+    });
+    const handler = withCallsign(
+      async () => {
+        throw err;
+      },
+      { onError },
+    );
+    const res = await handler(request);
+    const body = await res.json();
+    expect(body.incidentId).toBe(existingIncident);
+    expect(onError).toHaveBeenCalledOnce();
+    expect(onError.mock.calls[0]![1].incidentId).toBe(existingIncident);
+  });
+
+  it("reuses the digest incident ID when the error has no own Callsign code", async () => {
+    const existingIncident = "01M9HQN008CAYR3G26A1";
+    const onError = vi.fn();
+    const err = Object.assign(new Error("boom"), { digest: `APP-8F29C2A1:${existingIncident}` });
+    const handler = withCallsign(
+      async () => {
+        throw err;
+      },
+      { onError },
+    );
+    const body = await (await handler(request)).json();
+    expect(body.incidentId).toBe(existingIncident);
+    expect(onError.mock.calls[0]![1].incidentId).toBe(existingIncident);
+  });
+
+  it("generates a new incident ID when digest code mismatches, is opaque, or omits the incident ID", async () => {
+    const existingIncident = "01M9HQN008CAYR3G26A1";
+    const cases = [
+      Object.assign(identify(new Error("mismatch"), "APP-11111111"), { digest: `APP-22222222:${existingIncident}` }),
+      Object.assign(identify(new Error("opaque"), "APP-11111111"), { digest: "4064711912" }),
+      Object.assign(identify(new Error("no-id"), "APP-11111111"), { digest: "APP-11111111" }),
+    ];
+    for (const err of cases) {
+      const onError = vi.fn();
+      const handler = withCallsign(
+        async () => {
+          throw err;
+        },
+        { onError },
+      );
+      const body = await (await handler(request)).json();
+      expect(body.incidentId).toMatch(INCIDENT);
+      expect(body.incidentId).not.toBe(existingIncident);
+      expect(onError.mock.calls[0]![1].incidentId).toBe(body.incidentId);
+    }
   });
 });
 

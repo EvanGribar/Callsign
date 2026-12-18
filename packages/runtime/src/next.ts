@@ -112,7 +112,13 @@ export function withCallsign<Args extends unknown[]>(
     } catch (error) {
       rethrow(error);
       const request = asRequest(args[0]);
-      const info: CallsignErrorInfo = { code: findErrorCode(error), incidentId: createIncidentId(), request };
+      const code = findErrorCode(error);
+      const parsedDigest = parseErrorDigest(readDigest(error));
+      const incidentId =
+        parsedDigest?.incidentId && (code === undefined || code === parsedDigest.code)
+          ? parsedDigest.incidentId
+          : createIncidentId();
+      const info: CallsignErrorInfo = { code, incidentId, request };
       void logSafely(() => onError(error, info));
       let custom: ProblemOptions | undefined;
       try {
