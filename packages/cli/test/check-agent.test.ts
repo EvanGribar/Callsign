@@ -56,6 +56,21 @@ describe("check fix hints", () => {
     r = await fx.cli("check", "--json");
     const ns = r.json.issues.find((i: any) => i.type === "registry-invalid");
     expect(ns.fix.action).toBe("fix-registry-namespace");
+    expect(r.json.issues.some((i: any) => i.type === "registry-out-of-date")).toBe(false);
+  });
+
+  it("returns early on namespace mismatch without noisy registry-out-of-date errors", async () => {
+    fx = fixture({ "src/a.ts": `export function a() {\n  throw new Error("a");\n}\n` });
+    await fx.cli("generate");
+    fx.remove("src/a.ts");
+    const reg = JSON.parse(fx.read(".callsign/errors.json"));
+    reg.namespace = "OTHER";
+    fx.write(".callsign/errors.json", JSON.stringify(reg, null, 2));
+
+    const r = await fx.cli("check", "--json");
+    expect(r.code).toBe(1);
+    expect(r.json.issues.filter((i: any) => i.type === "registry-invalid")).toHaveLength(1);
+    expect(r.json.issues.filter((i: any) => i.type === "registry-out-of-date")).toEqual([]);
   });
 
   it("is not auto-fixable when the check passes", async () => {
@@ -143,6 +158,20 @@ describe("check --changed", () => {
     const r = await fx.cli("check", "--changed", "--json");
     expect(r.json.scope).toEqual({ mode: "full", base: "HEAD", fallbackReason: "callsign.config.json changed" });
     expect(r.json.issues).toHaveLength(1);
+  });
+
+  it("falls back to a full check when the baseline file changed", async () => {
+    gitRepo({ "src/old.ts": `export function old(x: any) {\n  throw x.makeError();\n}\n` });
+    fx.write("callsign.config.json", JSON.stringify({ namespace: "APP", include: ["src/**/*.ts"], enforcement: "baseline" }));
+    await fx.cli("generate");
+    await fx.cli("baseline");
+    commitAll("baseline");
+
+    fx.write(".callsign/baseline.json", JSON.stringify({ version: 1, entries: [] }, null, 2));
+    const r = await fx.cli("check", "--changed", "--json");
+    expect(r.code).toBe(1);
+    expect(r.json.scope).toEqual({ mode: "full", base: "HEAD", fallbackReason: ".callsign/baseline.json changed" });
+    expect(r.json.issues.map((i: any) => [i.type, i.file])).toEqual([["unresolved-error", "src/old.ts"]]);
   });
 
   it("falls back to a full check outside git or with an unknown base, and says so", async () => {

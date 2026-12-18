@@ -150,7 +150,10 @@ export async function checkProject(
 
   const registryFile = normalizeRelPosix(loaded.config.registry);
   const baselineFile = normalizeRelPosix(loaded.config.baseline);
-  const { reported, scope } = options.changed === undefined ? { reported: issues, scope: FULL } : limitToChanged(loaded, issues, options.changed, registryFile, options.changedResult);
+  const { reported, scope } =
+    options.changed === undefined
+      ? { reported: issues, scope: FULL }
+      : limitToChanged(loaded, issues, options.changed, registryFile, baselineFile, options.changedResult);
 
   const withFixes = reported.map((i) => ({ ...i, fix: fixHint(i, { registryFile, baselineFile, base: options.base }) }));
   const result: CheckResult = {
@@ -266,6 +269,7 @@ function registryIssues(loaded: LoadedConfig, scan: ScanResult, valid: ErrorSite
       file,
       message: `Registry namespace ${previous.namespace} does not match config namespace ${namespace}`,
     });
+    return { issues, registry: previous };
   }
   const { changes } = reconcile(namespace, valid, previous ?? emptyRegistry(namespace));
   const firstSite = new Map<string, ErrorSite>();
@@ -328,6 +332,7 @@ function limitToChanged(
   issues: Issue[],
   changedOption: string | true,
   registryFile: string,
+  baselineFile: string,
   known?: ChangedFiles,
 ): { reported: Issue[]; scope: CheckScope } {
   const changed = known ?? changedFiles(loaded.root, changedOption === true ? undefined : changedOption);
@@ -335,6 +340,10 @@ function limitToChanged(
   if (changed.files.includes(CONFIG_FILE)) {
     // Changing include/exclude or the namespace can affect any file.
     return { reported: issues, scope: { mode: "full", base: changed.base, fallbackReason: `${CONFIG_FILE} changed` } };
+  }
+  if (changed.files.includes(baselineFile)) {
+    // Changing the baseline can affect unresolved-error and baseline-stale in any file.
+    return { reported: issues, scope: { mode: "full", base: changed.base, fallbackReason: `${baselineFile} changed` } };
   }
   const files = new Set(changed.files);
   const registryChanged = files.has(registryFile);
