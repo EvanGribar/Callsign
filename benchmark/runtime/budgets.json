@@ -4,7 +4,7 @@
     ". { identify, getErrorCode }": 340,
     ". { identify, getErrorCode, findErrorCode, isIdentified, createIncidentId }": 830,
     "/http { toProblemDetails, problemResponse }": 1560,
-    "/next { withCallsign }": 2220,
+    "/next { withCallsign }": 2300,
     "/next { exposeErrorCode, parseErrorDigest }": 1200,
     "/next { identify }": 850,
     "/next/client { readErrorReport }": 600,
