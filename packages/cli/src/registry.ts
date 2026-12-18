@@ -133,7 +133,13 @@ function mergeSides(ours: Registry, theirs: Registry): Registry {
     const other = errors[code];
     if (!other || entry.status === "active" || other.status === "retired") errors[code] = entry;
   }
-  return { schemaVersion: versionFor({ schemaVersion: Math.max(ours.schemaVersion, theirs.schemaVersion) as 1 | 2, errors }), namespace: ours.namespace, errors };
+  const $schema = ours.$schema ?? theirs.$schema;
+  return {
+    ...($schema !== undefined ? { $schema } : {}),
+    schemaVersion: versionFor({ schemaVersion: Math.max(ours.schemaVersion, theirs.schemaVersion) as 1 | 2, errors }),
+    namespace: ours.namespace,
+    errors,
+  };
 }
 
 export interface ReadRegistry {
@@ -174,7 +180,16 @@ export function serializeRegistry(registry: Registry): string {
     errors[code] = { status: e.status, ...(e.type ? { type: e.type } : {}), file: e.file, symbol: e.symbol, kind: e.kind, message: e.message };
   }
   return (
-    JSON.stringify({ schemaVersion: versionFor(registry), namespace: registry.namespace, errors }, null, 2) + "\n"
+    JSON.stringify(
+      {
+        ...(registry.$schema !== undefined ? { $schema: registry.$schema } : {}),
+        schemaVersion: versionFor(registry),
+        namespace: registry.namespace,
+        errors,
+      },
+      null,
+      2,
+    ) + "\n"
   );
 }
 
@@ -280,5 +295,13 @@ export function reconcile(
   }
 
   changes.sort((a, b) => a.code.localeCompare(b.code));
-  return { registry: { schemaVersion: versionFor({ schemaVersion: previous?.schemaVersion ?? BASE_VERSION, errors: next }), namespace, errors: next }, changes };
+  return {
+    registry: {
+      ...(previous?.$schema !== undefined ? { $schema: previous.$schema } : {}),
+      schemaVersion: versionFor({ schemaVersion: previous?.schemaVersion ?? BASE_VERSION, errors: next }),
+      namespace,
+      errors: next,
+    },
+    changes,
+  };
 }
