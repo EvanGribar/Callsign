@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { createWorkDir, formatCodeBlock, isSupportedNodeVersion, resolveProjectDir } from "../../action/run.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const dirs = [];
@@ -50,5 +51,64 @@ describe("GitHub Action", () => {
     for (const [, name] of script.matchAll(/INPUT_([A-Z_]+)/g)) {
       assert.ok(yml.includes(`INPUT_${name}:`), `action.yml does not pass INPUT_${name}`);
     }
+  });
+
+  it("enforces Node.js >=22.12 (#147)", () => {
+    assert.equal(isSupportedNodeVersion("21.7.3"), false);
+    assert.equal(isSupportedNodeVersion("22.11.0"), false);
+    assert.equal(isSupportedNodeVersion("22.12.0"), true);
+    assert.equal(isSupportedNodeVersion("23.0.0"), true);
+
+    const preload = "Object.defineProperty(process.versions, 'node', { value: '22.11.0' });";
+    const r = spawnSync(
+      process.execPath,
+      ["--import", `data:text/javascript,${encodeURIComponent(preload)}`, join(sandbox(), "action/run.mjs")],
+      { encoding: "utf8" },
+    );
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /Node\.js 22\.12 or newer.*22\.11\.0/);
+  });
+
+  it("allows ..foo directories, rejects escapes and symlinks, and uses unique temp dirs (#148)", () => {
+    const root = sandbox();
+    const ws = join(root, "work");
+    const dotdotFoo = join(ws, "..foo");
+    const outside = join(root, "outside");
+    mkdirSync(dotdotFoo, { recursive: true });
+    mkdirSync(outside, { recursive: true });
+
+    const allowed = resolveProjectDir(ws, "..foo");
+    assert.equal(allowed.project, realpathSync(dotdotFoo));
+    assert.equal(allowed.rel, "..foo");
+
+    assert.throws(() => resolveProjectDir(ws, ".."), /must stay inside the repository checkout/);
+    assert.throws(() => resolveProjectDir(ws, "../outside"), /must stay inside the repository checkout/);
+
+    const escapeLink = join(ws, "escape-link");
+    symlinkSync(outside, escapeLink, process.platform === "win32" ? "junction" : "dir");
+    assert.throws(() => resolveProjectDir(ws, "escape-link"), /must stay inside the repository checkout/);
+    assert.throws(() => resolveProjectDir(ws, "escape-link/nested"), /must stay inside the repository checkout/);
+
+    const tempBase = join(root, "runner-tmp");
+    const d1 = createWorkDir({ RUNNER_TEMP: tempBase });
+    const d2 = createWorkDir({ RUNNER_TEMP: tempBase });
+    assert.notEqual(d1, d2);
+    assert.notEqual(d1, join(tempBase, "callsign-action"));
+    assert.match(d1, /callsign-action-/);
+    assert.match(d2, /callsign-action-/);
+  });
+
+  it("uses a dynamic fence longer than any backtick run in summary output (#149)", () => {
+    assert.equal(formatCodeBlock("hello", "text"), "```text\nhello\n```");
+
+    const withTriple = "line1\n```\n### injected\n```";
+    const blockTriple = formatCodeBlock(withTriple, "text");
+    assert.ok(blockTriple.startsWith("````text\n"));
+    assert.ok(blockTriple.endsWith("\n````"));
+
+    const withQuad = "line1\n````\n### injected\n````";
+    const blockQuad = formatCodeBlock(withQuad, "text");
+    assert.ok(blockQuad.startsWith("`````text\n"));
+    assert.ok(blockQuad.endsWith("\n`````"));
   });
 });

@@ -8,8 +8,9 @@
 // (tests only) reads the tarball from a folder instead of the URL; the hash is still checked.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensureBase, failureGuidance, markerFor, upsertComment } from "./lib.mjs";
 
@@ -25,17 +26,81 @@ const warn = (msg) => console.log(`::warning::${msg}`);
 const out = (key, value) => env.GITHUB_OUTPUT && appendFileSync(env.GITHUB_OUTPUT, `${key}=${value}\n`);
 const summary = (text) => env.GITHUB_STEP_SUMMARY && appendFileSync(env.GITHUB_STEP_SUMMARY, `${text}\n`);
 
+/** Returns whether a Node.js version string meets the >=22.12 requirement. */
+export function isSupportedNodeVersion(version) {
+  const [major, minor = 0] = String(version).split(".").map(Number);
+  return major > 22 || (major === 22 && minor >= 12);
+}
+
+/** Resolves symlinks for a path, walking up to the nearest existing ancestor when needed. */
+function resolveReal(target) {
+  let current = resolve(target);
+  const tail = [];
+  for (;;) {
+    try {
+      return join(realpathSync(current), ...tail);
+    } catch {
+      const parent = dirname(current);
+      if (parent === current) return resolve(target);
+      tail.unshift(basename(current));
+      current = parent;
+    }
+  }
+}
+
+/** Resolves `workingDirectory` against `workspaceDir` and rejects paths escaping the checkout. */
+export function resolveProjectDir(workspaceDir, workingDirectory) {
+  const rawWorkspace = resolve(workspaceDir || ".");
+  const workspace = resolveReal(rawWorkspace);
+  const project = resolveReal(resolve(rawWorkspace, workingDirectory || "."));
+  const rel = relative(workspace, project);
+  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+    throw new Error(`working-directory must stay inside the repository checkout, got "${workingDirectory}"`);
+  }
+  return { workspace, project, rel };
+}
+
+/** Creates a unique temporary working directory for downloading and unpacking the CLI tarball. */
+export function createWorkDir(processEnv = env) {
+  const base = processEnv.RUNNER_TEMP || processEnv.TMPDIR || tmpdir();
+  mkdirSync(base, { recursive: true });
+  return mkdtempSync(join(base, "callsign-action-"));
+}
+
+/** Wraps text in a Markdown code fence longer than any backtick run inside the text. */
+export function formatCodeBlock(text, lang = "text") {
+  let longest = 0;
+  for (const match of String(text ?? "").matchAll(/`+/g)) {
+    if (match[0].length > longest) longest = match[0].length;
+  }
+  const fence = "`".repeat(Math.max(3, longest + 1));
+  return `${fence}${lang}\n${text}\n${fence}`;
+}
+
+const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  await main();
+}
+
+async function main() {
 // ---- 1. the pinned CLI
-const [major] = process.versions.node.split(".").map(Number);
-if (major < 22) fail(`Callsign needs Node.js 22.12 or newer (this runner has ${process.versions.node}). Add actions/setup-node with node-version: 22 before this step.`);
+if (!isSupportedNodeVersion(process.versions.node)) {
+  fail(`Callsign needs Node.js 22.12 or newer (this runner has ${process.versions.node}). Add actions/setup-node with node-version: 22 before this step.`);
+}
 
 const pinText = readFileSync(join(root, "skills/callsign-setup/SKILL.md"), "utf8");
 const row = /^\| cli \| (\S+) \| `([0-9a-f]{64})` \|$/m.exec(pinText);
 if (!row) fail("this action ref has no pinned CLI release (use a release tag such as EvanGribar/Callsign@v0.3.1, not a branch)");
 const [, url, sha256] = row;
 
-const work = join(env.RUNNER_TEMP || env.TMPDIR || "/tmp", "callsign-action");
-mkdirSync(work, { recursive: true });
+const work = createWorkDir(env);
+process.on("exit", () => {
+  try {
+    rmSync(work, { recursive: true, force: true });
+  } catch {
+    // Best-effort cleanup.
+  }
+});
 const tarball = join(work, basename(url));
 if (env.CALLSIGN_ACTION_TARBALL_DIR) {
   writeFileSync(tarball, readFileSync(join(env.CALLSIGN_ACTION_TARBALL_DIR, basename(url))));
@@ -76,10 +141,12 @@ if (!pinned) warn("this Callsign release has no npm-shrinkwrap.json, so its depe
 const install = spawnSync("npm", [pinned ? "ci" : "install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: pkgDir, stdio: "inherit", shell: process.platform === "win32" });
 if (install.status !== 0) fail("installing the Callsign CLI's dependencies failed");
 const bin = join(pkgDir, "dist/bin.js");
-const workspace = resolve(env.GITHUB_WORKSPACE || ".");
-const project = resolve(workspace, env.INPUT_WORKING_DIRECTORY || ".");
-const rel = relative(workspace, project);
-if (rel.startsWith("..") || isAbsolute(rel)) fail(`working-directory must stay inside the repository checkout, got "${env.INPUT_WORKING_DIRECTORY}"`);
+let project, rel;
+try {
+  ({ project, rel } = resolveProjectDir(env.GITHUB_WORKSPACE || ".", env.INPUT_WORKING_DIRECTORY || "."));
+} catch (err) {
+  fail(err.message);
+}
 // The CLI and git never need the token; keep it out of their environment.
 const childEnv = { ...env };
 delete childEnv.INPUT_GITHUB_TOKEN;
@@ -121,7 +188,7 @@ const ok = check.status === 0;
 out("ok", String(ok));
 
 const lines = (check.stdout ?? "").trim().split("\n");
-summary(`### Callsign check: ${ok ? "passed" : "failed"}\n\nChecked ${scope}.\n\n\`\`\`text\n${lines.slice(0, 60).join("\n")}\n\`\`\``);
+summary(`### Callsign check: ${ok ? "passed" : "failed"}\n\nChecked ${scope}.\n\n${formatCodeBlock(lines.slice(0, 60).join("\n"), "text")}`);
 if (!ok) console.log(`::error::${failureGuidance(check.stdout)}`);
 
 // ---- 4. diff (never fails the job)
@@ -139,6 +206,7 @@ if (flag("DIFF") && baseRef) {
   }
 }
 process.exit(ok ? 0 : 1);
+}
 
 /** Creates the pull request comment, or updates the one this action wrote before for this project folder. */
 async function comment(marker, text) {
