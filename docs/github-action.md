@@ -24,8 +24,9 @@ jobs:
       - uses: EvanGribar/Callsign@v0.6.0
 ```
 
-The tag you write after `@` is the Callsign release that runs. `@v0.3.1` runs CLI 0.3.1, always.
-Needs Node.js 22.12 or newer on the runner (hence `setup-node`).
+The tag you write after `@` is the Callsign release that runs. `@v0.6.0` runs CLI 0.6.0, always.
+Needs Node.js 22.12 or newer on the runner (hence `setup-node`). For organizations that require
+commit-SHA pinning, see [Troubleshooting](#troubleshooting).
 
 ## What it does
 
