@@ -9,8 +9,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -33,6 +38,7 @@ jobs:
   example:
     name: Next.js example (production build + e2e)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,6 +57,7 @@ jobs:
   lifecycle:
     name: Lifecycle reference app (install to fixed release)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,12 +70,30 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lifecycle:e2e
 
+  public-demo:
+    name: Public demo (shopper, agent fix, refactor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm demo
+      - run: pnpm demo:test
+
   action:
     name: GitHub Action (runs on the example, ${{ matrix.os }})
     # A release PR pins a release that is not published yet, so the action cannot download it there.
     # The same goes for the commit that merges it: CI starts while the Release workflow is still
     # attaching the tarballs. The Release workflow verifies the published files itself.
     if: "${{ !startsWith(github.head_ref, 'release-please--') && !startsWith(github.event.head_commit.message, 'chore(main): release') }}"
+    timeout-minutes: 15
     # The action unpacks a tarball with whatever `tar` is on PATH (GNU tar on Windows runners, bsdtar on macOS).
     strategy:
       fail-fast: false
@@ -98,6 +123,7 @@ jobs:
   maintenance-benchmark:
     name: Maintenance benchmark (deterministic, no model)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -118,6 +144,7 @@ jobs:
   runtime-benchmark:
     name: Runtime benchmark (size budgets, dependency-free, smoke run)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -135,6 +162,7 @@ jobs:
   cli-scale-benchmark:
     name: CLI scale benchmark (smoke run)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -150,6 +178,7 @@ jobs:
   tarball-install:
     name: Install from release tarballs (${{ matrix.pm }})
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -180,6 +209,7 @@ jobs:
   next-error-pages:
     name: Next.js error pages (production build, Next ${{ matrix.next }})
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -207,6 +237,7 @@ jobs:
   languages:
     name: Other languages (runtime libraries + generate, check, compile, run)
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -256,6 +287,7 @@ jobs:
   workflows:
     name: Workflow security checks (pinned actions, least privilege)
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -268,6 +300,7 @@ jobs:
   plugins:
     name: Agent plugin manifests and skill compatibility
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

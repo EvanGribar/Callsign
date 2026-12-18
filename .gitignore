@@ -16,3 +16,7 @@ runtimes/python/dist/
 __pycache__/
 *.egg-info/
 *.pyc
+
+# Local Claude Code state (keep .claude/settings.json, agents/, skills/ tracked)
+.claude/worktrees/
+.claude/settings.local.json
