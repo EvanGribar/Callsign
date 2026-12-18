@@ -188,7 +188,10 @@ Start with what you need. Each page begins with a plain summary and then goes in
 There is also a working [Next.js demo app](examples/nextjs-app) that shows the full story, from a
 failed request to the exact line, with an automated test that proves it. The
 [lifecycle reference app](examples/lifecycle) goes further: one test runs setup, the CI check, a release
-manifest, a deploy, a production error and a fixed release, end to end.
+manifest, a deploy, a production error and a fixed release, end to end. And the
+[public demo](examples/public-demo/README.md) plays the story in one command (`pnpm demo`): a shopper
+hits an error, an agent resolves its code and fixes it, and the same code still resolves after the
+file is moved, the function renamed and the message reworded.
 
 ## What Callsign is for, and what it is not
 

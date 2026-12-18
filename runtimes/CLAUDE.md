@@ -1,0 +1,16 @@
+# Native Runtimes
+
+Per-language Callsign runtime libraries (Python, Go, Java/Kotlin, .NET, PHP, Ruby).
+
+## Test Commands (matching CI)
+- Python: `python runtimes/python/tests/test_callsign.py`
+- Go: `go vet ./... && go test ./...` (in `runtimes/go/callsign`)
+- JVM: `mvn -B -q verify` (in `runtimes/jvm`)
+- .NET: `dotnet test runtimes/dotnet/test/Callsign.Runtime.Tests`
+- PHP: `php runtimes/php/tests/run.php`
+- Ruby: `ruby runtimes/ruby/test/test_callsign.rb`
+- End-to-end across languages: `pnpm build && node scripts/languages-e2e.mjs --require-all`
+
+## Rules
+- Keep Python version in `runtimes/python/pyproject.toml` and `runtimes/python/src/callsign/__init__.py` aligned with the root `package.json` version (`scripts/check-plugins.mjs` checks this).
+- Never leak internal error messages or stack traces in user-facing response helpers.
