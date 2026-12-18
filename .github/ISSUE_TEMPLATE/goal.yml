@@ -1,0 +1,63 @@
+name: Goal (measurable task)
+description: Define an objective, acceptance criteria, non-goals, and verification commands for human or agent execution.
+title: "[goal] "
+labels: ["goal"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this template to define a bounded, verifiable goal (adapted from GitHub Next's Goal workflow principles).
+        Agents must treat **non-goals** and **constraints** as hard boundaries and must not weaken tests or modify security checks.
+
+  - type: textarea
+    id: objective
+    attributes:
+      label: Objective
+      description: State the concrete outcome to achieve in 1-3 sentences.
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: Acceptance criteria
+      description: Observable, testable conditions that define done.
+      value: |
+        - [ ] 
+        - [ ] 
+    validations:
+      required: true
+
+  - type: textarea
+    id: non_goals
+    attributes:
+      label: Explicit non-goals
+      description: What must NOT be changed or expanded as part of this task?
+      placeholder: "e.g., Do not modify registry schema v2, public CLI flags, or unrelated packages."
+    validations:
+      required: true
+
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Constraints & risk paths
+      description: List any invariants, compatibility rules, or critical paths touched (boundary.ts, registry.ts, ids.ts, generate.ts, spec/schemas/, compat/, .github/workflows/, release infra).
+      placeholder: "e.g., Keep @callsign/runtime zero-dependency and within size budgets."
+
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification commands
+      description: Exact deterministic commands required to prove completion.
+      value: |
+        - `pnpm verify`
+        - <!-- Add targeted checks such as pnpm verify:full, native runtime tests, etc. -->
+    validations:
+      required: true
+
+  - type: input
+    id: budget
+    attributes:
+      label: Execution budget / stopping condition
+      description: Optional cap on scope, time, or attempts before stopping and asking for human review.
+      placeholder: "e.g., Max 1 focused PR; stop if schema changes or >2 failed attempts occur."
