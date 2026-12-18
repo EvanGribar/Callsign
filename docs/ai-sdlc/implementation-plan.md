@@ -14,7 +14,7 @@ Measured locally on Windows (`Node >=22.12`, `pnpm@10.28.0`, Callsign `0.6.0`, b
 | Agent docs sync check | OK | `scripts/check-agent-docs.mjs` |
 | Workflow security check | 6 workflows OK | `scripts/check-workflows.mjs` |
 | Runtime dependency-free & bundle budgets | Dependency-free; 14 bundle sizes within budget | `node benchmark/runtime/run.mjs --check` |
-| Maintenance benchmark | To be recorded after `task-37` completes | `node benchmark/maintenance/run.mjs --check` |
+| Maintenance benchmark | Pass — results are up to date | `node benchmark/maintenance/run.mjs --check` |
 | CI failure investigation time | Unavailable (not historically instrumented) | — |
 | PR repair success rate | Unavailable (no automated PR repair deployed) | — |
 | Inference consumption (CI) | $0 / 0 tokens (no AI workflows active in CI) | `.github/workflows/` |
