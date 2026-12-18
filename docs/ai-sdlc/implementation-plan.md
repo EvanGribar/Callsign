@@ -37,9 +37,11 @@ Measured locally on Windows (`Node >=22.12`, `pnpm@10.28.0`, Callsign `0.6.0`, b
 - Added portable agent procedures index (`docs/knowledge/agent-procedures.md`).
 - Added deterministic change-review projection script (`scripts/project-changes.mjs`) + unit tests (`scripts/test/project-changes.test.mjs`) to surface risk class, critical paths, touched areas, and required verification commands.
 
-### Phase 4: Experimental Pilots (Deferred / Requires Explicit Approval)
-- Pilot `gh-aw` on a single read-only, event-driven workflow (e.g., CI failure investigation or issue triage) once an AI engine secret and usage budget are approved.
-- Re-evaluate `Evergreen` (label-gated) and `Autoloop` (bundle-size/perf) only after measuring the `gh-aw` pilot's false-positive rate and cost.
+### Phase 4: Real `gh-aw` Pilot Prepared (Blocked on Entitlement/Secret)
+- Installed official `github/gh-aw` `v1.4.8` locally on Windows.
+- Authored manually triggered, read-only `.github/workflows/doc-drift.md` and compiled `doc-drift.lock.yml` via `gh aw compile --validate --strict` (0 warnings).
+- Verified compiled workflow passes Callsign's own `node scripts/check-workflows.mjs` (**7/7 workflows ok**), with top-level `permissions: {}`, full 40-char SHA pins, container digest pins, `threat_detection: enabled`, and `safe-outputs` limited to `create-issue` (max 1).
+- **Exact maintainer action required to execute live:** Add a `COPILOT_GITHUB_TOKEN` fine-grained PAT secret (not a `gho_` user OAuth token) — or switch `engine:` to a BYOK provider secret (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY`) — then manually trigger **Actions → doc-drift → Run workflow**. Until then, it triggers **0 automatic runs and $0 billable usage**.
 
 ## Cost & Operational Estimates
 
