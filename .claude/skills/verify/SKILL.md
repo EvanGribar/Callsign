@@ -6,13 +6,7 @@ description: Run Callsign's verification suite before finishing a task or openin
 Run the relevant verification checks for the current changes in Callsign:
 
 1. Check what changed with `git status --short` and `git diff --name-only`.
-2. Always run core checks when `packages/` changed:
-   - `pnpm typecheck`
-   - `pnpm test`
-3. Run targeted checks based on touched paths:
-   - `packages/runtime/**` → `pnpm bench:runtime:check`
-   - `packages/cli/**` → `pnpm bench:maintenance:check`
-   - `skills/**`, `plugins/**`, `docs/agents.md`, or `packages/cli/src/agents-snippet.ts` → `pnpm skills:check` (run `pnpm skills:sync` first if skills drifted)
-   - `.github/workflows/**` or `action.yml` → `node scripts/check-workflows.mjs`
-   - `runtimes/<lang>/**` → run that language's test command from `runtimes/CLAUDE.md`
-4. Summarize each command's pass/fail status and any failures clearly. Do not claim verification passed for checks that were not run.
+2. Default local gate: run `pnpm verify` (`typecheck`, `test`, `skills:check`, workflow security check).
+3. For broader local changes (runtime, CLI lifecycle, release-prep, or multi-package edits), run `pnpm verify:full` (adds `bench:maintenance:check`, runtime size/zero-dep check, `lifecycle:e2e`, and `demo:test`).
+4. For `runtimes/<lang>/**`, also run that language's test command from `runtimes/AGENTS.md`.
+5. Note clearly that local `verify` / `verify:full` do not replace cross-OS, Next.js version matrix, tarball-install, or native-runtime CI jobs. Do not claim checks passed unless they were run.

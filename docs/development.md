@@ -24,6 +24,9 @@ and pnpm.
 
 ```bash
 pnpm install
+pnpm verify         # fast local gate: typecheck, test, skills:check, workflow security check
+pnpm verify:full    # broader local gate: verify + maintenance bench, runtime size/zero-dep check, lifecycle e2e, public demo test
+pnpm project:changes --base main  # deterministic risk & verification projection for current branch
 pnpm test           # builds the packages, then runs vitest
 pnpm typecheck
 pnpm example:build  # Next.js production build of the demo

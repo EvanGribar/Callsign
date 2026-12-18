@@ -44,7 +44,7 @@ function callsign(...args) {
 const callsignText = (...args) => spawnSync(process.execPath, [cliBin, ...args], { cwd: app, encoding: "utf8" });
 
 function read(file) {
-  return readFileSync(join(app, file), "utf8");
+  return readFileSync(join(app, file), "utf8").replace(/\r\n/g, "\n");
 }
 function write(file, text) {
   writeFileSync(join(app, file), text);
@@ -64,7 +64,7 @@ async function deploy(version) {
   git("archive", "-o", tar, `v${version}`);
   execFileSync("tar", ["-xf", tar, "-C", dir]);
   mkdirSync(join(dir, "node_modules/@callsign"), { recursive: true });
-  symlinkSync(runtimeDir, join(dir, "node_modules/@callsign/runtime"), "dir");
+  symlinkSync(runtimeDir, join(dir, "node_modules/@callsign/runtime"), process.platform === "win32" ? "junction" : "dir");
   const port = await freePort();
   const child = spawn(process.execPath, ["src/server.js"], {
     cwd: dir,
@@ -128,7 +128,7 @@ describe("Callsign lifecycle", () => {
     cpSync(join(here, "../app"), app, { recursive: true });
     // Install: the project depends on the runtime; the CLI runs from this checkout's build.
     mkdirSync(join(app, "node_modules/@callsign"), { recursive: true });
-    symlinkSync(runtimeDir, join(app, "node_modules/@callsign/runtime"), "dir");
+    symlinkSync(runtimeDir, join(app, "node_modules/@callsign/runtime"), process.platform === "win32" ? "junction" : "dir");
     writeFileSync(join(app, ".gitignore"), "node_modules/\n");
 
     execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);

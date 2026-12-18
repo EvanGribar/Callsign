@@ -1,0 +1,41 @@
+name: Bug report
+description: Report a reproducible bug in Callsign CLI, runtime, native libraries, or docs.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - packages/cli
+        - packages/runtime
+        - runtimes (Python / Go / JVM / .NET / PHP / Ruby)
+        - GitHub Action
+        - skills / plugins
+        - docs / spec
+        - other
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and expected behavior.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: Exact commands, snippet, or error code (`callsign context <code>`) to reproduce.
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Environment / Callsign version
+      placeholder: "e.g., Callsign 0.6.0, Node 24, Windows 11"

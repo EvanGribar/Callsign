@@ -149,7 +149,7 @@ async function postCheckout(card) {
 // ---- source helpers -------------------------------------------------------------------------
 
 function readApp(file) {
-  return readFileSync(join(app, file), "utf8");
+  return readFileSync(join(app, file), "utf8").replace(/\r\n/g, "\n");
 }
 function writeApp(file, text) {
   writeFileSync(join(app, file), text);
@@ -174,7 +174,7 @@ function sourceContains(needle) {
       const p = join(dir, name);
       return statSync(p).isDirectory() ? walk(p) : [p];
     });
-  return walk(join(app, "src")).some((p) => readFileSync(p, "utf8").includes(needle));
+  return walk(join(app, "src")).some((p) => readFileSync(p, "utf8").replace(/\r\n/g, "\n").includes(needle));
 }
 
 // ---- workspace ------------------------------------------------------------------------------

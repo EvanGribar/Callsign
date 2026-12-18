@@ -1,0 +1,32 @@
+# Callsign
+
+Monorepo for Callsign (`pnpm@10.28.0`, Node >=22.12, TypeScript 7, Vitest 5): deterministic lifecycle management for persistent software error codes. Distributed via GitHub Releases and agent plugins (not npm).
+
+## Layout
+- `packages/cli/` — `@callsign/cli` (AST discovery, registry, `check`/`generate`/`inspect`/`doctor`)
+- `packages/runtime/` — `@callsign/runtime` (zero-dependency runtime + framework/observability adapters)
+- `runtimes/` — native runtime libraries (Python, Go, Java/Kotlin, .NET, PHP, Ruby)
+- `skills/` — source of truth for distributed agent skills (`callsign`, `callsign-setup`)
+- `plugins/callsign/` — self-contained plugin copy synced from `skills/`
+- `examples/`, `benchmark/`, `scripts/`, `spec/`, `docs/`
+
+Scoped instructions live in `packages/cli/AGENTS.md`, `packages/runtime/AGENTS.md`, and `runtimes/AGENTS.md`.
+
+## Commands
+- `pnpm build` — build `packages/*`
+- `pnpm typecheck` — typecheck `packages/*`
+- `pnpm test` — build and run Vitest
+- `pnpm verify` — fast local development gate (`typecheck`, `test`, `skills:check`, workflow security check)
+- `pnpm verify:full` — comprehensive locally supported gate (`verify`, maintenance benchmark check, runtime size/zero-dep check, lifecycle e2e, public demo test); does not replace cross-OS, Next.js matrix, or native-runtime CI
+- `pnpm plugins:sync` / `pnpm skills:sync` — sync `plugins/callsign/skills/` and versioned URLs after editing `skills/`
+- `pnpm project:changes --base main` — deterministic change projection (risk class, critical paths, required checks)
+- `node scripts/check-workflows.mjs` — check GitHub Actions SHA pinning, `permissions:`, and injection safety
+
+Knowledge index, invariant-to-evidence map, and AI-native SDLC governance live in `docs/knowledge/` and `docs/ai-sdlc/`.
+
+## Invariants
+- **Keep agent docs & plugin in sync:** When editing `skills/`, `docs/agents.md`, or `packages/cli/src/agents-snippet.ts`, keep the `callsign:agents-snippet` block identical and run `pnpm skills:sync`.
+- **Keep workflows hardened:** Every third-party `uses:` in `.github/workflows/*.yml` and `action.yml` must be pinned to a full 40-char commit SHA. Every workflow must declare top-level `permissions:`. Never use `pull_request_target` or interpolate `${{ github.event.* }}` / `github.head_ref` directly into `run:`.
+- **Keep versions aligned:** `package.json`, `packages/cli/package.json`, `packages/runtime/package.json`, plugin manifests, and `runtimes/python/` versions must match (managed by release-please + `scripts/check-plugins.mjs`).
+- **Maintain determinism:** Error-code assignment, registry diffs, and benchmarks must remain deterministic with no AI model or network calls.
+- **Extra review required:** Changes touching security boundaries (`boundary.ts`, `action/`, `.github/workflows/`), registry integrity/schema (`registry.ts`, `spec/schemas/`, `compat/`), identity generation (`ids.ts`, `generate.ts`), or release infrastructure (`release.yml`, `release-please.yml`, `scripts/pack-release.mjs`, `scripts/pinned-release.mjs`) require extra review.
