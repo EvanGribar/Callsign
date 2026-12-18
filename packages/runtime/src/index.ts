@@ -109,7 +109,7 @@ const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 // cryptographically random; they are only fetched in batches. State is created on first use, so
 // importing only `identify` or `getErrorCode` pulls none of this in.
 const POOL_BYTES = 250;
-let pool: Uint8Array | undefined;
+let pool: Uint8Array<ArrayBuffer> | undefined;
 let poolOffset = POOL_BYTES;
 let scratch: Uint8Array | undefined;
 let chars: number[] | undefined;
