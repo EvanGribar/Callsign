@@ -44,6 +44,15 @@ describe("project-changes", () => {
     assert.ok(p.recommendedVerification.includes("pnpm bench:runtime:check"));
   });
 
+  it("flags security gate scripts and critical tests as critical instead of low", () => {
+    const p = projectChanges(["packages/cli/test/security.test.ts", "packages/cli/test/integrity.test.ts", "scripts/check-workflows.mjs"]);
+    assert.equal(p.risk, "critical");
+    assert.deepEqual(
+      p.criticalHits.map((h) => h.id),
+      ["security-boundary", "registry-schema"],
+    );
+  });
+
   it("normalizes Windows separators and deduplicates sorted paths", () => {
     const p = projectChanges(["docs\\README.md", "./docs/README.md", "AGENTS.md"], { base: "main" });
     assert.deepEqual(p.files, ["AGENTS.md", "docs/README.md"]);

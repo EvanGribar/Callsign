@@ -4,15 +4,36 @@
 // verification commands — with zero AI calls, zero network calls, and zero extra dependencies.
 //
 // Usage:
-//   node scripts/project-changes.mjs [--base <ref>] [--json] [--markdown]
+//   node scripts/project-changes.mjs [--base <ref>] [--include-untracked] [--json] [--markdown]
 //   node scripts/project-changes.mjs --files path/a,path/b [--json]
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const CRITICAL_RULES = [
-  { id: "security-boundary", label: "Security boundary", match: (f) => f === "packages/cli/src/boundary.ts" || f.startsWith("action/") || f === "action.yml" || f.startsWith(".github/workflows/") },
-  { id: "registry-schema", label: "Registry integrity / schema", match: (f) => f === "packages/cli/src/registry.ts" || f.startsWith("spec/schemas/") || f.startsWith("compat/") },
+  {
+    id: "security-boundary",
+    label: "Security boundary",
+    match: (f) =>
+      f === "packages/cli/src/boundary.ts" ||
+      f === "packages/cli/test/security.test.ts" ||
+      f.startsWith("action/") ||
+      f === "action.yml" ||
+      f.startsWith(".github/workflows/") ||
+      f === "scripts/check-workflows.mjs" ||
+      f === "scripts/check-plugins.mjs" ||
+      f === "scripts/check-agent-docs.mjs" ||
+      f === "scripts/skill-compat.mjs",
+  },
+  {
+    id: "registry-schema",
+    label: "Registry integrity / schema",
+    match: (f) =>
+      f === "packages/cli/src/registry.ts" ||
+      f === "packages/cli/test/integrity.test.ts" ||
+      f.startsWith("spec/schemas/") ||
+      f.startsWith("compat/"),
+  },
   { id: "identity-generation", label: "Identity generation", match: (f) => f === "packages/cli/src/ids.ts" || f === "packages/cli/src/generate.ts" },
   { id: "release-infra", label: "Release infrastructure", match: (f) => f === ".github/workflows/release.yml" || f === ".github/workflows/release-please.yml" || f === "scripts/pack-release.mjs" || f === "scripts/pinned-release.mjs" },
 ];
@@ -129,34 +150,41 @@ export function formatMarkdown(p) {
   return lines.join("\n") + "\n";
 }
 
-function getGitChangedFiles(base) {
+function getGitChangedFiles(base, includeUntracked = false) {
   // Never interpolate user-supplied refs into a shell; always use execFileSync with argv.
   const out = new Set();
   if (base) {
     if (base.startsWith("-")) throw new Error(`Invalid --base ref: ${base}`);
     const diff = execFileSync("git", ["diff", "--name-only", `${base}...HEAD`], { encoding: "utf8" });
     for (const line of diff.split(/\r?\n/)) if (line.trim()) out.add(line.trim());
+    // Include tracked working-tree modifications without pulling in unrelated untracked scratch dirs.
+    const wt = execFileSync("git", ["diff", "--name-only"], { encoding: "utf8" });
+    for (const line of wt.split(/\r?\n/)) if (line.trim()) out.add(line.trim());
   }
-  const status = execFileSync("git", ["status", "--porcelain=v1", "-uall"], { encoding: "utf8" });
-  for (const line of status.split(/\r?\n/)) {
-    if (line.length < 4) continue;
-    const entry = line.slice(3).trim();
-    const renamed = entry.includes(" -> ") ? entry.split(" -> ").pop() : entry;
-    if (renamed) out.add(renamed);
+  if (!base || includeUntracked) {
+    const status = execFileSync("git", ["status", "--porcelain=v1", "-uall"], { encoding: "utf8" });
+    for (const line of status.split(/\r?\n/)) {
+      if (line.length < 4) continue;
+      if (!includeUntracked && line.startsWith("?? ")) continue;
+      const entry = line.slice(3).trim();
+      const renamed = entry.includes(" -> ") ? entry.split(" -> ").pop() : entry;
+      if (renamed) out.add(renamed);
+    }
   }
   return [...out];
 }
 
 function parseArgs(argv) {
-  const opts = { base: null, json: false, files: null };
+  const opts = { base: null, json: false, files: null, includeUntracked: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--json") opts.json = true;
     else if (a === "--markdown") opts.json = false;
+    else if (a === "--include-untracked") opts.includeUntracked = true;
     else if (a === "--base" && argv[i + 1]) opts.base = argv[++i];
     else if (a === "--files" && argv[i + 1]) opts.files = argv[++i].split(",").map((s) => s.trim()).filter(Boolean);
     else if (a === "-h" || a === "--help") {
-      console.log("Usage: node scripts/project-changes.mjs [--base <ref>] [--files a,b] [--json|--markdown]");
+      console.log("Usage: node scripts/project-changes.mjs [--base <ref>] [--include-untracked] [--files a,b] [--json|--markdown]");
       process.exit(0);
     } else {
       throw new Error(`Unknown argument: ${a}`);
@@ -167,7 +195,7 @@ function parseArgs(argv) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const opts = parseArgs(process.argv.slice(2));
-  const files = opts.files ?? getGitChangedFiles(opts.base);
+  const files = opts.files ?? getGitChangedFiles(opts.base, opts.includeUntracked);
   const projection = projectChanges(files, { base: opts.base });
   if (opts.json) console.log(JSON.stringify(projection, null, 2));
   else process.stdout.write(formatMarkdown(projection));
