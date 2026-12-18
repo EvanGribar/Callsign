@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { loadConfig } from "../src/config.js";
+import { BoundaryError } from "../src/boundary.js";
+import { ConfigError, loadConfig } from "../src/config.js";
 import { discoverFiles, scanSource } from "../src/scan.js";
 import { fixture, type Fixture } from "./helpers.js";
 
@@ -28,7 +29,16 @@ function trySymlink(target: string, path: string, type: "file" | "junction"): bo
 }
 
 describe("project boundary: configuration", () => {
-  it.each([["../outside/errors.json"], ["/tmp/errors.json"], ["C:/errors.json"], [".callsign/../../x.json"]])(
+  it.each([
+    ["../outside/errors.json"],
+    ["/tmp/errors.json"],
+    ["C:/errors.json"],
+    ["C:\\errors.json"],
+    ["C:errors.json"],
+    ["\\\\server\\share\\errors.json"],
+    ["\\errors.json"],
+    [".callsign/../../x.json"],
+  ])(
     "rejects registry path %s as invalid config (exit 2)",
     async (registry) => {
       fx = fixture({ "src/a.ts": THROW }, { namespace: "APP", registry });
@@ -38,6 +48,26 @@ describe("project boundary: configuration", () => {
       expect(fx.read("src/a.ts")).toBe(THROW);
     },
   );
+
+  it("rejects strict: false combined with enforcement: strict", () => {
+    fx = fixture({}, { namespace: "APP", strict: false, enforcement: "strict" });
+    expect(() => loadConfig(fx.root)).toThrow(ConfigError);
+  });
+
+  it("allows strict: false combined with enforcement: default or baseline", () => {
+    fx = fixture({}, { namespace: "APP", strict: false, enforcement: "default" });
+    expect(loadConfig(fx.root).config.enforcement).toBe("default");
+    fx.write("callsign.config.json", JSON.stringify({ namespace: "APP", strict: false, enforcement: "baseline" }));
+    expect(loadConfig(fx.root).config.enforcement).toBe("baseline");
+  });
+
+  it("loadConfig refuses a symlinked config file pointing outside the project", () => {
+    fx = fixture({}, null);
+    const outsideConfig = join(outside, "callsign.config.json");
+    writeFileSync(outsideConfig, JSON.stringify({ namespace: "APP" }));
+    if (!trySymlink(outsideConfig, join(fx.root, "callsign.config.json"), "file")) return;
+    expect(() => loadConfig(fx.root)).toThrow(BoundaryError);
+  });
 
   it("rejects include patterns that leave the project", async () => {
     fx = fixture({}, { namespace: "APP", include: ["../**/*.ts"] });
