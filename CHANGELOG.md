@@ -6,6 +6,41 @@ After 0.1.0, [release-please](https://github.com/googleapis/release-please) writ
 from [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [RELEASING.md](RELEASING.md).
 
+## [0.7.0](https://github.com/EvanGribar/Callsign/compare/v0.6.0...v0.7.0) (2026-12-19)
+
+
+### Features
+
+* **cli:** identify fresh normalizer branches and resolve proven constructor choices ([48879a7](https://github.com/EvanGribar/Callsign/commit/48879a7b58d3ba1ff138996395d3cfea5ad947b3))
+* **cli:** identify fresh normalizer branches without tagging rethrows ([c7686ba](https://github.com/EvanGribar/Callsign/commit/c7686baee70edab896ab732756aec4acfa6864ec))
+* **install:** simplify Python and Go setup and release wheels ([#134](https://github.com/EvanGribar/Callsign/issues/134)) ([ad345de](https://github.com/EvanGribar/Callsign/commit/ad345de4ab12a9edd4de6ba3cb7891d6e3932793))
+
+
+### Bug Fixes
+
+* **action:** harden Node version, path containment, and step summary ([#147](https://github.com/EvanGribar/Callsign/issues/147), [#148](https://github.com/EvanGribar/Callsign/issues/148), [#149](https://github.com/EvanGribar/Callsign/issues/149)) ([#160](https://github.com/EvanGribar/Callsign/issues/160)) ([755cf6b](https://github.com/EvanGribar/Callsign/commit/755cf6b470833be8ea1d90b00c6b501dccaaefab))
+* atomically replace CLI files and bound Action output ([01d14f2](https://github.com/EvanGribar/Callsign/commit/01d14f21f17902365a350b99d26fb36081a6037f))
+* **bench:** isolate Git conversion and preserve scale failures on Windows ([81f77fd](https://github.com/EvanGribar/Callsign/commit/81f77fdc3bef1d50b524aebddafbfd45637fba72))
+* **bench:** make both Windows 100k scale runs reliable ([a094ccc](https://github.com/EvanGribar/Callsign/commit/a094ccc44fa02a584c767cc28c12838e52acdd88))
+* **cli:** harden boundary fs errors and config validation ([#153](https://github.com/EvanGribar/Callsign/issues/153), [#156](https://github.com/EvanGribar/Callsign/issues/156)) ([#163](https://github.com/EvanGribar/Callsign/issues/163)) ([3e64a00](https://github.com/EvanGribar/Callsign/commit/3e64a002e32f7749b76fe5721e20eaeceb7158aa))
+* **cli:** reject namespace mismatch in generate and preserve registry $schema ([#151](https://github.com/EvanGribar/Callsign/issues/151), [#155](https://github.com/EvanGribar/Callsign/issues/155)) ([#164](https://github.com/EvanGribar/Callsign/issues/164)) ([e978c2d](https://github.com/EvanGribar/Callsign/commit/e978c2dd040e3b9bc84396b2d603aa1423c45478))
+* **cli:** resolve historical excerpts from the project root ([#85](https://github.com/EvanGribar/Callsign/issues/85)) ([44000ac](https://github.com/EvanGribar/Callsign/commit/44000acb89e913020e06e1fa271e89188214c7e8))
+* **cli:** return early on namespace mismatch and invalidate --changed on baseline edit ([#150](https://github.com/EvanGribar/Callsign/issues/150), [#152](https://github.com/EvanGribar/Callsign/issues/152)) ([#161](https://github.com/EvanGribar/Callsign/issues/161)) ([2a79706](https://github.com/EvanGribar/Callsign/commit/2a79706be6a67525614066434685421de3c07332))
+* **compat:** resolve runtime bindings and verify exact line endings ([94610dc](https://github.com/EvanGribar/Callsign/commit/94610dc046ec8cf4a08baea95a35a3ba8977174f))
+* **compat:** reverse a prefix-only import before a same-line expression ([5912eb5](https://github.com/EvanGribar/Callsign/commit/5912eb547e5313273890e54375dc7caa20db9525))
+* **compat:** verify Next.js bindings and publish LF, CRLF and upstream results ([832f42f](https://github.com/EvanGribar/Callsign/commit/832f42f9e560a1fd779769f1b3c69567d18d4eba))
+* **install:** install verified tarballs, pin URLs in lockfile; yarn workspace-root flag by version ([#115](https://github.com/EvanGribar/Callsign/issues/115)) ([#136](https://github.com/EvanGribar/Callsign/issues/136)) ([5023f27](https://github.com/EvanGribar/Callsign/commit/5023f27a4eab07770faf3f432080fee5a353c733))
+* replace source and registry files atomically and bound action output ([dbd144e](https://github.com/EvanGribar/Callsign/commit/dbd144e0d000d510bd66c2386de00ff006ee76f7))
+* **runtime:** reuse error.digest incident ID and validate problem.status ([#162](https://github.com/EvanGribar/Callsign/issues/162)) ([1363cd4](https://github.com/EvanGribar/Callsign/commit/1363cd46d40628f923d23d28a081dd325d9f467d))
+
+
+### Performance Improvements
+
+* **cli:** bound AST retention and share scans across check, exposure and doctor ([a3d9cfb](https://github.com/EvanGribar/Callsign/commit/a3d9cfb170e33bc00eb2355f52bb7cdbfb733bd7))
+* **cli:** bound retained syntax trees and reuse doctor scan results ([64cc3ad](https://github.com/EvanGribar/Callsign/commit/64cc3ad2e157d5169b645a6812ba193a90c94916))
+* **cli:** optimize AST analysis and concurrent scanning ([f46f376](https://github.com/EvanGribar/Callsign/commit/f46f37609cced66d192063106bc65c889f3af367))
+* **cli:** optimize AST analysis and concurrent scanning ([48b0a1f](https://github.com/EvanGribar/Callsign/commit/48b0a1ff350cfc0d69908d222a4c5a17091ec88e))
+
 ## [0.6.0](https://github.com/EvanGribar/Callsign/compare/v0.5.0...v0.6.0) (2026-12-15)
 
 
