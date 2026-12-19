@@ -271,16 +271,25 @@ export class ScopeIndex {
   redeclared(): Set<number> {
     const out = new Set<number>();
     for (const list of this.byName.values()) {
-      for (const a of list) {
-        for (const b of list) {
-          if (a.declStart !== b.declStart && a.scopeStart === b.scopeStart && a.scopeEnd === b.scopeEnd) out.add(a.declStart);
+      if (list.length < 2) continue;
+      const first = new Map<string, number>();
+      for (const b of list) {
+        const key = b.scopeStart + ":" + b.scopeEnd;
+        const prior = first.get(key);
+        if (prior === undefined) first.set(key, b.declStart);
+        else if (prior !== b.declStart) {
+          out.add(prior);
+          out.add(b.declStart);
         }
       }
     }
     return out;
   }
 
-  /** Whether `name` is declared anywhere in the file. */
+  declaredNames(): Iterable<string> {
+    return this.byName.keys();
+  }
+
   declares(name: string): boolean {
     return this.byName.has(name);
   }

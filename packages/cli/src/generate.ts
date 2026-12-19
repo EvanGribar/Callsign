@@ -10,7 +10,7 @@ import type { ErrorIndex } from "./errors.js";
 import { findReuses, retiredHistory } from "./integrity.js";
 import { mintCode, randomHex, type IdSource } from "./ids.js";
 import { findDuplicates, readRegistry, reconcile, RegistryError, registryPath, serializeRegistry, writeRegistry, type RegistryChange } from "./registry.js";
-import { pluginsFor, scanProject, scanSource, type AmbiguousSite, type ErrorSite, type FileScan, type ScanProblem } from "./scan.js";
+import { pluginsFor, scanProject, scanSource, type AmbiguousSite, type ErrorSite, type FileScan, type ScanProblem, type ScanResult } from "./scan.js";
 import { splitSites, viewSite, type SiteView } from "./sites.js";
 import { groupBy } from "./util.js";
 import { languageOf } from "./languages/catalog.js";
@@ -395,6 +395,11 @@ function verifyRewrite(fs: FileScan, out: Rewrite, recodable: ErrorSite[], index
 // ---------------------------------------------------------------- generate
 
 export async function generate(loaded: LoadedConfig, options: GenerateOptions = {}): Promise<GenerateResult> {
+  return generateFromScan(loaded, options);
+}
+
+/** Internal to doctor. A snapshot is valid for one diagnosis, never across writes. */
+export async function generateFromScan(loaded: LoadedConfig, options: GenerateOptions, snapshot?: ScanResult): Promise<GenerateResult> {
   const dryRun = options.dryRun ?? false;
   const { namespace } = loaded.config;
   const regPath = registryPath(loaded.root, loaded.config.registry);
@@ -405,7 +410,7 @@ export async function generate(loaded: LoadedConfig, options: GenerateOptions = 
       [`Restore the intended namespace in ${loaded.config.registry} or callsign.config.json, then run generate`],
     );
   }
-  const scan = await scanProject(loaded);
+  const scan = snapshot ?? await scanProject(loaded);
 
   const result: GenerateResult = {
     dryRun,

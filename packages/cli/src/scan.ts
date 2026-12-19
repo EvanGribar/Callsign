@@ -259,7 +259,12 @@ export async function scanProject(loaded: LoadedConfig): Promise<ScanResult> {
   const reads = await readSources(loaded.root, fileNames);
   const { parsed, foreign, problems, index } = indexProjectFrom(loaded, fileNames, reads, new Map());
   const foreignIndex = buildForeignIndex(foreign.map((f) => f.facts), loaded.config.errorClasses);
-  const files = [...parsed.map((p) => classify(p, index)), ...foreign.map((f) => scanForeign(f.file, f.source, languageOf(f.file)!, foreignIndex))].sort((a, b) =>
+  const jsFiles = parsed.map((p) => {
+    const tree = p.tree ?? parseFile(p.file, p.source);
+    p.tree = undefined;
+    return classify(tree, index);
+  });
+  const files = [...jsFiles, ...foreign.map((f) => scanForeign(f.file, f.source, languageOf(f.file)!, foreignIndex))].sort((a, b) =>
     a.file < b.file ? -1 : a.file > b.file ? 1 : 0,
   );
   return { files, problems, sites: files.flatMap((f) => f.sites), ambiguous: files.flatMap((f) => f.ambiguous), throws: files.flatMap((f) => f.throws), index, foreignIndex };
@@ -304,7 +309,7 @@ function readSourcesSync(root: string, fileNames: string[]): SourceRead[] {
 }
 
 /** Parse a project's files and build its error index. */
-function indexProject(loaded: LoadedConfig, cache: IndexCache): { parsed: ParsedFile[]; foreign: ForeignFile[]; problems: ScanProblem[]; index: ErrorIndex } {
+function indexProject(loaded: LoadedConfig, cache: IndexCache): { parsed: IndexedSource[]; foreign: ForeignFile[]; problems: ScanProblem[]; index: ErrorIndex } {
   const fileNames = discoverFilesSync(loaded);
   return indexProjectFrom(loaded, fileNames, readSourcesSync(loaded.root, fileNames), cache);
 }
@@ -314,8 +319,8 @@ function indexProjectFrom(
   fileNames: string[],
   reads: SourceRead[],
   cache: IndexCache,
-): { parsed: ParsedFile[]; foreign: ForeignFile[]; problems: ScanProblem[]; index: ErrorIndex } {
-  const parsed: ParsedFile[] = [];
+): { parsed: IndexedSource[]; foreign: ForeignFile[]; problems: ScanProblem[]; index: ErrorIndex } {
+  const parsed: IndexedSource[] = [];
   const foreign: ForeignFile[] = [];
   const problems: ScanProblem[] = [];
   for (let i = 0; i < fileNames.length; i++) {
@@ -333,7 +338,8 @@ function indexProjectFrom(
       continue;
     }
     try {
-      parsed.push(parseFile(file, source));
+      const tree = parseFile(file, source);
+      parsed.push({ file, source, facts: tree.facts, tree: parsed.length < MAX_CACHED_TREES ? tree : undefined });
     } catch (err) {
       problems.push({ file, message: `Parse error: ${(err as Error).message}` });
     }
@@ -458,6 +464,11 @@ function functionExpressionName(node: Node, parent: Node | undefined): string | 
   if (parent.type === "ExportDefaultDeclaration") return "default";
   return null;
 }
+
+// Keep the cross-file facts for every source, but bound the number of live Babel trees.
+// Reparse overflow from the same source snapshot only after the index is complete.
+type IndexedSource = Pick<ParsedFile, "file" | "source" | "facts"> & { tree?: ParsedFile };
+const MAX_CACHED_TREES = 512;
 
 interface ParsedFile {
   file: string;
@@ -626,6 +637,11 @@ function attachedCommentsStart(statement: Node, source: string): number {
 }
 
 const PRIMITIVE_NODES = new Set(["StringLiteral", "NumericLiteral", "BooleanLiteral", "NullLiteral", "BigIntLiteral", "TemplateLiteral", "BinaryExpression", "RegExpLiteral"]);
+
+function freeNameCheck(names: Set<string>, scope: ScopeIndex): (name: string) => boolean {
+  for (const name of scope.declaredNames()) names.add(name);
+  return (name) => !names.has(name);
+}
 
 function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
   const { file, source, program, scope, identifyLocal, isRuntimeIdentify, constInits, ignoreLines, marks } = parsed;
@@ -974,7 +990,7 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
     ambiguous,
     throws,
     identifyLocal,
-    isNameFree: (name: string) => !namesUsed.has(name) && !scope.declares(name),
+    isNameFree: freeNameCheck(namesUsed, scope),
     importInsertAt: insertion.at,
     importInsertPrefix: insertion.prefix,
     importInsertSuffix: insertion.suffix,

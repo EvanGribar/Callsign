@@ -25,7 +25,7 @@ import type { LoadedConfig } from "./config.js";
 import { ancestorsAt, collectMarks, type FailureIntent, type FailureMark } from "./failure-marks.js";
 import { loadRegistry, registryPath, type Registry } from "./registry.js";
 import { languageOf } from "./languages/catalog.js";
-import { discoverFiles, enclosingSymbol, pluginsFor, RECOVERABLE } from "./scan.js";
+import { type ScanResult, discoverFiles, enclosingSymbol, pluginsFor, RECOVERABLE } from "./scan.js";
 
 export type ExposureStatus =
   /** The mark's own code is written in its function (directly or through a constant in the same file). */
@@ -344,18 +344,21 @@ export function analyzeBoundary(file: string, source: string): BoundaryFinding |
  * `registry` is the registry the caller has already read (`null` when there is none or it could not
  * be read); when it is left out, the registry is loaded here, and a corrupt one throws `RegistryError`.
  */
-export async function exposureReport(loaded: LoadedConfig, options: { registry?: Registry | null } = {}): Promise<ExposureReport> {
+export async function exposureReport(loaded: LoadedConfig, options: { registry?: Registry | null; scan?: ScanResult } = {}): Promise<ExposureReport> {
   const registry = options.registry !== undefined ? options.registry : loadRegistry(registryPath(loaded.root, loaded.config.registry));
   const findings: ExposureFinding[] = [];
   const problems: ExposureReport["problems"] = [];
   const diagnostics: ExposureDiagnostic[] = [];
   const boundaries: BoundaryFinding[] = [];
-  for (const file of await discoverFiles(loaded)) {
+  // On a partial scan use the standalone path so unreadable files retain their diagnostics.
+  const snapshot = options.scan?.problems.length === 0 ? options.scan.files : undefined;
+  const inputs = snapshot ?? (await discoverFiles(loaded)).map(file => ({ file, source: undefined }));
+  for (const { file, source: cached } of inputs) {
     // Exposure reads JavaScript's functions and error pages; marks in other languages are only registered.
     if (file.endsWith(".d.ts") || languageOf(file) !== null) continue;
     let source: string;
     try {
-      source = readFileSync(join(loaded.root, file), "utf8");
+      source = cached ?? readFileSync(join(loaded.root, file), "utf8");
     } catch (err) {
       problems.push({ file, message: `Unreadable file: ${(err as Error).message}` });
       continue;

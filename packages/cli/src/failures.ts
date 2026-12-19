@@ -471,13 +471,12 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
 
   /** Author comments that document intent, near a site: inside `range`, or just above `above` or the enclosing function. */
   const firstCode = (ast.program as Node).body.find((n: Node) => n.type !== "ImportDeclaration");
+  const intentComments = comments.filter(c => INTENT.test(c.value) || DOCUMENTED_NULL.test(c.value));
   const intentNear = (range: Node, above: Node, fn: Node | undefined, symbol: string | null): string | null => {
     const lines = [above.loc.start.line, fn?.loc.start.line].filter((l): l is number => typeof l === "number");
     const base = symbol ? symbol.split(".").pop()! : null;
     const mentions = base ? new RegExp(`\\b${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`) : null;
-    for (const c of comments) {
-      const said = INTENT.test(c.value) || DOCUMENTED_NULL.test(c.value);
-      if (!said) continue;
+    for (const c of intentComments) {
       const inside = c.start >= range.start && c.end <= range.end;
       const adjacent = lines.some((l) => c.endLine >= l - 2 && c.endLine < l);
       // A comment at the top of the file counts only when it names this function: it is documentation

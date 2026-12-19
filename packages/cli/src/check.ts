@@ -127,7 +127,7 @@ export async function check(loaded: LoadedConfig, options: CheckOptions = {}): P
 export async function checkProject(
   loaded: LoadedConfig,
   options: CheckOptions = {},
-): Promise<{ result: CheckResult; scan: ScanResult; registry: Registry | null }> {
+): Promise<{ result: CheckResult; scan: ScanResult; registry: Registry | null; exposure?: Awaited<ReturnType<typeof exposureReport>> }> {
   const { namespace } = loaded.config;
   const scan = await scanProject(loaded);
   const sites = splitSites(scan, namespace);
@@ -140,8 +140,9 @@ export async function checkProject(
   const { issues: integrityIssues, integrity } = integrityIssuesFor(loaded, scan, sites.valid, registry, options);
   issues.push(...integrityIssues);
 
-  if (loaded.config.exposure === "strict") {
-    for (const f of (await exposureReport(loaded, { registry })).findings) {
+  const exposure = loaded.config.exposure === "strict" ? await exposureReport(loaded, { registry, scan }) : undefined;
+  if (exposure) {
+    for (const f of exposure.findings) {
       if (f.severity !== "violation") continue;
       const stale = f.references.filter((r) => r.kind === "retired").map((r) => r.code).join(", ");
       issues.push({ type: "stale-code-reference", file: f.file, line: f.line, code: f.code ?? undefined, symbol: f.symbol, message: `This failure's function shows its older, retired code ${stale} and not its current code ${f.code}` });
@@ -173,7 +174,7 @@ export async function checkProject(
     baseline,
     integrity,
   };
-  return { result, scan, registry };
+  return { result, scan, registry, exposure };
 }
 
 /** Ambiguous locations reported under `strict` (all of them) or `baseline` (those not in the baseline). */
