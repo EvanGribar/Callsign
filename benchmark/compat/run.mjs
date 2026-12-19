@@ -14,12 +14,12 @@
  * Unsupported patterns are the throws Callsign does not cover, grouped by cause.
  *
  * Results print as Markdown. --write saves results/latest.json and the README table.
- * Linux and macOS only (test commands call node_modules/.bin directly).
+ * Windows setup expects npm beside the Node executable.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, lstatSync } from "node:fs";
 import { cpus, platform, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { check, generate, loadConfig } from "../../packages/cli/dist/index.js";
 import { isLossless } from "./lib/accuracy.mjs";
@@ -43,11 +43,22 @@ const runTests = flag("--tests");
 const write = flag("--write");
 // Default outside this repo and outside any dot folder: Express's static-file tests use
 // `send`, which refuses to serve paths with a dot segment, so a hidden cache breaks them.
-const cache = resolve(option("--cache") ?? join(tmpdir(), "callsign-compat-repos"));
+const cache = resolve(option("--cache") ?? join(tmpdir(), flag("--crlf") ? "callsign-compat-crlf" : "callsign-compat-lf"));
 const only = parseList(option("--repos"))?.map((s) => s.toLowerCase());
 const out = option("--out");
 
 const { repos: allRepos } = JSON.parse(readFileSync(join(here, "repos.json"), "utf8"));
+if (flag("--next-unit")) {
+  const next = allRepos.find(repo => repo.name === "Next.js");
+  // Install Jest outside the sparse monorepo to avoid loading its build toolchain.
+  const tools = resolve(option("--next-tools") ?? join(cache, "next-tools"), "node_modules");
+  next.tests = {
+    command: [process.execPath, join(tools, "jest/bin/jest.js"), "--runInBand", "--ci", "--json",
+      "--config", JSON.stringify({ transform: { "^.+[.]tsx?$": join(tools, "@swc/jest") } }),
+      "--runTestsByPath", "packages/next/src/build/validate-app-paths.test.ts", "--outputFile={report}"],
+    output: "{report}", reporter: "vitest-json",
+  };
+}
 const repos = allRepos.filter((r) => !only || only.includes(r.name.toLowerCase()) || only.includes(r.name.toLowerCase().replace(/\W/g, "")));
 if (repos.length === 0) {
   console.error(`No repository matches --repos ${option("--repos")}. Known: ${allRepos.map((r) => r.name).join(", ")}`);
@@ -68,9 +79,11 @@ function ensureClone(repo) {
     mkdirSync(cache, { recursive: true });
     log(`${repo.name}: cloning ${repo.url} at ${repo.tag}`);
     const sparse = repo.sparse ? ["--filter=blob:none", "--sparse"] : [];
-    execFileSync("git", ["clone", "-q", "-c", "advice.detachedHead=false", "--depth", "1", "--branch", repo.tag, ...sparse, repo.url, dir], { stdio: "inherit" });
+    execFileSync("git", ["clone", "-q", "-c", "core.autocrlf=" + (flag("--crlf") ? "true" : "false"), "-c", "advice.detachedHead=false", "--depth", "1", "--branch", repo.tag, ...sparse, repo.url, dir], { stdio: "inherit" });
     if (repo.sparse) git(dir, "sparse-checkout", "set", ...repo.sparse);
   }
+  const expected = flag("--crlf") ? "true" : "false";
+  if (git(dir, "config", "--local", "--get", "core.autocrlf") !== expected) throw new Error("Use a fresh --cache for this line ending mode");
   const head = git(dir, "rev-parse", "HEAD");
   if (head !== repo.commit) throw new Error(`${repo.name}: ${repo.tag} is ${head}, expected ${repo.commit}. The tag moved; update repos.json on purpose.`);
   return dir;
@@ -96,6 +109,16 @@ function loadFor(repo, dir) {
 
 function run(cmd, cwd, { capture = false } = {}) {
   const t0 = performance.now();
+  // Invoke the installed JS entry point directly, without a Windows shell.
+  if (process.platform === "win32" && cmd[0].startsWith("node_modules/.bin/")) {
+    const bin = basename(cmd[0]);
+    const pkg = join(cwd, "node_modules", bin === "tsc" ? "typescript" : bin);
+    const { bin: entry } = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8"));
+    cmd = [process.execPath, join(pkg, typeof entry === "string" ? entry : entry[bin]), ...cmd.slice(1)];
+  }
+  if (process.platform === "win32" && ["npm", "npx"].includes(cmd[0])) {
+    cmd = [process.execPath, join(dirname(process.execPath), "node_modules/npm/bin", cmd[0] + "-cli.js"), ...cmd.slice(1)];
+  }
   const res = spawnSync(cmd[0], cmd.slice(1), {
     cwd,
     encoding: "utf8",
@@ -108,7 +131,7 @@ function run(cmd, cwd, { capture = false } = {}) {
 }
 
 function setup(repo, dir) {
-  if (existsSync(join(dir, "node_modules"))) return;
+  if (!repo.setup || existsSync(join(dir, "node_modules"))) return;
   for (const [file, body] of Object.entries(repo.setupFiles ?? {})) writeFileSync(join(dir, file), body);
   for (const cmd of repo.setup ?? []) {
     log(`${repo.name}: ${cmd.join(" ")}`);
@@ -130,6 +153,7 @@ function testSuite(repo, dir, label) {
   const parse = REPORTERS[repo.tests.reporter];
   const input = repo.tests.reporter.endsWith("json") ? parseJsonReport(raw, `${repo.name}: test run (${label}) (exit ${res.status})`, res.stderr) : raw;
   const parsed = parse(input, dir);
+  if (!parsed.total || (res.status !== 0 && !parsed.failed)) throw new Error(repo.name + ": incomplete test report for " + label);
   return { ...parsed, exitCode: res.status, seconds: seconds(res.ms) };
 }
 
@@ -149,7 +173,7 @@ function linkRuntime(dir) {
     lstatSync(target);
     rmSync(target, { recursive: true, force: true });
   } catch {}
-  symlinkSync(join(repoRoot, "packages", "runtime"), target, "dir");
+  symlinkSync(join(repoRoot, "packages", "runtime"), target, process.platform === "win32" ? "junction" : "dir");
   return () => rmSync(target, { recursive: true, force: true });
 }
 
@@ -254,7 +278,7 @@ export function markdown(results) {
   lines.push("|---|---|--:|--:|--:|--:|--:|--:|");
   for (const r of rows) {
     const d = r.detection;
-    lines.push(`| ${r.name} | ${r.tag} | ${fmt(d.files)} | ${fmt(d.lines)} | ${fmt(d.throws)} | ${d.coverage}% | ${fmt(d.identified)} | ${fmt(d.ambiguous)} |`);
+    lines.push(`| ${r.name} | ${r.tag} | ${fmt(d.files)} | ${fmt(d.lines)} | ${fmt(d.throws)} | ${d.coveredThrows} (${d.coverage}%) | ${fmt(d.identified)} | ${fmt(d.ambiguous)} |`);
   }
   lines.push("", "**Transformation** (`generate`, then checks on the result)", "");
   lines.push("| Repository | Wrapped | Files changed | Skipped | Files still parse | Lossless (undoing gives the original) | `check` passes | Second run changes | Scan | Generate | Check |");
@@ -306,6 +330,7 @@ async function main() {
     node: process.versions.node,
     platform: `${platform()} ${process.arch}`,
     cpus: cpus().length,
+    autocrlf: flag("--crlf"),
     tests: runTests,
   };
   const results = { meta, rows };
@@ -324,7 +349,7 @@ async function main() {
     writeFileSync(README, `${readme.slice(0, i + start.length)}\n${md}\n${readme.slice(j)}`);
     log(`wrote ${RESULTS} and README results`);
   }
-  const broken = rows.filter((r) => r.transform.filesLossless !== r.transform.filesChanged || r.transform.filesParse !== r.transform.filesChanged || !r.transform.checkOk || r.transform.secondRunChanges || r.tests?.newFailures.length);
+  const broken = rows.filter((r) => r.transform.filesLossless !== r.transform.filesChanged || r.transform.filesParse !== r.transform.filesChanged || !r.transform.checkOk || r.transform.secondRunChanges || r.tests?.newFailures.length || (r.tests && r.tests.before.total !== r.tests.after.total) || (r.typecheck?.before?.ok && !r.typecheck.after.ok));
   if (broken.length) {
     log(`problems in: ${broken.map((r) => r.name).join(", ")}`);
     process.exitCode = 1;

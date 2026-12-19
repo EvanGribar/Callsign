@@ -95,3 +95,27 @@ test("parseJsonReport reports a missing or broken report with context, not a bar
   });
   assert.throws(() => parseJsonReport('{"a":', "hono: test run (before)"), /^Error: hono: test run \(before\): the JSON report cannot be read/);
 });
+
+for (const runtime of ["@callsign/runtime", "@callsign/runtime/next"]) {
+  for (const eol of ["\n", "\r\n"]) {
+    test("round trip " + runtime + " " + JSON.stringify(eol), () => {
+      const before = "throw new Error();" + eol;
+      const call = 'id(new Error(), "APP-1A2B3C")';
+      for (const header of ['import { identify as id } from "' + runtime + '";', 'const { identify: id } = require("' + runtime + '");']) {
+        const after = [header, "", "throw " + call + ";", ""].join(eol);
+        assert.ok(isLossless("x.ts", before, after, codes));
+        assert.ok(!isLossless("x.ts", before, after.replace(runtime, runtime + "/other"), codes));
+        assert.ok(!isLossless("x.ts", before, after.replace("throw", "xthrow"), codes));
+        const shadow = header + eol + "function f(id) { return " + call + "; }";
+        assert.equal(unwrap("x.ts", shadow, codes), shadow);
+      }
+    });
+  }
+}
+
+test("prefix-only insertion preserves the expression after a leading semicolon", () => {
+  const before = 'import "a"\r\n;(globalThis.x = 1);';
+  const after = before.replace(";", ';\r\nimport { identify } from "@callsign/runtime/next";');
+  assert.ok(isLossless("x.ts", before, after, codes));
+  assert.ok(!isLossless("x.ts", before, after.replace("1", "2"), codes));
+});

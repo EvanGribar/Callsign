@@ -14,6 +14,44 @@ The purpose-built fixtures in `packages/cli/test` show that each feature works. 
 | **Unsupported patterns** | Every uncovered `throw`, sorted by cause (ambiguous, rethrow, thrown variable, unrecognized constructor or call, non-error value), plus the most common reasons Callsign gives for ambiguous locations. |
 | **Existing tests** | The project's own test suite runs before and after instrumentation, with `@callsign/runtime` linked into its `node_modules`. Failures are compared by test name, so a test that already failed before is not blamed on Callsign. Hono's typecheck (`tsc`) also runs before and after. |
 
+Count each throw once if it encloses at least one identified site. The site total includes
+nested expressions and sites outside throws. Fastify has 89 covered throws out of 92 and
+93 sites overall. Lossless files use changed files as the denominator. The old verifier
+missed both the Next.js binding and the generated import line for `@callsign/runtime/next`.
+Reversing only wrappers bound to a runtime export with an assigned code restores all
+286 changed Next.js files in the LF run.
+
+Use `pnpm bench:compat --crlf` for a separate Git checkout with core.autocrlf enabled.
+The default uses false. Upstream attributes may override conversion. Give each mode its
+own fresh cache when using `--cache`.
+
+## Windows replication
+
+[Raw counts and baseline failures](results/windows.json) use CLI f46f376 on Windows x64,
+Node 24.13.0. Both checkout modes passed strict parsing, exact reversal, check and a
+second dry run with zero edits in every project. Tests ran on the LF checkout.
+
+| Project | Covered / throws | Sites | Lossless / changed in each run | Upstream tests | Failed before / after |
+|---|---:|---:|---:|---:|---:|
+| Next.js | 1034/1303 | 1077 | 286/286 | 56 | 0/0 |
+| Express | 15/15 | 15 | 5/5 | 1261 | 0/0 |
+| Hono | 129/162 | 130 | 45/45 | 5679 | 18/18 |
+| Fastify | 89/92 | 93 | 15/15 | 2423 | 0/0 |
+| Zod | 122/131 | 122 | 15/15 | 8323 | 11/11 |
+
+No new named failures appeared. Both Hono typechecks passed. Fastify skipped six tests.
+Failed suites can count as one failure even if they load no tests. See repos.json for
+the setup and test commands. No full production builds were run. Only Next.js route
+validation was tested because building the full monorepo needs SWC and Turbopack.
+A preliminary Vitest run had 29 snapshot mismatches on both sides. The table uses
+upstream Jest 29.7.0 with SWC and the unchanged validate-app-paths.test.ts instead.
+Use an empty tools directory outside the checkout for this optional suite.
+
+```sh
+npm install --prefix ../next-tools --ignore-scripts jest@29.7.0 @swc/core@1.11.24 @swc/jest@0.2.38
+pnpm bench:compat --repos nextjs --tests --next-unit --next-tools ../next-tools
+```
+
 ## Run it
 
 ```sh
@@ -23,7 +61,7 @@ pnpm bench:compat --tests --write     # save results/latest.json and the table b
 pnpm bench:compat --repos hono,zod    # only some repositories
 ```
 
-Clones are cached in `callsign-compat-repos/` under the system temp folder (`/tmp` on Linux); `--cache <dir>` puts them elsewhere. Avoid a path with a dot folder in it (like `.cache`): Express's static-file tests refuse to serve files from dot paths, so they would fail. Every run puts the source back to the pinned commit when it finishes. Linux and macOS only. The run exits with code 1 if any file is not lossless, `check` fails, a second run changes anything, or a test newly fails.
+Clones are cached in `callsign-compat-lf/ or callsign-compat-crlf/` under the system temp folder (`/tmp` on Linux); `--cache <dir>` puts them elsewhere. Avoid a path with a dot folder in it (like `.cache`): Express's static-file tests refuse to serve files from dot paths, so they would fail. Every run puts the source back to the pinned commit when it finishes. On Windows use a Node distribution with npm alongside node.exe. The run exits with code 1 if any file is not lossless, `check` fails, a second run changes anything, or a test newly fails.
 
 It is too heavy for every pull request, so CI runs it on demand and once a month (`.github/workflows/compat.yml`, "Real-world compatibility" in the Actions tab), with results in the job summary. The unit tests for the measuring code (`test/`) run in normal CI.
 

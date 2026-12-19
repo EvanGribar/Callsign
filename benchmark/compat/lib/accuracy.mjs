@@ -7,41 +7,19 @@
  */
 import { parseFile, walk } from "./measure.mjs";
 
-const RUNTIME = "@callsign/runtime";
-
-/** The local name identify() has in this file, from its import or require. */
-function identifyLocal(program) {
-  let local = null;
-  walk(program, (node) => {
-    if (local) return;
-    if (node.type === "ImportDeclaration" && node.source.value === RUNTIME) {
-      for (const s of node.specifiers) if (s.type === "ImportSpecifier" && (s.imported.name ?? s.imported.value) === "identify") local = s.local.name;
-    }
-    if (
-      node.type === "VariableDeclarator" &&
-      node.init?.type === "CallExpression" &&
-      node.init.callee.name === "require" &&
-      node.init.arguments[0]?.value === RUNTIME &&
-      node.id.type === "ObjectPattern"
-    ) {
-      for (const p of node.id.properties) if (p.key?.name === "identify" && p.value?.type === "Identifier") local = p.value.name;
-    }
-  });
-  return local;
-}
+import { collectBindings, ScopeIndex } from "../../../packages/cli/dist/scope.js";
 
 /** Remove identify(<expr>, "CODE") wrappers whose code is in `codes`, outermost first, until none are left. */
 export function unwrap(file, text, codes) {
   for (let pass = 0; pass < 20; pass++) {
     const program = parseFile(file, text).program;
-    const local = identifyLocal(program);
-    if (!local) return text;
+    const scope = new ScopeIndex(collectBindings(program, "@callsign/runtime"));
     const calls = [];
     walk(program, (node) => {
       if (
         node.type === "CallExpression" &&
         node.callee.type === "Identifier" &&
-        node.callee.name === local &&
+        scope.resolve(node.callee.name, node.start)?.runtimeIdentify &&
         node.arguments.length === 2 &&
         node.arguments[1].type === "StringLiteral" &&
         codes.has(node.arguments[1].value)
@@ -60,7 +38,7 @@ export function unwrap(file, text, codes) {
 }
 
 /** The import/require statements generate can add, for any local name. */
-const IMPORT_LINE = /^(import \{ identify(?: as [\w$]+)? \} from "@callsign\/runtime";|const \{ identify(?:: [\w$]+)? \} = require\("@callsign\/runtime"\);)[ \t]*\r?\n?/m;
+const IMPORT_LINE = /^(import \{ identify(?: as [\w$]+)? \} from "@callsign\/runtime(?:\/next)?";|const \{ identify(?:: [\w$]+)? \} = require\("@callsign\/runtime(?:\/next)?"\);)[ \t]*\r?\n?/m;
 
 /**
  * Whether `after` is `before` with only Callsign's edits: identify() wrappers
@@ -73,6 +51,12 @@ export function isLossless(file, before, after, codes) {
   if (!m) return false;
   const without = text.slice(0, m.index) + text.slice(m.index + m[0].length);
   if (without === before) return true;
-  // The import may have been given its own blank line before or after.
-  return [without.slice(0, m.index - 1) + without.slice(m.index), without.slice(0, m.index) + without.slice(m.index + 1)].includes(before);
+  // A new first import can include a second line break. Never discard source bytes.
+  const eol = before.includes("\r\n") ? "\r\n" : "\n";
+  // Babel can attach a leading semicolon on the following line to the last import.
+  // In this case generate inserts a prefix only, directly before the next expression.
+  const statement = m[0].slice(0, m[0].lastIndexOf(";") + 1);
+  if (text.slice(0, m.index).endsWith(eol) &&
+      text.slice(0, m.index - eol.length) + text.slice(m.index + statement.length) === before) return true;
+  return without.startsWith(eol, m.index) && without.slice(0, m.index) + without.slice(m.index + eol.length) === before;
 }
