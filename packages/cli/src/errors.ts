@@ -68,11 +68,11 @@ export type Ref =
 
 /** How a factory produces its return value. */
 type Produced =
-  | { how: "new" | "call"; ref: Ref; name: string }
+  | { how: "new" | "call"; ref: Ref; name: string; start: number }
   /** The function's own `index`th parameter, returned as is (a wrapper that annotates and returns its argument). */
   | { how: "param"; index: number }
   | { how: "identify" }
-  | { how: "other" };
+  | { how: "other"; localValue?: boolean };
 
 interface ClassFact {
   name: string;
@@ -496,14 +496,14 @@ export function collectFacts(
       if (init) return produced(init, fn, depth + 1);
       // A parameter that is never reassigned: the function hands its argument back.
       const index = local ? (fn.params as Node[]).findIndex((p) => p.type === "Identifier" && p.start === b.declStart) : -1;
-      return index >= 0 ? [{ how: "param", index }] : [{ how: "other" }];
+      return index >= 0 ? [{ how: "param", index }] : [{ how: "other", localValue: !!b && b.scopeStart >= fn.start && b.scopeEnd <= fn.end }];
     }
     if (e.type === "NewExpression" || e.type === "CallExpression") {
       if (e.type === "CallExpression" && isRuntimeIdentify(e.callee)) return [{ how: "identify" }];
       const ref = calleeRef(e.callee, scope, file);
       if (!ref) return [{ how: "other" }];
       const how = e.type === "NewExpression" ? "new" : "call";
-      return [{ how, ref, name: calleeName(e.callee) }];
+      return [{ how, ref, name: calleeName(e.callee), start: e.start }];
     }
     return [{ how: "other" }];
   };
@@ -967,6 +967,19 @@ export class ErrorIndex {
     const first = fact.returns[0];
     if (first?.how !== "param") return null;
     return fact.returns.every((p) => p.how === "param" && p.index === first.index) ? first.index : null;
+  }
+
+  /** A mixed normalizer may return its input. Only its fresh branches can be marked. */
+  freshBranches(ref: Ref): { file: string; starts: number[] } | null {
+    const target = this.deref(ref);
+    if (target.t !== "local") return null;
+    const facts = this.facts(target.file);
+    const factory = facts?.factories.get(target.decl);
+    if (!facts || !factory || factory.fallsThrough || facts.mutable.has(target.decl)) return null;
+    const returns = factory.returns;
+    if (!returns.some(p => p.how === "param" || (p.how === "other" && p.localValue))) return null;
+    const starts = returns.flatMap(p => p.how === "new" && this.constructs(p.ref).ok ? [p.start] : []);
+    return starts.length ? { file: target.file, starts } : null;
   }
 
   /** Whether `<ref>(...)` returns a new error: a built-in called without `new`, or an error factory. */

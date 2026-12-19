@@ -98,6 +98,18 @@ get two identifiers. A factory whose returns are already wrapped in `identify()`
 `identify(<expr>, "CODE")` calls are recognized anywhere, where `identify` is imported or
 required from `@callsign/runtime` (aliases are supported).
 
+A normalizer such as `throw normalize(err)` may return the incoming error on one
+path and construct a fresh error on another. When the first argument is a name,
+Callsign can mark proven fresh constructors in the helper itself, including in an
+imported file. The call stays ambiguous because it can return an existing value.
+A helper that falls through or has been reassigned cannot supply that evidence.
+
+For `new (options?.Err ?? Fallback)(message)`, both choices must resolve to
+known error classes. A fixed object member and an immediately invoked arrow's
+omitted constructor default can qualify. The exported Zod parser accepts caller
+overrides for both parameters. A default or a TypeScript annotation alone cannot
+establish which constructor runs, so those sites still require review.
+
 Names are resolved through lexical scope: a locally declared `Error`, `Promise` or `reject` (an
 import, class, parameter, variable or catch binding) is not treated as the built-in, and a local
 `identify` that shadows the runtime import is not treated as the helper. Where the runtime import
