@@ -223,9 +223,33 @@ function returnsOf(fn: Node): (Node | null)[] {
   const out: (Node | null)[] = [];
   const visit = (node: Node) => {
     if (node.type === "ReturnStatement") out.push(node.argument ?? null);
-    forEachChild(node, (child) => {
-      if (!OWN_RETURNS.has(child.type)) visit(child);
-    });
+    for (const key in node) {
+      if (!Object.hasOwn(node, key)) continue;
+      switch (key) {
+        case "loc":
+        case "start":
+        case "end":
+        case "type":
+        case "extra":
+        case "range":
+        case "leadingComments":
+        case "trailingComments":
+        case "innerComments":
+        case "tokens":
+          continue;
+        default:
+          break;
+      }
+      const value = node[key];
+      if (Array.isArray(value)) {
+        for (let i = 0; i < value.length; i++) {
+          const child = value[i];
+          if (child !== null && typeof child === "object" && typeof child.type === "string" && !OWN_RETURNS.has(child.type)) visit(child);
+        }
+      } else if (value !== null && typeof value === "object" && typeof value.type === "string" && !OWN_RETURNS.has(value.type)) {
+        visit(value);
+      }
+    }
   };
   visit(fn.body);
   return out;
@@ -262,11 +286,34 @@ function terminates(s: Node | null | undefined): boolean {
 /** Whether a `break` appears in the node, outside nested functions. */
 function containsBreak(node: Node): boolean {
   if (node.type === "BreakStatement") return true;
-  let found = false;
-  forEachChild(node, (child) => {
-    if (!found && !OWN_RETURNS.has(child.type)) found = containsBreak(child);
-  });
-  return found;
+  for (const key in node) {
+    if (!Object.hasOwn(node, key)) continue;
+    switch (key) {
+      case "loc":
+      case "start":
+      case "end":
+      case "type":
+      case "extra":
+      case "range":
+      case "leadingComments":
+      case "trailingComments":
+      case "innerComments":
+      case "tokens":
+        continue;
+      default:
+        break;
+    }
+    const value = node[key];
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i++) {
+        const child = value[i];
+        if (child !== null && typeof child === "object" && typeof child.type === "string" && !OWN_RETURNS.has(child.type) && containsBreak(child)) return true;
+      }
+    } else if (value !== null && typeof value === "object" && typeof value.type === "string" && !OWN_RETURNS.has(value.type) && containsBreak(value)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** `Object.assign(<target>, ...)`, which returns its first argument. */
@@ -300,43 +347,6 @@ const MUTATING_OBJECT_METHODS = new Set(["assign", "defineProperty", "defineProp
 function isMutatingObjectMethod(callee: Node): boolean {
   const name = propName(callee);
   return name === null || MUTATING_OBJECT_METHODS.has(name);
-}
-
-/** Record every binding that is written after its declaration, or declared more than once. */
-function markMutable(program: Node, scope: ScopeIndex): void {
-  for (const d of scope.redeclared()) scope.mutable.add(d);
-  const visit = (node: Node) => {
-    const written =
-      node.type === "AssignmentExpression"
-        ? patternNames(node.left)
-        : node.type === "UpdateExpression"
-          ? patternNames(node.argument)
-          : (node.type === "ForInStatement" || node.type === "ForOfStatement") && node.left.type !== "VariableDeclaration"
-            ? patternNames(node.left)
-            : [];
-    for (const id of written) {
-      const b = scope.resolve(id.name, id.start);
-      if (b) scope.mutable.add(b.declStart);
-    }
-    // Writes to a property: `x.a = ...`, `x.a.b++`, `delete x.a`, `Object.assign(x, ...)`, `Object.defineProperty(x, ...)`.
-    const target =
-      node.type === "AssignmentExpression"
-        ? node.left
-        : node.type === "UpdateExpression" || (node.type === "UnaryExpression" && node.operator === "delete")
-          ? node.argument
-          : node.type === "CallExpression" && isGlobalObjectMethod(node.callee, scope) && isMutatingObjectMethod(node.callee)
-            ? node.arguments[0]
-            : null;
-    let root = target ? unwrapTs(target) : null;
-    const isMember = root?.type === "MemberExpression";
-    while (root?.type === "MemberExpression") root = unwrapTs(root.object);
-    if (root?.type === "Identifier" && (isMember || node.type === "CallExpression")) {
-      const b = scope.resolve(root.name, root.start);
-      if (b) scope.memberWritten.add(b.declStart);
-    }
-    forEachChild(node, visit);
-  };
-  visit(program);
 }
 
 type Declare = (decl: number, node: Node, name: string) => void;
@@ -440,6 +450,8 @@ export function collectFacts(
   scope: ScopeIndex,
   file: string,
   isRuntimeIdentify: (callee: Node) => boolean,
+  /** Filled with `const x = <init>` initializers during the fact pass (avoids a second traversal). */
+  constInits: Map<number, Node> = new Map(),
 ): FileFacts {
   const facts: FileFacts = {
     file,
@@ -452,7 +464,6 @@ export function collectFacts(
     members: new Map(),
     memberWritten: scope.memberWritten,
   };
-  markMutable(program, scope);
 
   const classFact = (cls: Node, name: string): ClassFact => {
     const sup = cls.superClass ? unwrapTs(cls.superClass) : null;
@@ -465,8 +476,6 @@ export function collectFacts(
     const constructorReturns = ctor ? returnsOf(ctor).some((arg) => arg !== null) : false;
     return { name, superRef, constructorReturns };
   };
-
-  const constInits = constInitializers(program);
 
   /**
    * What a returned expression can be. Besides `new X()` and `f()`: each branch of
@@ -600,15 +609,105 @@ export function collectFacts(
     }
   };
 
-  // Declarations anywhere in the file (classes and factories may be nested in modules or blocks).
-  const walkAll = (node: Node, parent: Node | null) => {
-    if (node.type === "ClassDeclaration" || node.type === "FunctionDeclaration" || node.type === "VariableDeclaration") {
-      visitDecl(node, parent?.type === "ExportNamedDeclaration");
+  // One pass records mutability, const initializers and declarations. Declarations are
+  // processed afterwards in source order (once every mutation is known), matching the
+  // separate passes this replaces.
+  for (const d of scope.redeclared()) scope.mutable.add(d);
+  type DeclEntry = { kind: "decl"; node: Node; exported: boolean } | { kind: "expr"; node: Node };
+  const entries: DeclEntry[] = [];
+  const visit = (node: Node, parent: Node | null) => {
+    // A binding is mutable when assigned after its declaration or declared more than once.
+    let written: Node[] | null = null;
+    // Writes to a property: `x.a = ...`, `x.a.b++`, `delete x.a`, `Object.assign(x, ...)`, `Object.defineProperty(x, ...)`.
+    let target: Node | null = null;
+    let memberCall = false;
+    switch (node.type) {
+      case "AssignmentExpression":
+        written = patternNames(node.left);
+        target = node.left as Node | null;
+        break;
+      case "UpdateExpression":
+        written = patternNames(node.argument);
+        target = node.argument as Node | null;
+        break;
+      case "ForInStatement":
+      case "ForOfStatement":
+        if (node.left.type !== "VariableDeclaration") written = patternNames(node.left);
+        break;
+      case "UnaryExpression":
+        if (node.operator === "delete") target = node.argument as Node | null;
+        break;
+      case "CallExpression":
+        if (isGlobalObjectMethod(node.callee, scope) && isMutatingObjectMethod(node.callee)) {
+          target = (node.arguments[0] as Node | undefined) ?? null;
+          memberCall = true;
+        }
+        break;
+      case "VariableDeclaration":
+        if (node.kind === "const") {
+          for (const d of node.declarations as Node[]) if (d.id?.type === "Identifier" && d.init) constInits.set(d.id.start, d.init);
+        }
+        entries.push({ kind: "decl", node, exported: parent?.type === "ExportNamedDeclaration" });
+        break;
+      case "ClassDeclaration":
+      case "FunctionDeclaration":
+        entries.push({ kind: "decl", node, exported: parent?.type === "ExportNamedDeclaration" });
+        break;
+      case "ClassExpression":
+      case "FunctionExpression":
+        if (node.id && parent?.type !== "VariableDeclarator") entries.push({ kind: "expr", node });
+        break;
     }
-    if ((node.type === "ClassExpression" || node.type === "FunctionExpression") && node.id && parent?.type !== "VariableDeclarator") declare(node.id.start, node, node.id.name);
-    forEachChild(node, (child) => walkAll(child, node));
+    if (written) {
+      for (const id of written) {
+        const b = scope.resolve(id.name, id.start);
+        if (b) scope.mutable.add(b.declStart);
+      }
+    }
+    if (target) {
+      let root: Node | null = unwrapTs(target);
+      const isMember = root.type === "MemberExpression";
+      while (root.type === "MemberExpression") root = unwrapTs(root.object);
+      if (root.type === "Identifier" && (isMember || memberCall)) {
+        const b = scope.resolve(root.name, root.start);
+        if (b) scope.memberWritten.add(b.declStart);
+      }
+    }
+
+    // Declarations anywhere in the file (classes and factories may be nested in modules or blocks).
+    for (const key in node) {
+      if (!Object.hasOwn(node, key)) continue;
+      switch (key) {
+        case "loc":
+        case "start":
+        case "end":
+        case "type":
+        case "extra":
+        case "range":
+        case "leadingComments":
+        case "trailingComments":
+        case "innerComments":
+        case "tokens":
+          continue;
+        default:
+          break;
+      }
+      const value = node[key];
+      if (Array.isArray(value)) {
+        for (let i = 0; i < value.length; i++) {
+          const child = value[i];
+          if (child !== null && typeof child === "object" && typeof child.type === "string") visit(child, node);
+        }
+      } else if (value !== null && typeof value === "object" && typeof value.type === "string") {
+        visit(value, node);
+      }
+    }
   };
-  walkAll(program, null);
+  visit(program, null);
+  for (const entry of entries) {
+    if (entry.kind === "decl") visitDecl(entry.node, entry.exported);
+    else declare(entry.node.id.start, entry.node, entry.node.id.name);
+  }
 
   collectExports(program, scope, facts, declare);
   return facts;

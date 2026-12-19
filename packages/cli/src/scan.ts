@@ -1,19 +1,19 @@
 import type { SkipKind, ThrowAccount } from "./throws.js";
 import { existsSync, readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { dirname, join, posix, relative, resolve } from "node:path";
 import { parse, type ParserPlugin } from "@babel/parser";
 import ignore, { type Ignore } from "ignore";
 import { globSync } from "tinyglobby";
-import { insideRootChecker, isInsideRoot, isSymlink } from "./boundary.js";
+import { insideRootChecker, isInsideRoot } from "./boundary.js";
 import { CONFIG_FILE, ConfigError, loadConfig, RUNTIME_MODULE, type LoadedConfig } from "./config.js";
-import { messagePattern, staticString, unwrapTs, walk, type Node } from "./ast.js";
+import { messagePattern, staticString, unwrapTs, type Node } from "./ast.js";
 import { collectBindings, isRuntimeSource, ScopeIndex } from "./scope.js";
 import { aliasResolver } from "./aliases.js";
 import {
   calleeRef,
   CALLABLE_CONSTRUCTORS,
   collectFacts,
-  constInitializers,
   ErrorIndex,
   isObjectAssign,
   messageArgument,
@@ -166,12 +166,12 @@ function discoverFilesSync(loaded: LoadedConfig): string[] {
   });
   // Never read or rewrite anything outside the project, or reached through a symlink
   // (a symlink can point outside the root, or alias a file that is already scanned).
-  const insideRoot = insideRootChecker(loaded.root);
+  const insideRoot = insideRootChecker(loaded.root, { rejectSymlinks: true });
   const normalized = files
     .map(toPosix)
     .filter((f) => {
       const abs = join(loaded.root, f);
-      return !isSymlink(abs) && insideRoot(abs) && !nested.some((d) => f.startsWith(d));
+      return insideRoot(abs) && !nested.some((d) => f.startsWith(d));
     });
   const filtered = loaded.config.gitignore ? applyGitignore(loaded, normalized) : normalized;
   return filtered.sort();
@@ -255,7 +255,9 @@ function applyGitignore(loaded: LoadedConfig, files: string[]): string[] {
 }
 
 export async function scanProject(loaded: LoadedConfig): Promise<ScanResult> {
-  const { parsed, foreign, problems, index } = indexProject(loaded, new Map());
+  const fileNames = discoverFilesSync(loaded);
+  const reads = await readSources(loaded.root, fileNames);
+  const { parsed, foreign, problems, index } = indexProjectFrom(loaded, fileNames, reads, new Map());
   const foreignIndex = buildForeignIndex(foreign.map((f) => f.facts), loaded.config.errorClasses);
   const files = [...parsed.map((p) => classify(p, index)), ...foreign.map((f) => scanForeign(f.file, f.source, languageOf(f.file)!, foreignIndex))].sort((a, b) =>
     a.file < b.file ? -1 : a.file > b.file ? 1 : 0,
@@ -266,20 +268,64 @@ export async function scanProject(loaded: LoadedConfig): Promise<ScanResult> {
 /** Workspace package root -> its index (null while it is being built, to stop import cycles). */
 type IndexCache = Map<string, ErrorIndex | null>;
 
+/** The result of reading one source file: its text, or why it could not be read. */
+type SourceRead = { source: string; error?: undefined } | { source?: undefined; error: string };
+
+/**
+ * Read all files with bounded concurrency, preserving their order. Each entry carries its own
+ * result (including a read error), so problems are still reported in file order.
+ */
+async function readSources(root: string, fileNames: string[]): Promise<SourceRead[]> {
+  const reads = new Array<SourceRead>(fileNames.length);
+  let next = 0;
+  const worker = async () => {
+    for (;;) {
+      const i = next++;
+      if (i >= fileNames.length) return;
+      try {
+        reads[i] = { source: await readFile(join(root, fileNames[i]!), "utf8") };
+      } catch (err) {
+        reads[i] = { error: (err as Error).message };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(16, fileNames.length) }, worker));
+  return reads;
+}
+
+function readSourcesSync(root: string, fileNames: string[]): SourceRead[] {
+  return fileNames.map((file) => {
+    try {
+      return { source: readFileSync(join(root, file), "utf8") };
+    } catch (err) {
+      return { error: (err as Error).message };
+    }
+  });
+}
+
 /** Parse a project's files and build its error index. */
 function indexProject(loaded: LoadedConfig, cache: IndexCache): { parsed: ParsedFile[]; foreign: ForeignFile[]; problems: ScanProblem[]; index: ErrorIndex } {
   const fileNames = discoverFilesSync(loaded);
+  return indexProjectFrom(loaded, fileNames, readSourcesSync(loaded.root, fileNames), cache);
+}
+
+function indexProjectFrom(
+  loaded: LoadedConfig,
+  fileNames: string[],
+  reads: SourceRead[],
+  cache: IndexCache,
+): { parsed: ParsedFile[]; foreign: ForeignFile[]; problems: ScanProblem[]; index: ErrorIndex } {
   const parsed: ParsedFile[] = [];
   const foreign: ForeignFile[] = [];
   const problems: ScanProblem[] = [];
-  for (const file of fileNames) {
-    let source: string;
-    try {
-      source = readFileSync(join(loaded.root, file), "utf8");
-    } catch (err) {
-      problems.push({ file, message: `Unreadable file: ${(err as Error).message}` });
+  for (let i = 0; i < fileNames.length; i++) {
+    const file = fileNames[i]!;
+    const read = reads[i]!;
+    if (read.error !== undefined) {
+      problems.push({ file, message: `Unreadable file: ${read.error}` });
       continue;
     }
+    const source = read.source;
     const lang = languageOf(file);
     if (lang) {
       // Any other language: read by the lexer, which never fails.
@@ -449,6 +495,7 @@ function parseFile(file: string, source: string): ParsedFile {
   }
   const program = ast.program;
   const scope = new ScopeIndex(collectBindings(program, RUNTIME_MODULE));
+  const constInits = new Map<number, Node>();
   const isRuntimeIdentify = (callee: Node | undefined) => {
     if (callee?.type === "Identifier") return scope.resolve(callee.name, callee.start)?.runtimeIdentify === true;
     // `rt.identify(...)` where `rt` is `import * as rt from "@callsign/runtime"` or `const rt = require("@callsign/runtime")`.
@@ -464,8 +511,8 @@ function parseFile(file: string, source: string): ParsedFile {
     scope,
     identifyLocal: collectTopLevelIdentify(program, scope),
     isRuntimeIdentify,
-    facts: collectFacts(program, scope, file, isRuntimeIdentify),
-    constInits: constInitializers(program),
+    facts: collectFacts(program, scope, file, isRuntimeIdentify, constInits),
+    constInits,
     ignoreLines,
     marks: collectMarks(ast.comments ?? [], source),
   };
@@ -809,36 +856,77 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
     return skip("other", "the thrown value is not a new error created here (a member read, await, or a call that returns an existing error)");
   };
 
-  walk(program, [], (node, ancestors) => {
-    if (node.type === "Identifier") namesUsed.add(node.name);
-    // Only the global CommonJS `require` counts; a local binding (e.g. from createRequire) does not.
-    if (node.type === "CallExpression" && isGlobal(node.callee, "require", scope)) hasRequire = true;
-    if (node.type === "MetaProperty" && node.meta?.name === "import") hasEsmSyntax = true;
+  const ancestors: Node[] = [];
+  const visitNode = (node: Node) => {
+    switch (node.type) {
+      case "Identifier":
+        namesUsed.add(node.name);
+        break;
+      case "CallExpression":
+        // Only the global CommonJS `require` counts; a local binding (e.g. from createRequire) does not.
+        if (isGlobal(node.callee, "require", scope)) hasRequire = true;
+        if (isRuntimeIdentify(node.callee)) {
+          considerIdentified(node, ancestors);
+        } else if (node.arguments.length >= 1) {
+          // Promise.reject(<error>), or reject(<error>) where reject is a Promise executor's parameter.
+          const callee = node.callee as Node;
+          const isExecutorReject =
+            callee.type === "Identifier" && rejectParams.has(scope.resolve(callee.name, callee.start)?.declStart ?? -1);
+          if (isPromiseReject(callee, scope) || isExecutorReject) considerValue(node.arguments[0], [...ancestors, node]);
+        }
+        break;
+      case "MetaProperty":
+        if (node.meta?.name === "import") hasEsmSyntax = true;
+        break;
+      case "VariableDeclarator":
+        if (node.id?.type === "Identifier" && constInits.has(node.id.start)) {
+          declaratorAncestors.set(node.id.start, [...ancestors, node]);
+        }
+        break;
+      case "ThrowStatement": {
+        const path = [...ancestors, node];
+        throwNodes.push({ node, ancestors: path });
+        considerValue(node.argument, path);
+        break;
+      }
+      case "NewExpression": {
+        const rejectParam = executorRejectParam(node, scope);
+        if (rejectParam !== null) rejectParams.add(rejectParam);
+        break;
+      }
+    }
 
-    if (node.type === "CallExpression" && isRuntimeIdentify(node.callee)) {
-      considerIdentified(node, ancestors);
-      return;
+    ancestors.push(node);
+    for (const key in node) {
+      if (!Object.hasOwn(node, key)) continue;
+      switch (key) {
+        case "loc":
+        case "start":
+        case "end":
+        case "type":
+        case "extra":
+        case "range":
+        case "leadingComments":
+        case "trailingComments":
+        case "innerComments":
+        case "tokens":
+          continue;
+        default:
+          break;
+      }
+      const value = node[key];
+      if (Array.isArray(value)) {
+        for (let i = 0; i < value.length; i++) {
+          const child = value[i];
+          if (child !== null && typeof child === "object" && typeof child.type === "string") visitNode(child);
+        }
+      } else if (value !== null && typeof value === "object" && typeof value.type === "string") {
+        visitNode(value);
+      }
     }
-    if (node.type === "VariableDeclarator" && node.id?.type === "Identifier" && constInits.has(node.id.start)) {
-      declaratorAncestors.set(node.id.start, [...ancestors, node]);
-    }
-    if (node.type === "ThrowStatement") {
-      throwNodes.push({ node, ancestors: [...ancestors, node] });
-      considerValue(node.argument, [...ancestors, node]);
-      return;
-    }
-    const rejectParam = executorRejectParam(node, scope);
-    if (rejectParam !== null) rejectParams.add(rejectParam);
-    if (node.type === "NewExpression") return;
-
-    // Promise.reject(<error>), or reject(<error>) where reject is a Promise executor's parameter.
-    if (node.type === "CallExpression" && node.arguments.length >= 1) {
-      const callee = node.callee as Node;
-      const isExecutorReject =
-        callee.type === "Identifier" && rejectParams.has(scope.resolve(callee.name, callee.start)?.declStart ?? -1);
-      if (isPromiseReject(callee, scope) || isExecutorReject) considerValue(node.arguments[0], [...ancestors, node]);
-    }
-  });
+    ancestors.pop();
+  };
+  visitNode(program);
   // After the walk, so a variable declared below the function that throws it is known.
   // A Set visits entries added while iterating, so `const a = c ? b : new X()` with a held `b` is followed too.
   for (const decl of heldErrors) {
