@@ -18,6 +18,35 @@ export function checkWorkflow(name, text) {
   const problems = [];
   const lines = text.split("\n");
   if (!/^permissions:/m.test(text)) problems.push(`${name}: no top-level "permissions:" (set "permissions: {}" or "contents: read")`);
+  // Repository YAML style only: block mappings, two spaces per level, plain job IDs.
+  // Reusable workflow callers cannot specify timeout-minutes. Check the called jobs instead.
+  const content = lines.filter(line => !/^\s*(#|$)/.test(line)).map(line => line.trimEnd());
+  const block = (key) => {
+    const start = content.indexOf(key + ":");
+    if (start < 0) return [];
+    const body = [];
+    for (const line of content.slice(start + 1)) {
+      if (!line.startsWith(" ")) break;
+      body.push(line);
+    }
+    return body;
+  };
+  const concurrency = block("concurrency");
+  for (const key of ["group", "cancel-in-progress"]) {
+    if (!concurrency.some(line => line.startsWith("  " + key + ": ") && !/^\s*(#|$)/.test(line.split(":").slice(1).join(":")))) {
+      problems.push(name + ": missing top-level concurrency: " + key);
+    }
+  }
+  const jobs = block("jobs");
+  if (!jobs.length) problems.push(name + ": expected jobs: block");
+  let job;
+  for (const line of [...jobs, "  end:"]) {
+    if (/^  \S/.test(line)) {
+      if (job) problems.push(name + ": missing timeout-minutes for " + job);
+      job = line.trim();
+      if (!/^[\w-]+:\s*(?:#.*)?$/.test(job)) problems.push(name + ": unsupported job mapping " + job);
+    } else if (/^    (?:uses:\s+[^#\s]|timeout-minutes:\s+[1-9]\d*\s*(?:#.*)?$)/.test(line)) job = undefined;
+  }
   let inRun = false;
   let runIndent = 0;
   lines.forEach((raw, i) => {
@@ -36,8 +65,8 @@ export function checkWorkflow(name, text) {
     if (runStart) {
       runIndent = runStart[1].length + (raw.trimStart().startsWith("- ") ? 2 : 0);
       inRun = /^[|>]/.test(runStart[2]);
-      if (!inRun && /\$\{\{\s*(github\.event\.|github\.head_ref)/.test(runStart[2])) problems.push(`${at}: untrusted expression inside run: (use env:)`);
-    } else if (inRun && /\$\{\{\s*(github\.event\.|github\.head_ref)/.test(raw)) {
+      if (!inRun && /\$\{\{\s*(github\.event\.|github\.(?:head_ref|base_ref))/.test(runStart[2])) problems.push(`${at}: untrusted expression inside run: (use env:)`);
+    } else if (inRun && /\$\{\{\s*(github\.event\.|github\.(?:head_ref|base_ref))/.test(raw)) {
       problems.push(`${at}: untrusted expression inside run: (use env:)`);
     }
   });

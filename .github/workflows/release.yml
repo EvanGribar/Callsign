@@ -40,6 +40,7 @@ jobs:
   build:
     name: Build and verify tarballs
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,6 +84,7 @@ jobs:
     if: inputs.tag || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write # attach the files to the release
       id-token: write # sign build provenance (Sigstore)
@@ -129,6 +131,7 @@ jobs:
     name: Install from the published release URLs
     needs: publish
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
