@@ -14,7 +14,7 @@
  * Unsupported patterns are the throws Callsign does not cover, grouped by cause.
  *
  * Results print as Markdown. --write saves results/latest.json and the README table.
- * Linux and macOS only (test commands call node_modules/.bin directly).
+ * Windows setup expects npm beside the Node executable.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, lstatSync } from "node:fs";
@@ -115,6 +115,9 @@ function run(cmd, cwd, { capture = false } = {}) {
     const pkg = join(cwd, "node_modules", bin === "tsc" ? "typescript" : bin);
     const { bin: entry } = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8"));
     cmd = [process.execPath, join(pkg, typeof entry === "string" ? entry : entry[bin]), ...cmd.slice(1)];
+  }
+  if (process.platform === "win32" && ["npm", "npx"].includes(cmd[0])) {
+    cmd = [process.execPath, join(dirname(process.execPath), "node_modules/npm/bin", cmd[0] + "-cli.js"), ...cmd.slice(1)];
   }
   const res = spawnSync(cmd[0], cmd.slice(1), {
     cwd,
