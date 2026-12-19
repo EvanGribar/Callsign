@@ -112,3 +112,10 @@ for (const runtime of ["@callsign/runtime", "@callsign/runtime/next"]) {
     });
   }
 }
+
+test("prefix-only insertion preserves the expression after a leading semicolon", () => {
+  const before = 'import "a"\r\n;(globalThis.x = 1);';
+  const after = before.replace(";", ';\r\nimport { identify } from "@callsign/runtime/next";');
+  assert.ok(isLossless("x.ts", before, after, codes));
+  assert.ok(!isLossless("x.ts", before, after.replace("1", "2"), codes));
+});

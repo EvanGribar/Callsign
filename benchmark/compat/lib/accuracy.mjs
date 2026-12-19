@@ -53,5 +53,10 @@ export function isLossless(file, before, after, codes) {
   if (without === before) return true;
   // A new first import can include a second line break. Never discard source bytes.
   const eol = before.includes("\r\n") ? "\r\n" : "\n";
+  // Babel can attach a leading semicolon on the following line to the last import.
+  // In this case generate inserts a prefix only, directly before the next expression.
+  const statement = m[0].slice(0, m[0].lastIndexOf(";") + 1);
+  if (text.slice(0, m.index).endsWith(eol) &&
+      text.slice(0, m.index - eol.length) + text.slice(m.index + statement.length) === before) return true;
   return without.startsWith(eol, m.index) && without.slice(0, m.index) + without.slice(m.index + eol.length) === before;
 }
