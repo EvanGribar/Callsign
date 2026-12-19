@@ -37,8 +37,16 @@ describe("lockfile parsing on a CRLF checkout", () => {
 
 describe("workflow checks", () => {
   it("accepts a pinned, least-privilege workflow", () => {
-    const ok = `name: x\non: push\npermissions:\n  contents: read\njobs:\n  j:\n    steps:\n      - uses: actions/checkout@${SHA} # v4\n      - uses: ./local\n      - run: echo "$X"\n        env:\n          X: \${{ github.event.pull_request.title }}\n`;
+    const ok = `name: x\non: push\npermissions:\n  contents: read\nconcurrency:\n  group: ci\n  cancel-in-progress: false\njobs:\n  j:\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@${SHA} # v4\n      - uses: ./local\n      - run: echo "$X"\n        env:\n          X: \${{ github.event.pull_request.title }}\n`;
     assert.deepEqual(checkWorkflow("w.yml", ok), []);
+  });
+  it("requires explicit concurrency and a timeout per runner job", () => {
+    const workflow = "permissions: {}\njobs:\n  a:\n    timeout-minutes: 5\n  b:\n    steps:\n      - timeout-minutes: 5\n  c:\n    uses: ./local.yml";
+    const errors = checkWorkflow("w.yml", workflow).join("\n");
+    assert.match(errors, /concurrency: group/);
+    assert.match(errors, /concurrency: cancel-in-progress/);
+    assert.match(errors, /timeout-minutes for b/);
+    assert.doesNotMatch(errors, /timeout-minutes for [ac]/);
   });
   it("rejects tag-pinned actions", () => {
     assert.match(checkWorkflow("w.yml", "permissions: {}\njobs:\n  j:\n    steps:\n      - uses: actions/checkout@v4\n").join("\n"), /not pinned to a full commit SHA/);

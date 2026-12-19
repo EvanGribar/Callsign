@@ -4,11 +4,11 @@ Adapted from the Agent Functions paradigm: define reusable, provider-independent
 
 | Procedure | Purpose | Primary Definition / Entry Point | Verification |
 | :--- | :--- | :--- | :--- |
-| **Verify local changes** | Run the right deterministic verification gate for touched files | `pnpm verify` (fast) / `pnpm verify:full` (broader); Claude wrapper: [`.claude/skills/verify/SKILL.md`](../../.claude/skills/verify/SKILL.md) | Exit code 0 + exact command summary |
+| **Verify local changes** | Run the right deterministic verification gate for touched files | `pnpm verify` (includes script tests) / `pnpm verify:full` (adds CLI-scale smoke and broader checks); Claude wrapper: [`.claude/skills/verify/SKILL.md`](../../.claude/skills/verify/SKILL.md) | Exit code 0 + exact command summary |
 | **Pre-PR review** | Two-lens review (correctness/determinism + security/hardening) | Claude wrapper: [`.claude/skills/review/SKILL.md`](../../.claude/skills/review/SKILL.md); Risk checklist: [`scripts/project-changes.mjs`](../../scripts/project-changes.mjs) | Severity-grouped findings with `file:line` |
 | **Project changes** | Summarize risk class, critical paths, schemas, workflows, and verification commands for a diff | `pnpm project:changes --base main` (or `--json` / `--markdown`) | Deterministic Markdown or JSON output |
 | **Sync skills & agent docs** | Keep `skills/`, `plugins/callsign/`, `docs/agents.md`, and `agents-snippet.ts` aligned | `pnpm skills:sync` | `pnpm skills:check` |
-| **Check workflow hardening** | Verify SHA pinning, top-level `permissions:`, no `pull_request_target`, no `run:` injection | `node scripts/check-workflows.mjs` | `check-workflows: N workflows ok` |
+| **Check workflow hardening** | Verify SHA pinning, top-level `permissions:` and concurrency, runner job timeouts, no `pull_request_target`, no `run:` injection | `node scripts/check-workflows.mjs` | `check-workflows: N workflows ok` |
 | **Prepare a release** | Version alignment, tarball verification, pinned release checks | [`RELEASING.md`](../../RELEASING.md) | `release.yml` + `verify-tarball-install.mjs` |
 | **Add / update a native runtime** | Implement runtime parity + tests + e2e | [`runtimes/AGENTS.md`](../../runtimes/AGENTS.md) | Language test suite + `scripts/languages-e2e.mjs` |
 | **Investigate a bug or regression** | Reproduce with minimal failing test, fix root cause, verify no code swaps | See [`.github/ISSUE_TEMPLATE/bug_report.yml`](../../.github/ISSUE_TEMPLATE/bug_report.yml) | New regression test + `pnpm verify` |

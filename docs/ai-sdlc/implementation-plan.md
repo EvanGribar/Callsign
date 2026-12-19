@@ -23,7 +23,7 @@ Measured locally on Windows (`Node >=22.12`, `pnpm@10.28.0`, Callsign `0.6.0`, b
 | Maintenance benchmark | Pass — results are up to date | `node benchmark/maintenance/run.mjs --check` |
 | Lifecycle reference e2e | Pass — 8/8 tests | `pnpm lifecycle:e2e` |
 | Public demo test | Pass — 1/1 test | `pnpm demo:test` |
-| Script unit tests (incl. `project-changes`) | Pass — 75/75 tests | `node --test "scripts/test/*.test.mjs"` |
+| Script unit tests (incl. `project-changes`) | Pass — included in `pnpm verify` | `node --test "scripts/test/*.test.mjs"` |
 | Additional CI inference cost | **$0 / 0 tokens** | Deterministic CI only |
 
 ## Retained Improvements

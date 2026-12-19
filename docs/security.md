@@ -107,7 +107,7 @@ have checksums only.)
 
 ## For maintainers
 
-- Run `node scripts/check-workflows.mjs` after editing a workflow: it requires full-SHA action pins,
+- Run `node scripts/check-workflows.mjs` after editing a workflow: it requires full-SHA action pins, workflow concurrency and runner job timeouts,
   explicit `permissions`, no `pull_request_target`, and no untrusted expressions inside `run:`.
 - Repository settings that complement this (cannot be set from a file): turn on private
   vulnerability reporting, secret scanning with push protection, and Dependabot alerts; protect

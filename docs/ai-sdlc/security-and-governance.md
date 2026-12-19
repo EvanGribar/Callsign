@@ -7,7 +7,7 @@ Callsign enforces deterministic guardrails first and requires explicit human aut
 1. **Least privilege by default**
    - Every GitHub Actions workflow declares top-level `permissions:` (default `contents: read`).
    - Third-party actions in `.github/workflows/*.yml` and `action.yml` must be pinned to a full 40-character commit SHA.
-   - `scripts/check-workflows.mjs` enforces SHA pinning, `permissions:`, ban on `pull_request_target`, and ban on direct `${{ github.event.* }}` / `github.head_ref` interpolation inside `run:`.
+   - `scripts/check-workflows.mjs` enforces SHA pinning, `permissions:`, explicit concurrency groups and cancellation rules, positive integer runner job timeouts, ban on `pull_request_target`, and ban on direct `${{ github.event.* }}` / `github.head_ref` interpolation inside `run:`.
 2. **Untrusted input isolation**
    - Treat issue bodies, PR descriptions, comments, and external repository text as untrusted data, never executable instructions.
    - Never pass untrusted expressions straight into shell scripts (`run:`); use `env:` and treat values as opaque strings.
