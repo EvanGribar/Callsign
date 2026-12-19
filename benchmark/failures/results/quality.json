@@ -1,0 +1,4379 @@
+{
+  "holdout": {
+    "n": 172,
+    "candidate": {
+      "tp": 26,
+      "fp": 17,
+      "fn": 14,
+      "precision": [
+        0.605,
+        0.456,
+        0.736
+      ],
+      "recall": [
+        0.65,
+        0.495,
+        0.779
+      ]
+    },
+    "expected": {
+      "tp": 52,
+      "fp": 7,
+      "fn": 21,
+      "precision": [
+        0.881,
+        0.775,
+        0.941
+      ],
+      "recall": [
+        0.712,
+        0.6,
+        0.803
+      ]
+    },
+    "catches": {
+      "high": {
+        "hits": 0,
+        "n": 2,
+        "precision": [
+          0,
+          0,
+          0.658
+        ]
+      },
+      "medium": {
+        "hits": 25,
+        "n": 39,
+        "precision": [
+          0.641,
+          0.484,
+          0.773
+        ]
+      }
+    },
+    "rows": [
+      {
+        "id": "commerce:components/cart/actions.ts:49",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "commerce:components/cart/actions.ts:92",
+        "label": "not-silent",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/cron/import/bitly/utils.ts:145",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/cron/import/csv/route.ts:247",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/cron/links/delete/route.ts:36",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/cron/send-batch-email/route.ts:185",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/cron/streams/send-link-clicked-webhooks/route.ts:274",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/shopify/integration/callback/route.ts:87",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/shopify/integration/webhook/route.ts:126",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/stripe/integration/webhook/route.ts:161",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/stripe/webhook/checkout-session-completed.ts:201",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "dub:apps/web/app/api/jobs/process/[jobName]/route.ts:30",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/app/api/links/metatags/utils.ts:137",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/app/api/links/upsert/route.ts:191",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/api/oauth/apps/route.ts:143",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/app/api/og/analytics/route.tsx:91",
+        "label": "unclear",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/app/api/slack/callback/route.ts:96",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/api/workspaces/[idOrSlug]/billing/invoices/route.ts:65",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "dub:apps/web/app/api/workspaces/[idOrSlug]/import/csv/route.ts:68",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "dub:apps/web/app/app.dub.co/(auth)/auth/confirm-email-change/[token]/page.tsx:102",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/app.dub.co/(auth)/unsubscribe/[token]/unsubscribe-form.tsx:106",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/app/app.dub.co/(auth)/unsubscribe/[token]/unsubscribe-form.tsx:143",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/app/app.dub.co/(dashboard)/[slug]/(ee)/settings/logs/[logId]/page-client.tsx:84",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/app/app.dub.co/(dashboard)/[slug]/(ee)/settings/tracking/site-visit-tracking-field.tsx:125",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/lib/ai/create-support-ticket.ts:116",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/lib/analytics/utils/sanitize-timezone.ts:7",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/lib/analytics/verify-analytics-allowed-hostnames.ts:7",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/lib/api/safe-fetch.ts:243",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/lib/axiom/server.ts:50",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/lib/cron/send-limit-alert.ts:188",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "dub:apps/web/lib/cron/verify-qstash.ts:37",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/lib/cron/with-cron.ts:57",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/lib/edge-config/is-blacklisted-domain.ts:35",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/lib/middleware/utils/is-ios-app-store-url.ts:9",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/lib/middleware/utils/is-valid-internal-redirect.ts:17",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "dub:apps/web/lib/qr/api.tsx:66",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/lib/slack/support-invite.ts:94",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/lib/storage/assert-safe-storage-key.ts:79",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/lib/stripe/cancel-subscription.ts:29",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "dub:apps/web/lib/tinybird/record-click.ts:91",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "dub:apps/web/ui/modals/forward-dns-instructions-modal.tsx:56",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/ui/modals/link-builder/utm-templates-combo.tsx:116",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/ui/support/chat-interface.tsx:196",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/ui/support/embedded-chat.tsx:15",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "excalidraw:excalidraw-app/App.tsx:200",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:excalidraw-app/collab/Collab.tsx:896",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:excalidraw-app/components/DebugCanvas.tsx:403",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:excalidraw-app/data/index.ts:279",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:excalidraw-app/data/localStorage.ts:17",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:excalidraw-app/data/localStorage.ts:29",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:excalidraw-app/data/localStorage.ts:81",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "excalidraw:packages/common/src/editorInterface.ts:204",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "excalidraw:packages/common/src/utils.ts:1121",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "excalidraw:packages/common/src/utils.ts:1200",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/element/src/elementLink.ts:23",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/element/src/embeddable.ts:502",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/actions/actionElementLink.ts:58",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/actions/actionExport.tsx:226",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/actions/manager.tsx:46",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/analytics.ts:47",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/clipboard.ts:275",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/clipboard.ts:628",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/components/App.clipboard.ts:242",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/components/App.clipboard.ts:377",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/components/App.tsx:10540",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/components/FontPicker/fontProviderInfo.ts:83",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/components/TTDDialog/TTDDialog.tsx:104",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/components/TTDDialog/common.ts:130",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/data/encode.ts:113",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/data/library.ts:814",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/data/library.ts:882",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/fonts/Fonts.ts:918",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/subset/woff2/woff2-bindings.ts:1235",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/history/src/delta.ts:272",
+        "label": "unclear",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/history/src/delta.ts:1636",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "immich:server/src/bin/metadata-fixtures.ts:135",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "immich:server/src/bin/sync-sql.ts:163",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "immich:server/src/commands/grant-admin.ts:51",
+        "label": "not-silent",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/maintenance/maintenance-worker.service.ts:249",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "immich:server/src/middleware/file-upload.interceptor.ts:92",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "immich:server/src/middleware/file-upload.interceptor.ts:104",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/repositories/machine-learning.repository.ts:139",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/repositories/plugin.repository.ts:260",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "immich:server/src/repositories/storage.repository.ts:162",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "immich:server/src/services/api.service.ts:79",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "immich:server/src/services/asset-media.service.ts:216",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "immich:server/src/services/database-backup.service.ts:265",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/services/download.service.ts:118",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/services/duplicate.service.ts:106",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "immich:server/src/services/media.service.ts:637",
+        "label": "not-silent",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/services/metadata.service.ts:169",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "immich:server/src/services/sync.service.ts:157",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "immich:server/src/services/transcoding.service.ts:329",
+        "label": "not-silent",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/utils/search-cursor.ts:32",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/actions/definitions/shares.tsx:174",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/components/Collection/CollectionNew.tsx:29",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/components/ConfirmationDialog.tsx:47",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/components/DocumentExplorer/DocumentCopy.tsx:65",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/components/Sharing/Document/DocumentMemberList.tsx:61",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/components/Sidebar/components/DocumentRow.tsx:201",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/components/WebsocketProvider.tsx:390",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:app/components/WebsocketProvider.tsx:544",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:app/components/WebsocketProvider.tsx:564",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:app/editor/extensions/PasteHandler.tsx:371",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:app/editor/plugins/DragTarget.ts:138",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:app/scenes/Collection/components/Overview.tsx:44",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/scenes/Document/components/PresentationMode.tsx:191",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:app/scenes/Errors/Error403.tsx:60",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/scenes/Settings/Application.tsx:110",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/scenes/Settings/Authentication.tsx:367",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/scenes/Settings/Embeds.tsx:38",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/scenes/Settings/Profile.tsx:54",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/scenes/Settings/components/AutoLaunchSetting.tsx:53",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/scenes/TeamDelete.tsx:59",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/stores/AuthStore.ts:124",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:app/stores/UiStore.ts:199",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:app/stores/UnfurlsStore.ts:36",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:app/stores/base/Store.ts:509",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/utils/i18n.ts:27",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:plugins/figma/server/api/figma.ts:107",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:plugins/gitea/server/GiteaIssueProvider.ts:59",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:plugins/granola/server/index.ts:49",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:plugins/linear/server/api/linear.ts:114",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:plugins/slab/server/tasks/SlabAPIImportTask.ts:36",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:plugins/slab/server/tasks/SlabAPIImportTask.ts:205",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:plugins/storage/server/index.ts:26",
+        "label": "not-silent",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:plugins/webhooks/server/tasks/DeliverWebhookTask.ts:871",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/collaboration/APIUpdateExtension.ts:185",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/collaboration/AuthenticationExtension.ts:326",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/collaboration/PersistenceExtension.ts:259",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/collaboration/SessionExtension.ts:62",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/collaboration/sessions.ts:34",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/converters/BaseConverter.ts:59",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/editor/rules/mentions.ts:34",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:server/logging/tracer.ts:86",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/mcp/tools/collections.ts:368",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/mcp/tools/comments.ts:358",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/mcp/tools/documents.ts:382",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/models/helpers/AttachmentHelper.ts:134",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/models/helpers/ProsemirrorHelper.tsx:1226",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/models/helpers/ProsemirrorHelper.tsx:1246",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/models/helpers/ProsemirrorHelper.tsx:1338",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/queues/tasks/ExportTask.ts:99",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/queues/tasks/JSONAPIImportTask.ts:217",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:server/queues/tasks/JSONAPIImportTask.ts:370",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:server/routes/api/shares/shares.ts:149",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/routes/assets.ts:27",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/scripts/20210716000000-backfill-revisions.ts:39",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/scripts/20240930113921-hash-api-keys.ts:34",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/scripts/checkMigrations.ts:61",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/storage/files/BaseStorage.ts:280",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/storage/redis.ts:69",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/utils/CacheHelper.ts:149",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/utils/CacheHelper.ts:188",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/utils/authentication.ts:88",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/utils/getInstallationInfo.ts:71",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/utils/passport.ts:218",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/utils/passport.ts:263",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/utils/requestFilteringAgent/index.ts:76",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/utils/ssl.ts:38",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/utils/updates.ts:63",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/utils/zod.ts:71",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:shared/editor/commands/toggleList.ts:67",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:shared/editor/embeds/index.tsx:196",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:shared/editor/lib/ChangesetHelper.ts:473",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:shared/editor/lib/FileHelper.ts:304",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:shared/editor/lib/FileHelper.ts:399",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:shared/utils/Storage.ts:132",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:shared/utils/emoji.ts:35",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:shared/utils/lazyWithRetry.tsx:150",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:shared/utils/timers.ts:34",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:shared/utils/urls.ts:397",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      }
+    ]
+  },
+  "human": {
+    "n": 48,
+    "candidate": {
+      "tp": 14,
+      "fp": 6,
+      "fn": 12,
+      "precision": [
+        0.7,
+        0.481,
+        0.855
+      ],
+      "recall": [
+        0.538,
+        0.355,
+        0.712
+      ]
+    },
+    "expected": {
+      "tp": 3,
+      "fp": 11,
+      "fn": 3,
+      "precision": [
+        0.214,
+        0.076,
+        0.476
+      ],
+      "recall": [
+        0.5,
+        0.188,
+        0.812
+      ]
+    },
+    "catches": {
+      "high": {
+        "hits": 0,
+        "n": 1,
+        "precision": [
+          0,
+          0,
+          0.793
+        ]
+      },
+      "medium": {
+        "hits": 14,
+        "n": 19,
+        "precision": [
+          0.737,
+          0.512,
+          0.882
+        ]
+      }
+    },
+    "rows": [
+      {
+        "id": "dub:apps/web/app/(ee)/api/cron/import/csv/route.ts:247",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/cron/streams/send-link-clicked-webhooks/route.ts:274",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/shopify/integration/callback/route.ts:87",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/stripe/integration/webhook/route.ts:161",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/api/og/analytics/route.tsx:91",
+        "label": "unclear",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/app/api/workspaces/[idOrSlug]/billing/invoices/route.ts:65",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "dub:apps/web/app/app.dub.co/(auth)/unsubscribe/[token]/unsubscribe-form.tsx:106",
+        "label": "failure-site",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/lib/analytics/utils/sanitize-timezone.ts:7",
+        "label": "not-silent",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/lib/analytics/verify-analytics-allowed-hostnames.ts:7",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/lib/cron/send-limit-alert.ts:188",
+        "label": "not-silent",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "dub:apps/web/lib/stripe/cancel-subscription.ts:29",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "dub:apps/web/ui/modals/forward-dns-instructions-modal.tsx:56",
+        "label": "failure-site",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/ui/support/chat-interface.tsx:196",
+        "label": "not-silent",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/ui/support/embedded-chat.tsx:15",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/actions/manager.tsx:46",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/components/App.tsx:10540",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/data/library.ts:814",
+        "label": "not-silent",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/commands/grant-admin.ts:51",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/middleware/file-upload.interceptor.ts:104",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/repositories/machine-learning.repository.ts:139",
+        "label": "unclear",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/repositories/storage.repository.ts:162",
+        "label": "unclear",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "immich:server/src/services/database-backup.service.ts:265",
+        "label": "not-silent",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/services/metadata.service.ts:169",
+        "label": "failure-site",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:app/components/WebsocketProvider.tsx:390",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:app/components/WebsocketProvider.tsx:564",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:app/editor/extensions/PasteHandler.tsx:371",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:app/scenes/TeamDelete.tsx:59",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/stores/UiStore.ts:199",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:plugins/figma/server/api/figma.ts:107",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:plugins/gitea/server/GiteaIssueProvider.ts:59",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:plugins/webhooks/server/tasks/DeliverWebhookTask.ts:871",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/collaboration/APIUpdateExtension.ts:185",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/collaboration/SessionExtension.ts:62",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/collaboration/sessions.ts:34",
+        "label": "unclear",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/logging/tracer.ts:86",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/models/helpers/AttachmentHelper.ts:134",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/models/helpers/ProsemirrorHelper.tsx:1226",
+        "label": "unclear",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/models/helpers/ProsemirrorHelper.tsx:1246",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/models/helpers/ProsemirrorHelper.tsx:1338",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/queues/tasks/JSONAPIImportTask.ts:217",
+        "label": "not-silent",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:server/routes/assets.ts:27",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/scripts/20210716000000-backfill-revisions.ts:39",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/utils/CacheHelper.ts:188",
+        "label": "not-silent",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/utils/authentication.ts:88",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/utils/passport.ts:263",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/utils/ssl.ts:38",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:shared/editor/lib/FileHelper.ts:399",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:shared/utils/urls.ts:397",
+        "label": "unclear",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      }
+    ]
+  },
+  "tuning": {
+    "n": 217,
+    "candidate": {
+      "tp": 25,
+      "fp": 15,
+      "fn": 23,
+      "precision": [
+        0.625,
+        0.47,
+        0.758
+      ],
+      "recall": [
+        0.521,
+        0.383,
+        0.655
+      ]
+    },
+    "expected": {
+      "tp": 60,
+      "fp": 15,
+      "fn": 21,
+      "precision": [
+        0.8,
+        0.696,
+        0.875
+      ],
+      "recall": [
+        0.741,
+        0.636,
+        0.824
+      ]
+    },
+    "catches": {
+      "high": {
+        "hits": 1,
+        "n": 3,
+        "precision": [
+          0.333,
+          0.061,
+          0.792
+        ]
+      },
+      "medium": {
+        "hits": 20,
+        "n": 29,
+        "precision": [
+          0.69,
+          0.508,
+          0.827
+        ]
+      }
+    },
+    "rows": [
+      {
+        "id": "dub:apps/web/app/(ee)/api/cloudflare/webhook/r2-object-created/route.ts:55",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "server-5xx-response",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/cron/import/bitly/fetch-utils.ts:96",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/cron/import/csv/route.ts:126",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/cron/workspaces/delete/delete-workspace.ts:54",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/customers/[id]/route.ts:145",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/hubspot/webhook/route.ts:70",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/track/click/route.ts:142",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/api/ai/completion/route.ts:56",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/api/ai/support-chat/upload/route.ts:78",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "server-5xx-response",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/app/api/ai/sync-embeddings/fetch-plausible-pageviews.ts:36",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/api/analytics/dashboard/route.ts:199",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/api/jobs/process/[jobName]/route.ts:99",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "server-5xx-response",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/app/api/links/metatags/utils.ts:54",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/app/api/links/route.ts:103",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/api/misc/check-favicon/route.ts:32",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "server-5xx-response",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/app/api/og/load-google-font.ts:18",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/api/tags/[id]/route.ts:41",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/app/api/workspaces/[idOrSlug]/billing/payment-methods/route.ts:68",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/api/workspaces/[idOrSlug]/billing/retry-payment/route.ts:61",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/app/api/workspaces/[idOrSlug]/import/rebrandly/route.ts:70",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/app/app.dub.co/(dashboard)/[slug]/(ee)/settings/billing/plan-usage.tsx:156",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/app.dub.co/(dashboard)/[slug]/(ee)/settings/logs/[logId]/page-client.tsx:132",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/app.dub.co/(dashboard)/[slug]/(ee)/settings/tracking/configure-tracking-section.tsx:176",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/app.dub.co/(dashboard)/[slug]/(ee)/settings/tracking/configure-tracking-section.tsx:217",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/app.dub.co/(dashboard)/[slug]/(ee)/settings/tracking/site-visit-tracking-field.tsx:118",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/app.dub.co/(dashboard)/[slug]/links/utm/template-card.tsx:54",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/lib/ai/upsert-docs-embedding.ts:182",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/lib/ai/upsert-docs-embedding.ts:206",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/lib/api-logs/capture-request-log.ts:82",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/lib/api-logs/capture-request-log.ts:86",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/lib/api/domains/verify-domain.ts:33",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/lib/api/safe-fetch.ts:54",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/lib/domain-connect/discover.ts:89",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/lib/domain-connect/discover.ts:104",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "dub:apps/web/lib/domain-connect/discover.ts:164",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/lib/edge-config/is-blacklisted-key.ts:11",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/lib/edge-config/is-blacklisted-referrer.ts:13",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/lib/integrations/common/ui/configure-webhook.tsx:89",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/lib/integrations/google-ads/api.ts:118",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/lib/integrations/google-ads/api.ts:355",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/lib/integrations/google-ads/api.ts:403",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "dub:apps/web/lib/integrations/hubspot/api.ts:63",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "dub:apps/web/lib/integrations/hubspot/api.ts:130",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "dub:apps/web/lib/integrations/shopify/checkout-cache.ts:114",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/lib/integrations/singular/track-lead.ts:14",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/lib/integrations/singular/track-sale.ts:21",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/lib/middleware/utils/is-google-play-store-url.ts:9",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/lib/middleware/utils/is-ip-in-range.ts:46",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/lib/upstash/redis-streams/client.ts:121",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "dub:apps/web/lib/zod/schemas/images.ts:47",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/ui/domains/register-domain-form.tsx:60",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/ui/folders/edit-folder-sheet.tsx:79",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/ui/folders/rename-folder-form.tsx:36",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/ui/links/link-builder/use-metatags.ts:60",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/ui/modals/add-customer-modal.tsx:139",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/ui/modals/add-edit-token-modal.tsx:117",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/ui/modals/delete-workspace-modal.tsx:46",
+        "label": "not-silent",
+        "prediction": "candidate",
+        "pattern": "failed-http-request",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/ui/modals/export-customers-modal.tsx:116",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/ui/modals/link-builder/utm-templates-combo.tsx:107",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/ui/modals/share-dashboard-modal.tsx:189",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/ui/modals/transfer-domain-modal.tsx:70",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/ui/oauth-apps/add-edit-app-form.tsx:152",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/ui/oauth-apps/add-edit-app-form.tsx:195",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/ui/oauth-apps/add-edit-app-form.tsx:227",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/ui/support/chat-bubble.tsx:23",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/ui/support/chat-interface.tsx:233",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/ui/support/code-block.tsx:49",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/ui/support/ticket-upload.tsx:39",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/ui/webhooks/add-edit-webhook-form.tsx:100",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/ui/workspaces/create-workspace-form.tsx:50",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "dub:apps/web/ui/workspaces/slack-support-invite-modal.tsx:81",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:excalidraw-app/ExcalidrawPlusIframeExport.tsx:173",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:excalidraw-app/data/TTDStorage.ts:33",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:excalidraw-app/data/TTDStorage.ts:46",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:excalidraw-app/data/cacheMermaidChunks.ts:28",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "excalidraw:excalidraw-app/data/firebase.ts:40",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "excalidraw:excalidraw-app/data/index.ts:207",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/common/src/editorInterface.ts:217",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "excalidraw:packages/common/src/utils.ts:692",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/element/src/embeddable.ts:72",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/actions/actionClipboard.tsx:44",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/actions/actionDuplicateSelection.tsx:63",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/clipboard.ts:117",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/clipboard.ts:134",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/clipboard.ts:572",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/components/App.bucketFill.ts:173",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/components/App.tsx:1036",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/components/IconButton.tsx:88",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/components/LibraryMenuHeaderContent.tsx:172",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/components/Minimap/minimap-controller.chunk.ts:157",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/components/TTDDialog/MermaidToExcalidraw.tsx:233",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/components/TTDDialog/common.ts:81",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/components/TTDDialog/common.ts:94",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/data/blob.ts:196",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/data/encode.ts:407",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/data/encode.ts:467",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/data/library.ts:875",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/data/restore.ts:1035",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/fonts/google/index.ts:123",
+        "label": "not-silent",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/reactUtils.ts:45",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/renderer/staticSvgScene.ts:937",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/scene/export.ts:1107",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/subset/woff2/woff2-bindings.ts:920",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/subset/woff2/woff2-bindings.ts:1040",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/subset/woff2/woff2-loader.ts:64",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/subset/woff2/woff2-loader.ts:69",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "immich:server/src/commands/list-users.command.ts:17",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/commands/media-location.command.ts:73",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/commands/schema-check.ts:59",
+        "label": "not-silent",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/commands/version.command.ts:17",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/cores/storage.core.ts:266",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/cores/storage.core.ts:367",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/maintenance/maintenance-worker.service.ts:377",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "immich:server/src/repositories/apprise.repository.ts:38",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "immich:server/src/repositories/config.repository.ts:186",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "immich:server/src/repositories/oauth.repository.ts:227",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "immich:server/src/services/integrity.service.ts:734",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/services/shared-link.service.ts:118",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "immich:server/src/services/storage-template.service.ts:418",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "immich:server/src/services/storage.service.ts:132",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/utils/config.ts:249",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "immich:server/src/utils/maintenance.ts:50",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:app/components/Collection/CollectionEdit.tsx:26",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/components/ErrorBoundary.tsx:112",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:app/components/Sharing/Collection/PublicAccess.tsx:116",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/components/Sharing/components/ShareSettingsPopover.tsx:135",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/components/Sidebar/hooks/useDragAndDrop.tsx:387",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/components/WebsocketProvider.tsx:754",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:app/editor/extensions/DragHandle.ts:488",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:app/editor/extensions/FindAndReplace.tsx:403",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:app/editor/index.tsx:697",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:app/hooks/useOwners.ts:17",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:app/index.tsx:104",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:app/models/helpers/ProsemirrorHelper.ts:72",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:app/scenes/ApiKeyNew/index.tsx:100",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/scenes/Document/components/PresentationMode.tsx:232",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:app/scenes/DocumentNew.tsx:78",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:app/scenes/Login/components/PasskeyAuthenticationProvider.tsx:70",
+        "label": "not-silent",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:app/scenes/Settings/Authentication.tsx:147",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/scenes/Settings/Details.tsx:103",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/utils/ApiClient.ts:558",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/utils/Desktop.ts:60",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:app/utils/ImageHelper.ts:67",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:app/utils/multiplayer/IndexeddbPersistence.ts:148",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:plugins/figma/server/figma.ts:173",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:plugins/gitea/server/gitea.ts:176",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:plugins/gitea/shared/GiteaUtils.ts:195",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:plugins/notion/shared/NotionUtils.ts:22",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:plugins/slab/server/tasks/SlabAPIImportTask.ts:87",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:plugins/slack/shared/SlackUtils.ts:42",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:server/collaboration/PersistenceExtension.ts:219",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/collaboration/SessionExtension.ts:132",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/commands/documentCollaborativeUpdater.ts:212",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/converters/BaseConverter.ts:39",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:server/converters/DocxConverter.ts:103",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/converters/PdfConverter.ts:34",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/converters/TextPackConverter.ts:320",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:server/emails/mailer.tsx:236",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/main.ts:90",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "server-5xx-response",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:server/main.ts:98",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "server-5xx-response",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:server/mcp/tools/comments.ts:147",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/mcp/tools/comments.ts:271",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/mcp/tools/templates.ts:122",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/middlewares/authentication.ts:203",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/middlewares/csp.ts:46",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:server/middlewares/validate.ts:17",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/models/Attachment.ts:196",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/models/helpers/DocumentHelper.tsx:292",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:server/models/helpers/IntegrationHelper.ts:44",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:server/models/helpers/ProsemirrorHelper.tsx:372",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/models/helpers/ProsemirrorHelper.tsx:520",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:server/models/helpers/ProsemirrorHelper.tsx:693",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/models/helpers/ProsemirrorHelper.tsx:831",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:server/models/helpers/ProsemirrorHelper.tsx:1469",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/models/helpers/ProsemirrorHelper.tsx:1533",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/onerror.ts:186",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:server/queues/processors/ImportsProcessor.ts:117",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/queues/processors/ImportsProcessor.ts:136",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/queues/tasks/ExportDocumentTreeTask.ts:156",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/queues/tasks/UpdateDocumentsPopularityScoreTask.ts:526",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/queues/tasks/UploadAttachmentsForImportTask.ts:57",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/queues/tasks/base/BaseTask.ts:46",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/routes/api/auth/auth.ts:156",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:server/routes/api/urls/urls.ts:307",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/routes/errors.ts:5",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "server-5xx-response",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:server/scripts/release.js:97",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/scripts/reset-encrypted-data.ts:102",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/storage/files/LocalStorage.ts:96",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/storage/files/LocalStorage.ts:104",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/utils/CacheHelper.ts:234",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/utils/LogoutTokenStore.ts:58",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/utils/RateLimiter.ts:149",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/utils/fetch.ts:191",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "failed-http-request",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/utils/jwt.ts:214",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/utils/koa.ts:97",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/utils/oauth/ClientMetadataHelper.ts:327",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/utils/oauth/OAuthHelper.ts:123",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:server/utils/permissions.ts:42",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:server/utils/requestFilteringAgent/index.ts:148",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/utils/ssl.ts:16",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:server/utils/url.ts:137",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/utils/validators.ts:105",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:shared/editor/components/ColorPreview.tsx:33",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:shared/editor/lib/ChangesetHelper.ts:88",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:shared/editor/lib/FileHelper.ts:289",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:shared/editor/marks/Highlight.ts:78",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:shared/editor/nodes/Image.tsx:107",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:shared/editor/plugins/UploadPlugin.ts:113",
+        "label": "unclear",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:shared/utils/color.ts:118",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:shared/utils/emoji.ts:95",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:shared/utils/files.ts:144",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:shared/utils/language.ts:15",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:shared/utils/language.ts:37",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:shared/utils/urls.ts:60",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:shared/utils/urls.ts:206",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:shared/utils/urls.ts:481",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:vite.config.mts:29",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      }
+    ]
+  },
+  "tuning-2": {
+    "n": 180,
+    "candidate": {
+      "tp": 22,
+      "fp": 16,
+      "fn": 14,
+      "precision": [
+        0.579,
+        0.422,
+        0.721
+      ],
+      "recall": [
+        0.611,
+        0.449,
+        0.752
+      ]
+    },
+    "expected": {
+      "tp": 54,
+      "fp": 8,
+      "fn": 16,
+      "precision": [
+        0.871,
+        0.766,
+        0.933
+      ],
+      "recall": [
+        0.771,
+        0.66,
+        0.854
+      ]
+    },
+    "catches": {
+      "high": {
+        "hits": 2,
+        "n": 4,
+        "precision": [
+          0.5,
+          0.15,
+          0.85
+        ]
+      },
+      "medium": {
+        "hits": 15,
+        "n": 27,
+        "precision": [
+          0.556,
+          0.373,
+          0.724
+        ]
+      }
+    },
+    "rows": [
+      {
+        "id": "commerce:app/sitemap.ts:47",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "commerce:lib/shopify/index.ts:108",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/cron/cleanup/link-retention/route.ts:51",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/cron/import/bitly/route.ts:91",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/cron/import/bitly/utils.ts:120",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/cron/send-batch-email/route.ts:132",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "server-5xx-response",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/cron/send-batch-email/route.ts:158",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "server-5xx-response",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/cron/streams/update-click-stats/route.ts:181",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/customers/route.ts:110",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/scim/v2.0/[...directory]/route.ts:27",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/shopify/integration/callback/route.ts:83",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/shopify/integration/webhook/customers-redact.ts:45",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/track/open/route.ts:84",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/track/open/route.ts:177",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/api/track/visit/route.ts:42",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/app/api/ai/support-chat/upload/route.ts:90",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "server-5xx-response",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/app/api/ai/sync-embeddings/route.ts:17",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/app/api/domains/[domain]/validate/route.ts:68",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/app/api/links/exists/route.ts:59",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/api/providers/route.ts:45",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/app/api/providers/route.ts:77",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/app/api/tags/route.ts:133",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/app/api/workspaces/[idOrSlug]/route.ts:271",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/app/api/workspaces/[idOrSlug]/support/slack-invite/route.ts:44",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/app/app.dub.co/(dashboard)/[slug]/(ee)/settings/tracking/add-sitemap-modal.tsx:22",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/app/app.dub.co/(dashboard)/account/settings/security/update-password.tsx:39",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/lib/actions/folders/update-folder-user-role.ts:75",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/lib/api/utils/with-prisma-retry.ts:36",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/lib/auth/confirm-email-change.ts:43",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/lib/domain-connect/discover.ts:108",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "failed-http-request",
+        "confidence": "medium"
+      },
+      {
+        "id": "dub:apps/web/lib/domain-connect/discover.ts:124",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "dub:apps/web/lib/encryption.ts:57",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/lib/http/base-client.ts:263",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "failed-http-request",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/lib/http/base-client.ts:275",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/lib/integrations/google-ads/upload-conversion.ts:229",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/lib/integrations/shopify/verify-store-ownership.ts:31",
+        "label": "not-silent",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/lib/sitemaps/import-tracked-sitemaps.ts:181",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/lib/tinybird/get-lead-event.ts:32",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/scripts/dev/seed.ts:257",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/ui/analytics/analytics-export-button.tsx:33",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/ui/domains/add-edit-domain-form.tsx:218",
+        "label": "not-silent",
+        "prediction": "candidate",
+        "pattern": "failed-http-request",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/ui/guides/markdown.tsx:91",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "dub:apps/web/ui/modals/start-paid-plan-modal.tsx:64",
+        "label": "not-silent",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/ui/modals/trial-limit-activate-modal.tsx:56",
+        "label": "not-silent",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/ui/support/chat-interface.tsx:209",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "dub:apps/web/ui/webhooks/webhook-event-details-sheet.tsx:71",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:excalidraw-app/App.tsx:318",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:excalidraw-app/collab/Portal.tsx:119",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:excalidraw-app/collab/Portal.tsx:245",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:excalidraw-app/data/localStorage.ts:44",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:excalidraw-app/data/localStorage.ts:53",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "excalidraw:excalidraw-app/data/tabSync.ts:22",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:excalidraw-app/data/tabSync.ts:36",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/common/src/url.ts:31",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "excalidraw:packages/common/src/utils.ts:1219",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/actions/actionClipboard.tsx:71",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/actions/actionClipboard.tsx:252",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/actions/actionProperties.tsx:1517",
+        "label": "unclear",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/clipboard.ts:246",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/clipboard.ts:552",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/clipboard.ts:673",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/components/App.tsx:3536",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/components/TTDDialog/hooks/useTextGeneration.ts:66",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/data/EditorLocalStorage.ts:24",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/data/EditorLocalStorage.ts:48",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/data/library.ts:380",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/data/library.ts:558",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/data/restore.ts:479",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/fonts/ExcalidrawFontFace.ts:279",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/fonts/Fonts.ts:968",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/renderer/staticScene.ts:587",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/subset/subset-main.ts:49",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/subset/subset-shared.chunk.ts:32",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/subset/woff2/woff2-bindings.ts:1066",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/subset/woff2/woff2-bindings.ts:1251",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "excalidraw:packages/history/src/store.ts:267",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/commands/reset-admin-password.command.ts:39",
+        "label": "not-silent",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/cores/storage.core.ts:245",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "immich:server/src/maintenance/maintenance-health.repository.ts:48",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "immich:server/src/middleware/file-upload.interceptor.ts:141",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "immich:server/src/repositories/job.repository.ts:122",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "immich:server/src/repositories/plugin.repository.ts:239",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "immich:server/src/repositories/process.repository.ts:18",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "immich:server/src/repositories/server-info.repository.ts:102",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/repositories/telemetry.repository.ts:184",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "immich:server/src/repositories/websocket.repository.ts:98",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "immich:server/src/services/auth.service.ts:144",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "immich:server/src/services/database-backup.service.ts:100",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "immich:server/src/services/library.service.ts:296",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/services/library.service.ts:375",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/services/memory.service.ts:55",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/services/metadata.service.ts:244",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "immich:server/src/services/notification.service.ts:175",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "immich:server/src/services/passkey.service.ts:104",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "immich:server/src/services/person.service.ts:827",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "immich:server/src/services/smart-info.service.ts:26",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "immich:server/src/services/storage-template.service.ts:283",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/services/storage.service.ts:71",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "immich:server/src/services/user.service.ts:112",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "immich:server/src/services/workflow-execution.service.ts:185",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "immich:server/src/services/workflow-execution.service.ts:276",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/services/workflow-execution.service.ts:293",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "immich:server/src/utils/misc.ts:105",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:app/components/CommentDeleteDialog.tsx:24",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/components/ErrorBoundary.tsx:92",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:app/components/IconPicker/components/EmojiPanel.tsx:123",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:app/components/Notifications/AccessRequestActions.tsx:66",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/components/Reactions/ReactionList.tsx:44",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:app/components/Sharing/Document/PublicAccess.tsx:92",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/components/Sharing/components/ShareSettingsPopover.tsx:109",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/components/Sharing/components/ShareSettingsPopover.tsx:147",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/components/Sharing/components/ShareSettingsPopover.tsx:159",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/components/Sharing/components/ShareSettingsPopover.tsx:171",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/components/Sidebar/components/Version.tsx:23",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:app/components/WebsocketProvider.tsx:505",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:app/editor/components/EmojiMenu.tsx:55",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:app/editor/extensions/FindAndReplace.tsx:483",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:app/editor/extensions/PasteHandler.tsx:732",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:app/index.tsx:128",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:app/models/Comment.ts:163",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/models/User.ts:191",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:app/models/base/CoalescedFetch.ts:31",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:app/models/base/Model.ts:328",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:app/scenes/Document/components/PresentationMode.tsx:187",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:app/scenes/DocumentPublish.tsx:58",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/scenes/Errors/Error403.tsx:40",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:app/scenes/Invite.tsx:69",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/scenes/Login/components/PasskeyAuthenticationProvider.tsx:146",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/scenes/Settings/Authentication.tsx:431",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/scenes/Settings/components/ExportCSV.tsx:65",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/scenes/Settings/components/ImageUpload.tsx:60",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/stores/SubscriptionsStore.ts:42",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/stores/base/StorePersistence.ts:211",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/utils/ApiClient.ts:238",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:app/utils/ModelContext.ts:101",
+        "label": "expected-outcome",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:plugins/figma/shared/FigmaUtils.ts:25",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:plugins/gitea/shared/GiteaUtils.ts:163",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:plugins/granola/client/Settings.tsx:307",
+        "label": "unclear",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:plugins/slab/server/tasks/SlabAPIImportTask.ts:52",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:plugins/webhooks/server/tasks/DeliverWebhookTask.ts:850",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "failed-http-request",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:server/commands/accountProvisioner.ts:154",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/commands/userProvisioner.ts:322",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/converters/DocxConverter.ts:136",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/editor/nodeViews.tsx:69",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/emails/snippets.ts:219",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:server/mcp/tools/documents.ts:880",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/mcp/tools/documents.ts:951",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/models/oauth/OAuthClient.ts:271",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/queues/queue.ts:73",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/queues/tasks/APIImportTask.ts:479",
+        "label": "failure-site",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/queues/tasks/ExportTask.ts:86",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/queues/tasks/JSONAPIImportTask.ts:249",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/queues/tasks/MarkdownAPIImportTask.ts:251",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/queues/tasks/UpdateDocumentsPopularityScoreTask.ts:139",
+        "label": "failure-site",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/routes/mcp/index.ts:222",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "server-5xx-response",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:server/scripts/install-local-ssl.js:15",
+        "label": "not-silent",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/scripts/reset-encrypted-data.ts:67",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/services/worker.ts:103",
+        "label": "unclear",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/storage/files/S3Storage.ts:241",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/utils/MutexLock.ts:198",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/utils/MutexLock.ts:328",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/utils/RateLimiter.ts:134",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/utils/ShutdownHelper.ts:101",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/utils/jwt.ts:161",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/utils/oauth/ClientMetadataHelper.ts:200",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:server/utils/readManifestFile.ts:28",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:shared/components/Icon.tsx:71",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:shared/editor/commands/link.ts:113",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:shared/editor/embeds/Spotify.tsx:11",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:shared/editor/embeds/YouTube.tsx:31",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:shared/editor/extensions/ColorSwatchPreview.ts:92",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:shared/editor/extensions/Diagrams.ts:179",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:shared/editor/extensions/Mermaid.ts:155",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:shared/editor/lib/ChangesetHelper.ts:424",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:shared/editor/marks/Link.tsx:192",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:shared/utils/Storage.ts:114",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:shared/utils/color.ts:82",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:shared/utils/domains.ts:61",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:shared/utils/urls.ts:167",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "outline:shared/utils/urls.ts:236",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      }
+    ]
+  },
+  "calibration": {
+    "n": 14,
+    "candidate": {
+      "tp": 3,
+      "fp": 4,
+      "fn": 0,
+      "precision": [
+        0.429,
+        0.158,
+        0.75
+      ],
+      "recall": [
+        1,
+        0.438,
+        1
+      ]
+    },
+    "expected": {
+      "tp": 3,
+      "fp": 0,
+      "fn": 4,
+      "precision": [
+        1,
+        0.438,
+        1
+      ],
+      "recall": [
+        0.429,
+        0.158,
+        0.75
+      ]
+    },
+    "catches": {
+      "high": {
+        "hits": 0,
+        "n": 2,
+        "precision": [
+          0,
+          0,
+          0.658
+        ]
+      },
+      "medium": {
+        "hits": 3,
+        "n": 5,
+        "precision": [
+          0.6,
+          0.231,
+          0.882
+        ]
+      }
+    },
+    "rows": [
+      {
+        "id": "dub:apps/web/ui/modals/export-links-modal.tsx:120",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "dub:apps/web/app/api/links/metatags/utils.ts:97",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "dub:apps/web/app/(ee)/app.dub.co/invoices/[invoiceId]/domain-renewal-invoice.tsx:53",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/data/EditorLocalStorage.ts:37",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:plugins/github/shared/GitHubUtils.ts:55",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "immich:server/src/services/passkey.service.ts:289",
+        "label": "not-silent",
+        "prediction": "miss"
+      },
+      {
+        "id": "outline:server/scripts/20220722000000-backfill-subscriptions.ts:33",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "dub:apps/web/app/app.dub.co/(dashboard)/account/settings/security/request-set-password.tsx:32",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "immich:server/src/repositories/server-info.repository.ts:29",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/repositories/server-info.repository.ts:79",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "Next.js:packages/next/src/cli/internal/static-routes-info.ts:593",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "Next.js:packages/next/src/cli/internal/static-routes-info.ts:611",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "Next.js:packages/next/src/lib/helpers/get-npx-command.ts:13",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "Next.js:packages/next/src/lib/helpers/get-pkg-manager.ts:35",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "high"
+      }
+    ]
+  },
+  "fresh": {
+    "n": 14,
+    "candidate": {
+      "tp": 3,
+      "fp": 5,
+      "fn": 0,
+      "precision": [
+        0.375,
+        0.137,
+        0.694
+      ],
+      "recall": [
+        1,
+        0.438,
+        1
+      ]
+    },
+    "expected": {
+      "tp": 1,
+      "fp": 1,
+      "fn": 4,
+      "precision": [
+        0.5,
+        0.095,
+        0.905
+      ],
+      "recall": [
+        0.2,
+        0.036,
+        0.624
+      ]
+    },
+    "catches": {
+      "high": {
+        "hits": 0,
+        "n": 2,
+        "precision": [
+          0,
+          0,
+          0.658
+        ]
+      },
+      "medium": {
+        "hits": 3,
+        "n": 6,
+        "precision": [
+          0.5,
+          0.188,
+          0.812
+        ]
+      }
+    },
+    "rows": [
+      {
+        "id": "outline:server/utils/ZipHelper.ts:416",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "immich:server/src/repositories/database.repository.ts:253",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "dub:apps/web/app/api/links/metatags/utils.ts:80",
+        "label": "expected-outcome",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "immich:server/src/services/notification.service.ts:317",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "outline:server/utils/CacheHelper.ts:174",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/utils/PluginManager.ts:199",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "outline:server/utils/oauth/ClientMetadataHelper.ts:297",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "immich:server/src/services/storage.service.ts:155",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "immich:server/src/services/notification.service.ts:185",
+        "label": "not-silent",
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "excalidraw:packages/excalidraw/subset/woff2/woff2-bindings.ts:4001",
+        "label": "unclear",
+        "prediction": "expected",
+        "pattern": "catch-block",
+        "confidence": "low"
+      },
+      {
+        "id": "Next.js:packages/next/src/cli/next-info.ts:123",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "Next.js:packages/next/src/client/app-bootstrap.ts:36",
+        "label": "failure-site",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
+      },
+      {
+        "id": "Next.js:packages/next/src/lib/helpers/get-online.ts:14",
+        "label": "expected-outcome",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "high"
+      },
+      {
+        "id": "Next.js:packages/next/src/next-devtools/dev-overlay/components/errors/error-overlay-toolbar/use-restart-server.ts:68",
+        "label": "not-silent",
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "high"
+      }
+    ]
+  }
+}

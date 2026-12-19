@@ -44,6 +44,8 @@ export async function measure(scenarios, { rounds = 15, targetMs = 25, warmupRou
     const sorted = [...samples[i]].sort((a, b) => a - b);
     return {
       name: s.name,
+      iterations: counts[i],
+      samples: samples[i],
       nsPerOp: median(sorted),
       minNsPerOp: sorted[0],
       p25: sorted[Math.floor((sorted.length - 1) * 0.25)],

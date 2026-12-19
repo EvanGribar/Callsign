@@ -12,7 +12,7 @@ import { readFileSync, writeFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import os from "node:os";
-import { measure } from "./lib/timing.mjs";
+import { measure, median } from "./lib/timing.mjs";
 import { buildGroups } from "./lib/scenarios.mjs";
 import { measureBundles, measureDist } from "./lib/sizes.mjs";
 
@@ -65,6 +65,24 @@ async function runSizes() {
   return { bundles, dist, failures };
 }
 
+// A plain operation can have several variants before the next baseline.
+export function pairedResults(results) {
+  let base;
+  const pairs = [];
+  for (const measured of results) {
+    if (measured.role === "baseline") base = measured;
+    if (measured.role !== "callsign") continue;
+    if (!base || base.samples.length !== measured.samples.length) throw new Error("Missing matching baseline for " + measured.name);
+    const deltas = measured.samples.map((ns, j) => ns - base.samples[j]);
+    pairs.push({
+      baseline: base.name, callsign: measured.name, extraNs: median(deltas),
+      negativeRounds: deltas.filter(ns => ns < 0).length,
+      ratio: measured.nsPerOp / base.nsPerOp,
+    });
+  }
+  return pairs;
+}
+
 async function main() {
   const problems = dependencyFreeProblems();
   if (problems.length) {
@@ -96,9 +114,7 @@ async function main() {
   for (const g of groups) {
     const results = await measure(g.scenarios, options);
     g.results = results.map((r, i) => ({ ...r, role: g.scenarios[i].role }));
-    const bases = g.results.filter((r) => r.role === "baseline");
-    const cs = g.results.filter((r) => r.role === "callsign");
-    g.pairs = bases.map((b, i) => ({ baseline: b.name, callsign: cs[i].name, extraNs: cs[i].nsPerOp - b.nsPerOp, ratio: cs[i].nsPerOp / b.nsPerOp }));
+    g.pairs = pairedResults(g.results);
   }
 
   const meta = {
@@ -108,11 +124,24 @@ async function main() {
     cpu: os.cpus()[0]?.model ?? "unknown",
     cores: os.cpus().length,
     runtimeVersion: JSON.parse(readFileSync(join(runtimeDir, "package.json"), "utf8")).version,
-    rounds: options.rounds,
+    ...options,
+    ramBytes: os.totalmem(),
   };
   const report = renderReport(meta, groups, sizes);
   console.log(report);
   if (smoke) return;
+  const rows = process.argv.indexOf("--rows");
+  if (rows > 0) {
+    const samples = groups.flatMap(g => g.pairs.flatMap(pair => {
+      const base = g.results.find(r => r.name === pair.baseline);
+      const measured = g.results.find(r => r.name === pair.callsign);
+      return base.samples.map((ns, i) => [pair.baseline, pair.callsign, i + 1,
+        base.iterations, measured.iterations, ns, measured.samples[i], measured.samples[i] - ns]);
+    }));
+    writeFileSync(process.argv[rows + 1], JSON.stringify({ meta, columns: [
+      "baseline", "callsign", "round", "baseIterations", "iterations", "baseNs", "ns", "deltaNs",
+    ], samples }, null, 0) + "\n");
+  }
   if (args.has("--write")) {
     writeFileSync(join(here, "results", "report.md"), report);
     writeFileSync(join(here, "results", "results.json"), JSON.stringify({ meta, groups: groups.map(({ scenarios, ...g }) => g), sizes: { bundles: sizes.bundles, dist: sizes.dist } }, null, 2) + "\n");
@@ -137,8 +166,8 @@ export function renderReport(meta, groups, sizes) {
     for (const r of g.results) L.push(`| ${r.name} | ${fmtNs(r.nsPerOp)} | ${fmtOps(r.nsPerOp)} |`);
     L.push("");
     if (g.pairs.length) {
-      L.push("| Callsign scenario | Time added vs its plain baseline |", "|---|---:|");
-      for (const p of g.pairs) L.push(`| ${p.callsign} | ${p.extraNs >= 0 ? "+" : "-"}${fmtNs(Math.abs(p.extraNs))} |`);
+      L.push("| Callsign scenario | Median paired difference | Negative rounds |", "|---|---:|---:|");
+      for (const p of g.pairs) L.push(`| ${p.callsign} | ${p.extraNs >= 0 ? "+" : "-"}${fmtNs(Math.abs(p.extraNs))} | ${p.negativeRounds} |`);
       L.push("");
     }
   }

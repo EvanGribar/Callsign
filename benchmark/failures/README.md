@@ -44,13 +44,13 @@ get their own column, `secondary`, in the confusion tables. Candidate precision 
 (swallowed) candidates only, so it stays comparable with earlier figures. Labels predate the
 secondary tier; no precision claim is made for it. The tier has not been measured on a fresh hold-out.
 
-## Results (Dec 10, 2026)
+## Results (Dec 19, 2026)
 
 See `results/results.json`, which has the confusion matrix per set and precision by pattern and by
-confidence. Fresh hold-out: catch-block candidate precision 0.60 (25 of 42; medium 25 of 40, high 0
-of 2), expected-outcome precision 0.87 (52 of 60), 7 of 70 unreported catch blocks were swallowed
-failures. Earlier sets under the current rules: 5xx responses 8 of 11 real, failed HTTP requests 1
-of 4.
+confidence. See [the quality audit](QUALITY.md) for confusion counts, recall, uncertainty,
+the separate new catch review and disagreement on the human subset. The original holdout
+has 26 true positives among 43 primary candidates and 52 matches among 59 expected outcomes.
+Seven of 59 unreported sites were labeled failures.
 
 ### The `human` set is low-confidence
 

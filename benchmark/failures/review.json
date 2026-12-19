@@ -1,0 +1,226 @@
+[
+  {
+    "repo": "dub",
+    "file": "apps/web/ui/modals/export-links-modal.tsx",
+    "line": 120,
+    "set": "calibration",
+    "label": "not-silent",
+    "why": "Shows export error"
+  },
+  {
+    "repo": "dub",
+    "file": "apps/web/app/api/links/metatags/utils.ts",
+    "line": 97,
+    "set": "calibration",
+    "label": "failure-site",
+    "why": "Fetch returns null"
+  },
+  {
+    "repo": "dub",
+    "file": "apps/web/app/(ee)/app.dub.co/invoices/[invoiceId]/domain-renewal-invoice.tsx",
+    "line": 53,
+    "set": "calibration",
+    "label": "failure-site",
+    "why": "Stripe lookup logs only"
+  },
+  {
+    "repo": "excalidraw",
+    "file": "packages/excalidraw/data/EditorLocalStorage.ts",
+    "line": 37,
+    "set": "calibration",
+    "label": "expected-outcome",
+    "why": "Storage unavailable"
+  },
+  {
+    "repo": "outline",
+    "file": "plugins/github/shared/GitHubUtils.ts",
+    "line": 55,
+    "set": "calibration",
+    "label": "expected-outcome",
+    "why": "JSON parse probe"
+  },
+  {
+    "repo": "immich",
+    "file": "server/src/services/passkey.service.ts",
+    "line": 289,
+    "set": "calibration",
+    "label": "not-silent",
+    "why": "Rejects invalid origin"
+  },
+  {
+    "repo": "outline",
+    "file": "server/scripts/20220722000000-backfill-subscriptions.ts",
+    "line": 33,
+    "set": "calibration",
+    "label": "failure-site",
+    "why": "Skips failed document"
+  },
+  {
+    "repo": "dub",
+    "file": "apps/web/app/app.dub.co/(dashboard)/account/settings/security/request-set-password.tsx",
+    "line": 32,
+    "set": "calibration",
+    "label": "not-silent",
+    "why": "Shows response error"
+  },
+  {
+    "repo": "immich",
+    "file": "server/src/repositories/server-info.repository.ts",
+    "line": 29,
+    "set": "calibration",
+    "label": "expected-outcome",
+    "why": "Optional command probe"
+  },
+  {
+    "repo": "immich",
+    "file": "server/src/repositories/server-info.repository.ts",
+    "line": 79,
+    "set": "calibration",
+    "label": "not-silent",
+    "why": "Rethrows release failure"
+  },
+  {
+    "repo": "outline",
+    "file": "server/utils/ZipHelper.ts",
+    "line": 416,
+    "set": "fresh",
+    "label": "expected-outcome",
+    "why": "Best effort temp cleanup"
+  },
+  {
+    "repo": "immich",
+    "file": "server/src/repositories/database.repository.ts",
+    "line": 253,
+    "set": "fresh",
+    "label": "failure-site",
+    "why": "Vacuum failure only logged"
+  },
+  {
+    "repo": "dub",
+    "file": "apps/web/app/api/links/metatags/utils.ts",
+    "line": 80,
+    "set": "fresh",
+    "label": "expected-outcome",
+    "why": "Response cleanup"
+  },
+  {
+    "repo": "immich",
+    "file": "server/src/services/notification.service.ts",
+    "line": 317,
+    "set": "fresh",
+    "label": "not-silent",
+    "why": "SMTP error propagated"
+  },
+  {
+    "repo": "outline",
+    "file": "server/utils/CacheHelper.ts",
+    "line": 174,
+    "set": "fresh",
+    "label": "expected-outcome",
+    "why": "Explicitly optional cache"
+  },
+  {
+    "repo": "outline",
+    "file": "server/utils/PluginManager.ts",
+    "line": 199,
+    "set": "fresh",
+    "label": "failure-site",
+    "why": "Plugin load failure logged"
+  },
+  {
+    "repo": "outline",
+    "file": "server/utils/oauth/ClientMetadataHelper.ts",
+    "line": 297,
+    "set": "fresh",
+    "label": "not-silent",
+    "why": "Metadata error thrown"
+  },
+  {
+    "repo": "immich",
+    "file": "server/src/services/storage.service.ts",
+    "line": 155,
+    "set": "fresh",
+    "label": "not-silent",
+    "why": "Startup error thrown"
+  },
+  {
+    "repo": "immich",
+    "file": "server/src/services/notification.service.ts",
+    "line": 185,
+    "set": "fresh",
+    "label": "not-silent",
+    "why": "Configuration error thrown"
+  },
+  {
+    "repo": "excalidraw",
+    "file": "packages/excalidraw/subset/woff2/woff2-bindings.ts",
+    "line": 4001,
+    "set": "fresh",
+    "label": "unclear",
+    "why": "Unclear flush semantics"
+  },
+  {
+    "repo": "Next.js",
+    "file": "packages/next/src/cli/internal/static-routes-info.ts",
+    "line": 593,
+    "set": "calibration",
+    "label": "expected-outcome",
+    "why": "Optional source map lookup"
+  },
+  {
+    "repo": "Next.js",
+    "file": "packages/next/src/cli/internal/static-routes-info.ts",
+    "line": 611,
+    "set": "calibration",
+    "label": "expected-outcome",
+    "why": "Optional source map read"
+  },
+  {
+    "repo": "Next.js",
+    "file": "packages/next/src/cli/next-info.ts",
+    "line": 123,
+    "set": "fresh",
+    "label": "expected-outcome",
+    "why": "Optional version hint"
+  },
+  {
+    "repo": "Next.js",
+    "file": "packages/next/src/client/app-bootstrap.ts",
+    "line": 36,
+    "set": "fresh",
+    "label": "failure-site",
+    "why": "Script load fails, hydration continues"
+  },
+  {
+    "repo": "Next.js",
+    "file": "packages/next/src/lib/helpers/get-npx-command.ts",
+    "line": 13,
+    "set": "calibration",
+    "label": "expected-outcome",
+    "why": "Yarn capability probe"
+  },
+  {
+    "repo": "Next.js",
+    "file": "packages/next/src/lib/helpers/get-online.ts",
+    "line": 14,
+    "set": "fresh",
+    "label": "expected-outcome",
+    "why": "Optional proxy setting"
+  },
+  {
+    "repo": "Next.js",
+    "file": "packages/next/src/lib/helpers/get-pkg-manager.ts",
+    "line": 35,
+    "set": "calibration",
+    "label": "expected-outcome",
+    "why": "Package manager probe"
+  },
+  {
+    "repo": "Next.js",
+    "file": "packages/next/src/next-devtools/dev-overlay/components/errors/error-overlay-toolbar/use-restart-server.ts",
+    "line": 68,
+    "set": "fresh",
+    "label": "not-silent",
+    "why": "Server restart poll retries"
+  }
+]

@@ -23,7 +23,7 @@ if (!cliBuilt()) {
 }
 
 const results = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   events: EVENTS.map(({ id, kind, title, detail, version }) => ({ id, kind, title, detail: detail ?? null, version: version ?? null })),
   profiles: Object.fromEntries(Object.entries(PROFILES).map(([k, p]) => [k, { form: p.form, label: p.label, description: p.description }])),
   runs: {},

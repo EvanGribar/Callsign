@@ -16,6 +16,32 @@ a fix command, errors it cannot analyze are still only reported as warnings, and
 still hit a merge conflict (about 5% of the time at 32 entries), which `callsign generate` now
 resolves with no hand edit.
 
+## Audit scope
+
+All profiles start with the same 32 coded locations and matching catalog or registry.
+Initial adoption, writing the checker, CI configuration and training are excluded.
+The [fixture](../fixture), [event script](lib/scenario.mjs) and [responses](lib/profiles.mjs)
+describe the three releases and eleven intervening changes. The same identity map scores
+every profile. Repairs can use knowledge of which function was copied, so this measures a
+scripted response under favorable conditions. It does not measure developer time.
+
+The two Callsign profiles each ran 28 maintenance commands, rewrote six source files
+(counting repeated writes across commands) and needed a duplicate fix after one initial
+CI failure. Registry and manifest writes are separate from generated source files.
+Registry CI ran 21 checks and initially flagged eight events. Basic lint ran 20 checks
+and flagged four. The branch event counts checks from both branches but reports the
+initial failure on main after merge. The raw steps distinguish commands, manual actions,
+generated source files, branch checks and final check status. Release lookups and
+manifest creation are outside the command totals.
+
+Registry CI reserves retired names and checks current metadata. Its repair step uses
+the careful developer policy. An incorrect catalog edit that also rewrites history
+could defeat this check. The fixture exercises no such change. A duplicate is one
+shared code per release, even when more than two locations share it. Reuse follows
+a code across observed events, including changes between releases. The lint profile's
+one code change is distinct from a shipped duplicate. The unchecked profile ships
+four duplicate code/release pairs.
+
 ## Results
 
 <!-- maintenance:summary:start -->
@@ -24,6 +50,7 @@ resolves with no hand edit.
 | Callsign, CI-driven | 0 | 0 | 0 | 0 | 0 | 0 | 0 of 103 |
 | Callsign, careful | 0 | 0 | 0 | 0 | 0 | 0 | 0 of 103 |
 | Hand-written, careful | 25 | 0 | 0 | 0 | 0 | 0 | 0 of 103 |
+| Hand-written + registry CI | 25 | 0 | 0 | 0 | 0 | 0 | 0 of 103 |
 | Hand-written + homemade lint, CI-driven | 18 | **7** (7 stale entries) | 0 | 0 | 1 | 1 | 1 of 103 |
 | Hand-written, no checks | 11 | **11** (3 duplicate codes, 8 stale entries) | 0 | 4 | 0 | 1 | 10 of 103 |
 <!-- maintenance:summary:end -->
@@ -56,7 +83,7 @@ Kinds of drift:
 
 ## What it compares
 
-Five profiles: two approaches, each with a model of how carefully the developer works. Each
+Six profiles: two approaches, each with a model of how carefully the developer works. Each
 profile receives exactly the same code changes and then reacts in its own way. Anything a profile
 does not fix stays in the project and is measured.
 
@@ -65,6 +92,7 @@ does not fix stays in the project and is measured.
 | **Callsign, CI-driven** | Runs `callsign generate` after each change, as the agent skill says, then fixes only what `callsign check` reports in CI, following its fix hints (for a duplicate: `generate --fix-duplicates`, and a hand edit only if that can't decide). |
 | **Callsign, careful** | The same, and also acts on the `ambiguous` list that `generate` prints. `check` does not fail on those. |
 | **Hand-written, careful** | Unique hand-written codes (`coded(new Error("Order not found"), "ORDER_NOT_FOUND")`) and a hand-kept catalog, `error-codes.json`, with the same fields as Callsign's registry. Every code and catalog entry is kept perfectly up to date, retired codes are kept and never reused. This profile has no drift by definition; it measures the work. |
+| **Hand-written + registry CI** | Reserves retired names and checks every active catalog entry against the fixture source reader, including file, function and message. On failure a careful developer repairs the catalog and source, then reruns CI. |
 | **Hand-written + homemade lint, CI-driven** | Writes a code for each new `throw` (named from its message) and adds a catalog entry, then fixes only what [`baseline/check-error-codes.mjs`](baseline/check-error-codes.mjs) reports in CI. |
 | **Hand-written, no checks** | Writes a code and a catalog entry for each new `throw`, out of habit. Nothing checks anything else. |
 

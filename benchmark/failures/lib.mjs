@@ -43,7 +43,8 @@ export function checkout(repo, cache) {
 export async function scanRepo(repo, cache) {
   const root = checkout(repo, cache);
   const loaded = loadConfig(root);
-  loaded.exclude.push(...TEST_FILES, "**/*.d.ts", "**/migrations/**", "**/*.stories.*");
+  if (repo.include) loaded.config.include = repo.include;
+  loaded.exclude.push(...TEST_FILES, ...(repo.exclude ?? []), "**/*.d.ts", "**/migrations/**", "**/*.stories.*");
   const t0 = performance.now();
   const report = await scanFailures(loaded);
   return { root, report, ms: Math.round(performance.now() - t0) };
