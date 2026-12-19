@@ -2,10 +2,14 @@
 
 **In short:** this measures what `@callsign/runtime` costs a running application: how much time
 it adds when an error is created, thrown, handled by a framework adapter or sent to an
-observability tool, and how many bytes it adds to a bundle. Every Callsign scenario is paired with
-the plain JavaScript you would write without it. It needs no model, no network and no service, and
+observability tool, and how many bytes it adds to a bundle. Comparable operations share a plain JavaScript baseline. Standalone helpers have no baseline. It needs no model, no network and no service, and
 adds no dependency to the runtime (the bundler used to measure size is a development dependency of
 this repository only).
+
+See [the replication notes](../../BENCHMARKS.md#runtime) for per-round timings. Each
+paired value is the median of round-by-round differences. Both throwing variants
+share the throwing baseline. Only the full HTTP response is paired with Response
+construction. Negative differences remain visible as an indication of noise.
 
 ## Run it
 

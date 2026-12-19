@@ -7,6 +7,8 @@
 **Callsign automates the lifecycle of software error codes. Persistent by design. Built for humans
 and agents.**
 
+[Benchmark results, methodology and raw data](BENCHMARKS.md)
+
 When something breaks in an app, the person who sees it gets a short code like `APP-8F29C2A1`.
 Anyone on the team, or a coding agent, can turn that code into the exact place in the code where
 the failure happened. Callsign creates those codes, keeps track of them, and keeps them correct as

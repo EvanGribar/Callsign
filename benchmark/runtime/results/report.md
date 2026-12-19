@@ -1,6 +1,6 @@
 # Runtime performance results (generated)
 
-Measured on Intel(R) Xeon(R) Processor @ 2.10GHz (4 cores), linux x64, Node v22.23.5 (V8 12.4.254.21-node.57), @callsign/runtime 0.5.0.
+Measured on AMD Ryzen 7 PRO 8840HS w/ Radeon 780M Graphics  (16 cores), win32 x64, Node v24.13.0 (V8 13.6.233.17-node.37), @callsign/runtime 0.6.0.
 Median of 21 rounds per scenario, baseline and Callsign runs interleaved. Absolute numbers depend on the machine; compare the rows within a table.
 
 ## Bundle size
@@ -9,22 +9,22 @@ What a consumer's bundler ships (tree-shaken ESM, minified, browser target) when
 
 | Import | Minified | Gzip | Brotli |
 |---|---:|---:|---:|
-| `. { identify, getErrorCode }` | 464 B | 291 B | 246 B |
-| `. { identify, getErrorCode, findErrorCode, isIdentified, createIncidentId }` | 1320 B | 723 B | 652 B |
-| `/http { toProblemDetails, problemResponse }` | 2020 B | 1126 B | 974 B |
-| `/next { withCallsign }` | 3249 B | 1674 B | 1448 B |
-| `/next { exposeErrorCode, parseErrorDigest }` | 2078 B | 1109 B | 983 B |
-| `/next { identify }` | 1387 B | 740 B | 669 B |
-| `/next/client { readErrorReport }` | 907 B | 517 B | 464 B |
-| `/express { callsignErrorHandler }` | 2740 B | 1408 B | 1241 B |
-| `/hono { callsignErrorHandler }` | 2855 B | 1434 B | 1270 B |
-| `/fastify { callsignErrorHandler }` | 2845 B | 1418 B | 1253 B |
-| `/observability { sentryIntegration }` | 763 B | 460 B | 394 B |
-| `/observability { recordSpanError }` | 643 B | 398 B | 340 B |
-| `/observability { pinoLogFormatter }` | 604 B | 379 B | 331 B |
-| `/observability { errorAttributes }` | 498 B | 333 B | 292 B |
+| `. { identify, getErrorCode }` | 496 B | 308 B | 272 B |
+| `. { identify, getErrorCode, findErrorCode, isIdentified, createIncidentId }` | 1417 B | 761 B | 691 B |
+| `/http { toProblemDetails, problemResponse }` | 2967 B | 1511 B | 1297 B |
+| `/next { withCallsign }` | 4720 B | 2278 B | 1988 B |
+| `/next { exposeErrorCode, parseErrorDigest }` | 2331 B | 1184 B | 1046 B |
+| `/next { identify }` | 1539 B | 818 B | 735 B |
+| `/next/client { readErrorReport }` | 1082 B | 568 B | 511 B |
+| `/express { callsignErrorHandler }` | 3990 B | 1900 B | 1656 B |
+| `/hono { callsignErrorHandler }` | 4042 B | 1908 B | 1661 B |
+| `/fastify { callsignErrorHandler }` | 4148 B | 1956 B | 1715 B |
+| `/observability { sentryIntegration }` | 805 B | 472 B | 413 B |
+| `/observability { recordSpanError }` | 661 B | 406 B | 346 B |
+| `/observability { pinoLogFormatter }` | 622 B | 386 B | 338 B |
+| `/observability { errorAttributes }` | 516 B | 342 B | 299 B |
 
-All published JavaScript in the package (every entry point, unminified): ESM 30315 B (12429 B gzip), CommonJS 32707 B (13198 B gzip).
+All published JavaScript in the package (every entry point, unminified): ESM 36127 B (14554 B gzip), CommonJS 38834 B (15418 B gzip).
 
 ## Speed
 
@@ -34,16 +34,17 @@ The hot path adopters actually pay for: construct, throw, catch.
 
 | Scenario | Time per operation | Operations per second |
 |---|---:|---:|
-| plain: new Error, throw, catch | 2.40 µs | 417 k |
-| Callsign: identify(new Error), throw, catch | 2.59 µs | 386 k |
-| Callsign (Next.js entry): identify(new Error) with digest, throw, catch | 3.32 µs | 301 k |
-| plain: new Error (no throw) | 2.31 µs | 434 k |
-| Callsign: identify(new Error) (no throw) | 2.43 µs | 411 k |
+| plain: new Error, throw, catch | 4.89 µs | 204 k |
+| Callsign: identify(new Error), throw, catch | 5.61 µs | 178 k |
+| Callsign (Next.js entry): identify(new Error) with digest, throw, catch | 7.54 µs | 133 k |
+| plain: new Error (no throw) | 4.61 µs | 217 k |
+| Callsign: identify(new Error) (no throw) | 5.26 µs | 190 k |
 
-| Callsign scenario | Time added vs its plain baseline |
-|---|---:|
-| Callsign: identify(new Error), throw, catch | +195 ns |
-| Callsign (Next.js entry): identify(new Error) with digest, throw, catch | +1.01 µs |
+| Callsign scenario | Median paired difference | Negative rounds |
+|---|---:|---:|
+| Callsign: identify(new Error), throw, catch | +787 ns | 5 |
+| Callsign (Next.js entry): identify(new Error) with digest, throw, catch | +2.74 µs | 0 |
+| Callsign: identify(new Error) (no throw) | +301 ns | 4 |
 
 ### Reading a code
 
@@ -51,13 +52,13 @@ Looking an identifier up on an error you caught.
 
 | Scenario | Time per operation | Operations per second |
 |---|---:|---:|
-| getErrorCode (identified) | 17.7 ns | 56.46 M |
-| getErrorCode (plain error) | 8.6 ns | 116.60 M |
-| isIdentified (identified) | 17.1 ns | 58.65 M |
-| findErrorCode (code on the error itself) | 37.9 ns | 26.41 M |
-| findErrorCode (code 2 causes deep) | 79.5 ns | 12.58 M |
-| findErrorCode (3-deep chain, no code) | 73.3 ns | 13.64 M |
-| createIncidentId | 350 ns | 2.86 M |
+| getErrorCode (identified) | 33.2 ns | 30.10 M |
+| getErrorCode (plain error) | 15.6 ns | 64.18 M |
+| isIdentified (identified) | 29.6 ns | 33.84 M |
+| findErrorCode (code on the error itself) | 72.7 ns | 13.76 M |
+| findErrorCode (code 2 causes deep) | 142 ns | 7.04 M |
+| findErrorCode (3-deep chain, no code) | 132 ns | 7.57 M |
+| createIncidentId | 655 ns | 1.53 M |
 
 ### RFC 9457 problem responses (/http)
 
@@ -65,13 +66,13 @@ Building the client-safe JSON body.
 
 | Scenario | Time per operation | Operations per second |
 |---|---:|---:|
-| plain: new Response(JSON.stringify({...})) | 2.75 µs | 364 k |
-| toProblemDetails | 476 ns | 2.10 M |
-| problemResponse(toProblemDetails) | 4.01 µs | 249 k |
+| plain: new Response(JSON.stringify({...})) | 4.06 µs | 246 k |
+| toProblemDetails | 786 ns | 1.27 M |
+| problemResponse(toProblemDetails) | 7.30 µs | 137 k |
 
-| Callsign scenario | Time added vs its plain baseline |
-|---|---:|
-| toProblemDetails | -2.27 µs |
+| Callsign scenario | Median paired difference | Negative rounds |
+|---|---:|---:|
+| problemResponse(toProblemDetails) | +2.50 µs | 0 |
 
 ### Framework error handlers
 
@@ -79,18 +80,18 @@ One handled error per operation, with logging silenced. The baseline is the smal
 
 | Scenario | Time per operation | Operations per second |
 |---|---:|---:|
-| Express: plain handler | 116 ns | 8.65 M |
-| Express: callsignErrorHandler | 1.14 µs | 881 k |
-| Hono: plain onError | 2.92 µs | 342 k |
-| Hono: callsignErrorHandler | 4.28 µs | 233 k |
-| Fastify: plain error handler | 122 ns | 8.16 M |
-| Fastify: callsignErrorHandler | 1.18 µs | 848 k |
+| Express: plain handler | 151 ns | 6.64 M |
+| Express: callsignErrorHandler | 2.49 µs | 402 k |
+| Hono: plain onError | 4.04 µs | 247 k |
+| Hono: callsignErrorHandler | 7.60 µs | 132 k |
+| Fastify: plain error handler | 159 ns | 6.29 M |
+| Fastify: callsignErrorHandler | 2.32 µs | 432 k |
 
-| Callsign scenario | Time added vs its plain baseline |
-|---|---:|
-| Express: callsignErrorHandler | +1.02 µs |
-| Hono: callsignErrorHandler | +1.36 µs |
-| Fastify: callsignErrorHandler | +1.06 µs |
+| Callsign scenario | Median paired difference | Negative rounds |
+|---|---:|---:|
+| Express: callsignErrorHandler | +2.33 µs | 0 |
+| Hono: callsignErrorHandler | +3.75 µs | 0 |
+| Fastify: callsignErrorHandler | +2.14 µs | 0 |
 
 ### Next.js route handlers
 
@@ -98,18 +99,18 @@ Awaiting a handler: its success path (no error) and its failure path.
 
 | Scenario | Time per operation | Operations per second |
 |---|---:|---:|
-| plain handler, success | 1.65 µs | 608 k |
-| withCallsign handler, success | 1.73 µs | 577 k |
-| plain try/catch, failure | 3.48 µs | 287 k |
-| withCallsign handler, failure | 6.40 µs | 156 k |
-| exposeErrorCode (identified) | 3.31 µs | 302 k |
-| readErrorReport (digest from the server) | 179 ns | 5.58 M |
-| parseErrorDigest | 134 ns | 7.46 M |
+| plain handler, success | 2.53 µs | 395 k |
+| withCallsign handler, success | 2.79 µs | 358 k |
+| plain try/catch, failure | 11.88 µs | 84 k |
+| withCallsign handler, failure | 18.90 µs | 53 k |
+| exposeErrorCode (identified) | 7.32 µs | 137 k |
+| readErrorReport (digest from the server) | 265 ns | 3.77 M |
+| parseErrorDigest | 176 ns | 5.69 M |
 
-| Callsign scenario | Time added vs its plain baseline |
-|---|---:|
-| withCallsign handler, success | +88.0 ns |
-| withCallsign handler, failure | +2.91 µs |
+| Callsign scenario | Median paired difference | Negative rounds |
+|---|---:|---:|
+| withCallsign handler, success | +260 ns | 6 |
+| withCallsign handler, failure | +6.81 µs | 0 |
 
 ### Observability helpers
 
@@ -117,7 +118,7 @@ Work added per captured error. There is no baseline: without Callsign this step 
 
 | Scenario | Time per operation | Operations per second |
 |---|---:|---:|
-| pinoLogFormatter | 48.2 ns | 20.77 M |
-| errorAttributes | 39.7 ns | 25.21 M |
-| sentryIntegration().processEvent | 50.4 ns | 19.85 M |
-| recordSpanError (fake span) | 36.5 ns | 27.38 M |
+| pinoLogFormatter | 72.6 ns | 13.78 M |
+| errorAttributes | 71.2 ns | 14.05 M |
+| sentryIntegration().processEvent | 77.9 ns | 12.84 M |
+| recordSpanError (fake span) | 68.6 ns | 14.57 M |

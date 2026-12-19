@@ -166,7 +166,7 @@ export async function buildGroups(rt) {
         }
       },
     },
-    { name: "toProblemDetails", role: "callsign", fn: (n) => { for (let i = 0; i < n; i++) keep(toProblemDetails(tagged)); } },
+    { name: "toProblemDetails", fn: (n) => { for (let i = 0; i < n; i++) keep(toProblemDetails(tagged)); } },
     { name: "problemResponse(toProblemDetails)", role: "callsign", fn: (n) => { for (let i = 0; i < n; i++) keep(problemResponse(toProblemDetails(tagged))); } },
   ]);
 

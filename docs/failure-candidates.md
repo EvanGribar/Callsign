@@ -83,14 +83,14 @@ from Outline, Immich, Dub, Excalidraw and Vercel Commerce. The labels were writt
 model labelers who saw only the code (never the tool's output), not by people. The maintainer also
 labeled 48 of the sites; they are not a software engineer, so those labels are low-confidence, kept only as
 a caveated set and not used to measure or tune the tool (see the benchmark README). Rule changes were made against earlier samples. The figures below are
-from a **fresh sample of 172 sites drawn after the last rule change**.
+from the original 172-site holdout. See the [quality audit](../benchmark/failures/QUALITY.md) for a separate catch review.
 
 | Measure (fresh sample) | Result |
 | --- | --- |
-| Catch-block candidates that labelers called real failures | **60%** (25 of 42), roughly ±15 points |
-| ...by confidence | medium 25 of 40; high 0 of 2 (too few to say). Confidence does not yet predict precision |
-| Reported expected outcomes that labelers agreed were expected | **87%** (52 of 60) |
-| Swallowed failures among catch blocks the tool did not report | 7 of 70 (10%) |
+| Catch-block candidates that labelers called real failures | **61%** (25 of 41), roughly ±15 points |
+| ...by confidence | medium 25 of 39; high 0 of 2 (too few to say). Confidence does not yet predict precision |
+| Reported expected outcomes that labelers agreed were expected | **88%** (52 of 59) |
+| Swallowed failures among catch blocks the tool did not report | 7 of 59 (12%) |
 
 The two other patterns had no unlabeled sites left to draw, so they come from the earlier samples,
 under the current rules: **5xx responses 8 of 11** real, **failed HTTP requests 1 of 4**. Treat
