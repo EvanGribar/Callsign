@@ -6,9 +6,8 @@ import { updateBaseline } from "./baseline.js";
 import { checkProject, type CheckResult } from "./check.js";
 import { CONFIG_FILE, ConfigError, RUNTIME_MODULE, loadConfig, type LoadedConfig } from "./config.js";
 import { CiCoverage, isDirectory, readTextFile, type CiProject } from "./ci-coverage.js";
-import { generate } from "./generate.js";
+import { generateFromScan } from "./generate.js";
 import { languageById } from "./languages/catalog.js";
-import type { Registry } from "./registry.js";
 import { codeOnly, importsModule, usesName } from "./wiring.js";
 import type { ScanResult } from "./scan.js";
 import { toPosix } from "./util.js";
@@ -122,7 +121,7 @@ export async function doctor(root: string, version: string, options: { fix?: boo
   const fixed: DoctorResult["fixed"] = [];
   if (options.fix) {
     const first = await diagnose(root, version);
-    fixed.push(...(await applyFixes(first.loaded, first.checks)));
+    fixed.push(...(await applyFixes(first.loaded, first.checks, first.scan)));
     if (fixed.length === 0) return result(first.checks, version, fixed);
   }
   const { checks } = await diagnose(root, version);
@@ -135,13 +134,13 @@ function result(checks: DoctorCheck[], version: string, fixed: DoctorResult["fix
   return { ok: summary.failed === 0, version, checks, summary, fixed };
 }
 
-async function applyFixes(loaded: LoadedConfig | null, checks: DoctorCheck[]): Promise<DoctorResult["fixed"]> {
+async function applyFixes(loaded: LoadedConfig | null, checks: DoctorCheck[], scan?: ScanResult): Promise<DoctorResult["fixed"]> {
   const fixed: DoctorResult["fixed"] = [];
   if (!loaded) return fixed;
   const fix = checks.find((c) => c.id === "check")?.fix;
   if (!fix?.autoFixable || !fix.command) return fixed;
   if (fix.action === "generate") {
-    const r = await generate(loaded);
+    const r = await generateFromScan(loaded, {}, scan);
     // generate changes nothing when some files cannot be parsed.
     if (r.problems.length === 0) {
       fixed.push({ id: "check", action: "generate", command: fix.command, summary: `${r.assigned.length} identifiers generated, registry ${r.registry.changed ? "updated" : "unchanged"}` });
@@ -153,7 +152,7 @@ async function applyFixes(loaded: LoadedConfig | null, checks: DoctorCheck[]): P
   return fixed;
 }
 
-async function diagnose(root: string, version: string): Promise<{ loaded: LoadedConfig | null; checks: DoctorCheck[] }> {
+async function diagnose(root: string, version: string): Promise<{ loaded: LoadedConfig | null; checks: DoctorCheck[]; scan?: ScanResult }> {
   const pkg = readPackageJson(root);
   const checks: DoctorCheck[] = [];
   let loaded: LoadedConfig | null = null;
@@ -164,7 +163,7 @@ async function diagnose(root: string, version: string): Promise<{ loaded: Loaded
   checks.push(checkWorkspace(root, ws, loaded));
   const rootPkg = ws && ws.root !== resolve(root) ? readPackageJson(ws.root) : null;
 
-  let checked: { result: CheckResult; scan: ScanResult; registry: Registry | null } | null = null;
+  let checked: Awaited<ReturnType<typeof checkProject>> | null = null;
   if (loaded) checked = await checkProject(loaded);
 
   const scanFiles = checked?.scan.files ?? [];
@@ -190,7 +189,7 @@ async function diagnose(root: string, version: string): Promise<{ loaded: Loaded
     checks.push(skipped("check", "Skipped: the configuration is invalid"));
     checks.push(skipped("ambiguous", "Skipped: the configuration is invalid"));
   }
-  checks.push(loaded ? checkExposure(await exposureReport(loaded, checked ? { registry: checked.registry } : {})) : skipped("exposure", "Skipped: the configuration is invalid"));
+  checks.push(loaded ? checkExposure(checked?.exposure ?? await exposureReport(loaded, checked ? { registry: checked.registry, scan: checked.scan } : {})) : skipped("exposure", "Skipped: the configuration is invalid"));
   checks.push(checkCi(root, pkg));
   checks.push(checkAgents(root, version));
   if (checked) {
@@ -200,7 +199,7 @@ async function diagnose(root: string, version: string): Promise<{ loaded: Loaded
     checks.push(skipped("monitoring", "Skipped: the configuration is invalid"));
     checks.push(skipped("framework", "Skipped: the configuration is invalid"));
   }
-  return { loaded, checks };
+  return { loaded, checks, scan: checked?.scan };
 }
 
 function skipped(id: DoctorCheckId, message: string): DoctorCheck {
