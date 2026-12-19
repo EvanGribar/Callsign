@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "events": [
     {
       "id": "R1",
@@ -116,6 +116,11 @@
       "label": "Hand-written, careful",
       "description": "Hand-written unique codes and a hand-kept catalog, maintained perfectly: every code, catalog entry, rename, move, message edit and removal is updated by hand, retired codes are kept and never reused. Measures the work, not the drift."
     },
+    "manual-registry": {
+      "form": "manual",
+      "label": "Hand-written + registry CI",
+      "description": "Reserve all active and retired names, lint metadata and uniqueness, then manually repair only on CI failure."
+    },
     "manual-lint": {
       "form": "manual",
       "label": "Hand-written + homemade lint, CI-driven",
@@ -135,6 +140,7 @@
           "event": "E01",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 1,
           "toolRuns": 2,
           "ciFirst": [],
           "ciPassed": true,
@@ -152,6 +158,7 @@
           "event": "E02",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 1,
           "toolRuns": 4,
           "ciFirst": [
             "duplicate-identifier"
@@ -171,6 +178,7 @@
           "event": "E03",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 0,
           "toolRuns": 2,
           "ciFirst": [],
           "ciPassed": true,
@@ -188,6 +196,7 @@
           "event": "E04",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 0,
           "toolRuns": 2,
           "ciFirst": [],
           "ciPassed": true,
@@ -205,6 +214,7 @@
           "event": "E05",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 0,
           "toolRuns": 2,
           "ciFirst": [],
           "ciPassed": true,
@@ -222,6 +232,7 @@
           "event": "E06",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 0,
           "toolRuns": 2,
           "ciFirst": [],
           "ciPassed": true,
@@ -239,6 +250,7 @@
           "event": "E07",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 0,
           "toolRuns": 2,
           "ciFirst": [],
           "ciPassed": true,
@@ -256,6 +268,7 @@
           "event": "E08",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 2,
           "toolRuns": 6,
           "ciFirst": [],
           "ciPassed": true,
@@ -278,6 +291,7 @@
           "event": "E09",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 1,
           "toolRuns": 2,
           "ciFirst": [],
           "ciPassed": true,
@@ -295,6 +309,7 @@
           "event": "E10",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 1,
           "toolRuns": 2,
           "ciFirst": [],
           "ciPassed": true,
@@ -312,6 +327,7 @@
           "event": "E11",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 0,
           "toolRuns": 2,
           "ciFirst": [],
           "ciPassed": true,
@@ -427,6 +443,7 @@
           "event": "E01",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 1,
           "toolRuns": 2,
           "ciFirst": [],
           "ciPassed": true,
@@ -444,6 +461,7 @@
           "event": "E02",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 1,
           "toolRuns": 4,
           "ciFirst": [
             "duplicate-identifier"
@@ -463,6 +481,7 @@
           "event": "E03",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 0,
           "toolRuns": 2,
           "ciFirst": [],
           "ciPassed": true,
@@ -480,6 +499,7 @@
           "event": "E04",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 0,
           "toolRuns": 2,
           "ciFirst": [],
           "ciPassed": true,
@@ -497,6 +517,7 @@
           "event": "E05",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 0,
           "toolRuns": 2,
           "ciFirst": [],
           "ciPassed": true,
@@ -514,6 +535,7 @@
           "event": "E06",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 0,
           "toolRuns": 2,
           "ciFirst": [],
           "ciPassed": true,
@@ -531,6 +553,7 @@
           "event": "E07",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 0,
           "toolRuns": 2,
           "ciFirst": [],
           "ciPassed": true,
@@ -548,6 +571,7 @@
           "event": "E08",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 2,
           "toolRuns": 6,
           "ciFirst": [],
           "ciPassed": true,
@@ -570,6 +594,7 @@
           "event": "E09",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 1,
           "toolRuns": 2,
           "ciFirst": [],
           "ciPassed": true,
@@ -587,6 +612,7 @@
           "event": "E10",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 1,
           "toolRuns": 2,
           "ciFirst": [],
           "ciPassed": true,
@@ -604,6 +630,7 @@
           "event": "E11",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 0,
           "toolRuns": 2,
           "ciFirst": [],
           "ciPassed": true,
@@ -722,6 +749,7 @@
             "write a code for a new error",
             "add a catalog entry"
           ],
+          "generatedFiles": 0,
           "toolRuns": 0,
           "ciFirst": null,
           "ciPassed": null,
@@ -742,6 +770,7 @@
             "rename a duplicated code",
             "add a catalog entry"
           ],
+          "generatedFiles": 0,
           "toolRuns": 0,
           "ciFirst": null,
           "ciPassed": null,
@@ -764,6 +793,7 @@
             "update a catalog entry",
             "update a catalog entry"
           ],
+          "generatedFiles": 0,
           "toolRuns": 0,
           "ciFirst": null,
           "ciPassed": null,
@@ -783,6 +813,7 @@
           "editKinds": [
             "update a catalog entry"
           ],
+          "generatedFiles": 0,
           "toolRuns": 0,
           "ciFirst": null,
           "ciPassed": null,
@@ -802,6 +833,7 @@
           "editKinds": [
             "update a catalog entry"
           ],
+          "generatedFiles": 0,
           "toolRuns": 0,
           "ciFirst": null,
           "ciPassed": null,
@@ -822,6 +854,7 @@
             "update a catalog entry",
             "update a catalog entry"
           ],
+          "generatedFiles": 0,
           "toolRuns": 0,
           "ciFirst": null,
           "ciPassed": null,
@@ -841,6 +874,7 @@
           "editKinds": [
             "mark a catalog entry retired"
           ],
+          "generatedFiles": 0,
           "toolRuns": 0,
           "ciFirst": null,
           "ciPassed": null,
@@ -866,6 +900,7 @@
             "rename a duplicated code",
             "add a catalog entry"
           ],
+          "generatedFiles": 0,
           "toolRuns": 0,
           "ciFirst": null,
           "ciPassed": null,
@@ -893,6 +928,7 @@
             "write a code for a new error",
             "add a catalog entry"
           ],
+          "generatedFiles": 0,
           "toolRuns": 0,
           "ciFirst": null,
           "ciPassed": null,
@@ -913,6 +949,7 @@
             "write a code for a new error",
             "add a catalog entry"
           ],
+          "generatedFiles": 0,
           "toolRuns": 0,
           "ciFirst": null,
           "ciPassed": null,
@@ -932,9 +969,367 @@
           "editKinds": [
             "update a catalog entry"
           ],
+          "generatedFiles": 0,
           "toolRuns": 0,
           "ciFirst": null,
           "ciPassed": null,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        }
+      ],
+      "releases": [
+        {
+          "version": "1.0.0",
+          "blocked": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "version": "1.1.0",
+          "blocked": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "version": "1.2.0",
+          "blocked": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        }
+      ],
+      "codeChanges": [],
+      "reusedCodes": [],
+      "lookups": [
+        {
+          "version": "1.0.0",
+          "codes": 32,
+          "inRelease": {
+            "correct": 32,
+            "ambiguous": 0,
+            "wrong": 0,
+            "unavailable": 0
+          },
+          "atHead": {
+            "correct": 32,
+            "retired": 0,
+            "wrong": 0,
+            "ambiguous": 0,
+            "notFound": 0
+          }
+        },
+        {
+          "version": "1.1.0",
+          "codes": 33,
+          "inRelease": {
+            "correct": 33,
+            "ambiguous": 0,
+            "wrong": 0,
+            "unavailable": 0
+          },
+          "atHead": {
+            "correct": 33,
+            "retired": 0,
+            "wrong": 0,
+            "ambiguous": 0,
+            "notFound": 0
+          }
+        },
+        {
+          "version": "1.2.0",
+          "codes": 38,
+          "inRelease": {
+            "correct": 38,
+            "ambiguous": 0,
+            "wrong": 0,
+            "unavailable": 0
+          },
+          "atHead": {
+            "correct": 38,
+            "retired": 0,
+            "wrong": 0,
+            "ambiguous": 0,
+            "notFound": 0
+          }
+        }
+      ]
+    },
+    "manual-registry": {
+      "profile": "manual-registry",
+      "steps": [
+        {
+          "event": "E01",
+          "manualEdits": 2,
+          "editKinds": [
+            "write a code for a new error",
+            "add a catalog entry"
+          ],
+          "generatedFiles": 0,
+          "toolRuns": 1,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E02",
+          "manualEdits": 2,
+          "editKinds": [
+            "rename a duplicated code",
+            "add a catalog entry"
+          ],
+          "generatedFiles": 0,
+          "toolRuns": 2,
+          "ciFirst": [
+            "duplicate-code",
+            "stale-entry"
+          ],
+          "ciPassed": true,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E03",
+          "manualEdits": 4,
+          "editKinds": [
+            "update a catalog entry",
+            "update a catalog entry",
+            "update a catalog entry",
+            "update a catalog entry"
+          ],
+          "generatedFiles": 0,
+          "toolRuns": 2,
+          "ciFirst": [
+            "stale-entry"
+          ],
+          "ciPassed": true,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E04",
+          "manualEdits": 1,
+          "editKinds": [
+            "update a catalog entry"
+          ],
+          "generatedFiles": 0,
+          "toolRuns": 2,
+          "ciFirst": [
+            "stale-entry"
+          ],
+          "ciPassed": true,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E05",
+          "manualEdits": 1,
+          "editKinds": [
+            "update a catalog entry"
+          ],
+          "generatedFiles": 0,
+          "toolRuns": 2,
+          "ciFirst": [
+            "stale-entry"
+          ],
+          "ciPassed": true,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E06",
+          "manualEdits": 2,
+          "editKinds": [
+            "update a catalog entry",
+            "update a catalog entry"
+          ],
+          "generatedFiles": 0,
+          "toolRuns": 2,
+          "ciFirst": [
+            "stale-entry"
+          ],
+          "ciPassed": true,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E07",
+          "manualEdits": 1,
+          "editKinds": [
+            "mark a catalog entry retired"
+          ],
+          "generatedFiles": 0,
+          "toolRuns": 2,
+          "ciFirst": [
+            "orphaned-entry"
+          ],
+          "ciPassed": true,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E08",
+          "manualEdits": 7,
+          "editKinds": [
+            "write a code for a new error",
+            "add a catalog entry",
+            "write a code for a new error",
+            "add a catalog entry",
+            "resolve the catalog merge conflict",
+            "rename a duplicated code",
+            "add a catalog entry"
+          ],
+          "generatedFiles": 0,
+          "toolRuns": 4,
+          "ciFirst": [
+            "duplicate-code",
+            "stale-entry"
+          ],
+          "ciPassed": true,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          },
+          "conflicts": [
+            "error-codes.json"
+          ],
+          "branchCiPassed": {
+            "alice": true,
+            "bob": true
+          }
+        },
+        {
+          "event": "E09",
+          "manualEdits": 2,
+          "editKinds": [
+            "write a code for a new error",
+            "add a catalog entry"
+          ],
+          "generatedFiles": 0,
+          "toolRuns": 1,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E10",
+          "manualEdits": 2,
+          "editKinds": [
+            "write a code for a new error",
+            "add a catalog entry"
+          ],
+          "generatedFiles": 0,
+          "toolRuns": 1,
+          "ciFirst": [],
+          "ciPassed": true,
+          "ambiguous": null,
+          "drift": {
+            "uncoded": 0,
+            "duplicates": 0,
+            "missing": 0,
+            "stale": 0,
+            "orphaned": 0,
+            "total": 0
+          }
+        },
+        {
+          "event": "E11",
+          "manualEdits": 1,
+          "editKinds": [
+            "update a catalog entry"
+          ],
+          "generatedFiles": 0,
+          "toolRuns": 2,
+          "ciFirst": [
+            "retired-code"
+          ],
+          "ciPassed": true,
           "ambiguous": null,
           "drift": {
             "uncoded": 0,
@@ -1050,6 +1445,7 @@
             "write a code for a new error",
             "add a catalog entry"
           ],
+          "generatedFiles": 0,
           "toolRuns": 1,
           "ciFirst": [],
           "ciPassed": true,
@@ -1070,6 +1466,7 @@
             "rename a duplicated code",
             "add a catalog entry"
           ],
+          "generatedFiles": 0,
           "toolRuns": 3,
           "ciFirst": [
             "duplicate-code"
@@ -1089,6 +1486,7 @@
           "event": "E03",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 0,
           "toolRuns": 1,
           "ciFirst": [],
           "ciPassed": true,
@@ -1106,6 +1504,7 @@
           "event": "E04",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 0,
           "toolRuns": 1,
           "ciFirst": [],
           "ciPassed": true,
@@ -1123,6 +1522,7 @@
           "event": "E05",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 0,
           "toolRuns": 1,
           "ciFirst": [],
           "ciPassed": true,
@@ -1140,6 +1540,7 @@
           "event": "E06",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 0,
           "toolRuns": 1,
           "ciFirst": [],
           "ciPassed": true,
@@ -1159,6 +1560,7 @@
           "editKinds": [
             "delete an unused catalog entry"
           ],
+          "generatedFiles": 0,
           "toolRuns": 2,
           "ciFirst": [
             "unused-catalog-entry"
@@ -1186,6 +1588,7 @@
             "rename a duplicated code",
             "add a catalog entry"
           ],
+          "generatedFiles": 0,
           "toolRuns": 5,
           "ciFirst": [
             "duplicate-code"
@@ -1215,6 +1618,7 @@
             "write a code for a new error",
             "add a catalog entry"
           ],
+          "generatedFiles": 0,
           "toolRuns": 1,
           "ciFirst": [],
           "ciPassed": true,
@@ -1235,6 +1639,7 @@
             "write a code for a new error",
             "add a catalog entry"
           ],
+          "generatedFiles": 0,
           "toolRuns": 1,
           "ciFirst": [],
           "ciPassed": true,
@@ -1255,6 +1660,7 @@
             "rename a duplicated code",
             "add a catalog entry"
           ],
+          "generatedFiles": 0,
           "toolRuns": 3,
           "ciFirst": [
             "duplicate-code"
@@ -1387,6 +1793,7 @@
             "write a code for a new error",
             "add a catalog entry"
           ],
+          "generatedFiles": 0,
           "toolRuns": 0,
           "ciFirst": null,
           "ciPassed": null,
@@ -1404,6 +1811,7 @@
           "event": "E02",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 0,
           "toolRuns": 0,
           "ciFirst": null,
           "ciPassed": null,
@@ -1421,6 +1829,7 @@
           "event": "E03",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 0,
           "toolRuns": 0,
           "ciFirst": null,
           "ciPassed": null,
@@ -1438,6 +1847,7 @@
           "event": "E04",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 0,
           "toolRuns": 0,
           "ciFirst": null,
           "ciPassed": null,
@@ -1455,6 +1865,7 @@
           "event": "E05",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 0,
           "toolRuns": 0,
           "ciFirst": null,
           "ciPassed": null,
@@ -1472,6 +1883,7 @@
           "event": "E06",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 0,
           "toolRuns": 0,
           "ciFirst": null,
           "ciPassed": null,
@@ -1489,6 +1901,7 @@
           "event": "E07",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 0,
           "toolRuns": 0,
           "ciFirst": null,
           "ciPassed": null,
@@ -1512,6 +1925,7 @@
             "add a catalog entry",
             "resolve the catalog merge conflict"
           ],
+          "generatedFiles": 0,
           "toolRuns": 0,
           "ciFirst": null,
           "ciPassed": null,
@@ -1539,6 +1953,7 @@
             "write a code for a new error",
             "add a catalog entry"
           ],
+          "generatedFiles": 0,
           "toolRuns": 0,
           "ciFirst": null,
           "ciPassed": null,
@@ -1559,6 +1974,7 @@
             "write a code for a new error",
             "add a catalog entry"
           ],
+          "generatedFiles": 0,
           "toolRuns": 0,
           "ciFirst": null,
           "ciPassed": null,
@@ -1576,6 +1992,7 @@
           "event": "E11",
           "manualEdits": 0,
           "editKinds": [],
+          "generatedFiles": 0,
           "toolRuns": 0,
           "ciFirst": null,
           "ciPassed": null,

@@ -1,7 +1,7 @@
 // Renders results.json as Markdown. Everything here is derived from the results; no numbers are
 // written by hand.
 
-const ORDER = ["callsign-ci", "callsign-careful", "manual-careful", "manual-lint", "manual-none"];
+const ORDER = ["callsign-ci", "callsign-careful", "manual-careful", "manual-registry", "manual-lint", "manual-none"];
 
 function totals(run) {
   const sum = (f) => run.steps.reduce((n, s) => n + f(s), 0);
@@ -88,8 +88,8 @@ export function renderReport(results) {
     ev.map((e) => [`${e.id} ${e.title}`, ...ORDER.map((n) => driftText(results.runs[n].steps.find((s) => s.event === e.id).drift))])));
 
   out.push("\n## What CI reported first\n\n");
-  out.push("The issue types the first CI run on each change reported (`callsign check` or the homemade lint). Empty means CI passed. On E08 this is CI on main after both branches merged.\n\n");
-  const ciProfiles = ["callsign-ci", "manual-lint"];
+  out.push("The issue types the first CI run on each change reported (`callsign check` or one of the catalog checks). Empty means CI passed. On E08 this is CI on main after both branches merged.\n\n");
+  const ciProfiles = ["callsign-ci", "manual-registry", "manual-lint"];
   out.push(table(["Event", ...ciProfiles.map((n) => results.profiles[n].label)],
     ev.map((e) => [`${e.id} ${e.title}`, ...ciProfiles.map((n) => {
       const s = results.runs[n].steps.find((x) => x.event === e.id);

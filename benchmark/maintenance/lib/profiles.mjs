@@ -42,6 +42,12 @@ export const PROFILES = {
       "message edit and removal is updated by hand, retired codes are kept and never reused. Measures the work, not the drift.",
     respond: respondManualCareful,
   },
+  "manual-registry": {
+    form: "manual",
+    label: "Hand-written + registry CI",
+    description: "Reserve all active and retired names, lint metadata and uniqueness, then manually repair only on CI failure.",
+    respond: respondRegistry,
+  },
   "manual-lint": {
     form: "manual",
     label: "Hand-written + homemade lint, CI-driven",
@@ -69,6 +75,7 @@ function respondCallsign(ctx, { fixAmbiguous }) {
     ctx.toolRuns++;
     const r = callsign(ctx.ws, ["generate"], ctx.seed(`generate`));
     if (r.status === 2) throw new Error(`callsign generate could not run: ${JSON.stringify(r.json.error)}`);
+    ctx.generatedFiles += r.json.filesChanged.length;
     return r.json;
   };
   const check = () => {
@@ -91,6 +98,7 @@ function respondCallsign(ctx, { fixAmbiguous }) {
     // check's fix hint: `generate --fix-duplicates` keeps the code on the original and recodes copies.
     ctx.toolRuns++;
     const fixed = callsign(ctx.ws, ["generate", "--fix-duplicates"], ctx.seed("fix-duplicates")).json;
+    ctx.generatedFiles += fixed.filesChanged.length;
     // What it can't decide, the docs say to fix by hand: remove identify(...) from the copy, then generate.
     const left = (fixed.duplicates ?? []).filter((d) => !d.fixable).map((d) => d.code);
     if (left.length) {
@@ -115,6 +123,7 @@ export function resolveCallsignConflict(ctx, files) {
   }
   ctx.toolRuns++;
   const r = callsign(ctx.ws, ["generate"], ctx.seed("resolve-conflict"));
+  ctx.generatedFiles += r.json.filesChanged.length;
   if (r.status !== 0 || !r.json.registry.resolvedConflict) {
     throw new Error(`callsign generate did not resolve the registry conflict: ${JSON.stringify(r.json)}`);
   }
@@ -155,6 +164,37 @@ function codeNewThrows(ctx, { checkCatalog }) {
 
 function respondManualHabit(ctx) {
   codeNewThrows(ctx, { checkCatalog: false });
+}
+
+// Uses the fixture's source reader, never the event identity map, to decide whether CI fails.
+export function registryIssues(sites, catalog) {
+  const seen = new Set();
+  const issues = new Set();
+  for (const site of sites) {
+    if (!site.code) { issues.add("missing-code"); continue; }
+    if (seen.has(site.code)) issues.add("duplicate-code");
+    seen.add(site.code);
+    const entry = catalog[site.code];
+    if (!entry) issues.add("missing-entry");
+    else if (entry.status === "retired") issues.add("retired-code");
+    else if (Object.entries(entryFor(site)).some(([key, value]) => entry[key] !== value)) issues.add("stale-entry");
+  }
+  for (const [code, entry] of Object.entries(catalog)) {
+    if (entry.status === "active" && !seen.has(code)) issues.add("orphaned-entry");
+  }
+  return [...issues].sort();
+}
+
+function respondRegistry(ctx) {
+  codeNewThrows(ctx, { checkCatalog: true });
+  const check = () => {
+    ctx.toolRuns++;
+    return registryIssues(scanSites(ctx.ws), readCatalog(ctx.ws));
+  };
+  const issues = check();
+  ctx.ci(issues);
+  if (issues.length) respondManualCareful(ctx);
+  ctx.ciFinal(!issues.length || check().length === 0);
 }
 
 function respondManualLint(ctx) {
@@ -260,7 +300,7 @@ export function resolveManualConflict(ctx, files, profileName) {
     if (file !== CATALOG) throw new Error(`unexpected conflict in ${file}`);
     const ours = JSON.parse(git(ctx.ws, ["show", `:2:${file}`]).stdout);
     const theirs = JSON.parse(git(ctx.ws, ["show", `:3:${file}`]).stdout);
-    const merged = profileName === "manual-careful" ? { ...theirs, ...ours } : { ...ours, ...theirs };
+    const merged = ["manual-careful", "manual-registry"].includes(profileName) ? { ...theirs, ...ours } : { ...ours, ...theirs };
     writeCatalog(ctx.ws, merged);
     ctx.edit("resolve the catalog merge conflict");
   }
