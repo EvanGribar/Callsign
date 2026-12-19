@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { atomicWrite } from "./atomic-write.js";
 import { dirname } from "node:path";
 import { z } from "zod";
 import { resolveInside } from "./boundary.js";
@@ -197,7 +198,7 @@ export function writeRegistry(path: string, registry: Registry): boolean {
   const next = serializeRegistry(registry);
   if (existsSync(path) && readFileSync(path, "utf8") === next) return false;
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, next);
+  atomicWrite(path, next);
   return true;
 }
 

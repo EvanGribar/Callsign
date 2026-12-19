@@ -1,7 +1,8 @@
 import { parse } from "@babel/parser";
 import { ancestorsAt, collectMarks } from "./failure-marks.js";
 import { summarizeThrows, type ThrowSummary } from "./throws.js";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { atomicWrite } from "./atomic-write.js";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { isInsideRoot, isSymlink } from "./boundary.js";
 import { RUNTIME_MODULE, type LoadedConfig } from "./config.js";
@@ -484,7 +485,7 @@ export async function generate(loaded: LoadedConfig, options: GenerateOptions = 
       continue;
     }
 
-    if (!dryRun) writeFileSync(target, out.text);
+    if (!dryRun) atomicWrite(target, out.text);
     result.filesChanged.push(fs.file);
     newSites.push(...out.assigned, ...out.recoded.map((r) => r.to));
     result.assigned.push(...out.assigned.map((s) => ({ ...viewSite(s), provisional: dryRun })));
