@@ -259,11 +259,17 @@ export async function scanProject(loaded: LoadedConfig): Promise<ScanResult> {
   const reads = await readSources(loaded.root, fileNames);
   const { parsed, foreign, problems, index } = indexProjectFrom(loaded, fileNames, reads, new Map());
   const foreignIndex = buildForeignIndex(foreign.map((f) => f.facts), loaded.config.errorClasses);
+  const branches = new Map<string, Set<number>>();
   const jsFiles = parsed.map((p) => {
     const tree = p.tree ?? parseFile(p.file, p.source);
     p.tree = undefined;
-    return classify(tree, index);
+    return classify(tree, index, branches);
   });
+  // An importing file may be visited after its helper. Resolve those references once.
+  for (const f of jsFiles) {
+    const starts = branches.get(f.file);
+    if (starts?.size) addFreshBranches(f, parseFile(f.file, f.source), index, starts);
+  }
   const files = [...jsFiles, ...foreign.map((f) => scanForeign(f.file, f.source, languageOf(f.file)!, foreignIndex))].sort((a, b) =>
     a.file < b.file ? -1 : a.file > b.file ? 1 : 0,
   );
@@ -539,7 +545,11 @@ export function scanSource(file: string, source: string, index?: ErrorIndex, for
   if (lang) return scanForeign(file, source, lang, foreignIndex);
   const parsed = parseFile(file, source);
   const own = index ? index.with(parsed.facts) : new ErrorIndex(new Map([[file, parsed.facts]]));
-  return classify(parsed, own);
+  const branches = new Map<string, Set<number>>();
+  const result = classify(parsed, own, branches);
+  const starts = branches.get(file);
+  if (starts) addFreshBranches(result, parsed, own, starts);
+  return result;
 }
 
 type Classified =
@@ -643,7 +653,13 @@ function freeNameCheck(names: Set<string>, scope: ScopeIndex): (name: string) =>
   return (name) => !names.has(name);
 }
 
-function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
+function addFreshBranches(result: FileScan, parsed: ParsedFile, index: ErrorIndex, starts: Set<number>): void {
+  const extra = classify(parsed, index, undefined, starts);
+  result.sites = extra.sites;
+  result.throws = extra.throws;
+}
+
+function classify(parsed: ParsedFile, index: ErrorIndex, requests?: Map<string, Set<number>>, fresh?: Set<number>): FileScan {
   const { file, source, program, scope, identifyLocal, isRuntimeIdentify, constInits, ignoreLines, marks } = parsed;
 
   /**
@@ -663,7 +679,12 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
   const classifyBranches = (e: Node, branches: Node[]): Classified => {
     const kinds = new Set<string | null>();
     for (const b of branches) {
-      const ref = calleeRef(b, scope, file);
+      // Optional access can only supply a constructor when the member exists.
+      // Resolve that member normally, including property-write and shadowing checks.
+      const binding = b.type === "Identifier" ? scope.resolve(b.name, b.start) : null;
+      const branch = binding?.immediateValue && !scope.mutable.has(binding.declStart)
+        ? binding.immediateValue : b;
+      const ref = calleeRef(branch.type === "OptionalMemberExpression" ? { ...branch, type: "MemberExpression" } : branch, scope, file);
       if (!ref) return { type: "ambiguous", reason: "a constructor in the conditional is not a name or a property of a name" };
       const res = index.constructs(ref);
       if (!res.ok) {
@@ -772,6 +793,15 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
     const c = classifyExpr(raw);
     if (c.type === "ignore") return;
     if (c.type === "ambiguous") {
+      if (requests && e.type === "CallExpression" && e.arguments[0]?.type === "Identifier") {
+        const ref = calleeRef(e.callee, scope, file);
+        const target = ref && index.freshBranches(ref);
+        if (target) {
+          const starts = requests.get(target.file) ?? new Set<number>();
+          for (const start of target.starts) starts.add(start);
+          requests.set(target.file, starts);
+        }
+      }
       const text = source.slice(e.start, e.end).replace(/\s+/g, " ");
       const site: AmbiguousSite = { ...position(e), symbol: enclosingSymbol(ancestors), expression: text.length > 80 ? `${text.slice(0, 77)}...` : text, reason: c.reason };
       ambiguous.push(site);
@@ -950,6 +980,13 @@ function classify(parsed: ParsedFile, index: ErrorIndex): FileScan {
     if (e.type === "ConditionalExpression" || e.type === "NewExpression" || e.type === "CallExpression" || e.type === "Identifier") {
       considerValue(e, declaratorAncestors.get(decl) ?? []);
     }
+  }
+
+  for (const start of fresh ?? []) {
+    if (sites.some(site => site.start === start)) continue;
+    const path = ancestorsAt(program, start);
+    const node = path.find(n => n.type === "NewExpression" && n.start === start);
+    if (node) consider(node, path);
   }
 
   const throws = throwNodes.map(({ node, ancestors }) => accountForThrow(node, ancestors));

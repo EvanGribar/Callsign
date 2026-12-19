@@ -378,6 +378,26 @@ It reads Pino's error key (`err`). If you set Pino's `errorKey` option, pass the
 `pinoLogFormatter({ errorKey: "error" })`. If you already have a `formatters.log`, call both:
 `log: (o) => mine(callsignLog(o))`.
 
+### Winston and JSON loggers
+
+Extract the code from the original error before a serializer copies its enumerable
+properties. Object spread and JSON.stringify omit the non-enumerable code symbol.
+Pass ordinary metadata to Winston or emit one structured line to a stream.
+
+```ts
+import { errorAttributes } from "@callsign/runtime/observability";
+
+const fields = { operation: "checkout", ...errorAttributes(err) };
+logger.error("checkout failed", fields); // Winston with a JSON formatter
+process.stderr.write(JSON.stringify({ level: "error", ...fields }) + "\n");
+```
+
+Pick one destination. Test the emitted JSON for the literal key `callsign.code`
+using a coded error and an uncoded error. Keep customer data and raw request bodies
+out of the metadata. For a large rollout, format the original files first, run
+`callsign generate`, then format only changed files. Review wrapper changes separately
+from line wrapping and run `callsign check` after formatting.
+
 ### PostHog and anything else
 
 `errorAttributes(err)` returns `{ "callsign.code": "APP-8F29C2A1" }` for an error with a code and `{}`

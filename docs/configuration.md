@@ -77,6 +77,7 @@ win over what Callsign reads from a workspace package's source):
 ```json
 {
   "packageErrors": {
+    "commander": { "classes": ["InvalidArgumentError"] },
     "@acme/errors": {
       "classes": ["AcmeError", "NotFoundError"],
       "factories": ["createError", "default.notFound"],
@@ -85,6 +86,10 @@ win over what Callsign reads from a workspace package's source):
   }
 }
 ```
+
+Commander stays opt-in. Verify the named export in your installed version before
+adding it. This setting also follows local import aliases. It grants no trust to other
+Commander exports or similarly named classes from another module.
 
 Keys are the module name exactly as imported. Each list says what an export does:
 

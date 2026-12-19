@@ -22,6 +22,8 @@ export interface Binding {
   declStart: number;
   /** True when this binding is `identify` imported/required from the runtime package. */
   runtimeIdentify: boolean;
+  /** A directly invoked arrow with an omitted or explicit constructor argument. */
+  immediateValue?: Node;
   /**
    * For bindings created by an import (or a destructured `require` of a string),
    * the module specifier and the imported name ("default" and "*" for default
@@ -97,7 +99,19 @@ export function collectBindings(program: Node, runtimeModule: string): Binding[]
     return b;
   };
   const addParams = (fn: Node) => {
-    for (const p of fn.params as Node[]) for (const id of patternNames(p)) add(id, fn);
+    const call = ancestors.at(-1);
+    const immediate = fn.type === "ArrowFunctionExpression" && call?.type === "CallExpression" &&
+      call.callee === fn && !(call.arguments as Node[]).some(arg => arg.type === "SpreadElement");
+    for (const [i, p] of (fn.params as Node[]).entries()) {
+      for (const id of patternNames(p)) {
+        const binding = add(id, fn);
+        if (!immediate) continue;
+        const value = call.arguments[i] ?? (p.type === "AssignmentPattern" ? p.right : undefined);
+        if ((p === id || (p.left === id && i >= call.arguments.length)) && value?.type === "Identifier") {
+          binding.immediateValue = value;
+        }
+      }
+    }
   };
 
   const addImport = (node: Node) => {
