@@ -43,7 +43,7 @@ const runTests = flag("--tests");
 const write = flag("--write");
 // Default outside this repo and outside any dot folder: Express's static-file tests use
 // `send`, which refuses to serve paths with a dot segment, so a hidden cache breaks them.
-const cache = resolve(option("--cache") ?? join(tmpdir(), "callsign-compat-repos"));
+const cache = resolve(option("--cache") ?? join(tmpdir(), flag("--crlf") ? "callsign-compat-crlf" : "callsign-compat-lf"));
 const only = parseList(option("--repos"))?.map((s) => s.toLowerCase());
 const out = option("--out");
 
@@ -68,9 +68,11 @@ function ensureClone(repo) {
     mkdirSync(cache, { recursive: true });
     log(`${repo.name}: cloning ${repo.url} at ${repo.tag}`);
     const sparse = repo.sparse ? ["--filter=blob:none", "--sparse"] : [];
-    execFileSync("git", ["clone", "-q", "-c", "advice.detachedHead=false", "--depth", "1", "--branch", repo.tag, ...sparse, repo.url, dir], { stdio: "inherit" });
+    execFileSync("git", ["clone", "-q", "-c", "core.autocrlf=" + (flag("--crlf") ? "true" : "false"), "-c", "advice.detachedHead=false", "--depth", "1", "--branch", repo.tag, ...sparse, repo.url, dir], { stdio: "inherit" });
     if (repo.sparse) git(dir, "sparse-checkout", "set", ...repo.sparse);
   }
+  const expected = flag("--crlf") ? "true" : "false";
+  if (git(dir, "config", "--local", "--get", "core.autocrlf") !== expected) throw new Error("Use a fresh --cache for this line ending mode");
   const head = git(dir, "rev-parse", "HEAD");
   if (head !== repo.commit) throw new Error(`${repo.name}: ${repo.tag} is ${head}, expected ${repo.commit}. The tag moved; update repos.json on purpose.`);
   return dir;
@@ -149,7 +151,7 @@ function linkRuntime(dir) {
     lstatSync(target);
     rmSync(target, { recursive: true, force: true });
   } catch {}
-  symlinkSync(join(repoRoot, "packages", "runtime"), target, "dir");
+  symlinkSync(join(repoRoot, "packages", "runtime"), target, process.platform === "win32" ? "junction" : "dir");
   return () => rmSync(target, { recursive: true, force: true });
 }
 
@@ -254,7 +256,7 @@ export function markdown(results) {
   lines.push("|---|---|--:|--:|--:|--:|--:|--:|");
   for (const r of rows) {
     const d = r.detection;
-    lines.push(`| ${r.name} | ${r.tag} | ${fmt(d.files)} | ${fmt(d.lines)} | ${fmt(d.throws)} | ${d.coverage}% | ${fmt(d.identified)} | ${fmt(d.ambiguous)} |`);
+    lines.push(`| ${r.name} | ${r.tag} | ${fmt(d.files)} | ${fmt(d.lines)} | ${fmt(d.throws)} | ${d.coveredThrows} (${d.coverage}%) | ${fmt(d.identified)} | ${fmt(d.ambiguous)} |`);
   }
   lines.push("", "**Transformation** (`generate`, then checks on the result)", "");
   lines.push("| Repository | Wrapped | Files changed | Skipped | Files still parse | Lossless (undoing gives the original) | `check` passes | Second run changes | Scan | Generate | Check |");
@@ -306,6 +308,7 @@ async function main() {
     node: process.versions.node,
     platform: `${platform()} ${process.arch}`,
     cpus: cpus().length,
+    autocrlf: flag("--crlf"),
     tests: runTests,
   };
   const results = { meta, rows };

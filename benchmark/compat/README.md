@@ -14,6 +14,17 @@ The purpose-built fixtures in `packages/cli/test` show that each feature works. 
 | **Unsupported patterns** | Every uncovered `throw`, sorted by cause (ambiguous, rethrow, thrown variable, unrecognized constructor or call, non-error value), plus the most common reasons Callsign gives for ambiguous locations. |
 | **Existing tests** | The project's own test suite runs before and after instrumentation, with `@callsign/runtime` linked into its `node_modules`. Failures are compared by test name, so a test that already failed before is not blamed on Callsign. Hono's typecheck (`tsc`) also runs before and after. |
 
+Count each throw once if it encloses at least one identified site. The site total includes
+nested expressions and sites outside throws. Fastify has 89 covered throws out of 92 and
+93 sites overall. Lossless files use changed files as the denominator. The old verifier
+missed both the Next.js binding and the generated import line for `@callsign/runtime/next`.
+Reversing only wrappers bound to a runtime export with an assigned code restores all
+286 changed Next.js files in the LF run.
+
+Use `pnpm bench:compat --crlf` for a separate Git checkout with core.autocrlf enabled.
+The default uses false. Upstream attributes may override conversion. Give each mode its
+own fresh cache when using `--cache`.
+
 ## Run it
 
 ```sh
