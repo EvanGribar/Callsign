@@ -19,7 +19,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, lstatSync } from "node:fs";
 import { cpus, platform, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { check, generate, loadConfig } from "../../packages/cli/dist/index.js";
 import { isLossless } from "./lib/accuracy.mjs";
@@ -48,6 +48,17 @@ const only = parseList(option("--repos"))?.map((s) => s.toLowerCase());
 const out = option("--out");
 
 const { repos: allRepos } = JSON.parse(readFileSync(join(here, "repos.json"), "utf8"));
+if (flag("--next-unit")) {
+  const next = allRepos.find(repo => repo.name === "Next.js");
+  // Install Jest outside the sparse monorepo to avoid loading its build toolchain.
+  const tools = resolve(option("--next-tools") ?? join(cache, "next-tools"), "node_modules");
+  next.tests = {
+    command: [process.execPath, join(tools, "jest/bin/jest.js"), "--runInBand", "--ci", "--json",
+      "--config", JSON.stringify({ transform: { "^.+[.]tsx?$": join(tools, "@swc/jest") } }),
+      "--runTestsByPath", "packages/next/src/build/validate-app-paths.test.ts", "--outputFile={report}"],
+    output: "{report}", reporter: "vitest-json",
+  };
+}
 const repos = allRepos.filter((r) => !only || only.includes(r.name.toLowerCase()) || only.includes(r.name.toLowerCase().replace(/\W/g, "")));
 if (repos.length === 0) {
   console.error(`No repository matches --repos ${option("--repos")}. Known: ${allRepos.map((r) => r.name).join(", ")}`);
@@ -98,6 +109,13 @@ function loadFor(repo, dir) {
 
 function run(cmd, cwd, { capture = false } = {}) {
   const t0 = performance.now();
+  // Invoke the installed JS entry point directly, without a Windows shell.
+  if (process.platform === "win32" && cmd[0].startsWith("node_modules/.bin/")) {
+    const bin = basename(cmd[0]);
+    const pkg = join(cwd, "node_modules", bin === "tsc" ? "typescript" : bin);
+    const { bin: entry } = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8"));
+    cmd = [process.execPath, join(pkg, typeof entry === "string" ? entry : entry[bin]), ...cmd.slice(1)];
+  }
   const res = spawnSync(cmd[0], cmd.slice(1), {
     cwd,
     encoding: "utf8",
@@ -110,7 +128,7 @@ function run(cmd, cwd, { capture = false } = {}) {
 }
 
 function setup(repo, dir) {
-  if (existsSync(join(dir, "node_modules"))) return;
+  if (!repo.setup || existsSync(join(dir, "node_modules"))) return;
   for (const [file, body] of Object.entries(repo.setupFiles ?? {})) writeFileSync(join(dir, file), body);
   for (const cmd of repo.setup ?? []) {
     log(`${repo.name}: ${cmd.join(" ")}`);
@@ -132,6 +150,7 @@ function testSuite(repo, dir, label) {
   const parse = REPORTERS[repo.tests.reporter];
   const input = repo.tests.reporter.endsWith("json") ? parseJsonReport(raw, `${repo.name}: test run (${label}) (exit ${res.status})`, res.stderr) : raw;
   const parsed = parse(input, dir);
+  if (!parsed.total || (res.status !== 0 && !parsed.failed)) throw new Error(repo.name + ": incomplete test report for " + label);
   return { ...parsed, exitCode: res.status, seconds: seconds(res.ms) };
 }
 
@@ -327,7 +346,7 @@ async function main() {
     writeFileSync(README, `${readme.slice(0, i + start.length)}\n${md}\n${readme.slice(j)}`);
     log(`wrote ${RESULTS} and README results`);
   }
-  const broken = rows.filter((r) => r.transform.filesLossless !== r.transform.filesChanged || r.transform.filesParse !== r.transform.filesChanged || !r.transform.checkOk || r.transform.secondRunChanges || r.tests?.newFailures.length);
+  const broken = rows.filter((r) => r.transform.filesLossless !== r.transform.filesChanged || r.transform.filesParse !== r.transform.filesChanged || !r.transform.checkOk || r.transform.secondRunChanges || r.tests?.newFailures.length || (r.tests && r.tests.before.total !== r.tests.after.total) || (r.typecheck?.before?.ok && !r.typecheck.after.ok));
   if (broken.length) {
     log(`problems in: ${broken.map((r) => r.name).join(", ")}`);
     process.exitCode = 1;
