@@ -904,7 +904,9 @@ for the base branch):
 - uses: actions/checkout@v4
   with:
     fetch-depth: 0
-- run: npx --no -- callsign diff "origin/${{ github.base_ref }}" --markdown >> "$GITHUB_STEP_SUMMARY"
+- env:
+    BASE_REF: ${{ github.base_ref }}
+  run: npx --no -- callsign diff "origin/$BASE_REF" --markdown >> "$GITHUB_STEP_SUMMARY"
 ```
 
 JSON fields: `from` and `to` (each `{ ref, type: "manifest" | "git" | "current", path, release,
