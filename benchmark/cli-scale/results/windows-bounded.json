@@ -1,0 +1,71 @@
+{
+  "machine": "AMD Ryzen 7 PRO 8840HS w/ Radeon 780M Graphics x16, 60 GB RAM, Node 24.13.0, win32",
+  "results": [
+    {
+      "kind": "single project",
+      "requestedSites": 100000,
+      "files": 10000,
+      "locations": 95000,
+      "edited": 100,
+      "registryEntries": 95100,
+      "steps": {
+        "scan": {
+          "ms": 14142,
+          "rssMb": 1035
+        },
+        "generate (first run: assign every code)": {
+          "ms": 35800,
+          "rssMb": 1186
+        },
+        "check (everything coded)": {
+          "ms": 25895,
+          "rssMb": 914
+        },
+        "generate (nothing to do)": {
+          "ms": 22688,
+          "rssMb": 994
+        },
+        "check --changed (nothing changed)": {
+          "ms": 20017,
+          "rssMb": 942
+        },
+        "check --changed (1% of files edited)": {
+          "ms": 17718,
+          "rssMb": 940
+        },
+        "check (1% of files edited)": {
+          "ms": 26819,
+          "rssMb": 914
+        },
+        "generate (reconcile 1% edited)": {
+          "ms": 23442,
+          "rssMb": 998
+        }
+      }
+    },
+    {
+      "kind": "monorepo, 100 packages",
+      "requestedSites": 100000,
+      "files": 10000,
+      "locations": 95000,
+      "steps": {
+        "scan": {
+          "ms": 15208,
+          "rssMb": 798
+        },
+        "generate (first run: assign every code)": {
+          "ms": 40749,
+          "rssMb": 511
+        },
+        "check (everything coded)": {
+          "ms": 13356,
+          "rssMb": 257
+        },
+        "check --changed (nothing changed)": {
+          "ms": 15603,
+          "rssMb": 258
+        }
+      }
+    }
+  ]
+}
