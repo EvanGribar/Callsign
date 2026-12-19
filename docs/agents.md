@@ -105,6 +105,24 @@ One plugin, in [`plugins/callsign`](../plugins/callsign), serves both Claude Cod
 skills are also published on their own through skills.sh. Both are read from this repository's
 default branch.
 
+## Investigate an error and summarize a pull request
+
+Run `callsign context <code> --json` in the checkout, or use
+`callsign context --event event.json --json` with a saved Sentry event. The
+[context command](cli.md#context) reads the location, source excerpt, recent Git
+history and available release information locally. Event input adds a summary.
+Keep the output private if it contains sensitive source or event data.
+
+Use `callsign diff origin/main --markdown` to prepare a PR comment. For a GitHub
+Actions pull request job with Callsign installed and the base branch fetched,
+append the [registry diff](cli.md#diff) to the job summary.
+
+```yaml
+- env:
+    BASE_REF: ${{ github.base_ref }}
+  run: npx --no -- callsign diff "origin/$BASE_REF" --markdown >> "$GITHUB_STEP_SUMMARY"
+```
+
 ## For developers: the details agents rely on
 
 Everything below is what the skills tell agents to do, so you can check their work or wire
