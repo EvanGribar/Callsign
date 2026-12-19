@@ -14,6 +14,15 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { fileURLToPath } from "node:url";
 import { ensureBase, failureGuidance, markerFor, upsertComment } from "./lib.mjs";
 
+export function runNode(args, env) {
+  const result = spawnSync(process.execPath, args, { encoding: "utf8", env, maxBuffer: 32 * 1024 * 1024 });
+  if (result.error) {
+    result.status = 1;
+    result.stderr = result.error.message + "\n" + (result.stderr ?? "");
+  }
+  return result;
+}
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const env = process.env;
 const flag = (name) => /^(true|1|yes)$/i.test(env[`INPUT_${name}`] ?? "");
@@ -150,7 +159,7 @@ try {
 // The CLI and git never need the token; keep it out of their environment.
 const childEnv = { ...env };
 delete childEnv.INPUT_GITHUB_TOKEN;
-const callsign = (args, opts = {}) => spawnSync(process.execPath, [bin, "--cwd", project, ...args], { encoding: "utf8", env: childEnv, ...opts });
+const callsign = (args) => runNode([bin, "--cwd", project, ...args], childEnv);
 
 // ---- 2. which base, if this is a pull request
 const base = env.GITHUB_BASE_REF || "";
@@ -181,7 +190,7 @@ if (flag("REGISTRY_HISTORY") && baseRef) {
     warn(`could not find ${baseRef}, so the registry history was not compared (use actions/checkout with fetch-depth: 0)`);
   }
 }
-const check = callsign(args, { stdio: ["ignore", "pipe", "pipe"] });
+const check = callsign(args);
 process.stdout.write(check.stdout ?? "");
 process.stderr.write(check.stderr ?? "");
 const ok = check.status === 0;

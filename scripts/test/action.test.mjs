@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { createWorkDir, formatCodeBlock, isSupportedNodeVersion, resolveProjectDir } from "../../action/run.mjs";
+import { runNode, createWorkDir, formatCodeBlock, isSupportedNodeVersion, resolveProjectDir } from "../../action/run.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const dirs = [];
@@ -33,6 +33,12 @@ const run = (root, extra = {}) =>
 const pin = (sha) => `| cli | https://example.com/v1.0.0/callsign-cli-1.0.0.tgz | \`${sha}\` |\n`;
 
 describe("GitHub Action", () => {
+  it("captures CLI output beyond the default one MiB limit", () => {
+    const result = runNode(["-e", "process.stdout.write('x'.repeat(2 ** 21))"], process.env);
+    assert.equal(result.status, 0);
+    assert.equal(result.stdout.length, 2 ** 21);
+  });
+
   it("refuses a tarball whose SHA-256 differs from the pin, before installing anything", () => {
     const r = run(sandbox(pin("0".repeat(64))));
     assert.equal(r.status, 1);
