@@ -18,7 +18,7 @@ writeFileSync(
 process.on("exit", () => writeFileSync(process.env.CALLSIGN_SCALE_RSS, String(process.resourceUsage().maxRSS)));
 `,
 );
-process.on("exit", () => rmSync(preloadDir, { recursive: true, force: true }));
+process.on("exit", () => rmSync(preloadDir, { recursive: true, force: true, maxRetries: 8 }));
 
 /** Run `callsign <args>` in `cwd`. Returns { ms, rssMb, code, stdout }. */
 export function runCli(cwd, args) {
@@ -30,6 +30,7 @@ export function runCli(cwd, args) {
     maxBuffer: 1 << 30,
     env: { ...process.env, CALLSIGN_SCALE_RSS: rssFile, NO_COLOR: "1" },
   });
+  if (r.error) throw r.error;
   const ms = Number(process.hrtime.bigint() - t0) / 1e6;
   let rssMb = null;
   try {

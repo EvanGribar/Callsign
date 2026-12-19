@@ -9,12 +9,13 @@
 //
 // Timings and memory are machine-specific and are never asserted in CI.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import os from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { editProject, writeMonorepo, writeProject } from "./lib/generate.mjs";
+import { withCleanup } from "./lib/cleanup.mjs";
 import { median, runCli } from "./lib/measure.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -26,9 +27,10 @@ const smoke = flag("--smoke");
 const sizes = (smoke ? "200" : opt("--sizes", "1000,10000,100000")).split(",").map(Number);
 const baseRuns = Number(opt("--runs", smoke ? 1 : 3));
 
-const git = (cwd, ...a) => execFileSync("git", a, { cwd, stdio: "pipe", env: { ...process.env, GIT_AUTHOR_NAME: "b", GIT_AUTHOR_EMAIL: "b@b", GIT_COMMITTER_NAME: "b", GIT_COMMITTER_EMAIL: "b@b" } });
+const git = (cwd, ...a) => execFileSync("git", a, { cwd, stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, GIT_AUTHOR_NAME: "b", GIT_AUTHOR_EMAIL: "b@b", GIT_COMMITTER_NAME: "b", GIT_COMMITTER_EMAIL: "b@b" } });
 const gitInit = (root) => {
   git(root, "init", "-q");
+  git(root, "config", "--local", "core.autocrlf", "false");
   git(root, "config", "commit.gpgsign", "false");
 };
 const commit = (root, msg) => {
@@ -51,7 +53,7 @@ const json = (s) => JSON.parse(s.stdout);
 
 async function single(sites, runs) {
   const root = mkdtempSync(join(tmpdir(), "callsign-scale-"));
-  try {
+  return withCleanup(root, async () => {
     const p = writeProject(root, { sites });
     gitInit(root);
     writeFileSync(join(root, ".gitignore"), "node_modules\n");
@@ -77,14 +79,12 @@ async function single(sites, runs) {
     out.steps["generate (reconcile 1% edited)"] = step(root, ["generate", "--json"], { runs: 1 });
     out.registryEntries = json(step(root, ["check", "--json"], { runs: 1 })).summary?.identified ?? null;
     return out;
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 }
 
 async function monorepo(sites, packages, runs) {
   const root = mkdtempSync(join(tmpdir(), "callsign-scale-mono-"));
-  try {
+  return withCleanup(root, async () => {
     const p = writeMonorepo(root, { sites, packages });
     gitInit(root);
     writeFileSync(join(root, ".gitignore"), "node_modules\n");
@@ -98,9 +98,7 @@ async function monorepo(sites, packages, runs) {
     out.steps["check (everything coded)"] = step(root, ["check", "--json"], { runs });
     out.steps["check --changed (nothing changed)"] = step(root, ["check", "--changed", "--json"], { runs });
     return out;
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 }
 
 const fmtMs = (ms) => (ms >= 10000 ? `${(ms / 1000).toFixed(1)} s` : ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms.toFixed(0)} ms`);
