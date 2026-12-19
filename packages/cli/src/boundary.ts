@@ -86,8 +86,12 @@ export function isInsideRoot(root: string, target: string): boolean {
  * resolved once and so is each directory's, instead of walking every path component of the
  * root and of every file again. A target that is itself a symbolic link is always resolved in
  * full, so the answer is the same as `isInsideRoot(root, target)`.
+ *
+ * With `rejectSymlinks`, a target that is itself a symbolic link is rejected without resolving
+ * it, the same as checking `isSymlink(target)` first, without a second `lstat` per target.
  */
-export function insideRootChecker(root: string): (target: string) => boolean {
+export function insideRootChecker(root: string, options: { rejectSymlinks?: boolean } = {}): (target: string) => boolean {
+  const rejectSymlinks = options.rejectSymlinks === true;
   const absRoot = resolve(root);
   const realRoot = realpathLoose(absRoot);
   const dirs = new Map<string, string | null>();
@@ -105,8 +109,13 @@ export function insideRootChecker(root: string): (target: string) => boolean {
     if (realRoot === null) return false;
     const dir = dirname(abs);
     let real: string | null;
-    if (dir === abs || isSymlink(abs)) real = realpathLoose(abs);
-    else {
+    if (dir === abs) {
+      if (rejectSymlinks && isSymlink(abs)) return false;
+      real = realpathLoose(abs);
+    } else if (isSymlink(abs)) {
+      if (rejectSymlinks) return false;
+      real = realpathLoose(abs);
+    } else {
       const realParent = realDir(dir);
       real = realParent === null ? null : join(realParent, basename(abs));
     }

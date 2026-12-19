@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { loadConfig } from "../src/config.js";
+import { generate } from "../src/generate.js";
 import { fixture, type Fixture } from "./helpers.js";
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -19,6 +21,23 @@ describe("identify from @callsign/runtime/next", () => {
     await fx.cli("generate");
     expect(fx.read("src/a.ts")).toContain('from "@callsign/runtime"');
     expect(fx.read("src/a.ts")).not.toContain("/next");
+  });
+
+  it("does not carry package.json lookups from one generate call to the next", async () => {
+    const source = `function load(id) {\n  if (!id) throw new Error("Missing id");\n  return id;\n}\nmodule.exports = { load };\n`;
+    fx = fixture({ "package.json": JSON.stringify({ type: "commonjs" }), "src/a.js": source });
+    const loaded = loadConfig(fx.root);
+    let n = 0;
+    const idSource = () => (++n).toString(16).toUpperCase().padStart(8, "0");
+    await generate(loaded, { idSource });
+    expect(fx.read("src/a.js")).toContain('require("@callsign/runtime")');
+    expect(fx.read("src/a.js")).not.toContain("@callsign/runtime/next");
+
+    fx.write("src/a.js", source);
+    fx.write("package.json", JSON.stringify({ type: "module", dependencies: { next: "16.5.1" } }));
+    await generate(loaded, { idSource });
+    expect(fx.read("src/a.js")).toContain('from "@callsign/runtime/next"');
+    expect(fx.read("src/a.js")).not.toContain(`require("@callsign/runtime`);
   });
 
   it("moving an import between the core runtime and its Next.js entry changes no code and no check result", async () => {

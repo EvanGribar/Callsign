@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { insideRootChecker, isInsideRoot } from "../src/boundary.js";
+import { insideRootChecker, isInsideRoot, isSymlink } from "../src/boundary.js";
 import { changedFiles, changedFilesFor } from "../src/changed.js";
 
 const dirs: string[] = [];
@@ -29,12 +29,19 @@ describe("insideRootChecker", () => {
     writeFileSync(join(root, "src/deep/b.ts"), "");
     writeFileSync(join(outside, "c.ts"), "");
     let linked = true;
+    let insideLinked = true;
     try {
       symlinkSync(outside, join(root, "src/escape"), "junction");
     } catch {
       linked = false;
     }
+    try {
+      symlinkSync(join(root, "src/deep"), join(root, "src/inside"), "junction");
+    } catch {
+      insideLinked = false;
+    }
     const check = insideRootChecker(root);
+    const rejectSymlinks = insideRootChecker(root, { rejectSymlinks: true });
     const targets = [
       join(root, "src/a.ts"),
       join(root, "src/deep/b.ts"),
@@ -42,11 +49,19 @@ describe("insideRootChecker", () => {
       join(outside, "c.ts"),
       join(root, "..", "elsewhere.ts"),
       ...(linked ? [join(root, "src/escape/c.ts"), join(root, "src/escape")] : []),
+      ...(insideLinked ? [join(root, "src/inside"), join(root, "src/inside/b.ts")] : []),
     ];
     for (const t of targets) expect(check(t), t).toBe(isInsideRoot(root, t));
+    for (const t of targets) expect(rejectSymlinks(t), t).toBe(!isSymlink(t) && isInsideRoot(root, t));
     expect(check(join(root, "src/a.ts"))).toBe(true);
     expect(check(join(outside, "c.ts"))).toBe(false);
     if (linked) expect(check(join(root, "src/escape/c.ts"))).toBe(false);
+    if (insideLinked) {
+      // A link whose target is inside the root passes the normal check but is rejected as a link.
+      expect(check(join(root, "src/inside"))).toBe(true);
+      expect(rejectSymlinks(join(root, "src/inside"))).toBe(false);
+      expect(rejectSymlinks(join(root, "src/inside/b.ts"))).toBe(true);
+    }
   });
 });
 

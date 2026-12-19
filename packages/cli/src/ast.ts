@@ -12,19 +12,40 @@ export type Node = {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 } & Record<string, any>;
 
-const SKIP_KEYS = new Set(["loc", "extra", "leadingComments", "trailingComments", "innerComments", "tokens"]);
-
 function isNode(value: unknown): value is Node {
   return typeof value === "object" && value !== null && typeof (value as Node).type === "string";
 }
 
-/** Call `fn` for each direct child node of `node`, in source-key order. */
+/**
+ * `for...in` over the node's own keys with a `switch` for non-child keys is
+ * measurably cheaper than `Object.keys` + `Set`: this loop runs on every node
+ * of every AST pass. The skipped keys are metadata, primitives, or comment/token
+ * arrays that hold no child nodes.
+ */
 export function forEachChild(node: Node, fn: (child: Node) => void): void {
-  for (const key of Object.keys(node)) {
-    if (SKIP_KEYS.has(key)) continue;
+  for (const key in node) {
+    if (!Object.hasOwn(node, key)) continue;
+    switch (key) {
+      case "loc":
+      case "start":
+      case "end":
+      case "type":
+      case "extra":
+      case "range":
+      case "leadingComments":
+      case "trailingComments":
+      case "innerComments":
+      case "tokens":
+        continue;
+      default:
+        break;
+    }
     const value = node[key];
     if (Array.isArray(value)) {
-      for (const child of value) if (isNode(child)) fn(child);
+      for (let i = 0; i < value.length; i++) {
+        const child = value[i];
+        if (isNode(child)) fn(child);
+      }
     } else if (isNode(value)) {
       fn(value);
     }
@@ -35,7 +56,33 @@ export function forEachChild(node: Node, fn: (child: Node) => void): void {
 export function walk(node: Node, ancestors: Node[], visit: (node: Node, ancestors: Node[]) => void): void {
   visit(node, ancestors);
   ancestors.push(node);
-  forEachChild(node, (child) => walk(child, ancestors, visit));
+  for (const key in node) {
+    if (!Object.hasOwn(node, key)) continue;
+    switch (key) {
+      case "loc":
+      case "start":
+      case "end":
+      case "type":
+      case "extra":
+      case "range":
+      case "leadingComments":
+      case "trailingComments":
+      case "innerComments":
+      case "tokens":
+        continue;
+      default:
+        break;
+    }
+    const value = node[key];
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i++) {
+        const child = value[i];
+        if (isNode(child)) walk(child, ancestors, visit);
+      }
+    } else if (isNode(value)) {
+      walk(value, ancestors, visit);
+    }
+  }
   ancestors.pop();
 }
 

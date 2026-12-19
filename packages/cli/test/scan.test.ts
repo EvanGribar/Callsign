@@ -282,3 +282,34 @@ throw new Fine("ok");`;
     expect(ambiguous(src)[0]![1]).toMatch(/constructor of `Replaces` returns a value/);
   });
 });
+
+describe("AST traversal: inherited enumerable properties", () => {
+  it("ignores inherited properties when Object.prototype is polluted", () => {
+    const key = "__callsignTestPolluted";
+    // An enumerable inherited node on every object: traversing it as a child would recurse forever.
+    Object.defineProperty(Object.prototype, key, {
+      value: { type: "Identifier", name: "identify", start: 0, end: 0 },
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      const s = scanSource(
+        "a.ts",
+        `function make(ok: boolean) {
+  for (;;) { if (ok) break; return new Error("a"); }
+  return new Error("b");
+}
+function f() { throw make(true); }
+function g() { throw new TypeError("g"); }`,
+      );
+      expect(s.sites.map((x) => [x.symbol, x.kind, x.message])).toEqual([
+        ["f", "Error", null],
+        ["g", "TypeError", "g"],
+      ]);
+      expect(s.isNameFree("identify")).toBe(true);
+    } finally {
+      Reflect.deleteProperty(Object.prototype, key);
+    }
+  });
+});
