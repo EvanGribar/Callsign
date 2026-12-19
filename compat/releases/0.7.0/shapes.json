@@ -1,0 +1,1454 @@
+{
+  "scan": {
+    "$": [
+      "object"
+    ],
+    "$.schemaVersion": [
+      "number"
+    ],
+    "$.command": [
+      "string"
+    ],
+    "$.ok": [
+      "boolean"
+    ],
+    "$.filesAnalyzed": [
+      "number"
+    ],
+    "$.errorLocations": [
+      "number"
+    ],
+    "$.unidentified": [
+      "number"
+    ],
+    "$.identified": [
+      "number"
+    ],
+    "$.invalidIdentifiers": [
+      "number"
+    ],
+    "$.duplicates": [
+      "number"
+    ],
+    "$.sites": [
+      "array"
+    ],
+    "$.sites[]": [
+      "object"
+    ],
+    "$.sites[].file": [
+      "string"
+    ],
+    "$.sites[].line": [
+      "number"
+    ],
+    "$.sites[].column": [
+      "number"
+    ],
+    "$.sites[].symbol": [
+      "string"
+    ],
+    "$.sites[].kind": [
+      "string"
+    ],
+    "$.sites[].message": [
+      "null",
+      "string"
+    ],
+    "$.sites[].messagePattern": [
+      "null"
+    ],
+    "$.sites[].code": [
+      "null"
+    ],
+    "$.ambiguous": [
+      "array"
+    ],
+    "$.throws": [
+      "array"
+    ],
+    "$.throws[]": [
+      "object"
+    ],
+    "$.throws[].file": [
+      "string"
+    ],
+    "$.throws[].line": [
+      "number"
+    ],
+    "$.throws[].column": [
+      "number"
+    ],
+    "$.throws[].symbol": [
+      "string"
+    ],
+    "$.throws[].expression": [
+      "string"
+    ],
+    "$.throws[].outcome": [
+      "string"
+    ],
+    "$.throws[].skipKind": [
+      "null",
+      "string"
+    ],
+    "$.throws[].reason": [
+      "null",
+      "string"
+    ],
+    "$.throws[].codes": [
+      "array"
+    ],
+    "$.throwSummary": [
+      "object"
+    ],
+    "$.throwSummary.total": [
+      "number"
+    ],
+    "$.throwSummary.registered": [
+      "number"
+    ],
+    "$.throwSummary.unregistered": [
+      "number"
+    ],
+    "$.throwSummary.ambiguous": [
+      "number"
+    ],
+    "$.throwSummary.skipped": [
+      "number"
+    ],
+    "$.throwSummary.skippedBy": [
+      "object"
+    ],
+    "$.throwSummary.skippedBy.rethrow": [
+      "number"
+    ],
+    "$.throwSummary.skippedBy.primitive": [
+      "number"
+    ],
+    "$.throwSummary.skippedBy.ignored": [
+      "number"
+    ],
+    "$.throwSummary.skippedBy.other": [
+      "number"
+    ],
+    "$.problems": [
+      "array"
+    ]
+  },
+  "generate.dry-run": {
+    "$": [
+      "object"
+    ],
+    "$.schemaVersion": [
+      "number"
+    ],
+    "$.command": [
+      "string"
+    ],
+    "$.ok": [
+      "boolean"
+    ],
+    "$.dryRun": [
+      "boolean"
+    ],
+    "$.provisional": [
+      "boolean"
+    ],
+    "$.provisionalNotice": [
+      "string"
+    ],
+    "$.assigned": [
+      "array"
+    ],
+    "$.assigned[]": [
+      "object"
+    ],
+    "$.assigned[].file": [
+      "string"
+    ],
+    "$.assigned[].line": [
+      "number"
+    ],
+    "$.assigned[].column": [
+      "number"
+    ],
+    "$.assigned[].symbol": [
+      "string"
+    ],
+    "$.assigned[].kind": [
+      "string"
+    ],
+    "$.assigned[].message": [
+      "null",
+      "string"
+    ],
+    "$.assigned[].messagePattern": [
+      "null"
+    ],
+    "$.assigned[].code": [
+      "string"
+    ],
+    "$.assigned[].provisional": [
+      "boolean"
+    ],
+    "$.preserved": [
+      "number"
+    ],
+    "$.filesChanged": [
+      "array"
+    ],
+    "$.filesChanged[]": [
+      "string"
+    ],
+    "$.skipped": [
+      "array"
+    ],
+    "$.ambiguous": [
+      "array"
+    ],
+    "$.throwSummary": [
+      "object"
+    ],
+    "$.throwSummary.total": [
+      "number"
+    ],
+    "$.throwSummary.registered": [
+      "number"
+    ],
+    "$.throwSummary.unregistered": [
+      "number"
+    ],
+    "$.throwSummary.ambiguous": [
+      "number"
+    ],
+    "$.throwSummary.skipped": [
+      "number"
+    ],
+    "$.throwSummary.skippedBy": [
+      "object"
+    ],
+    "$.throwSummary.skippedBy.rethrow": [
+      "number"
+    ],
+    "$.throwSummary.skippedBy.primitive": [
+      "number"
+    ],
+    "$.throwSummary.skippedBy.ignored": [
+      "number"
+    ],
+    "$.throwSummary.skippedBy.other": [
+      "number"
+    ],
+    "$.duplicates": [
+      "array"
+    ],
+    "$.recoded": [
+      "array"
+    ],
+    "$.invalid": [
+      "array"
+    ],
+    "$.reused": [
+      "array"
+    ],
+    "$.recodedReused": [
+      "array"
+    ],
+    "$.registry": [
+      "object"
+    ],
+    "$.registry.path": [
+      "string"
+    ],
+    "$.registry.changed": [
+      "boolean"
+    ],
+    "$.registry.changes": [
+      "array"
+    ],
+    "$.registry.changes[]": [
+      "object"
+    ],
+    "$.registry.changes[].code": [
+      "string"
+    ],
+    "$.registry.changes[].change": [
+      "string"
+    ],
+    "$.registry.resolvedConflict": [
+      "boolean"
+    ],
+    "$.problems": [
+      "array"
+    ]
+  },
+  "check.failing": {
+    "$": [
+      "object"
+    ],
+    "$.schemaVersion": [
+      "number"
+    ],
+    "$.command": [
+      "string"
+    ],
+    "$.ok": [
+      "boolean"
+    ],
+    "$.autoFixable": [
+      "boolean"
+    ],
+    "$.issues": [
+      "array"
+    ],
+    "$.issues[]": [
+      "object"
+    ],
+    "$.issues[].type": [
+      "string"
+    ],
+    "$.issues[].file": [
+      "string"
+    ],
+    "$.issues[].line": [
+      "number"
+    ],
+    "$.issues[].message": [
+      "string"
+    ],
+    "$.issues[].fix": [
+      "object"
+    ],
+    "$.issues[].fix.action": [
+      "string"
+    ],
+    "$.issues[].fix.command": [
+      "string"
+    ],
+    "$.issues[].fix.autoFixable": [
+      "boolean"
+    ],
+    "$.issues[].fix.instructions": [
+      "string"
+    ],
+    "$.summary": [
+      "object"
+    ],
+    "$.summary.filesAnalyzed": [
+      "number"
+    ],
+    "$.summary.errorLocations": [
+      "number"
+    ],
+    "$.summary.identified": [
+      "number"
+    ],
+    "$.summary.ambiguous": [
+      "number"
+    ],
+    "$.summary.throws": [
+      "object"
+    ],
+    "$.summary.throws.total": [
+      "number"
+    ],
+    "$.summary.throws.registered": [
+      "number"
+    ],
+    "$.summary.throws.unregistered": [
+      "number"
+    ],
+    "$.summary.throws.ambiguous": [
+      "number"
+    ],
+    "$.summary.throws.skipped": [
+      "number"
+    ],
+    "$.summary.throws.skippedBy": [
+      "object"
+    ],
+    "$.summary.throws.skippedBy.rethrow": [
+      "number"
+    ],
+    "$.summary.throws.skippedBy.primitive": [
+      "number"
+    ],
+    "$.summary.throws.skippedBy.ignored": [
+      "number"
+    ],
+    "$.summary.throws.skippedBy.other": [
+      "number"
+    ],
+    "$.scope": [
+      "object"
+    ],
+    "$.scope.mode": [
+      "string"
+    ],
+    "$.scope.base": [
+      "null"
+    ],
+    "$.scope.fallbackReason": [
+      "null"
+    ],
+    "$.enforcement": [
+      "string"
+    ],
+    "$.strict": [
+      "boolean"
+    ],
+    "$.baseline": [
+      "null"
+    ],
+    "$.integrity": [
+      "null"
+    ]
+  },
+  "generate": {
+    "$": [
+      "object"
+    ],
+    "$.schemaVersion": [
+      "number"
+    ],
+    "$.command": [
+      "string"
+    ],
+    "$.ok": [
+      "boolean"
+    ],
+    "$.dryRun": [
+      "boolean"
+    ],
+    "$.provisional": [
+      "boolean"
+    ],
+    "$.provisionalNotice": [
+      "null"
+    ],
+    "$.assigned": [
+      "array"
+    ],
+    "$.assigned[]": [
+      "object"
+    ],
+    "$.assigned[].file": [
+      "string"
+    ],
+    "$.assigned[].line": [
+      "number"
+    ],
+    "$.assigned[].column": [
+      "number"
+    ],
+    "$.assigned[].symbol": [
+      "string"
+    ],
+    "$.assigned[].kind": [
+      "string"
+    ],
+    "$.assigned[].message": [
+      "null",
+      "string"
+    ],
+    "$.assigned[].messagePattern": [
+      "null"
+    ],
+    "$.assigned[].code": [
+      "string"
+    ],
+    "$.assigned[].provisional": [
+      "boolean"
+    ],
+    "$.preserved": [
+      "number"
+    ],
+    "$.filesChanged": [
+      "array"
+    ],
+    "$.filesChanged[]": [
+      "string"
+    ],
+    "$.skipped": [
+      "array"
+    ],
+    "$.ambiguous": [
+      "array"
+    ],
+    "$.throwSummary": [
+      "object"
+    ],
+    "$.throwSummary.total": [
+      "number"
+    ],
+    "$.throwSummary.registered": [
+      "number"
+    ],
+    "$.throwSummary.unregistered": [
+      "number"
+    ],
+    "$.throwSummary.ambiguous": [
+      "number"
+    ],
+    "$.throwSummary.skipped": [
+      "number"
+    ],
+    "$.throwSummary.skippedBy": [
+      "object"
+    ],
+    "$.throwSummary.skippedBy.rethrow": [
+      "number"
+    ],
+    "$.throwSummary.skippedBy.primitive": [
+      "number"
+    ],
+    "$.throwSummary.skippedBy.ignored": [
+      "number"
+    ],
+    "$.throwSummary.skippedBy.other": [
+      "number"
+    ],
+    "$.duplicates": [
+      "array"
+    ],
+    "$.recoded": [
+      "array"
+    ],
+    "$.invalid": [
+      "array"
+    ],
+    "$.reused": [
+      "array"
+    ],
+    "$.recodedReused": [
+      "array"
+    ],
+    "$.registry": [
+      "object"
+    ],
+    "$.registry.path": [
+      "string"
+    ],
+    "$.registry.changed": [
+      "boolean"
+    ],
+    "$.registry.changes": [
+      "array"
+    ],
+    "$.registry.changes[]": [
+      "object"
+    ],
+    "$.registry.changes[].code": [
+      "string"
+    ],
+    "$.registry.changes[].change": [
+      "string"
+    ],
+    "$.registry.resolvedConflict": [
+      "boolean"
+    ],
+    "$.problems": [
+      "array"
+    ]
+  },
+  "check": {
+    "$": [
+      "object"
+    ],
+    "$.schemaVersion": [
+      "number"
+    ],
+    "$.command": [
+      "string"
+    ],
+    "$.ok": [
+      "boolean"
+    ],
+    "$.autoFixable": [
+      "boolean"
+    ],
+    "$.issues": [
+      "array"
+    ],
+    "$.summary": [
+      "object"
+    ],
+    "$.summary.filesAnalyzed": [
+      "number"
+    ],
+    "$.summary.errorLocations": [
+      "number"
+    ],
+    "$.summary.identified": [
+      "number"
+    ],
+    "$.summary.ambiguous": [
+      "number"
+    ],
+    "$.summary.throws": [
+      "object"
+    ],
+    "$.summary.throws.total": [
+      "number"
+    ],
+    "$.summary.throws.registered": [
+      "number"
+    ],
+    "$.summary.throws.unregistered": [
+      "number"
+    ],
+    "$.summary.throws.ambiguous": [
+      "number"
+    ],
+    "$.summary.throws.skipped": [
+      "number"
+    ],
+    "$.summary.throws.skippedBy": [
+      "object"
+    ],
+    "$.summary.throws.skippedBy.rethrow": [
+      "number"
+    ],
+    "$.summary.throws.skippedBy.primitive": [
+      "number"
+    ],
+    "$.summary.throws.skippedBy.ignored": [
+      "number"
+    ],
+    "$.summary.throws.skippedBy.other": [
+      "number"
+    ],
+    "$.scope": [
+      "object"
+    ],
+    "$.scope.mode": [
+      "string"
+    ],
+    "$.scope.base": [
+      "null"
+    ],
+    "$.scope.fallbackReason": [
+      "null"
+    ],
+    "$.enforcement": [
+      "string"
+    ],
+    "$.strict": [
+      "boolean"
+    ],
+    "$.baseline": [
+      "null"
+    ],
+    "$.integrity": [
+      "null"
+    ]
+  },
+  "list": {
+    "$": [
+      "object"
+    ],
+    "$.schemaVersion": [
+      "number"
+    ],
+    "$.command": [
+      "string"
+    ],
+    "$.ok": [
+      "boolean"
+    ],
+    "$.count": [
+      "number"
+    ],
+    "$.errors": [
+      "array"
+    ],
+    "$.errors[]": [
+      "object"
+    ],
+    "$.errors[].code": [
+      "string"
+    ],
+    "$.errors[].status": [
+      "string"
+    ],
+    "$.errors[].file": [
+      "string"
+    ],
+    "$.errors[].symbol": [
+      "string"
+    ],
+    "$.errors[].kind": [
+      "string"
+    ],
+    "$.errors[].message": [
+      "null",
+      "string"
+    ]
+  },
+  "inspect": {
+    "$": [
+      "object"
+    ],
+    "$.schemaVersion": [
+      "number"
+    ],
+    "$.command": [
+      "string"
+    ],
+    "$.ok": [
+      "boolean"
+    ],
+    "$.code": [
+      "string"
+    ],
+    "$.status": [
+      "string"
+    ],
+    "$.kind": [
+      "string"
+    ],
+    "$.message": [
+      "string"
+    ],
+    "$.messagePattern": [
+      "null"
+    ],
+    "$.source": [
+      "object"
+    ],
+    "$.source.file": [
+      "string"
+    ],
+    "$.source.line": [
+      "number"
+    ],
+    "$.source.column": [
+      "number"
+    ],
+    "$.source.symbol": [
+      "string"
+    ],
+    "$.sourceVerified": [
+      "boolean"
+    ]
+  },
+  "manifest": {
+    "$": [
+      "object"
+    ],
+    "$.schemaVersion": [
+      "number"
+    ],
+    "$.command": [
+      "string"
+    ],
+    "$.ok": [
+      "boolean"
+    ],
+    "$.path": [
+      "string"
+    ],
+    "$.errors": [
+      "number"
+    ]
+  },
+  "baseline": {
+    "$": [
+      "object"
+    ],
+    "$.schemaVersion": [
+      "number"
+    ],
+    "$.command": [
+      "string"
+    ],
+    "$.ok": [
+      "boolean"
+    ],
+    "$.file": [
+      "string"
+    ],
+    "$.changed": [
+      "boolean"
+    ],
+    "$.dryRun": [
+      "boolean"
+    ],
+    "$.prune": [
+      "boolean"
+    ],
+    "$.entries": [
+      "number"
+    ],
+    "$.added": [
+      "array"
+    ],
+    "$.removed": [
+      "array"
+    ]
+  },
+  "check.baseline": {
+    "$": [
+      "object"
+    ],
+    "$.schemaVersion": [
+      "number"
+    ],
+    "$.command": [
+      "string"
+    ],
+    "$.ok": [
+      "boolean"
+    ],
+    "$.autoFixable": [
+      "boolean"
+    ],
+    "$.issues": [
+      "array"
+    ],
+    "$.summary": [
+      "object"
+    ],
+    "$.summary.filesAnalyzed": [
+      "number"
+    ],
+    "$.summary.errorLocations": [
+      "number"
+    ],
+    "$.summary.identified": [
+      "number"
+    ],
+    "$.summary.ambiguous": [
+      "number"
+    ],
+    "$.summary.throws": [
+      "object"
+    ],
+    "$.summary.throws.total": [
+      "number"
+    ],
+    "$.summary.throws.registered": [
+      "number"
+    ],
+    "$.summary.throws.unregistered": [
+      "number"
+    ],
+    "$.summary.throws.ambiguous": [
+      "number"
+    ],
+    "$.summary.throws.skipped": [
+      "number"
+    ],
+    "$.summary.throws.skippedBy": [
+      "object"
+    ],
+    "$.summary.throws.skippedBy.rethrow": [
+      "number"
+    ],
+    "$.summary.throws.skippedBy.primitive": [
+      "number"
+    ],
+    "$.summary.throws.skippedBy.ignored": [
+      "number"
+    ],
+    "$.summary.throws.skippedBy.other": [
+      "number"
+    ],
+    "$.scope": [
+      "object"
+    ],
+    "$.scope.mode": [
+      "string"
+    ],
+    "$.scope.base": [
+      "null"
+    ],
+    "$.scope.fallbackReason": [
+      "null"
+    ],
+    "$.enforcement": [
+      "string"
+    ],
+    "$.strict": [
+      "boolean"
+    ],
+    "$.baseline": [
+      "object"
+    ],
+    "$.baseline.file": [
+      "string"
+    ],
+    "$.baseline.entries": [
+      "number"
+    ],
+    "$.baseline.covered": [
+      "number"
+    ],
+    "$.baseline.stale": [
+      "number"
+    ],
+    "$.integrity": [
+      "null"
+    ]
+  },
+  "doctor": {
+    "$": [
+      "object"
+    ],
+    "$.schemaVersion": [
+      "number"
+    ],
+    "$.command": [
+      "string"
+    ],
+    "$.ok": [
+      "boolean"
+    ],
+    "$.version": [
+      "string"
+    ],
+    "$.checks": [
+      "array"
+    ],
+    "$.checks[]": [
+      "object"
+    ],
+    "$.checks[].id": [
+      "string"
+    ],
+    "$.checks[].status": [
+      "string"
+    ],
+    "$.checks[].message": [
+      "string"
+    ],
+    "$.checks[].details": [
+      "array"
+    ],
+    "$.checks[].details[]": [
+      "string"
+    ],
+    "$.checks[].fix": [
+      "null",
+      "object"
+    ],
+    "$.checks[].fix.action": [
+      "string"
+    ],
+    "$.checks[].fix.command": [
+      "null"
+    ],
+    "$.checks[].fix.autoFixable": [
+      "boolean"
+    ],
+    "$.checks[].fix.instructions": [
+      "string"
+    ],
+    "$.checks[].fix.docs": [
+      "string"
+    ],
+    "$.summary": [
+      "object"
+    ],
+    "$.summary.passed": [
+      "number"
+    ],
+    "$.summary.warnings": [
+      "number"
+    ],
+    "$.summary.failed": [
+      "number"
+    ],
+    "$.summary.skipped": [
+      "number"
+    ],
+    "$.fixed": [
+      "array"
+    ]
+  },
+  "check.drift": {
+    "$": [
+      "object"
+    ],
+    "$.schemaVersion": [
+      "number"
+    ],
+    "$.command": [
+      "string"
+    ],
+    "$.ok": [
+      "boolean"
+    ],
+    "$.autoFixable": [
+      "boolean"
+    ],
+    "$.issues": [
+      "array"
+    ],
+    "$.issues[]": [
+      "object"
+    ],
+    "$.issues[].type": [
+      "string"
+    ],
+    "$.issues[].file": [
+      "string"
+    ],
+    "$.issues[].line": [
+      "number"
+    ],
+    "$.issues[].message": [
+      "string"
+    ],
+    "$.issues[].fix": [
+      "object"
+    ],
+    "$.issues[].fix.action": [
+      "string"
+    ],
+    "$.issues[].fix.command": [
+      "string"
+    ],
+    "$.issues[].fix.autoFixable": [
+      "boolean"
+    ],
+    "$.issues[].fix.instructions": [
+      "string"
+    ],
+    "$.summary": [
+      "object"
+    ],
+    "$.summary.filesAnalyzed": [
+      "number"
+    ],
+    "$.summary.errorLocations": [
+      "number"
+    ],
+    "$.summary.identified": [
+      "number"
+    ],
+    "$.summary.ambiguous": [
+      "number"
+    ],
+    "$.summary.throws": [
+      "object"
+    ],
+    "$.summary.throws.total": [
+      "number"
+    ],
+    "$.summary.throws.registered": [
+      "number"
+    ],
+    "$.summary.throws.unregistered": [
+      "number"
+    ],
+    "$.summary.throws.ambiguous": [
+      "number"
+    ],
+    "$.summary.throws.skipped": [
+      "number"
+    ],
+    "$.summary.throws.skippedBy": [
+      "object"
+    ],
+    "$.summary.throws.skippedBy.rethrow": [
+      "number"
+    ],
+    "$.summary.throws.skippedBy.primitive": [
+      "number"
+    ],
+    "$.summary.throws.skippedBy.ignored": [
+      "number"
+    ],
+    "$.summary.throws.skippedBy.other": [
+      "number"
+    ],
+    "$.scope": [
+      "object"
+    ],
+    "$.scope.mode": [
+      "string"
+    ],
+    "$.scope.base": [
+      "null"
+    ],
+    "$.scope.fallbackReason": [
+      "null"
+    ],
+    "$.enforcement": [
+      "string"
+    ],
+    "$.strict": [
+      "boolean"
+    ],
+    "$.baseline": [
+      "null"
+    ],
+    "$.integrity": [
+      "null"
+    ]
+  },
+  "generate.after-change": {
+    "$": [
+      "object"
+    ],
+    "$.schemaVersion": [
+      "number"
+    ],
+    "$.command": [
+      "string"
+    ],
+    "$.ok": [
+      "boolean"
+    ],
+    "$.dryRun": [
+      "boolean"
+    ],
+    "$.provisional": [
+      "boolean"
+    ],
+    "$.provisionalNotice": [
+      "null"
+    ],
+    "$.assigned": [
+      "array"
+    ],
+    "$.assigned[]": [
+      "object"
+    ],
+    "$.assigned[].file": [
+      "string"
+    ],
+    "$.assigned[].line": [
+      "number"
+    ],
+    "$.assigned[].column": [
+      "number"
+    ],
+    "$.assigned[].symbol": [
+      "string"
+    ],
+    "$.assigned[].kind": [
+      "string"
+    ],
+    "$.assigned[].message": [
+      "string"
+    ],
+    "$.assigned[].messagePattern": [
+      "null"
+    ],
+    "$.assigned[].code": [
+      "string"
+    ],
+    "$.assigned[].provisional": [
+      "boolean"
+    ],
+    "$.preserved": [
+      "number"
+    ],
+    "$.filesChanged": [
+      "array"
+    ],
+    "$.filesChanged[]": [
+      "string"
+    ],
+    "$.skipped": [
+      "array"
+    ],
+    "$.ambiguous": [
+      "array"
+    ],
+    "$.throwSummary": [
+      "object"
+    ],
+    "$.throwSummary.total": [
+      "number"
+    ],
+    "$.throwSummary.registered": [
+      "number"
+    ],
+    "$.throwSummary.unregistered": [
+      "number"
+    ],
+    "$.throwSummary.ambiguous": [
+      "number"
+    ],
+    "$.throwSummary.skipped": [
+      "number"
+    ],
+    "$.throwSummary.skippedBy": [
+      "object"
+    ],
+    "$.throwSummary.skippedBy.rethrow": [
+      "number"
+    ],
+    "$.throwSummary.skippedBy.primitive": [
+      "number"
+    ],
+    "$.throwSummary.skippedBy.ignored": [
+      "number"
+    ],
+    "$.throwSummary.skippedBy.other": [
+      "number"
+    ],
+    "$.duplicates": [
+      "array"
+    ],
+    "$.recoded": [
+      "array"
+    ],
+    "$.invalid": [
+      "array"
+    ],
+    "$.reused": [
+      "array"
+    ],
+    "$.recodedReused": [
+      "array"
+    ],
+    "$.registry": [
+      "object"
+    ],
+    "$.registry.path": [
+      "string"
+    ],
+    "$.registry.changed": [
+      "boolean"
+    ],
+    "$.registry.changes": [
+      "array"
+    ],
+    "$.registry.changes[]": [
+      "object"
+    ],
+    "$.registry.changes[].code": [
+      "string"
+    ],
+    "$.registry.changes[].change": [
+      "string"
+    ],
+    "$.registry.resolvedConflict": [
+      "boolean"
+    ],
+    "$.problems": [
+      "array"
+    ]
+  },
+  "diff": {
+    "$": [
+      "object"
+    ],
+    "$.schemaVersion": [
+      "number"
+    ],
+    "$.command": [
+      "string"
+    ],
+    "$.ok": [
+      "boolean"
+    ],
+    "$.from": [
+      "object"
+    ],
+    "$.from.ref": [
+      "string"
+    ],
+    "$.from.type": [
+      "string"
+    ],
+    "$.from.path": [
+      "string"
+    ],
+    "$.from.release": [
+      "string"
+    ],
+    "$.from.commit": [
+      "null"
+    ],
+    "$.from.namespace": [
+      "string"
+    ],
+    "$.to": [
+      "object"
+    ],
+    "$.to.ref": [
+      "string"
+    ],
+    "$.to.type": [
+      "string"
+    ],
+    "$.to.path": [
+      "string"
+    ],
+    "$.to.release": [
+      "null"
+    ],
+    "$.to.commit": [
+      "null"
+    ],
+    "$.to.namespace": [
+      "string"
+    ],
+    "$.summary": [
+      "object"
+    ],
+    "$.summary.added": [
+      "number"
+    ],
+    "$.summary.retired": [
+      "number"
+    ],
+    "$.summary.relocated": [
+      "number"
+    ],
+    "$.summary.modified": [
+      "number"
+    ],
+    "$.summary.unchanged": [
+      "number"
+    ],
+    "$.added": [
+      "array"
+    ],
+    "$.added[]": [
+      "object"
+    ],
+    "$.added[].code": [
+      "string"
+    ],
+    "$.added[].file": [
+      "string"
+    ],
+    "$.added[].symbol": [
+      "string"
+    ],
+    "$.added[].kind": [
+      "string"
+    ],
+    "$.added[].message": [
+      "string"
+    ],
+    "$.retired": [
+      "array"
+    ],
+    "$.relocated": [
+      "array"
+    ],
+    "$.modified": [
+      "array"
+    ],
+    "$.notes": [
+      "array"
+    ]
+  },
+  "inspect.manifest": {
+    "$": [
+      "object"
+    ],
+    "$.schemaVersion": [
+      "number"
+    ],
+    "$.command": [
+      "string"
+    ],
+    "$.ok": [
+      "boolean"
+    ],
+    "$.code": [
+      "string"
+    ],
+    "$.manifest": [
+      "object"
+    ],
+    "$.manifest.path": [
+      "string"
+    ],
+    "$.manifest.release": [
+      "string"
+    ],
+    "$.manifest.commit": [
+      "null"
+    ],
+    "$.manifest.namespace": [
+      "string"
+    ],
+    "$.released": [
+      "object"
+    ],
+    "$.released.file": [
+      "string"
+    ],
+    "$.released.line": [
+      "number"
+    ],
+    "$.released.symbol": [
+      "string"
+    ],
+    "$.released.kind": [
+      "string"
+    ],
+    "$.released.message": [
+      "string"
+    ],
+    "$.current": [
+      "object"
+    ],
+    "$.current.code": [
+      "string"
+    ],
+    "$.current.status": [
+      "string"
+    ],
+    "$.current.kind": [
+      "string"
+    ],
+    "$.current.message": [
+      "string"
+    ],
+    "$.current.messagePattern": [
+      "null"
+    ],
+    "$.current.source": [
+      "object"
+    ],
+    "$.current.source.file": [
+      "string"
+    ],
+    "$.current.source.line": [
+      "number"
+    ],
+    "$.current.source.column": [
+      "number"
+    ],
+    "$.current.source.symbol": [
+      "string"
+    ],
+    "$.current.sourceVerified": [
+      "boolean"
+    ]
+  },
+  "inspect.unknown": {
+    "$": [
+      "object"
+    ],
+    "$.schemaVersion": [
+      "number"
+    ],
+    "$.command": [
+      "string"
+    ],
+    "$.ok": [
+      "boolean"
+    ],
+    "$.error": [
+      "object"
+    ],
+    "$.error.type": [
+      "string"
+    ],
+    "$.error.message": [
+      "string"
+    ]
+  }
+}

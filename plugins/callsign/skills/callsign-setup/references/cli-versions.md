@@ -8,7 +8,7 @@ Do not improvise or work around it. Upgrade first (see "Upgrade" in the `callsig
 or tell the user. Rows marked `unreleased` are on the main branch but in no release yet: do not
 rely on them, and do not install Callsign from anything but a release.
 
-Latest release this table knows: 0.6.0
+Latest release this table knows: 0.7.0
 
 | Command or option | First release |
 | --- | --- |
