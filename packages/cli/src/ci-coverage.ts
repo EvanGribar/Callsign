@@ -117,7 +117,19 @@ function stepsOf(text: string): { steps: Step[]; defaultDirectory: string | null
     while (i < lines.length && (lines[i]!.trim() === "" || /^\s*/.exec(lines[i]!)![0].length > indent)) block.push(lines[i++]!);
     blocks.push(block);
   }
-  const wd = (s: string) => /^\s*(?:-\s+)?working-directory:\s*["']?([^\s"'#]+)/m.exec(s)?.[1] ?? null;
+  const wd = (s: string): string | null => {
+    const m = /^\s*(?:-\s+)?working-directory:\s*(?:"((?:\\.|[^"\\\r\n])*)"|'((?:''|[^'\r\n])*)'|([^\s"'#]+))/m.exec(s);
+    if (!m) return null;
+    if (m[1] !== undefined) {
+      try {
+        return JSON.parse(`"${m[1]}"`) as string;
+      } catch {
+        return m[1];
+      }
+    }
+    if (m[2] !== undefined) return m[2].replace(/''/g, "'");
+    return m[3] ?? null;
+  };
   if (blocks.length === 0) return { steps: [{ text, workingDirectory: null }], defaultDirectory: null };
   return {
     steps: blocks.map((b) => ({ text: b.join("\n"), workingDirectory: wd(b.join("\n")) })),
