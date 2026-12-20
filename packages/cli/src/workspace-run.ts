@@ -28,7 +28,7 @@ import {
   type LoadedProject,
 } from "./workspace-helpers.js";
 
-export { loadProjects, WorkspaceRootError, type LoadedProject };
+export { fromRoot, loadProjects, type LoadedProject };
 
 /** Namespaces used by more than one project: their codes could not be told apart in logs. */
 function namespaceConflicts(projects: LoadedProject[]): { namespace: string; dirs: string[] }[] {

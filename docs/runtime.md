@@ -20,7 +20,16 @@ module and CommonJS builds. It has eight entry points:
 ## Core API
 
 ```ts
-import { identify, getErrorCode, findErrorCode, isIdentified, createIncidentId } from "@callsign/runtime";
+import {
+  identify,
+  getErrorCode,
+  findErrorCode,
+  isIdentified,
+  createIncidentId,
+  attachIncidentId,
+  getIncidentId,
+  findIncidentId,
+} from "@callsign/runtime";
 ```
 
 | Function | Returns | What it does |
@@ -30,6 +39,9 @@ import { identify, getErrorCode, findErrorCode, isIdentified, createIncidentId }
 | `findErrorCode(error, maxDepth = 10)` | `string \| undefined` | The code on this error, its `cause` chain, or `AggregateError.errors` (current error first, then `cause`, then `errors` in order). Use this at boundaries where errors get wrapped or aggregated. |
 | `isIdentified(error)` | `boolean` | Whether the error itself carries a code |
 | `createIncidentId(now?)` | `string` | A new 20-character, time-sortable id for one occurrence, such as `01M98Y1JXQXC2Y72EZ8C` |
+| `attachIncidentId(error, incidentId)` | the same `error` | Attaches an occurrence `incidentId` under `Symbol.for("callsign.incident_id")` (first non-empty id wins; non-enumerable, never throws). Called automatically by HTTP adapters and Next.js helpers. |
+| `getIncidentId(error)` | `string \| undefined` | The incident id attached directly to this error object, or `undefined` |
+| `findIncidentId(error, maxDepth = 10)` | `string \| undefined` | The incident id on this error, its `cause` chain, or `AggregateError.errors`, falling back to parsing a valid `CODE:INCIDENT` `error.digest`. Never fabricates an id and never throws. |
 
 ```ts
 try {
@@ -309,31 +321,37 @@ these hooks.
 
 ## Monitoring tools: Sentry, OpenTelemetry, Pino and PostHog
 
-**In short:** add one line to the monitoring setup you already have, and every production error that
-has a code carries it as `callsign.code`. Whoever picks up the report (a person or a coding agent)
-copies the code and runs `callsign inspect <code>` to get the exact file and line.
+**In short:** add one line to the monitoring setup you already have, and every production error carries
+its stable `callsign.code` and, whenever an HTTP adapter, Next.js `identify()`/`exposeErrorCode()`,
+or `attachIncidentId()` attached one, its per-occurrence `callsign.incident_id`. Whoever picks up a
+customer report can search `callsign.incident_id:<id>` directly in Sentry or OpenTelemetry to jump to
+the exact occurrence, and run `callsign inspect <code>` to open the exact file and line.
 
-**Status:** Sentry is the flagship integration and gets new work. The OpenTelemetry, Pino and PostHog helpers are frozen: they keep working and are tested for compatibility, but get no new features.
+**Status:** Sentry and OpenTelemetry are actively supported integrations. The Pino and PostHog helpers are frozen: they keep working and are tested for compatibility, but get no new features.
 
 ```ts
 import {
   sentryIntegration,
+  callsignSpanProcessor,
   recordSpanError,
   pinoLogFormatter,
   errorAttributes,
+  CODE_ATTRIBUTE,
+  INCIDENT_ID_ATTRIBUTE,
 } from "@callsign/runtime/observability";
 ```
 
 None of these import a vendor SDK, so Callsign adds no dependencies and works with whichever SDK
-version you use. Each helper follows the `cause` chain like `findErrorCode`, adds nothing for errors
-without a code, and never throws or drops an event.
+version you use. Each helper follows the `cause` chain and `AggregateError.errors` like
+`findErrorCode` / `findIncidentId`, falls back to valid `CODE:INCIDENT` digests, never fabricates a
+code or incident id when none exists, and never throws or drops an event.
 
-| Tool | Setup | Where the code shows up |
+| Tool | Setup | Where the code and incident id show up |
 |---|---|---|
-| Sentry (JavaScript SDK v8+) | `Sentry.init({ dsn, integrations: [sentryIntegration()] })` | Tag `callsign.code` on the issue and every event, searchable as `callsign.code:APP-8F29C2A1` |
-| OpenTelemetry | `recordSpanError(span, err)` in place of `span.recordException(err)` | Span attribute `callsign.code`; the exception is recorded and the span status set to error |
-| Pino | `pino({ formatters: { log: pinoLogFormatter() } })` | Top-level `"callsign.code"` field on lines that log an error (`logger.error(err, "...")`) |
-| PostHog | `posthog.captureException(err, errorAttributes(err))` (browser), `client.captureException(err, { distinctId, properties: errorAttributes(err) })` (Node) | Property `callsign.code` on the `$exception` event |
+| Sentry (JavaScript SDK v8+) | `Sentry.init({ dsn, integrations: [sentryIntegration()] })` | Tags `callsign.code` and `callsign.incident_id` on events, searchable as `callsign.code:APP-8F29C2A1` and `callsign.incident_id:<id>` |
+| OpenTelemetry | `spanProcessors: [callsignSpanProcessor(), ...]` (or `recordSpanError(span, err)` per catch) | Span attributes `callsign.code` and `callsign.incident_id` stamped automatically whenever `span.recordException(err)` is called |
+| Pino | `pino({ formatters: { log: pinoLogFormatter() } })` | Top-level `"callsign.code"` and `"callsign.incident_id"` fields on lines that log an error (`logger.error(err, "...")`) |
+| PostHog | `posthog.captureException(err, errorAttributes(err))` (browser), `client.captureException(err, { distinctId, properties: errorAttributes(err) })` (Node) | Properties `callsign.code` and `callsign.incident_id` on the `$exception` event |
 
 ### Sentry
 
@@ -344,11 +362,37 @@ import { sentryIntegration } from "@callsign/runtime/observability";
 Sentry.init({ dsn: process.env.SENTRY_DSN, integrations: [sentryIntegration()] });
 ```
 
+When an error carries an incident id (attached by Express/Hono/Fastify `callsignErrorHandler`,
+Next.js `withCallsign`/`createOnRequestError`, `attachIncidentId`, or a Next.js `CODE:INCIDENT`
+digest), `sentryIntegration()` tags both `callsign.code` and `callsign.incident_id` without
+overwriting tags already on the event. When no adapter or digest created an incident id,
+`callsign.incident_id` is omitted.
+
 By default Sentry keeps grouping issues its own way. Pass `sentryIntegration({ groupByCode: true })`
 to make each code exactly one issue (fingerprint `["callsign", code]`). This changes how existing
-issues group, so turn it on deliberately. Events that already have a fingerprint keep it.
+issues group, so turn it on deliberately. Events that already have a fingerprint keep it, and
+`callsign.incident_id` is never added to the fingerprint.
 
 ### OpenTelemetry
+
+Register `callsignSpanProcessor()` once at startup so every span that records an exception
+automatically gets `callsign.code` and `callsign.incident_id` attributes — no per-catch
+`recordSpanError` boilerplate required:
+
+```ts
+import { NodeSDK } from "@opentelemetry/sdk-node";
+import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
+import { callsignSpanProcessor } from "@callsign/runtime/observability";
+
+const sdk = new NodeSDK({
+  spanProcessors: [callsignSpanProcessor(), new BatchSpanProcessor(exporter)],
+});
+sdk.start();
+```
+
+If you prefer recording errors manually in a `catch` block, `recordSpanError(span, err)` sets both
+`callsign.code` and `callsign.incident_id` (when available), calls `span.recordException(err)`, and
+sets the span status to error:
 
 ```ts
 import { trace } from "@opentelemetry/api";
@@ -406,9 +450,10 @@ from line wrapping and run `callsign check` after formatting.
 
 ### PostHog and anything else
 
-`errorAttributes(err)` returns `{ "callsign.code": "APP-8F29C2A1" }` for an error with a code and `{}`
-otherwise, so it can be spread into any properties object: PostHog, a custom logger, an analytics
-event. The constant `CODE_ATTRIBUTE` holds the name `"callsign.code"`.
+`errorAttributes(err)` returns `{ "callsign.code": "APP-8F29C2A1" }` (and `"callsign.incident_id"`
+when an incident id is present) and `{}` otherwise, so it can be spread into any properties object:
+PostHog, a custom logger, an analytics event. The constants `CODE_ATTRIBUTE` and
+`INCIDENT_ID_ATTRIBUTE` hold `"callsign.code"` and `"callsign.incident_id"`.
 
 ### Failures that do not throw
 

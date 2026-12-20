@@ -17,7 +17,7 @@ import type { ListEntry } from "./list.js";
 import type { InitAdvice, InspectResult, ReleaseInspectResult, ScanSummary } from "./project.js";
 import type { RecoverResult } from "./recover.js";
 import type { AmbiguousSite } from "./scan.js";
-import type { SetupResult } from "./setup.js";
+import type { AnySetupResult, WorkspaceSetupResult } from "./setup.js";
 import type { describeThrowSummary as describeThrowSummaryFn, notableSkips as notableSkipsFn } from "./throws.js";
 import type { LoadedProject } from "./workspace-helpers.js";
 import type { WorkspaceCheckResult } from "./workspace-run.js";
@@ -286,7 +286,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .action(
       guard("setup", async (opts: { namespace?: string; ci: string; agents: boolean; singleProject?: boolean; allowUnverifiedRuntime?: boolean; json?: boolean }) => {
         if (opts.ci !== "auto" && opts.ci !== "none") throw cliConfigError('--ci must be "auto" or "none"');
-        const { setup } = await import("./setup.js");
+        const { isWorkspaceSetupResult, setup } = await import("./setup.js");
         const r = await setup(root(), VERSION, {
           namespace: opts.namespace,
           ci: opts.ci,
@@ -297,7 +297,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         if (opts.json) emitJson(io, "setup", r.ok, r);
         else {
           const { describeThrowSummary } = await import("./throws.js");
-          printSetup(io, r, describeThrowSummary);
+          printSetup(io, r, describeThrowSummary, isWorkspaceSetupResult);
         }
         return r.ok ? EXIT.ok : EXIT.failed;
       }),
@@ -1209,9 +1209,50 @@ function printSummary(io: Io, s: ScanSummary, describeThrowSummary: typeof descr
   for (const p of s.problems) io.out(`  ! ${p.file}: ${p.message}`);
 }
 
-function printSetup(io: Io, r: SetupResult, describeThrowSummary: typeof describeThrowSummaryFn): void {
-  io.out("Callsign setup\n");
+function printSetup(
+  io: Io,
+  r: AnySetupResult,
+  describeThrowSummary: typeof describeThrowSummaryFn,
+  isWorkspaceSetupResult: (r: AnySetupResult) => r is WorkspaceSetupResult,
+): void {
   const mark = { done: "✓", skipped: "-", failed: "✗" } as const;
+  if (isWorkspaceSetupResult(r)) {
+    io.out(`Callsign setup (workspace: ${r.workspaces.length} ${r.workspaces.length === 1 ? "package" : "packages"})\n`);
+    for (const s of r.steps) io.out(`  ${mark[s.status]} ${s.message}`);
+    if (r.workspaces.length > 0) {
+      io.out("\nPackages:");
+      for (const w of r.workspaces) {
+        const assigned = w.generate ? `${w.generate.assigned.length} assigned, ${w.generate.preserved} preserved` : "skipped";
+        io.out(`  ${w.dir === "." ? "workspace root" : w.dir} (${w.namespace}): ${assigned}`);
+      }
+    }
+    if (r.steps.some((s) => s.id === "generate" && s.status === "failed")) {
+      for (const w of r.workspaces) {
+        if (!w.generate) continue;
+        const failed = w.generate.problems.length > 0 || w.generate.duplicates.length > 0 || w.generate.skipped.length > 0 || w.generate.invalid.length > 0 || w.generate.reused.length > 0;
+        if (failed) {
+          io.out(`\n── ${w.dir === "." ? "workspace root" : w.dir} (${w.namespace})`);
+          printGenerate(io, w.generate, describeThrowSummary, r.runner);
+        }
+      }
+      return;
+    }
+    if (r.check) {
+      io.out(
+        r.check.ok
+          ? `\n✓ callsign check passes (${r.check.summary.projects} projects, ${r.check.summary.identified} error locations identified).`
+          : `\n✗ callsign check fails; run \`${r.runner} check\` for details.`,
+      );
+    }
+    if (r.nextSteps.length) {
+      io.out("\nWhat is left:");
+      for (const [i, step] of r.nextSteps.entries()) io.out(`  ${i + 1}. ${step.replace(/\n[\s\S]*$/, "")}`);
+      io.out(`Run \`${r.runner} doctor\` for the full list.`);
+    }
+    io.out("\nReview the changes with git diff, then commit callsign.config.json, each package's callsign.config.json, .callsign/errors.json and the source changes together.");
+    return;
+  }
+  io.out("Callsign setup\n");
   for (const s of r.steps) io.out(`  ${mark[s.status]} ${s.message}`);
   if (r.generate && r.steps.some((s) => s.id === "generate" && s.status === "failed")) {
     io.out("");

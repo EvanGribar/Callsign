@@ -12,11 +12,11 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { walk, type Node } from "./ast.js";
+import { forEachChild, walk, type Node } from "./ast.js";
 import { resolveInside } from "./boundary.js";
 import type { LoadedConfig } from "./config.js";
 import { ConfigError } from "./config.js";
-import { collectMarks, type FailureIntent } from "./failure-marks.js";
+import { collectMarks, type FailureIntent, type FailureMark } from "./failure-marks.js";
 import { scanFailures, type FailureSite } from "./failures.js";
 import { parseAst, type ParsedAst } from "./scan.js";
 import { languageOf } from "./languages/catalog.js";
@@ -83,9 +83,21 @@ function suggestLabel(s: FailureSite): string {
 
 const keyOf = (s: { file: string; symbol: string | null; pattern: string; guarded: string | null }) => `${s.file}|${s.symbol ?? ""}|${s.pattern}|${s.guarded ?? ""}`;
 
-function snippetAt(source: string, line: number): string {
-  const lines = source.split(/\r?\n/);
-  return lines.slice(Math.max(0, line - 4), Math.min(lines.length, line + 8)).join("\n");
+function lineTextAt(source: string, lineStarts: readonly number[], line: number): string {
+  const start = lineStarts[line - 1];
+  if (start === undefined) return "";
+  const next = lineStarts[line];
+  let end = next !== undefined ? next - 1 : source.length;
+  if (next !== undefined && end > start && source.charCodeAt(end - 1) === 13) end--;
+  return source.slice(start, end);
+}
+
+function snippetAt(source: string, lineStarts: readonly number[], line: number): string {
+  const from = Math.max(0, line - 4);
+  const to = Math.min(lineStarts.length, line + 8);
+  const out: string[] = [];
+  for (let i = from; i < to; i++) out.push(lineTextAt(source, lineStarts, i + 1));
+  return out.join("\n");
 }
 
 export function readPlan(path: string): AnnotationPlan {
@@ -147,6 +159,7 @@ export async function planAnnotations(loaded: LoadedConfig, existing: Annotation
       skippedUnsupported++;
       continue;
     }
+    const parsedFile = parseSource(s.file, source);
     const siteHash = at.siteHash;
     const key = keyOf(s);
     // Two sites with the same key in one function would share a decision: keep them apart.
@@ -169,9 +182,9 @@ export async function planAnnotations(loaded: LoadedConfig, existing: Annotation
       dependency: s.dependency,
       guarded: s.guarded,
       reasons: s.reasons,
-      fileHash: sha(source),
+      fileHash: parsedFile.fileHash,
       siteHash,
-      snippet: snippetAt(source, s.line),
+      snippet: snippetAt(source, parsedFile.lineStarts, s.line),
       label: prev && prev.decision !== "pending" && prev.label ? prev.label : suggestLabel(s),
       intent: prev?.intent ?? "unspecified",
       decision: prev?.decision ?? "pending",
@@ -210,21 +223,58 @@ const isStatement = (n: Node) => n.type !== "BlockStatement" && /(Statement|Decl
 
 type Parsed = ParsedAst;
 
+type ParsedFile = {
+  ast: Parsed;
+  eol: "\r\n" | "\n";
+  lineStarts: readonly number[];
+  fileHash: string;
+  marks: readonly FailureMark[];
+  /** First multi-line block directive starting on its own line, indexed by 1-based end line -> 1-based start line. */
+  blockDirectiveStartsByEndLine: ReadonlyMap<number, number>;
+};
+
 /**
- * The last few parses, so a file is parsed once however many sites in it are located and
- * verified (locating each site, then comparing before/after code, directives and marks).
- * Failures are remembered too. Nothing mutates a parsed tree.
+ * The last few parses and their derived per-file metadata, so a file is parsed and indexed once
+ * however many sites in it are located and verified (locating each site, then comparing
+ * before/after code, directives and marks). Failures are remembered too. Nothing mutates a cached
+ * tree or its metadata.
  */
 const PARSE_CACHE_SIZE = 4;
-const parsed: { file: string; source: string; ast?: Parsed; error?: unknown }[] = [];
+const parsed: { file: string; source: string; data?: ParsedFile; error?: unknown }[] = [];
 
-function parseSource(file: string, source: string): Parsed {
+function parseSource(file: string, source: string): ParsedFile {
   const at = parsed.findIndex((p) => p.file === file && p.source === source);
   let entry = at >= 0 ? parsed.splice(at, 1)[0]! : undefined;
   if (!entry) {
     entry = { file, source };
     try {
-      entry.ast = parseAst(file, source);
+      const ast = parseAst(file, source);
+      const eol: "\r\n" | "\n" = source.includes("\r\n") ? "\r\n" : "\n";
+      const lineStarts = [0];
+      for (let i = 0; i < source.length; i++) if (source[i] === "\n") lineStarts.push(i + 1);
+      const comments = (ast.comments ?? []) as Node[];
+      const marks = collectMarks(comments, source);
+      const blockDirectiveStartsByEndLine = new Map<number, number>();
+      for (const c of comments as unknown as { start: number; end: number; loc: { start: { line: number }; end: { line: number } } }[]) {
+        const startLine = c.loc.start.line;
+        const endLine = c.loc.end.line;
+        if (
+          startLine < endLine &&
+          !blockDirectiveStartsByEndLine.has(endLine) &&
+          DIRECTIVE.test(source.slice(c.start, c.end)) &&
+          source.slice(lineStarts[startLine - 1]!, c.start).trim() === ""
+        ) {
+          blockDirectiveStartsByEndLine.set(endLine, startLine);
+        }
+      }
+      entry.data = {
+        ast,
+        eol,
+        lineStarts,
+        fileHash: sha(source),
+        marks,
+        blockDirectiveStartsByEndLine,
+      };
     } catch (err) {
       entry.error = err;
     }
@@ -232,32 +282,43 @@ function parseSource(file: string, source: string): Parsed {
   parsed.unshift(entry);
   parsed.length = Math.min(parsed.length, PARSE_CACHE_SIZE);
   if (entry.error !== undefined) throw entry.error;
-  return entry.ast!;
+  return entry.data!;
+}
+
+/** Pre-order traversal pruned to subtrees whose [start, end] range contains `offset`. */
+function walkAtOffset(node: Node, offset: number, ancestors: Node[], visit: (node: Node, ancestors: Node[]) => void): void {
+  const step = (n: Node) => {
+    if (typeof n.start === "number" && n.start > offset) return;
+    if (typeof n.end === "number" && n.end < offset) return;
+    visit(n, ancestors);
+    ancestors.push(n);
+    forEachChild(n, step);
+    ancestors.pop();
+  };
+  step(node);
 }
 
 /** Where a mark for the site at (line, column) goes: inside the catch handler, or above the statement. */
 export function locate(file: string, source: string, line: number, column: number): Located {
   if (languageOf(file)) return { kind: "unsupported", reason: "annotate plans cover JavaScript and TypeScript; add the callsign:failure comment by hand in this language" };
-  let ast;
+  let parsedFile: ParsedFile;
   try {
-    ast = parseSource(file, source);
+    parsedFile = parseSource(file, source);
   } catch (err) {
     return { kind: "unsupported", reason: `file does not parse: ${(err as Error).message}` };
   }
-  const eol = source.includes("\r\n") ? "\r\n" : "\n";
-  const lineStarts = [0];
-  for (let i = 0; i < source.length; i++) if (source[i] === "\n") lineStarts.push(i + 1);
+  const { ast, eol, lineStarts, marks, blockDirectiveStartsByEndLine } = parsedFile;
   const lineStart = lineStarts[line - 1];
   if (lineStart === undefined) return { kind: "unsupported", reason: "line is outside the file" };
   const offset = lineStart + column - 1;
-  const lineText = (n: number) => source.slice(lineStarts[n - 1]!, (lineStarts[n] ?? source.length + 1) - 1).replace(/\r$/, "");
+  const lineText = (n: number) => lineTextAt(source, lineStarts, n);
   const indentOf = (n: number) => /^[ \t]*/.exec(lineText(n))![0];
 
   let clause: Node | null = null;
   let catchCall: Node | null = null;
   let stmt: { node: Node } | null = null;
   let best: { node: Node; ancestors: Node[] } | null = null;
-  walk(ast.program, [], (node, ancestors) => {
+  walkAtOffset(ast.program, offset, [], (node, ancestors) => {
     if (node.type === "Program" || node.start !== offset) return;
     if (!best) best = { node, ancestors: [...ancestors] };
     if (node.type === "CatchClause" && !clause) clause = node;
@@ -277,9 +338,22 @@ export function locate(file: string, source: string, line: number, column: numbe
     if (/Function|Method/.test(n.type) && n.type !== "ArrowFunctionExpression") break;
   }
 
-  const marks = collectMarks((ast.comments ?? []) as Node[], source);
   /** A mark inside the range, or directly above it (only whitespace between): the site is already marked. */
-  const marked = (a: number, b: number) => marks.some((m) => (m.start >= a && m.end <= b) || (m.end <= a && source.slice(m.end, a).trim() === ""));
+  const marked = (a: number, b: number): boolean => {
+    let lo = 0;
+    let hi = marks.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (marks[mid]!.start < a) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo < marks.length && marks[lo]!.end <= b) return true;
+    if (lo > 0) {
+      const prev = marks[lo - 1]!;
+      if (prev.end <= a && source.slice(prev.end, a).trim() === "") return true;
+    }
+    return false;
+  };
   /**
    * Comment lines directly above `line` that tools read as applying to the next line (`@ts-expect-error`,
    * `eslint-disable-next-line`, ...). A new comment must go above them, or it would take their place.
@@ -292,9 +366,9 @@ export function locate(file: string, source: string, line: number, column: numbe
         continue;
       }
       // A multi-line block directive ends on the line above, but only its first line names the tool.
-      const block = ((ast.comments ?? []) as unknown as { start: number; end: number; loc: { start: { line: number }; end: { line: number } } }[]).find((c) => c.loc.end.line === l - 1 && c.loc.start.line < l - 1 && DIRECTIVE.test(source.slice(c.start, c.end)) && source.slice(lineStarts[c.loc.start.line - 1]!, c.start).trim() === "");
-      if (!block) break;
-      l = block.loc.start.line;
+      const blockStartLine = blockDirectiveStartsByEndLine.get(l - 1);
+      if (blockStartLine === undefined) break;
+      l = blockStartLine;
     }
     return l;
   };
@@ -341,21 +415,28 @@ export function locate(file: string, source: string, line: number, column: numbe
 
 /** Code with every comment removed, whitespace collapsed. */
 function codeOnly(file: string, source: string): string {
-  const comments = ((parseSource(file, source).comments ?? []) as Node[]).slice().sort((a, b) => b.start - a.start);
-  let out = source;
-  for (const c of comments) out = `${out.slice(0, c.start)} ${out.slice(c.end)}`;
+  const comments = ((parseSource(file, source).ast.comments ?? []) as Node[]).slice().sort((a, b) => a.start - b.start);
+  const parts: string[] = [];
+  let cursor = 0;
+  for (const c of comments) {
+    if (c.start > cursor) parts.push(source.slice(cursor, c.start));
+    parts.push(" ");
+    if (c.end > cursor) cursor = c.end;
+  }
+  if (cursor < source.length) parts.push(source.slice(cursor));
+  const out = parts.join("");
   // Whitespace around punctuation is not code: an inline comment may add or remove some.
   return out.replace(/\s+/g, " ").replace(/\s*([(),[\]{};])\s*/g, "$1").trim();
 }
 
 /** The line each directive comment applies to (the next line), in order. */
 function directiveTargets(file: string, source: string): string[] {
-  const lines = source.split(/\r?\n/);
+  const { ast, lineStarts } = parseSource(file, source);
   const out: string[] = [];
-  for (const c of (parseSource(file, source).comments ?? []) as Node[]) {
+  for (const c of (ast.comments ?? []) as Node[]) {
     const text = source.slice(c.start, c.end);
     if (!DIRECTIVE.test(text)) continue;
-    out.push(lines[(c as unknown as { loc: { end: { line: number } } }).loc.end.line] ?? "");
+    out.push(lineTextAt(source, lineStarts, (c as unknown as { loc: { end: { line: number } } }).loc.end.line + 1));
   }
   return out;
 }
@@ -431,14 +512,20 @@ export function applyPlan(loaded: LoadedConfig, plan: AnnotationPlan, write: boo
       if (dedup.has(ed.offset)) skip(ed.e, "another accepted site shares this insertion point");
       else dedup.set(ed.offset, ed);
     }
-    const sorted = [...dedup.values()].sort((a, b) => b.offset - a.offset);
-    let next = source;
-    for (const ed of sorted) next = next.slice(0, ed.offset) + ed.text + next.slice(ed.offset);
+    const sorted = [...dedup.values()].sort((a, b) => a.offset - b.offset);
+    const parts: string[] = [];
+    let cursor = 0;
+    for (const ed of sorted) {
+      parts.push(source.slice(cursor, ed.offset), ed.text);
+      cursor = ed.offset;
+    }
+    parts.push(source.slice(cursor));
+    const next = parts.join("");
     // Verify: the result parses and holds exactly the new marks.
     let ok = true;
     try {
-      const before = collectMarks((parseSource(file, source).comments ?? []) as Node[], source).length;
-      const after = collectMarks((parseSource(file, next).comments ?? []) as Node[], next).length;
+      const before = parseSource(file, source).marks.length;
+      const after = parseSource(file, next).marks.length;
       ok = after === before + sorted.length && sameCodeAndDirectives(file, source, next);
     } catch {
       ok = false;
@@ -448,7 +535,7 @@ export function applyPlan(loaded: LoadedConfig, plan: AnnotationPlan, write: boo
       continue;
     }
     if (write) writeFileSync(abs, next);
-    for (const ed of sorted.reverse()) outcomes.push({ key: ed.e.key, file, line: ed.e.line, label: ed.e.label, status: write ? "annotated" : "would-annotate" });
+    for (const ed of sorted) outcomes.push({ key: ed.e.key, file, line: ed.e.line, label: ed.e.label, status: write ? "annotated" : "would-annotate" });
   }
   return {
     written: write && outcomes.some((o) => o.status === "annotated"),

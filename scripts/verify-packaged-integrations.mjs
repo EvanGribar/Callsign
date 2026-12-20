@@ -8,7 +8,7 @@
 //     that carries the code `generate` assigned (the same one `inspect` resolves), and a fresh
 //     incident id; an unregistered error carries no code;
 //   - every `@callsign/runtime/*` entry point loads both as ESM and as CommonJS;
-//   - the Sentry, OpenTelemetry and Pino helpers put `callsign.code` where each tool reads it;
+//   - the Sentry, OpenTelemetry and Pino helpers put `callsign.code` and `callsign.incident_id` where each tool reads them;
 //   - `doctor` sees the adapters and helpers as wired;
 //   - a two-package monorepo (own namespaces, own registries) generates, checks, inspects and
 //     manifests independently, and a problem in one package is named by `workspace`.
@@ -93,7 +93,7 @@ export { errorAttributes, pinoLogFormatter, recordSpanError, sentryIntegration }
 // Runs inside the installed project (so it resolves the installed packages), once per module system.
 const EXERCISE = `import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { findErrorCode } from "@callsign/runtime";
+import { findErrorCode, findIncidentId } from "@callsign/runtime";
 import { findOrder, charge } from "./src/errors.js";
 import { build as express } from "./src/express-app.js";
 import { build as hono } from "./src/hono-app.js";
@@ -171,9 +171,12 @@ function problem(name, status, contentType, body, code) {
   let err;
   try { findOrder("1"); } catch (e) { err = e; }
   assert.equal(findErrorCode(err), orderCode);
+  const incidentId = findIncidentId(err);
+  assert.match(incidentId, /^[0-9A-Z]{20}$/, "next identify attaches an incident id");
   const sentry = monitoring.sentryIntegration({ groupByCode: true });
   const event = sentry.processEvent({ tags: { release: "1" } }, { originalException: err });
   assert.equal(event.tags["callsign.code"], orderCode, "sentry tag");
+  assert.equal(event.tags["callsign.incident_id"], incidentId, "sentry incident id tag");
   assert.deepEqual(event.fingerprint, ["callsign", orderCode], "sentry grouping");
   const untouched = sentry.processEvent({}, { originalException: new Error("plain") });
   assert.equal(untouched.tags, undefined, "an unregistered error is left alone");
@@ -181,10 +184,10 @@ function problem(name, status, contentType, body, code) {
   const calls = [];
   const span = { setAttribute: (k, v) => calls.push(["attr", k, v]), recordException: () => calls.push(["exception"]), setStatus: (s) => calls.push(["status", s.code]) };
   assert.equal(monitoring.recordSpanError(span, err), orderCode);
-  assert.deepEqual(calls, [["attr", "callsign.code", orderCode], ["exception"], ["status", 2]], "otel span");
+  assert.deepEqual(calls, [["attr", "callsign.code", orderCode], ["attr", "callsign.incident_id", incidentId], ["exception"], ["status", 2]], "otel span");
 
-  assert.deepEqual(monitoring.pinoLogFormatter()({ msg: "x", err }), { msg: "x", err, "callsign.code": orderCode }, "pino field");
-  assert.deepEqual(monitoring.errorAttributes(err), { "callsign.code": orderCode }, "posthog / generic attribute");
+  assert.deepEqual(monitoring.pinoLogFormatter()({ msg: "x", err }), { msg: "x", err, "callsign.code": orderCode, "callsign.incident_id": incidentId }, "pino field");
+  assert.deepEqual(monitoring.errorAttributes(err), { "callsign.code": orderCode, "callsign.incident_id": incidentId }, "posthog / generic attribute");
   results.observability = true;
 }
 

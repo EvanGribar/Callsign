@@ -136,14 +136,16 @@ describe("generate inserts the import with care", () => {
     );
   });
 
-  it("uses require() in a .cts file even when it has `import type`", async () => {
+  it("emits an ESM import in a .cts file even when it has `import type`", async () => {
     fx = fixture({
       "src/a.cts": `import type { Foo } from "./foo";\nexport function f(): Foo {\n  throw new Error("x");\n}\n`,
     });
-    await fx.cli("generate");
+    const r = await fx.cli("generate", "--json");
+    expect(r.code).toBe(0);
     const out = fx.read("src/a.cts");
-    expect(out).toContain('const { identify } = require("@callsign/runtime");');
-    expect(out).not.toContain('import { identify }');
+    expect(out).toContain('import { identify } from "@callsign/runtime";');
+    expect(out).not.toContain('require("@callsign/runtime")');
+    expect((await fx.cli("check")).code).toBe(0);
   });
 });
 
