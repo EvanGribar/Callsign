@@ -53,6 +53,7 @@ commit-SHA pinning, see [Troubleshooting](#troubleshooting).
 | `registry-history` | `true` | On pull requests, also run [`check --base`](cli.md#check) against the base branch: fail if a code was removed, a retired record was rewritten or an error's identifier was replaced. `fetch-depth: 0` is the reliable setup; a shallow checkout is deepened automatically, and if the base branch still cannot be found it warns and skips. |
 | `allow-identifier-changes` | `false` | With `registry-history`, accept a deliberate replacement of an error's code. |
 | `diff` | `true` | On pull requests, add `callsign diff` against the base branch to the job summary. |
+| `annotations` | `true` | Emit inline file and line pull request annotations (`::error file=...,line=...,title=...::...`) on failed checks. Set to `false` to keep only the workflow log, job summary, and summary error line. |
 | `comment` | `false` | Also post the diff as a pull request comment, updated in place on each push. Requires `diff: true` on pull requests (setting `comment: true` with `diff: false` emits a warning and skips posting a comment). Needs `pull-requests: write`. Each `working-directory` gets its own comment, so one step per app in a monorepo does not overwrite the others. Accepts `true`, `1` or `yes`. |
 | `github-token` | `${{ github.token }}` | Token used to post the pull request comment. Passed to `action/run.mjs` on every run, read only when `comment` is enabled, and stripped from the environment before running `callsign` or `git`. |
 

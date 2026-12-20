@@ -237,6 +237,11 @@ if (sarifTarget && (check.status === 0 || check.status === 1) && existsSync(sari
   out("sarif-file", sarifTarget.relWorkspace);
 }
 
+const annotationsEnabled =
+  env.INPUT_ANNOTATIONS === undefined || env.INPUT_ANNOTATIONS === ""
+    ? true
+    : flag("ANNOTATIONS");
+
 summary(
   formatCheckSummary({
     ok,
@@ -244,10 +249,11 @@ summary(
     parsed: parsedCheck,
     rawOutput: rawCheckOutput,
     exitCode: check.status ?? 1,
+    annotations: annotationsEnabled,
   }),
 );
 if (!ok) {
-  if (parsedCheck && Array.isArray(parsedCheck.issues)) {
+  if (annotationsEnabled && parsedCheck && Array.isArray(parsedCheck.issues)) {
     const { annotations } = formatIssueAnnotations(parsedCheck.issues, { workingDir: rel, maxAnnotations: 10 });
     for (const annotation of annotations) {
       console.log(annotation);
