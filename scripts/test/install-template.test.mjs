@@ -33,7 +33,7 @@ describe("install-template pure helpers", () => {
   const end = text.indexOf("// installer-pure-helpers:end");
   assert.ok(start !== -1 && end > start, "pure helper markers present");
   const helpers = new Function(
-    `${text.slice(start, end)}\nreturn { quoteWindowsShellArg, prepareSpawn, toPosix, localSpecForms, escapeJsonStringContent, yarnMajorFromVersion, isBerryYarnLockText, workspaceRootFlagFor, packageJsonSpec, npmLockSpecStrings, npmLockIntegrity, npmLockIntegrities, parsePnpmWorkspaceText, stripJsoncComments, matchWorkspaceDirs, findYarnBerryChecksum, rewriteTextLockfile, detectManualRuntimeIds, manualRuntimeGuidance };`,
+    `${text.slice(start, end)}\nreturn { quoteWindowsShellArg, prepareSpawn, toPosix, localSpecForms, escapeJsonStringContent, yarnMajorFromVersion, isBerryYarnLockText, workspaceRootFlagFor, pnpmWorkspaceAddPlan, packageJsonSpec, npmLockSpecStrings, npmLockIntegrity, npmLockIntegrities, parsePnpmWorkspaceText, stripJsoncComments, matchWorkspaceDirs, findYarnBerryChecksum, rewriteTextLockfile, detectManualRuntimeIds, manualRuntimeGuidance };`,
   )();
 
   it("quotes Windows shell arguments with spaces, quotes, trailing backslashes, and metacharacters", () => {
@@ -159,6 +159,47 @@ describe("install-template pure helpers", () => {
     );
     const parsedRush = JSON.parse(helpers.stripJsoncComments("// comment\n{ \"projects\": [{ \"projectFolder\": \"apps/api\" },] }\n"));
     assert.deepEqual(parsedRush.projects, [{ projectFolder: "apps/api" }]);
+  });
+
+  it("plans pnpm workspace runtime installs with package-name filters and per-directory fallbacks", () => {
+    const tgz = "C:\\Users\\My User\\Temp\\callsign-runtime-0.7.0.tgz";
+    const namedPlan = helpers.pnpmWorkspaceAddPlan(
+      [
+        { dir: "packages/api", name: "@acme/api" },
+        { dir: "packages/web", name: "@acme/web" },
+      ],
+      tgz,
+      true,
+    );
+    assert.deepEqual(namedPlan, [
+      { cwd: null, args: ["--filter", "@acme/api", "--filter", "@acme/web", "add", tgz] },
+    ]);
+    const winPrepared = helpers.prepareSpawn("pnpm", namedPlan[0].args, { platform: "win32", windowsShell: true });
+    assert.deepEqual(winPrepared.argv, ["--filter", "@acme/api", "--filter", "@acme/web", "add", `"${tgz}"`]);
+
+    const mixedPlan = helpers.pnpmWorkspaceAddPlan(
+      [
+        { dir: "packages/api", name: "@acme/api" },
+        { dir: "packages/unnamed", name: null },
+        { dir: "packages/dup-a", name: "dup" },
+        { dir: "packages/dup-b", name: "dup" },
+      ],
+      tgz,
+      true,
+    );
+    assert.deepEqual(mixedPlan, [
+      { cwd: null, args: ["--filter", "@acme/api", "add", tgz] },
+      { cwd: "packages/unnamed", args: ["add", tgz] },
+      { cwd: "packages/dup-a", args: ["add", tgz] },
+      { cwd: "packages/dup-b", args: ["add", tgz] },
+    ]);
+
+    const nonPnpmWsPlan = helpers.pnpmWorkspaceAddPlan(
+      [{ dir: "packages/api", name: "@acme/api" }],
+      tgz,
+      false,
+    );
+    assert.deepEqual(nonPnpmWsPlan, [{ cwd: "packages/api", args: ["add", tgz] }]);
   });
 
   it("detects Java, Kotlin, C#, PHP, and Ruby manifests and formats runtime guidance", () => {

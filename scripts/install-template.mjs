@@ -122,7 +122,9 @@ try {
             rewriteRecordedSpecs(pkgDir, "npm", [runtimeItem]);
           }
         } else if (pm === "pnpm") {
-          run("pnpm", [...wsPackages.flatMap((p) => ["--filter", `./${p.dir}`]), "add", runtimeFile]);
+          for (const step of pnpmWorkspaceAddPlan(wsPackages, runtimeFile, workspace.source === "pnpm-workspace.yaml")) {
+            run("pnpm", step.args, step.cwd ? join(project, step.cwd) : project);
+          }
           rewriteRecordedWorkspaceSpecs(project, pm, wsPackages, cliItem, runtimeItem);
         } else if (pm === "yarn") {
           for (const p of wsPackages) {
@@ -269,6 +271,41 @@ function workspaceRootFlagFor({ pm, berry, hasPnpmWorkspace, pkgWorkspaces }) {
   if (pm === "pnpm") return hasPnpmWorkspace ? ["-w"] : [];
   if (pm === "yarn" && !berry) return pkgWorkspaces ? ["-W"] : [];
   return [];
+}
+function pnpmWorkspaceAddPlan(wsPackages, runtimeFile, isPnpmWorkspace = true) {
+  if (!isPnpmWorkspace) {
+    return wsPackages.map((p) => ({ cwd: p.dir, args: ["add", runtimeFile] }));
+  }
+  const counts = new Map();
+  for (const p of wsPackages) {
+    if (typeof p.name === "string" && p.name.length > 0) {
+      counts.set(p.name, (counts.get(p.name) ?? 0) + 1);
+    }
+  }
+  const safeName = (name) =>
+    typeof name === "string" &&
+    name.length > 0 &&
+    !name.startsWith(".") &&
+    !/[*?{}^!,[\]\s]/.test(name) &&
+    counts.get(name) === 1;
+  // Prefer package-name filters over `./<dir>` location filters: on Windows (e.g. GitHub Actions),
+  // cwd can use 8.3 short paths (`RUNNER~1`) while pnpm resolves workspaceDir to the long path,
+  // causing location filters to match zero projects. Fall back to per-directory `pnpm add` for
+  // unnamed or duplicate-named packages.
+  const named = [];
+  const byDir = [];
+  for (const p of wsPackages) {
+    if (safeName(p.name)) named.push(p);
+    else byDir.push(p);
+  }
+  const steps = [];
+  if (named.length > 0) {
+    steps.push({ cwd: null, args: [...named.flatMap((p) => ["--filter", p.name]), "add", runtimeFile] });
+  }
+  for (const p of byDir) {
+    steps.push({ cwd: p.dir, args: ["add", runtimeFile] });
+  }
+  return steps;
 }
 function packageJsonSpec(pkg, name) {
   for (const field of ["dependencies", "devDependencies", "optionalDependencies"]) {
@@ -658,6 +695,11 @@ function rewriteRecordedWorkspaceSpecs(dir, pm, wsPackages, cliItem, runtimeItem
   const cliSpec = packageJsonSpec(rootPkg, cliItem.name);
   if (!cliSpec) throw new Error(`package.json: no ${cliItem.name} spec recorded by ${pm}`);
   rootPkgText = replaceAllText(rootPkgText, escapeJsonStringContent(cliSpec), escapeJsonStringContent(cliItem.url));
+  const cliFormsSet = new Set(localSpecForms(cliItem.localPath, relative(dir, cliItem.localPath)));
+  if (cliSpec !== cliItem.url) {
+    cliFormsSet.add(cliSpec);
+    cliFormsSet.add(toPosix(cliSpec));
+  }
 
   // Rewrite each workspace package's package.json (@callsign/runtime)
   const rewrittenPkgs = [];
@@ -669,6 +711,10 @@ function rewriteRecordedWorkspaceSpecs(dir, pm, wsPackages, cliItem, runtimeItem
     const spec = packageJsonSpec(pkg, runtimeItem.name);
     if (!spec) throw new Error(`${wsPkg.dir}/package.json: no ${runtimeItem.name} spec recorded by ${pm}`);
     pkgText = replaceAllText(pkgText, escapeJsonStringContent(spec), escapeJsonStringContent(runtimeItem.url));
+    if (spec !== runtimeItem.url) {
+      runtimeFormsSet.add(spec);
+      runtimeFormsSet.add(toPosix(spec));
+    }
     for (const form of localSpecForms(runtimeItem.localPath, relative(join(dir, wsPkg.dir), runtimeItem.localPath))) {
       runtimeFormsSet.add(form);
     }
@@ -685,7 +731,7 @@ function rewriteRecordedWorkspaceSpecs(dir, pm, wsPackages, cliItem, runtimeItem
     if (kind === "yarn-berry") checksums.set(item.name, findYarnBerryChecksum(lockText, `"${item.name}@file:`) ?? findYarnBerryChecksum(lockText, `"${item.name}@`));
   }
 
-  cliItem.forms = localSpecForms(cliItem.localPath, relative(dir, cliItem.localPath));
+  cliItem.forms = [...cliFormsSet].sort((a, b) => b.length - a.length);
   runtimeItem.forms = [...runtimeFormsSet].sort((a, b) => b.length - a.length);
   for (const item of items) {
     lockText = rewriteTextLockfile(lockText, kind, item, item.forms);
