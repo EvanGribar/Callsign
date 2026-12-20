@@ -5,10 +5,9 @@
 //
 // Usage: node scripts/check-agent-docs.mjs   (exit 1 on a problem)
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const root = resolve(import.meta.dirname, "..");
 const read = (p) => readFileSync(join(root, p), "utf8").replace(/\r\n/g, "\n");
 const problems = [];
 

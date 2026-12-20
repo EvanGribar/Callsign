@@ -140,7 +140,7 @@ test("server component failure → error boundary digest carries the code → in
   assert.equal(inspected.json.source.file, "lib/orders.ts");
   assert.equal(inspected.json.source.symbol, "getOrder");
   assert.equal(inspected.json.source.line, lineOf("lib/orders.ts", match[1]));
-  assert.match(logs, new RegExp(`\\[callsign\\] ${match[1]} digest=${match[1]}:${match[2]} GET /orders/9999`));
+  assert.match(logs, new RegExp(`\\[callsign\\] ${match[1]} incident=${match[2]} GET /orders/9999`));
 });
 
 test("working pages render normally", async () => {

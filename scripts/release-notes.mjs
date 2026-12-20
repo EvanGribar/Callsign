@@ -3,10 +3,9 @@
 // URLs, then that version's section of CHANGELOG.md.
 // Usage: node scripts/release-notes.mjs v0.1.0
 import { readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = resolve(import.meta.dirname, "..");
 const tag = process.argv[2];
 if (!/^v\d+\.\d+\.\d+/.test(tag ?? "")) throw new Error("Usage: release-notes.mjs vX.Y.Z");
 const version = tag.slice(1);

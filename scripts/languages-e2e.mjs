@@ -19,10 +19,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { buildPythonWheel, wheelFilename } from "./python-wheel.mjs";
 
-const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const repo = resolve(import.meta.dirname, "..");
 const cli = join(repo, "packages/cli/dist/bin.js");
 const runtimes = join(repo, "runtimes");
 const exe = process.platform === "win32" ? ".exe" : "";
