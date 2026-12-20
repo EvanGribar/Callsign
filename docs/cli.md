@@ -23,6 +23,7 @@ print JSON for scripts and coding agents.
 | [`callsign list`](#list) | List registered codes | No |
 | [`callsign manifest`](#manifest) | Snapshot codes and their lines for a release | Only with `--out` |
 | [`callsign diff <from> [to]`](#diff) | Show codes added, retired, relocated or modified between releases or branches | No |
+| [`callsign eject`](#eject) | Remove Callsign: unwrap `identify()` calls, remove runtime imports, and clean up setup artifacts | Yes (not with `--dry-run`) |
 
 Run the CLI that is installed in your project: `npx --no -- callsign <command>` or
 `pnpm exec callsign <command>` (see [why](install.md#why-npx---no)).
@@ -937,3 +938,28 @@ commit, namespace }`), `summary` (counts of `added`, `retired`, `relocated`, `mo
 fields that differ), and `notes` (for example a namespace change). `diff` reports and never fails
 on changes: it exits 0, or 2 when a side cannot be found (`diff-source-not-found`) or read
 (`manifest-invalid`, `registry-invalid`).
+
+## eject
+
+```bash
+callsign eject [--dry-run] [--keep-artifacts] [--remove-comments] [--json]
+```
+
+**In short:** reverses `callsign setup` and `callsign generate` across JavaScript/TypeScript and
+all seven native languages (Python, Go, Java, Kotlin, C#, PHP, Ruby), as well as monorepo
+workspaces.
+
+- Unwraps every `identify(<expr>, "CODE")` call back to `<expr>`, including aliased and namespace calls.
+- Removes Callsign runtime imports when no other Callsign helper remains used in the file, and
+  prunes only `identify` from mixed imports while listing remaining helpers as manual follow-ups.
+- Unless `--keep-artifacts` is set, removes `callsign.config.json`, `.callsign/`,
+  `.github/workflows/callsign.yml` (only when it contains no custom non-Callsign jobs), and the
+  `## Error codes (Callsign)` section in `AGENTS.md` or `CLAUDE.md` (deleting the file only if
+  removing that section leaves it empty).
+- By default, strips assigned codes from `callsign:failure` comments and reports remaining
+  comment annotations; pass `--remove-comments` to delete `callsign:failure` and `callsign-ignore`
+  comments across all catalog languages.
+- Verifies every rewritten source file parses cleanly with zero remaining `identify` calls before
+  writing. Never runs package manager uninstall commands automatically; prints the exact uninstall
+  commands for detected packages instead.
+
