@@ -106,7 +106,7 @@ In a monorepo, run `init` once per app or package, each with its own namespace: 
 
 - **CI:** add `callsign check` (through the package runner) to the project's CI, next to the tests.
   On GitHub Actions, prefer the Callsign action: `uses: EvanGribar/Callsign@v<pinned release>` after
-  `actions/checkout` (with `fetch-depth: 0`) and `actions/setup-node` (Node ^22.18.0 or >=24.11.0). It verifies its
+  `actions/checkout` (with `fetch-depth: 0`). It runs natively on Node 24, verifies its
   CLI by SHA-256, runs `check`, and adds `diff` to pull requests. Inputs: `working-directory`,
   `enforcement`, `changed-only`, `registry-history`, `allow-identifier-changes`, `diff`, `annotations`,
   `comment`, `github-token`.
