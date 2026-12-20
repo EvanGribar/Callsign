@@ -208,11 +208,49 @@ describe("fastify header hygiene and sent guard", () => {
 });
 
 describe("http typing and titles", () => {
-  it("accepts any HeadersInit", () => {
-    const fromHeaders = problemResponse(toProblemDetails(null), { headers: new Headers({ "retry-after": "5" }) });
-    const fromTuples = problemResponse(toProblemDetails(null), { headers: [["x-a", "b"]] });
+  it("accepts all supported ProblemHeadersInit forms and preserves multi-value headers", () => {
+    const fromRecord = problemResponse(toProblemDetails(null), {
+      headers: { "x-request-id": "req-1", "retry-after": "10" },
+    });
+    expect(fromRecord.headers.get("x-request-id")).toBe("req-1");
+    expect(fromRecord.headers.get("retry-after")).toBe("10");
+
+    const fromHeaders = problemResponse(toProblemDetails(null), {
+      headers: new Headers([["retry-after", "5"], ["x-multi", "one"], ["x-multi", "two"]]),
+    });
     expect(fromHeaders.headers.get("retry-after")).toBe("5");
-    expect(fromTuples.headers.get("x-a")).toBe("b");
+    expect(fromHeaders.headers.get("x-multi")).toBe("one, two");
+
+    const fromTuples = problemResponse(toProblemDetails(null), {
+      headers: [["x-a", "b"], ["x-a", "c"]] as const,
+    });
+    expect(fromTuples.headers.get("x-a")).toBe("b, c");
+
+    function* headerGenerator(): Generator<readonly [string, string]> {
+      yield ["x-gen", "first"];
+      yield ["x-gen", "second"];
+    }
+    const fromIterable = problemResponse(toProblemDetails(null), { headers: headerGenerator() });
+    expect(fromIterable.headers.get("x-gen")).toBe("first, second");
+
+    const fromMap = problemResponse(toProblemDetails(null), { headers: new Map([["x-map", "ok"]]) });
+    expect(fromMap.headers.get("x-map")).toBe("ok");
+  });
+
+  it("always enforces content-type and cache-control over caller-supplied headers", () => {
+    const fromRecord = problemResponse(toProblemDetails(null), {
+      headers: { "Content-Type": "text/plain", "Cache-Control": "public, max-age=60", "x-keep": "yes" },
+    });
+    expect(fromRecord.headers.get("content-type")).toBe("application/problem+json");
+    expect(fromRecord.headers.get("cache-control")).toBe("no-store");
+    expect(fromRecord.headers.get("x-keep")).toBe("yes");
+
+    const fromTuples = problemResponse(toProblemDetails(null), {
+      headers: [["content-type", "text/html"], ["cache-control", "max-age=3600"], ["x-keep", "tuple"]],
+    });
+    expect(fromTuples.headers.get("content-type")).toBe("application/problem+json");
+    expect(fromTuples.headers.get("cache-control")).toBe("no-store");
+    expect(fromTuples.headers.get("x-keep")).toBe("tuple");
   });
 
   it("has standard titles for common 4xx/5xx statuses", () => {
