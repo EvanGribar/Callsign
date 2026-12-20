@@ -78,8 +78,29 @@ describe("callsign setup", () => {
     fx = fixture({ "package.json": JSON.stringify({ workspaces: ["packages/*"] }), "packages/api/package.json": JSON.stringify({ name: "@acme/api" }), "packages/api/src/a.ts": SRC }, null);
     const r = await fx.cli("setup", "--json");
     expect(r.code).toBe(2);
-    expect(r.json.error.details[0]).toBe("callsign --cwd packages/api setup --namespace API");
+    expect(r.json.error.details[0]).toBe("npx --no -- callsign --cwd packages/api setup --namespace API");
     expect((await fx.cli("--cwd", join(fx.root, "packages/api"), "setup", "--json")).code).toBe(0);
+  });
+
+  it("prints detected local runner commands in setup text output and workspace-root errors", async () => {
+    fx = fixture(
+      {
+        ".git/HEAD": "ref: refs/heads/main\n",
+        "package.json": JSON.stringify({ name: "root", private: true }),
+        "pnpm-lock.yaml": "",
+        "pnpm-workspace.yaml": "packages:\n  - 'packages/*'\n",
+        "packages/api/package.json": JSON.stringify({ name: "@acme/api" }),
+        "packages/api/src/a.ts": SRC,
+      },
+      null,
+    );
+    const wsErr = await fx.cli("setup", "--json");
+    expect(wsErr.code).toBe(2);
+    expect(wsErr.json.error.details[0]).toBe("pnpm exec callsign --cwd packages/api setup --namespace API");
+
+    const text = await fx.cli("--cwd", join(fx.root, "packages/api"), "setup");
+    expect(text.code).toBe(0);
+    expect(text.out).toContain("Run `pnpm exec callsign doctor` for the full list.");
   });
 
   it("makes valid namespaces from package names and detects package managers", () => {
