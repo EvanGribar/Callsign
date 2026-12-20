@@ -2,9 +2,13 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { performance } from "node:perf_hooks";
 import { afterEach, describe, expect, it } from "vitest";
 import { insideRootChecker, isInsideRoot, isSymlink } from "../src/boundary.js";
 import { changedFiles, changedFilesFor } from "../src/changed.js";
+import { languageById } from "../src/languages/catalog.js";
+import { lex } from "../src/languages/lexer.js";
+import { codeOnly } from "../src/wiring.js";
 
 const dirs: string[] = [];
 function tmp(prefix: string): string {
@@ -109,5 +113,65 @@ describe("changedFilesFor", () => {
     const pkg = join(root, "packages/a");
     expect(changedFilesFor([pkg]).get(pkg)).toEqual({ ok: true, base: "HEAD", files: [] });
     expect(changedFilesFor([pkg], "HEAD~1").get(pkg)).toEqual({ ok: true, base: "HEAD~1", files: ["src/x.ts"] });
+  });
+});
+
+describe("lexer throughput", () => {
+  const corpora: [string, string][] = [
+    [
+      "python",
+      `class OrderService:\n    """Service docstring."""\n    def process(self, order_id, amount, customer):\n        # Validate inputs\n        if not order_id:\n            raise ValueError("order_id is required")\n        if amount <= 0:\n            raise ValueError(f"invalid amount: {amount}")\n        raw_path = r"C:\\data\\orders\\log.txt"\n        total = amount * 1.08 + len(customer)\n        return {"status": "ok", "id": order_id, "path": raw_path, "total": total}\n`.repeat(300),
+    ],
+    [
+      "java",
+      `public class OrderService {\n    /* Process an order. */\n    public String process(int orderId, double amount, String customer) {\n        // Check id\n        if (orderId <= 0) throw new IllegalArgumentException("bad id");\n        char tag = 'A';\n        return customer + ":" + tag + ":" + (amount * 1.08);\n    }\n}\n`.repeat(300),
+    ],
+    [
+      "go",
+      `func processOrder(orderID int, amount float64, customer string) (string, error) {\n\t// Validate\n\tif orderID <= 0 {\n\t\treturn "", errors.New("bad id")\n\t}\n\traw := \`raw // not comment\`\n\treturn fmt.Sprintf("%s:%s:%.2f", customer, raw, amount*1.08), nil\n}\n`.repeat(300),
+    ],
+    [
+      "rust",
+      `pub fn process_order<'a>(order_id: i64, amount: f64, customer: &'a str) -> Result<String, &'a str> {\n    /* outer /* nested */ comment */\n    if order_id <= 0 { return Err("invalid"); }\n    let raw = r#"raw "quoted" // comment"#;\n    let tag = 'x';\n    Ok(format!("{}:{}:{}:{}", customer, tag, raw, amount * 1.08))\n}\n`.repeat(300),
+    ],
+  ];
+
+  it("maintains high throughput across Python, Java, Go, and Rust without per-character allocations", () => {
+    for (const [id, src] of corpora) {
+      const lang = languageById(id)!;
+      // Warm up JIT and language dispatch cache before measuring.
+      for (let w = 0; w < 3; w++) {
+        const res = lex(src, lang);
+        expect(res.mask).toHaveLength(src.length);
+      }
+      const bytes = Buffer.byteLength(src, "utf8");
+      const iters = 6;
+      // Take the best of 3 short runs to avoid transient CI CPU contention.
+      let bestMbps = 0;
+      for (let run = 0; run < 3; run++) {
+        const t0 = performance.now();
+        for (let i = 0; i < iters; i++) lex(src, lang);
+        const dtSec = (performance.now() - t0) / 1000;
+        const mbps = (bytes * iters) / (1024 * 1024) / dtSec;
+        if (mbps > bestMbps) bestMbps = mbps;
+      }
+      expect(bestMbps, `${id} lexer throughput (${bestMbps.toFixed(2)} MB/s)`).toBeGreaterThan(15);
+    }
+  });
+});
+
+describe("codeOnly", () => {
+  it("scans a 4,000-line string-heavy file in linear time", () => {
+    const lines = [`import { sentryIntegration } from "@callsign/runtime/observability";`];
+    for (let i = 0; i < 4000; i++) {
+      lines.push(`export const msg_${i} = "error message ${i} with \\"quotes\\" and text";`);
+    }
+    const source = lines.join("\n");
+    const t0 = performance.now();
+    const stripped = codeOnly(source);
+    const elapsedMs = performance.now() - t0;
+    expect(stripped).toContain(`from "@callsign/runtime/observability"`);
+    expect(stripped).not.toContain("error message 3999");
+    expect(elapsedMs).toBeLessThan(250);
   });
 });

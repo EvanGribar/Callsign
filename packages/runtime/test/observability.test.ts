@@ -13,11 +13,46 @@ import {
 } from "../src/observability.js";
 
 const registered = () => identify(new Error("card declined"), "APP-8F29C2A1");
+const digestOnly = (digest = "APP-8F29C2A1:01J00000000000000000") =>
+  Object.assign(new Error("An error occurred in the Server Components render."), { digest });
 
 describe("errorAttributes", () => {
   it("returns the code for registered errors, following cause", () => {
     expect(errorAttributes(registered())).toEqual({ "callsign.code": "APP-8F29C2A1" });
     expect(errorAttributes(new Error("wrapped", { cause: registered() }))).toEqual({ [CODE_ATTRIBUTE]: "APP-8F29C2A1" });
+  });
+
+  it("falls back to a Callsign digest when the symbol is absent, following cause", () => {
+    expect(errorAttributes(digestOnly())).toEqual({ [CODE_ATTRIBUTE]: "APP-8F29C2A1" });
+    expect(errorAttributes(new Error("wrapped", { cause: digestOnly() }))).toEqual({ [CODE_ATTRIBUTE]: "APP-8F29C2A1" });
+  });
+
+  it("prefers the symbol over error.digest when both are present", () => {
+    const both = Object.assign(registered(), { digest: "APP-11111111:01J00000000000000000" });
+    expect(errorAttributes(both)).toEqual({ [CODE_ATTRIBUTE]: "APP-8F29C2A1" });
+  });
+
+  it("ignores non-Callsign digests and never throws on malformed getters or cause cycles", () => {
+    expect(errorAttributes(digestOnly("2492184921"))).toEqual({});
+    expect(errorAttributes(digestOnly("NEXT_REDIRECT;replace;/login;307;"))).toEqual({});
+    expect(errorAttributes(digestOnly("APP-8F29C2A1:not-an-incident"))).toEqual({});
+
+    const throwingDigest = new Error("bad digest");
+    Object.defineProperty(throwingDigest, "digest", { get() { throw new Error("boom"); } });
+    expect(errorAttributes(throwingDigest)).toEqual({});
+
+    const throwingDigestWithCause = new Error("outer", { cause: digestOnly() });
+    Object.defineProperty(throwingDigestWithCause, "digest", { get() { throw new Error("boom"); } });
+    expect(errorAttributes(throwingDigestWithCause)).toEqual({ [CODE_ATTRIBUTE]: "APP-8F29C2A1" });
+
+    const throwingCause = new Error("bad cause");
+    Object.defineProperty(throwingCause, "cause", { get() { throw new Error("boom"); } });
+    expect(errorAttributes(throwingCause)).toEqual({});
+
+    const cycleA: { cause?: unknown } = {};
+    const cycleB: { cause?: unknown } = { cause: cycleA };
+    cycleA.cause = cycleB;
+    expect(errorAttributes(cycleA)).toEqual({});
   });
 
   it("returns {} for anything else", () => {
@@ -33,13 +68,36 @@ describe("sentryIntegration", () => {
     expect(event).toEqual({ tags: { env: "prod", "callsign.code": "APP-8F29C2A1" } });
   });
 
+  it("falls back to a Callsign digest on the error or its cause", () => {
+    const direct = sentryIntegration({ groupByCode: true }).processEvent({}, { originalException: digestOnly() });
+    expect(direct).toEqual({
+      tags: { [CODE_ATTRIBUTE]: "APP-8F29C2A1" },
+      fingerprint: ["callsign", "APP-8F29C2A1"],
+    });
+
+    const wrapped = sentryIntegration({ groupByCode: true }).processEvent(
+      {},
+      { originalException: new Error("wrapped", { cause: digestOnly() }) },
+    );
+    expect(wrapped).toEqual({
+      tags: { [CODE_ATTRIBUTE]: "APP-8F29C2A1" },
+      fingerprint: ["callsign", "APP-8F29C2A1"],
+    });
+  });
+
   it("leaves other events, transactions and existing tags alone", () => {
     const integration = sentryIntegration({ groupByCode: true });
     expect(integration.processEvent({}, { originalException: new Error("x") })).toEqual({});
+    expect(integration.processEvent({}, { originalException: digestOnly("2492184921") })).toEqual({});
+    expect(integration.processEvent({}, { originalException: digestOnly("NEXT_REDIRECT;replace;/login;307;") })).toEqual({});
+    expect(integration.processEvent({}, { originalException: digestOnly("APP-8F29C2A1:invalid") })).toEqual({});
     expect(integration.processEvent({}, undefined)).toEqual({});
     expect(
       integration.processEvent({ tags: { "callsign.code": "MINE" }, fingerprint: ["x"] }, { originalException: registered() }),
     ).toEqual({ tags: { "callsign.code": "MINE" }, fingerprint: ["x"] });
+    expect(
+      integration.processEvent({ tags: { "callsign.code": "MINE" } }, { originalException: digestOnly() }),
+    ).toEqual({ tags: { "callsign.code": "MINE" }, fingerprint: ["callsign", "MINE"] });
   });
 
   it("groups by code only when asked", () => {
@@ -52,6 +110,10 @@ describe("sentryIntegration", () => {
   it("never throws", () => {
     const frozen = Object.freeze({});
     expect(sentryIntegration().processEvent(frozen, { originalException: registered() })).toBe(frozen);
+
+    const throwingDigest = new Error("bad digest");
+    Object.defineProperty(throwingDigest, "digest", { get() { throw new Error("boom"); } });
+    expect(sentryIntegration({ groupByCode: true }).processEvent({}, { originalException: throwingDigest })).toEqual({});
   });
 });
 

@@ -4,15 +4,26 @@
  * else from the same module, so these look at code only.
  */
 
+function isWordCode(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || (code >= 48 && code <= 57) || code === 95;
+}
+
+function isSpaceCode(code: number, ch: string): boolean {
+  if (code <= 32) return code === 32 || (code >= 9 && code <= 13);
+  return code >= 128 && /\s/.test(ch);
+}
+
 /**
  * Source with comments and the contents of strings and template literals blanked out (line breaks and
  * the quotes stay), so a helper's name in a comment or a message is not mistaken for a call. The text of
  * a module specifier (`from "x"`, `require("x")`, `import("x")`, `import "x"`) is kept for `importsModule`.
  */
 export function codeOnly(source: string): string {
-  let out = "";
+  const out: string[] = [];
   const n = source.length;
-  const blank = (s: string) => s.replace(/[^\n]/g, " ");
+  const blank = (s: string) => (s.includes("\n") ? s.replace(/[^\n]/g, " ") : " ".repeat(s.length));
+  let prev2 = "";
+  let prev1 = "";
   for (let i = 0; i < n; ) {
     const c = source[i]!;
     const next = source[i + 1];
@@ -21,21 +32,42 @@ export function codeOnly(source: string): string {
     } else if (c === "/" && next === "*") {
       const end = source.indexOf("*/", i + 2);
       const stop = end < 0 ? n : end + 2;
-      out += blank(source.slice(i, stop));
+      out.push(blank(source.slice(i, stop)));
       i = stop;
     } else if (c === '"' || c === "'" || c === "`") {
-      const isSpecifier = c !== "`" && /(?:\bfrom|\brequire\s*\(|\bimport\s*\(|\bimport)$/.test(out.replace(/\s+$/, ""));
+      const isSpecifier =
+        c !== "`" && (prev1 === "from" || prev1 === "import" || (prev1 === "(" && (prev2 === "require" || prev2 === "import")));
       let j = i + 1;
       while (j < n && source[j] !== c && !(c !== "`" && source[j] === "\n")) j += source[j] === "\\" ? 2 : 1;
       const body = source.slice(i + 1, j);
-      out += c + (isSpecifier ? body : blank(body)) + (source[j] === c ? c : "");
+      out.push(c, isSpecifier ? body : blank(body), source[j] === c ? c : "");
+      prev2 = prev1;
+      prev1 = c;
       i = j + 1;
     } else {
-      out += c;
-      i++;
+      const code = source.charCodeAt(i);
+      if (isWordCode(code)) {
+        let j = i + 1;
+        while (j < n && isWordCode(source.charCodeAt(j))) j++;
+        const word = source.slice(i, j);
+        out.push(word);
+        prev2 = prev1;
+        prev1 = word;
+        i = j;
+      } else if (isSpaceCode(code, c)) {
+        let j = i + 1;
+        while (j < n && isSpaceCode(source.charCodeAt(j), source[j]!)) j++;
+        out.push(source.slice(i, j));
+        i = j;
+      } else {
+        out.push(c);
+        prev2 = prev1;
+        prev1 = c;
+        i++;
+      }
     }
   }
-  return out;
+  return out.join("");
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -257,5 +257,123 @@ describe("hostile source text in output", () => {
     expect(out).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u202a-\u202e\u2066-\u2069]/);
     // Newlines in untrusted heading and skipped message must not create new Markdown headings.
     expect(out.split("\n").filter((l) => l.startsWith("#"))).toHaveLength(2);
+  });
+});
+
+describe("manifest boundary and symlink protection", () => {
+  const CANARY = '{"canary_outside_key": 1}\n';
+
+  it("does not read a symlinked origin/main or let it shadow the git base ref in diff", async () => {
+    const canary = join(outside, "outside-canary.json");
+    writeFileSync(canary, CANARY);
+    fx = fixture({ "src/a.ts": THROW });
+    await fx.cli("generate");
+    git("init", "-q", "-b", "main");
+    git("add", "-A");
+    git("commit", "-q", "-m", "base");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    fx.write("src/b.ts", `export function g() {\n  throw new Error("added");\n}\n`);
+    await fx.cli("generate");
+
+    mkdirSync(join(fx.root, "origin"), { recursive: true });
+    if (!link(canary, join(fx.root, "origin/main"), "file")) return;
+
+    const r = await fx.cli("diff", "origin/main", "--json");
+    expect(r.code).toBe(0);
+    expect(r.out + r.err).not.toContain("canary_outside_key");
+    expect(r.json.from).toMatchObject({ type: "git", ref: "origin/main" });
+    expect(r.json.summary.added).toBe(1);
+  });
+
+  it("rejects out-of-root and symlinked explicit manifest paths in diff and inspect", async () => {
+    const canary = join(outside, "outside-canary.json");
+    writeFileSync(canary, CANARY);
+    fx = fixture({ "src/a.ts": THROW });
+    await fx.cli("generate");
+    const code = Object.keys(JSON.parse(fx.read(".callsign/errors.json")).errors)[0]!;
+    if (!link(canary, join(fx.root, "linked.json"), "file")) return;
+
+    for (const ref of [canary, "../outside-canary.json", "linked.json"]) {
+      const d = await fx.cli("diff", ref, "--json");
+      expect(d.code, ref).toBe(2);
+      expect(d.json.error.type, ref).toBe("outside-project");
+      expect(d.out + d.err, ref).not.toContain("canary_outside_key");
+
+      const i = await fx.cli("inspect", code, "--manifest", ref, "--json");
+      expect(i.code, ref).toBe(2);
+      expect(i.json.error.type, ref).toBe("outside-project");
+      expect(i.out + i.err, ref).not.toContain("canary_outside_key");
+    }
+  });
+
+  it("ignores symlinked release manifests in context --event and diff", async () => {
+    const canary = join(outside, "outside-canary.json");
+    writeFileSync(canary, CANARY);
+    fx = fixture({ "src/a.ts": THROW });
+    await fx.cli("generate");
+    const code = Object.keys(JSON.parse(fx.read(".callsign/errors.json")).errors)[0]!;
+    mkdirSync(join(fx.root, ".callsign/manifests"), { recursive: true });
+    if (!link(canary, join(fx.root, ".callsign/manifests/1.0.0.json"), "file")) return;
+
+    const eventPath = join(outside, "event.json");
+    writeFileSync(eventPath, JSON.stringify({ release: "1.0.0", tags: { "callsign.code": code } }));
+    const ctx = await fx.cli("context", "--event", eventPath, "--json");
+    expect(ctx.code).toBe(0);
+    expect(ctx.json.release.status).toBe("no-manifest");
+    expect(ctx.out + ctx.err).not.toContain("canary_outside_key");
+
+    const d = await fx.cli("diff", "1.0.0", "--json");
+    expect(d.code).toBe(2);
+    expect(d.json.error.type).toBe("diff-source-not-found");
+    expect(d.out + d.err).not.toContain("canary_outside_key");
+  });
+
+  it("ignores manifests behind a symlinked .callsign/manifests directory", async () => {
+    writeFileSync(join(outside, "1.0.0.json"), CANARY);
+    fx = fixture({ "src/a.ts": THROW });
+    await fx.cli("generate");
+    const code = Object.keys(JSON.parse(fx.read(".callsign/errors.json")).errors)[0]!;
+    if (!link(outside, join(fx.root, ".callsign/manifests"), "junction")) return;
+
+    const eventPath = join(outside, "event.json");
+    writeFileSync(eventPath, JSON.stringify({ release: "1.0.0", tags: { "callsign.code": code } }));
+    const ctx = await fx.cli("context", "--event", eventPath, "--json");
+    expect(ctx.code).toBe(0);
+    expect(ctx.json.release.status).toBe("no-manifest");
+    expect(ctx.out + ctx.err).not.toContain("canary_outside_key");
+  });
+
+  it("blocks workspace-root symlinks in workspace diff", async () => {
+    const canary = join(outside, "outside-canary.json");
+    writeFileSync(canary, CANARY);
+    fx = fixture({}, null);
+    fx.write("package.json", JSON.stringify({ name: "root", private: true }));
+    fx.write("pnpm-workspace.yaml", "packages:\n  - 'apps/*'\n");
+    for (const [dir, ns] of [["web", "WEB"], ["api", "API"]] as const) {
+      fx.write(`apps/${dir}/package.json`, JSON.stringify({ name: dir }));
+      fx.write(`apps/${dir}/callsign.config.json`, JSON.stringify({ namespace: ns, include: ["src/**/*.ts"] }));
+      fx.write(`apps/${dir}/src/a.ts`, THROW);
+    }
+    await fx.cli("generate");
+    git("init", "-q", "-b", "main");
+    git("add", "-A");
+    git("commit", "-q", "-m", "base");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+
+    mkdirSync(join(fx.root, "origin"), { recursive: true });
+    if (!link(canary, join(fx.root, "origin/main"), "file")) return;
+    if (!link(canary, join(fx.root, "evil.json"), "file")) return;
+
+    const gitDiff = await fx.cli("diff", "origin/main", "--json");
+    expect(gitDiff.code).toBe(0);
+    expect(gitDiff.out + gitDiff.err).not.toContain("canary_outside_key");
+    for (const w of gitDiff.json.workspaces) {
+      expect(w.from).toMatchObject({ type: "git", ref: "origin/main" });
+    }
+
+    const symDiff = await fx.cli("diff", "evil.json", "--json");
+    expect(symDiff.code).toBe(2);
+    expect(symDiff.json.error.type).toBe("outside-project");
+    expect(symDiff.out + symDiff.err).not.toContain("canary_outside_key");
   });
 });
