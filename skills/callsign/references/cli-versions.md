@@ -27,8 +27,12 @@ Latest release this table knows: 0.6.0
 | `callsign check --base` | 0.5.0 |
 | `callsign check --baseline` | 0.3.0 |
 | `callsign check --changed` | 0.2.0 |
+| `callsign check --dry-run` | unreleased |
+| `callsign check --fix` | unreleased |
 | `callsign check --json` | 0.2.0 |
 | `callsign check --strict` | 0.3.0 |
+| `callsign check --unsafe` | unreleased |
+| `callsign check --write` | unreleased |
 | `callsign context` | 0.6.0 |
 | `callsign context --event` | 0.6.0 |
 | `callsign context --json` | 0.6.0 |
