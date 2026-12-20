@@ -2,14 +2,15 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { renderAgentsSnippet } from "./agents-snippet.js";
 import { resolveInside } from "./boundary.js";
-import { check, type CheckResult } from "./check.js";
+import { checkProject, type CheckResult } from "./check.js";
 import { CONFIG_FILE, ConfigError, loadConfig } from "./config.js";
 import { AGENTS_HEADING, checkAgents, checkCi, doctor, foreignRuntimeDetails } from "./doctor.js";
-import { generate, type GenerateResult } from "./generate.js";
+import { generateFromScan, type GenerateResult } from "./generate.js";
 import { languageById } from "./languages/catalog.js";
-import { init, type InitResult } from "./project.js";
+import { initWithScan, type InitResult } from "./project.js";
 import {
   detectCliRunner,
+  formatCliCmd,
   readPackageJson,
   suggestNamespace,
   suggestProjectName,
@@ -71,7 +72,7 @@ export async function setup(root: string, version: string, options: SetupOptions
   const pkg = readPackageJson(root);
   const ws = findWorkspace(root);
   if (ws && ws.root === root && ws.packages.length > 0 && !options.singleProject && !existsSync(join(root, CONFIG_FILE))) {
-    const dirs = ws.packages.map((p) => `callsign --cwd ${p.dir} setup --namespace ${suggestNamespace(p.name ?? basename(p.dir)) ?? "APP"}`);
+    const dirs = ws.packages.map((p) => formatCliCmd(root, `--cwd ${p.dir} setup --namespace ${suggestNamespace(p.name ?? basename(p.dir)) ?? "APP"}`));
     throw new WorkspaceRootError(
       `This is a workspace root with ${ws.packages.length} packages. Each package that throws errors gets its own namespace, so set them up one at a time (or pass --single-project to give the whole repository one namespace).`,
       dirs,
@@ -83,7 +84,7 @@ export async function setup(root: string, version: string, options: SetupOptions
   const namespace = options.namespace ?? suggestNamespace(suggestProjectName(root)) ?? "APP";
 
   // 1. Config
-  const initResult = await init(root, namespace);
+  const { result: initResult, loaded, scan: initialScan } = await initWithScan(root, namespace);
   steps.push({
     id: "config",
     status: initResult.configCreated ? "done" : "skipped",
@@ -110,8 +111,7 @@ export async function setup(root: string, version: string, options: SetupOptions
       files: [],
     });
   } else {
-    const loaded = loadConfig(root);
-    gen = await generate(loaded);
+    gen = await generateFromScan(loaded, {}, initialScan);
     const generated = gen.problems.length === 0 && gen.duplicates.length === 0 && gen.skipped.length === 0 && gen.invalid.length === 0 && gen.reused.length === 0;
     steps.push({
       id: "generate",
@@ -131,8 +131,14 @@ export async function setup(root: string, version: string, options: SetupOptions
   steps.push(options.agents === false ? { id: "agents", status: "skipped", message: "Agent instructions left alone (--no-agents)", files: [] } : setupAgents(root, version, cli.runner, initResult.namespace));
 
   // 5. Prove it works, then list what is left.
-  const checked = skipGenerateForRuntime ? null : await check(loadConfig(root), {});
-  const report = await doctor(root, version);
+  const checkedProject = skipGenerateForRuntime
+    ? null
+    : await checkProject(loadConfig(root), {
+        scan: gen!.filesChanged.length === 0 ? initialScan : undefined,
+        includeSource: true,
+      });
+  const checked = checkedProject ? checkedProject.result : null;
+  const report = await doctor(root, version, checkedProject ? { checked: checkedProject } : {});
   const runtimeNextSteps = skipGenerateForRuntime
     ? [
         `Install the ${unverifiedLangs.join(", ")} runtime library before generating codes. ${runtimeCheck!.instructions}`,

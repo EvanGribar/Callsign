@@ -199,12 +199,24 @@ A runtime library lets a program read the code back from an error. Requirements:
   It must not change the error's type, message, stack or `cause`. It must never throw: if the
   error cannot carry a property (it is frozen, a primitive, or exotic), it returns the error
   unchanged.
-- **First code wins:** an error that already carries a code keeps it.
-- **Read:** `getErrorCode(error)` returns the code stored directly on the error, or nothing. It
-  must never invent a code and never throw. A code inherited from a prototype, or produced by a
-  getter, does not count.
-- **Find through causes:** `findErrorCode(error)` also follows the error's cause chain, with a
-  depth limit (10 in the reference implementation) and protection against cycles.
+- **Empty codes are ignored:** calling `identify(error, "")` (or a `null`/non-string code where
+  permitted by the host language) is a no-op that returns `error` unchanged, leaves `isIdentified`
+  false, and does not lock the error against a later non-empty code.
+- **First code wins:** an error that already carries a non-empty code keeps it.
+- **Read:** `getErrorCode(error)` returns the non-empty code stored directly on the error, or
+  nothing. It must never invent a code and never throw. A code inherited from a prototype,
+  produced by a getter, or stored as an empty string does not count.
+- **Find through causes and multi-error containers:** `findErrorCode(error)` checks the current
+  error first, then its primary cause or context (`cause` in JavaScript/Ruby, `__cause__` or
+  unsuppressed `__context__` in Python, `Unwrap() error` in Go, `InnerException` in .NET,
+  `getCause()` in JVM, `getPrevious()` in PHP), and then multi-error container children in
+  declared order where the language has standard multi-error containers (`AggregateError.errors`
+  in JavaScript, `BaseExceptionGroup.exceptions` in Python, `Unwrap() []error` in Go,
+  `AggregateException.InnerExceptions` in .NET).
+- **Depth limit and cycle protection:** `findErrorCode(error)` bounds traversal to a default
+  depth of `10` (inspecting depths `0..10` and stopping before depth `11`), tracks visited error
+  objects by identity so cycles terminate without infinite recursion or looping, and never throws
+  or panics on exotic objects or throwing getters.
 - **Invisible:** the code must not appear in the error's enumerable properties or in its JSON
   form, so adding Callsign does not change what a serialized error looks like.
 - **No dependencies.** The runtime must be small enough to ship to browsers and edge runtimes, and
@@ -366,7 +378,8 @@ An implementation is compatible when it:
    `spec/schemas/`, with the serialization rules above.
 2. Accepts and rejects the identifier vectors in `spec/conformance/identifiers.json`.
 3. Follows the lifecycle rules in section 3 and the provably-fresh rule in section 4.
-4. Carries the code through `identify`, `getErrorCode` and `findErrorCode` as in section 5, and uses
+4. Carries the code through `identify`, `getErrorCode`, `isIdentified` and `findErrorCode` as in
+   section 5, passing the applicable vectors in `spec/conformance/runtime-contract.json`, and uses
    the field names in section 6.
 5. Reports the issue kinds and fix-hint shape in section 7 if it offers a check.
 

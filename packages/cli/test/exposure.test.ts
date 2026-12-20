@@ -48,6 +48,49 @@ describe("exposure: what counts as shown", () => {
     expect(one(other).status).toBe("not-referenced");
     expect(one(fn(`    return "X${OWN}" + "${OWN}-extra";`)).status).toBe("not-referenced");
   });
+
+  it("optional member properties, class method keys and TypeScript type positions are not constant references", () => {
+    const head = `const MY_CODE = "${OWN}";\n`;
+    const userFacing = `// callsign:failure[user-facing] ${OWN} Save failed`;
+
+    const optionalMember = one(fn("    return obj?.MY_CODE;", userFacing, head));
+    expect(optionalMember).toMatchObject({ status: "not-referenced", severity: "warning", references: [] });
+
+    const paramType = one(`${head}export function f(obj: { MY_CODE?: string }) {\n  try { run(); } catch {\n    ${userFacing}\n    return obj?.MY_CODE;\n  }\n}\n`);
+    expect(paramType).toMatchObject({ status: "not-referenced", severity: "warning", references: [] });
+
+    const varType = one(fn("    const x: { MY_CODE?: string } = {};\n    return x;", userFacing, head));
+    expect(varType).toMatchObject({ status: "not-referenced", severity: "warning", references: [] });
+
+    const typeAlias = one(fn("    type T = { MY_CODE: string };\n    return null;", userFacing, head));
+    expect(typeAlias).toMatchObject({ status: "not-referenced", severity: "warning", references: [] });
+
+    const iface = one(fn("    interface I { MY_CODE: string }\n    return null;", userFacing, head));
+    expect(iface).toMatchObject({ status: "not-referenced", severity: "warning", references: [] });
+
+    const genericArgs = one(fn("    return identity<MY_CODE>(null);", userFacing, head));
+    expect(genericArgs).toMatchObject({ status: "not-referenced", severity: "warning", references: [] });
+
+    const classDecl = one(fn("    class C extends Base<MY_CODE> implements MY_CODE {\n      MY_CODE() {}\n      m(x: MY_CODE): MY_CODE;\n      m(x: unknown) { return x; }\n    }\n    return C;", userFacing, head));
+    expect(classDecl).toMatchObject({ status: "not-referenced", severity: "warning", references: [] });
+  });
+
+  it("computed optional access and runtime TypeScript wrappers still count as constant references", () => {
+    const head = `const MY_CODE = "${OWN}";\n`;
+    const cases = [
+      "    return show(obj?.[MY_CODE]);",
+      "    return show(MY_CODE as string);",
+      "    return show(MY_CODE satisfies string);",
+      "    return show(MY_CODE!);",
+      "    return show(<string>MY_CODE);",
+      "    return show(MY_CODE<string>);",
+    ];
+    for (const body of cases) {
+      const f = one(fn(body, undefined, head));
+      expect(f.status).toBe("referenced");
+      expect(f.references[0]!.via).toBe("constant");
+    }
+  });
 });
 
 describe("exposure: intent decides how a missing code is described, never whether it fails", () => {
