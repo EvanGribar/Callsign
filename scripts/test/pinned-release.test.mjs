@@ -53,10 +53,11 @@ describe("pinned release in the setup skill", () => {
     const version = JSON.parse(readFileSync(join(root, "packages/cli/package.json"), "utf8")).version;
     const sha = (k) => new RegExp(`\\| ${k} \\| \\S+ \\| \`([0-9a-f]{64})\``).exec(text)?.[1];
     mkdirSync(join(root, "built"));
-    // Optional rows (installer, python) exist from the releases that first shipped them; the built SHA256SUMS then lists them too.
+    // Optional rows (cli-bundle, installer, python) exist from the releases that first shipped them; the built SHA256SUMS then lists them too.
     const installer = sha("installer") ? `${sha("installer")}  callsign-install.mjs\n` : "";
     const python = sha("python") ? `${sha("python")}  callsign_runtime-${version}-py3-none-any.whl\n` : "";
-    const sums = (cli, runtime) => `${cli}  callsign-cli-${version}.tgz\n${runtime}  callsign-runtime-${version}.tgz\n${installer}${python}`;
+    const bundle = sha("cli-bundle") ? `${sha("cli-bundle")}  callsign-cli-bundle-${version}.mjs\n` : "";
+    const sums = (cli, runtime) => `${cli}  callsign-cli-${version}.tgz\n${runtime}  callsign-runtime-${version}.tgz\n${bundle}${installer}${python}`;
     writeFileSync(join(root, "built/SHA256SUMS"), sums("0".repeat(64), sha("runtime")));
     const bad = run(root, "--built", join(root, "built"));
     assert.equal(bad.status, 1);
