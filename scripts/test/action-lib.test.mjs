@@ -283,10 +283,22 @@ describe("failureGuidance", () => {
     assert.doesNotMatch(msg, /callsign generate/);
   });
 
-  it("handles non-JSON fallback text safely", () => {
-    assert.match(failureGuidance("Callsign check failed.\n\nRun `callsign generate` to fix all of these."), /callsign generate/);
+  it("handles non-JSON fallback text safely for bare and runner-prefixed hints", () => {
+    for (const cmd of [
+      "callsign generate",
+      "pnpm exec callsign generate",
+      "npx --no -- callsign generate",
+      "yarn callsign generate",
+      "bun run callsign generate",
+      "node .callsign/cli/callsign.js generate",
+    ]) {
+      assert.match(failureGuidance(`Callsign check failed.\n\nRun \`${cmd}\` to fix all of these.`), /Run `callsign generate` to fix what it can/, cmd);
+    }
     assert.match(failureGuidance("Callsign check failed.\n\nRun `callsign generate` here to fix all of these."), /callsign generate/);
     assert.match(failureGuidance("Callsign check failed.\n\nRun `callsign baseline --prune` to fix all of these."), /callsign baseline --prune/);
+    assert.match(failureGuidance("Callsign check failed.\n\nRun `pnpm exec callsign baseline --prune` to fix all of these."), /callsign baseline --prune/);
+    assert.match(failureGuidance("Callsign check failed.\n\nRun `pnpm exec callsign check --fix` to fix all of these."), /callsign check --fix/);
+    assert.match(failureGuidance("Callsign check failed.\n\nRun `pnpm exec callsign check --fix --base origin/main` to fix all of these."), /callsign check --fix/);
     const manual = failureGuidance("Callsign check failed.\n  registry-code-removed\n  Fix: restore the code");
     assert.match(manual, /by hand/);
     assert.doesNotMatch(manual, /Run `callsign generate`/);

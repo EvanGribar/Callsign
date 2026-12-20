@@ -9,17 +9,19 @@
 // Run `pnpm build` first (`pnpm pack:release` does both).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { rolldown } from "rolldown";
+import { bundleCli, collectThirdPartyLicenses, stripRuntimeDependencies } from "./bundle-cli.mjs";
 import { productionTree, sbomForPackage } from "./sbom.mjs";
-import { buildShrinkwrap, lockfileIntegrity, readManifest } from "./shrinkwrap.mjs";
 import { buildPythonWheel, wheelFilename } from "./python-wheel.mjs";
 import { validateTarballSourceMaps } from "./tarball-sourcemaps.mjs";
 
 const repoRoot = resolve(import.meta.dirname, "..");
 const out = join(repoRoot, "release");
 const packages = ["runtime", "cli"];
+const LICENSE_NOTICE_FILE = "THIRD-PARTY-LICENSES.txt";
 
 const versions = new Set(
   packages.map((p) => JSON.parse(readFileSync(join(repoRoot, "packages", p, "package.json"), "utf8")).version),
@@ -32,30 +34,49 @@ if (tag && tag !== `v${version}`) throw new Error(`Tag ${tag} does not match pac
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out);
-// Pin the CLI's dependency versions and hashes inside its tarball (npm honours npm-shrinkwrap.json
-// when it installs the tarball). Written only for the duration of `pnpm pack`.
-const integrity = lockfileIntegrity(readFileSync(join(repoRoot, "pnpm-lock.yaml"), "utf8"));
-const shrinkwraps = [];
-for (const p of packages) {
-  const dir = join(repoRoot, "packages", p);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const sw = buildShrinkwrap(pkg, productionTree(dir), integrity, readManifest);
-  if (sw) {
-    const file = join(dir, "npm-shrinkwrap.json");
-    writeFileSync(file, JSON.stringify(sw, null, 2) + "\n");
-    shrinkwraps.push(file);
-  }
-}
+
+// Capture the workspace production dependency trees before bundling/stripping @callsign/cli's
+// manifest so the CycloneDX SBOM and third-party license notices record every bundled package.
+const depTrees = Object.fromEntries(packages.map((p) => [p, productionTree(join(repoRoot, "packages", p))]));
+
+const cliDir = join(repoRoot, "packages", "cli");
+const cliPkgPath = join(cliDir, "package.json");
+const cliDistPath = join(cliDir, "dist");
+const cliLicensePath = join(cliDir, LICENSE_NOTICE_FILE);
+const originalCliPkgText = readFileSync(cliPkgPath, "utf8");
+const stageRoot = mkdtempSync(join(tmpdir(), "callsign-pack-cli-"));
+const distBackupPath = join(stageRoot, "dist-backup");
+const bundledDistPath = join(stageRoot, "dist-bundled");
+let distReplaced = false;
+
 try {
-for (const p of packages) {
-  execFileSync("pnpm", ["pack", "--pack-destination", out], {
-    cwd: join(repoRoot, "packages", p),
-    stdio: ["ignore", "ignore", "inherit"],
-    shell: process.platform === "win32",
-  });
-}
+  // Bundle @callsign/cli runtime dependencies into dist/ and strip `dependencies` from the packed
+  // manifest so direct tarball installs are self-contained and offline-capable.
+  await bundleCli(cliDir, bundledDistPath);
+  cpSync(cliDistPath, distBackupPath, { recursive: true });
+  rmSync(cliDistPath, { recursive: true, force: true });
+  cpSync(bundledDistPath, cliDistPath, { recursive: true });
+  distReplaced = true;
+
+  writeFileSync(cliLicensePath, collectThirdPartyLicenses(depTrees.cli));
+  const strippedCliPkg = stripRuntimeDependencies(JSON.parse(originalCliPkgText), [LICENSE_NOTICE_FILE]);
+  writeFileSync(cliPkgPath, JSON.stringify(strippedCliPkg, null, 2) + "\n");
+
+  for (const p of packages) {
+    execFileSync("pnpm", ["pack", "--pack-destination", out], {
+      cwd: join(repoRoot, "packages", p),
+      stdio: ["ignore", "ignore", "inherit"],
+      shell: process.platform === "win32",
+    });
+  }
 } finally {
-  for (const f of shrinkwraps) rmSync(f, { force: true });
+  writeFileSync(cliPkgPath, originalCliPkgText);
+  rmSync(cliLicensePath, { force: true });
+  if (distReplaced) {
+    rmSync(cliDistPath, { recursive: true, force: true });
+    cpSync(distBackupPath, cliDistPath, { recursive: true });
+  }
+  rmSync(stageRoot, { recursive: true, force: true });
 }
 
 const files = readdirSync(out).filter((f) => f.endsWith(".tgz")).sort();
@@ -103,10 +124,10 @@ writeFileSync(
     .replaceAll("__PYTHON_WHEEL__", pyWheel)
     .replaceAll("__PYTHON_WHEEL_SHA__", sha(pyWheel)),
 );
-// SBOMs: what each tarball depends on at runtime, with the lockfile's SHA-512 per dependency.
+// SBOMs: what each tarball depends on at runtime (including bundled CLI dependencies), with the lockfile's SHA-512 per dependency.
 const sboms = packages.map((p) => {
   const name = `callsign-${p}-${version}.cdx.json`;
-  const bom = sbomForPackage(repoRoot, join(repoRoot, "packages", p), join(out, `callsign-${p}-${version}.tgz`));
+  const bom = sbomForPackage(repoRoot, join(repoRoot, "packages", p), join(out, `callsign-${p}-${version}.tgz`), depTrees[p]);
   writeFileSync(join(out, name), JSON.stringify(bom, null, 2) + "\n");
   return name;
 });

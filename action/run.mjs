@@ -2,7 +2,8 @@
 // The Callsign GitHub Action. Runs directly on GitHub's native node24 runtime, downloads this
 // release's standalone CLI bundle from GitHub Releases (never npm), checks the SHA-256 against the
 // hash pinned in skills/callsign-setup/SKILL.md (falling back to the pinned CLI tarball on older
-// releases that predate the bundle), then runs `callsign check` and, on pull requests, `callsign diff`.
+// releases that predate the bundle, and only invoking npm when an older unbundled tarball still
+// declares runtime dependencies), then runs `callsign check` and, on pull requests, `callsign diff`.
 //
 // The action's version is the release it runs: `uses: EvanGribar/Callsign@v0.6.0` runs CLI 0.6.0.
 // Environment: INPUT_* from GitHub Actions, GITHUB_* from the runner. CALLSIGN_ACTION_TARBALL_DIR
@@ -62,6 +63,11 @@ const summary = (text) => env.GITHUB_STEP_SUMMARY && appendFileSync(env.GITHUB_S
 export function isSupportedNodeVersion(version) {
   const [major, minor = 0] = String(version).split(".").map(Number);
   return major > 22 || (major === 22 && minor >= 12);
+}
+
+/** Returns whether an unpacked CLI package manifest declares any runtime dependencies. */
+export function hasRuntimeDependencies(pkg) {
+  return Boolean(pkg?.dependencies && Object.keys(pkg.dependencies).length > 0);
 }
 
 /** Resolves symlinks for a path, walking up to the nearest existing ancestor when needed. */
@@ -170,20 +176,24 @@ let bin;
 if (useBundle) {
   bin = assetPath;
 } else {
-  // Older releases predate the standalone CLI bundle: unpack the pinned tarball and install its
-  // shrinkwrapped dependencies in a temp directory without running scripts.
+  // Older releases predate the standalone CLI bundle: unpack the verified CLI tarball.
+  // Bundled tarballs declare no runtime dependencies and run directly without querying npm;
+  // scripts are off and the project being checked is never touched.
   const pkgDir = join(work, "cli");
   rmSync(pkgDir, { recursive: true, force: true });
   mkdirSync(pkgDir, { recursive: true });
   // Relative names, run from the work folder: GNU tar (Git for Windows on PATH) reads "C:\..." as a remote host.
   const unpack = spawnSync("tar", ["-xzf", basename(assetPath), "-C", basename(pkgDir), "--strip-components=1"], { cwd: work, stdio: "inherit" });
   if (unpack.status !== 0) fail("unpacking the Callsign CLI tarball failed");
-  // Releases before 0.5.0 have no shrinkwrap; the hash-pinned tarball is still verified, but npm
-  // resolves its few dependencies from version ranges.
-  const pinned = existsSync(join(pkgDir, "npm-shrinkwrap.json"));
-  if (!pinned) warn("this Callsign release has no npm-shrinkwrap.json, so its dependencies are resolved from version ranges (releases from 0.5.0 on pin them)");
-  const install = spawnSync("npm", [pinned ? "ci" : "install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: pkgDir, stdio: "inherit", shell: process.platform === "win32" });
-  if (install.status !== 0) fail("installing the Callsign CLI's dependencies failed");
+  const cliPkg = JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8"));
+  if (hasRuntimeDependencies(cliPkg)) {
+    // Older unbundled releases still declare runtime dependencies. Releases before 0.5.0 also lack
+    // an npm-shrinkwrap.json, so npm resolves their dependencies from version ranges.
+    const pinned = existsSync(join(pkgDir, "npm-shrinkwrap.json"));
+    if (!pinned) warn("this Callsign release has no npm-shrinkwrap.json, so its dependencies are resolved from version ranges (releases from 0.5.0 on pin them)");
+    const install = spawnSync("npm", [pinned ? "ci" : "install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: pkgDir, stdio: "inherit", shell: process.platform === "win32" });
+    if (install.status !== 0) fail("installing the Callsign CLI's dependencies failed");
+  }
   bin = join(pkgDir, "dist/bin.js");
 }
 let workspace, project, rel;

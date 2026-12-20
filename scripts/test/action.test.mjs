@@ -5,7 +5,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, describe, it } from "node:test";
-import { runNode, createWorkDir, formatCodeBlock, getInput, isSupportedNodeVersion, resolveProjectDir, resolveSarifOutputPath } from "../../action/run.mjs";
+import { runNode, createWorkDir, formatCodeBlock, getInput, hasRuntimeDependencies, isSupportedNodeVersion, resolveProjectDir, resolveSarifOutputPath } from "../../action/run.mjs";
 
 const repo = resolve(import.meta.dirname, "../..");
 const dirs = [];
@@ -147,6 +147,39 @@ describe("GitHub Action", () => {
     const blockQuad = formatCodeBlock(withQuad, "text");
     assert.ok(blockQuad.startsWith("`````text\n"));
     assert.ok(blockQuad.endsWith("\n`````"));
+  });
+
+  it("skips npm ci when the unpacked CLI tarball declares no runtime dependencies", () => {
+    assert.equal(hasRuntimeDependencies({}), false);
+    assert.equal(hasRuntimeDependencies({ dependencies: {} }), false);
+    assert.equal(hasRuntimeDependencies({ dependencies: { commander: "^15.1.0" } }), true);
+
+    // Build a minimal self-contained CLI tarball (no `dependencies` field).
+    const stage = mkdtempSync(join(tmpdir(), "callsign-action-bundled-"));
+    dirs.push(stage);
+    mkdirSync(join(stage, "package/dist"), { recursive: true });
+    writeFileSync(join(stage, "package/package.json"), JSON.stringify({ name: "@callsign/cli", version: "1.0.0", type: "module" }));
+    writeFileSync(join(stage, "package/dist/bin.js"), 'console.log("bundled cli check ok");\n');
+    const tgzPath = join(stage, "callsign-cli-1.0.0.tgz");
+    const pack = spawnSync("tar", ["-czf", tgzPath, "package"], { cwd: stage, encoding: "utf8" });
+    assert.equal(pack.status, 0, pack.stderr);
+    const sha = createHash("sha256").update(readFileSync(tgzPath)).digest("hex");
+
+    const root = sandbox(pin(sha));
+    cpSync(tgzPath, join(root, "tarballs/callsign-cli-1.0.0.tgz"));
+    // Put a poison `npm` ahead of PATH so any accidental `npm ci` / `npm install` call fails immediately.
+    const fakeBin = join(stage, "fake-bin");
+    mkdirSync(fakeBin, { recursive: true });
+    if (process.platform === "win32") {
+      writeFileSync(join(fakeBin, "npm.cmd"), "@echo off\r\necho npm should not be invoked 1>&2\r\nexit /b 99\r\n");
+    } else {
+      writeFileSync(join(fakeBin, "npm"), "#!/bin/sh\necho npm should not be invoked >&2\nexit 99\n", { mode: 0o755 });
+    }
+    const pathSep = process.platform === "win32" ? ";" : ":";
+    const r = run(root, { PATH: `${fakeBin}${pathSep}${process.env.PATH ?? ""}` });
+    assert.equal(r.status, 0, `expected exit 0, got ${r.status}\nstdout: ${r.stdout}\nstderr: ${r.stderr}`);
+    assert.match(r.stdout, /bundled cli check ok/);
+    assert.doesNotMatch(r.stdout + r.stderr, /npm should not be invoked|npm-shrinkwrap/);
   });
 
   it("declares native node24 runtime and sarif-file input/output without third-party upload steps", () => {
