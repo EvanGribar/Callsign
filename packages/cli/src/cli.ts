@@ -892,6 +892,20 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       }),
     );
 
+  program
+    .command("lsp")
+    .description("Start the Language Server Protocol (LSP) server over stdio for editor diagnostics, quick fixes, hover, and definitions")
+    .action(
+      guard("lsp", async () => {
+        const { startLspServer } = await import("./lsp/server.js");
+        return startLspServer({
+          cwd: root(),
+          explicitCwd: program.getOptionValueSource("cwd") === "cli",
+          version: VERSION,
+        });
+      }),
+    );
+
   try {
     await program.parseAsync(argv, { from: "user" });
   } catch (err) {
