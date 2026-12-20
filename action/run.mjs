@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // The Callsign GitHub Action. Installs this release's CLI from its GitHub Release tarball (never
 // npm), checks the SHA-256 against the hash pinned in skills/callsign-setup/SKILL.md (the same
-// table the setup skill uses), installs its dependencies from the shrinkwrap inside it, then runs `callsign check` and, on pull requests, `callsign diff`.
+// table the setup skill uses), unpacks the self-contained CLI (falling back to npm only for older
+// unbundled releases), then runs `callsign check` and, on pull requests, `callsign diff`.
 //
 // The action's version is the release it installs: `uses: EvanGribar/Callsign@v0.3.1` runs CLI 0.3.1.
 // Environment: INPUT_* from action.yml, GITHUB_* from the runner. CALLSIGN_ACTION_TARBALL_DIR
@@ -20,7 +21,21 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { ensureBase, failureGuidance, markerFor, upsertComment } from "./lib.mjs";
+import {
+  combineRawOutput,
+  ensureBase,
+  escapeWorkflowMessage,
+  failureGuidance,
+  formatCheckOutput,
+  formatCheckSummary,
+  formatCodeBlock,
+  formatIssueAnnotations,
+  markerFor,
+  parseCheckJson,
+  upsertComment,
+} from "./lib.mjs";
+
+export { formatCodeBlock };
 
 export function runNode(args, env) {
   const result = spawnSync(process.execPath, args, { encoding: "utf8", env, maxBuffer: 32 * 1024 * 1024 });
@@ -36,10 +51,10 @@ const env = process.env;
 const flag = (name) => /^(true|1|yes)$/i.test(env[`INPUT_${name}`] ?? "");
 
 const fail = (msg) => {
-  console.error(`::error::${msg}`);
+  console.error(`::error::${escapeWorkflowMessage(msg)}`);
   process.exit(1);
 };
-const warn = (msg) => console.log(`::warning::${msg}`);
+const warn = (msg) => console.log(`::warning::${escapeWorkflowMessage(msg)}`);
 const out = (key, value) => env.GITHUB_OUTPUT && appendFileSync(env.GITHUB_OUTPUT, `${key}=${value}\n`);
 const summary = (text) => env.GITHUB_STEP_SUMMARY && appendFileSync(env.GITHUB_STEP_SUMMARY, `${text}\n`);
 
@@ -47,6 +62,11 @@ const summary = (text) => env.GITHUB_STEP_SUMMARY && appendFileSync(env.GITHUB_S
 export function isSupportedNodeVersion(version) {
   const [major, minor = 0] = String(version).split(".").map(Number);
   return major > 22 || (major === 22 && minor >= 12);
+}
+
+/** Returns whether an unpacked CLI package manifest declares any runtime dependencies. */
+export function hasRuntimeDependencies(pkg) {
+  return Boolean(pkg?.dependencies && Object.keys(pkg.dependencies).length > 0);
 }
 
 /** Resolves symlinks for a path, walking up to the nearest existing ancestor when needed. */
@@ -102,16 +122,6 @@ export function createWorkDir(processEnv = env) {
   return mkdtempSync(join(base, "callsign-action-"));
 }
 
-/** Wraps text in a Markdown code fence longer than any backtick run inside the text. */
-export function formatCodeBlock(text, lang = "text") {
-  let longest = 0;
-  for (const match of String(text ?? "").matchAll(/`+/g)) {
-    if (match[0].length > longest) longest = match[0].length;
-  }
-  const fence = "`".repeat(Math.max(3, longest + 1));
-  return `${fence}${lang}\n${text}\n${fence}`;
-}
-
 const isMain = process.argv[1] && resolve(process.argv[1]) === import.meta.filename;
 if (isMain) {
   await main();
@@ -164,10 +174,8 @@ async function main() {
   const actual = createHash("sha256").update(readFileSync(tarball)).digest("hex");
   if (actual !== sha256) fail(`${basename(url)} has SHA-256 ${actual}, expected ${sha256}. Not installing it.`);
 
-  // The tarball carries an npm-shrinkwrap.json with the exact version and SHA-512 of every
-  // dependency. Unpack it and run `npm ci` in the package folder, so npm enforces that lockfile
-  // (installing the tarball as a dependency would ignore it and resolve version ranges). Scripts are
-  // off, and the project being checked is never touched.
+  // Unpack the verified CLI tarball. Bundled releases declare no runtime dependencies and run
+  // directly without querying npm; scripts are off and the project being checked is never touched.
   const pkgDir = join(work, "cli");
   rmSync(pkgDir, { recursive: true, force: true });
   mkdirSync(pkgDir, { recursive: true });
@@ -177,19 +185,22 @@ async function main() {
     stdio: "inherit",
   });
   if (unpack.status !== 0) fail("unpacking the Callsign CLI tarball failed");
-  // Releases before 0.5.0 have no shrinkwrap; the hash-pinned tarball is still verified, but npm
-  // resolves its few dependencies from version ranges.
-  const pinned = existsSync(join(pkgDir, "npm-shrinkwrap.json"));
-  if (!pinned)
-    warn(
-      "this Callsign release has no npm-shrinkwrap.json, so its dependencies are resolved from version ranges (releases from 0.5.0 on pin them)",
+  const cliPkg = JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8"));
+  if (hasRuntimeDependencies(cliPkg)) {
+    // Older unbundled releases still declare runtime dependencies. Releases before 0.5.0 also lack
+    // an npm-shrinkwrap.json, so npm resolves their dependencies from version ranges.
+    const pinned = existsSync(join(pkgDir, "npm-shrinkwrap.json"));
+    if (!pinned)
+      warn(
+        "this Callsign release has no npm-shrinkwrap.json, so its dependencies are resolved from version ranges (releases from 0.5.0 on pin them)",
+      );
+    const install = spawnSync(
+      "npm",
+      [pinned ? "ci" : "install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"],
+      { cwd: pkgDir, stdio: "inherit", shell: process.platform === "win32" },
     );
-  const install = spawnSync(
-    "npm",
-    [pinned ? "ci" : "install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"],
-    { cwd: pkgDir, stdio: "inherit", shell: process.platform === "win32" },
-  );
-  if (install.status !== 0) fail("installing the Callsign CLI's dependencies failed");
+    if (install.status !== 0) fail("installing the Callsign CLI's dependencies failed");
+  }
   const bin = join(pkgDir, "dist/bin.js");
   let workspace, project, rel;
   try {
@@ -214,7 +225,7 @@ async function main() {
   const haveBase = () => !!baseRef && ensureBase(project, base, childEnv);
 
   // ---- 3. check
-  const args = ["check"];
+  const args = ["check", "--json"];
   if (env.INPUT_ENFORCEMENT) {
     if (!["default", "strict", "baseline"].includes(env.INPUT_ENFORCEMENT))
       fail(`enforcement must be default, strict or baseline, not "${env.INPUT_ENFORCEMENT}"`);
@@ -244,19 +255,40 @@ async function main() {
     args.push("--sarif-file", sarifTarget.input);
   }
   const check = callsign(args);
-  process.stdout.write(check.stdout ?? "");
-  process.stderr.write(check.stderr ?? "");
+  const parsedCheck = parseCheckJson(check.stdout);
+  const rawCheckOutput = combineRawOutput(check.stdout, check.stderr);
+  if (parsedCheck) {
+    const readable = formatCheckOutput(parsedCheck);
+    if (readable) process.stdout.write(`${readable}\n`);
+    if (check.stderr) process.stderr.write(check.stderr);
+  } else {
+    process.stdout.write(check.stdout ?? "");
+    process.stderr.write(check.stderr ?? "");
+  }
   const ok = check.status === 0;
   out("ok", String(ok));
   if (sarifTarget && (check.status === 0 || check.status === 1) && existsSync(sarifTarget.abs)) {
     out("sarif-file", sarifTarget.relWorkspace);
   }
 
-  const lines = (check.stdout ?? "").trim().split("\n");
   summary(
-    `### Callsign check: ${ok ? "passed" : "failed"}\n\nChecked ${scope}.\n\n${formatCodeBlock(lines.slice(0, 60).join("\n"), "text")}`,
+    formatCheckSummary({
+      ok,
+      scope,
+      parsed: parsedCheck,
+      rawOutput: rawCheckOutput,
+      exitCode: check.status ?? 1,
+    }),
   );
-  if (!ok) console.log(`::error::${failureGuidance(check.stdout)}`);
+  if (!ok) {
+    if (parsedCheck && Array.isArray(parsedCheck.issues)) {
+      const { annotations } = formatIssueAnnotations(parsedCheck.issues, { workingDir: rel, maxAnnotations: 10 });
+      for (const annotation of annotations) {
+        console.log(annotation);
+      }
+    }
+    console.log(`::error::${escapeWorkflowMessage(failureGuidance(parsedCheck ?? rawCheckOutput))}`);
+  }
 
   // ---- 4. diff (never fails the job)
   if (flag("DIFF") && baseRef) {
@@ -271,6 +303,8 @@ async function main() {
         if (flag("COMMENT")) await comment(markerFor(rel), diff.stdout);
       }
     }
+  } else if (flag("COMMENT") && baseRef) {
+    warn("comment: true requires diff: true on pull requests, so no pull request comment was posted");
   }
   process.exit(ok ? 0 : 1);
 }

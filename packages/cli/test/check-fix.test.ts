@@ -281,7 +281,7 @@ describe("callsign doctor --fix with mixed check issues", () => {
     expect(beforeCheck.status).toBe("fail");
     expect(beforeCheck.fix).toMatchObject({
       action: "fix-check-issues",
-      command: "callsign check --fix --json",
+      command: "npx --no -- callsign check --fix --json",
       autoFixable: true,
     });
 

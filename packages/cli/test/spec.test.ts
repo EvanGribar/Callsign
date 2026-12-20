@@ -11,6 +11,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import { afterEach, describe, expect, it } from "vitest";
+import { readBaseline } from "../src/baseline.js";
+import { VERSION } from "../src/cli.js";
 import {
   CONFIG_KEYS,
   CONFIG_SCHEMA_URL,
@@ -84,13 +86,16 @@ describe("real output matches the schemas", () => {
     );
     const failing = await fx.cli("check", "--json");
     expectValid("check-result", failing.json);
+    expect(failing.json.cliVersion).toBe(VERSION);
     expect(failing.json.issues.length).toBeGreaterThan(0);
 
     await fx.cli("generate");
     await fx.cli("baseline");
     expectValid("registry", readJson(join(fx.root, ".callsign/errors.json")));
     expectValid("baseline", readJson(join(fx.root, ".callsign/baseline.json")));
-    expectValid("check-result", (await fx.cli("check", "--json")).json);
+    const passing = await fx.cli("check", "--json");
+    expectValid("check-result", passing.json);
+    expect(passing.json.cliVersion).toBe(VERSION);
 
     const m = await fx.cli("manifest", "--release", "1.0.0", "--out", "m1.json");
     expect(m.code).toBe(0);
@@ -100,6 +105,7 @@ describe("real output matches the schemas", () => {
     await fx.cli("generate");
     const diff = await fx.cli("diff", "m1.json", "current", "--json");
     expectValid("diff-result", diff.json);
+    expect(diff.json.cliVersion).toBe(VERSION);
     expect(diff.json.summary.added).toBe(1);
   });
 
@@ -113,6 +119,7 @@ describe("real output matches the schemas", () => {
     await fx.cli("generate");
     const r = await fx.cli("exposure", "--json");
     expectValid("exposure-result", r.json);
+    expect(r.json.cliVersion).toBe(VERSION);
     expect(r.json.findings).toHaveLength(1);
   });
 
@@ -297,9 +304,32 @@ describe("runtime validators agree with the schemas", () => {
   });
 
   it("registry rejects what the schema rejects", () => {
-    for (const extra of [{ namespace: "app" }, { namespace: "A" }, { namespace: "ABCDEFGHIJK" }, { extra: 1 }]) {
+    const entry = { status: "active", file: "a.ts", symbol: null, kind: null, message: null };
+    for (const extra of [
+      { namespace: "app" },
+      { namespace: "A" },
+      { namespace: "ABCDEFGHIJK" },
+      { extra: 1 },
+      { errors: { "APP-AAAAAAAA": { ...entry, extra: 1 } } },
+    ]) {
       expect(validators.registry(JSON.parse(registry(extra))), JSON.stringify(extra)).toBe(false);
       expect(() => parseRegistryText(registry(extra)), JSON.stringify(extra)).toThrow();
+    }
+  });
+
+  it("baseline rejects what the schema rejects", () => {
+    fx = fixture({}, null);
+    const baselineDoc = (extra: object = {}) => ({ version: 1, entries: [], ...extra });
+    const readBaselineDoc = (doc: object) => {
+      fx.write("b.json", JSON.stringify(doc));
+      return () => readBaseline(join(fx.root, "b.json"));
+    };
+    const entry = { file: "a.ts", symbol: null, expression: "x.make()" };
+    expectValid("baseline", baselineDoc({ entries: [entry] }));
+    expect(readBaselineDoc(baselineDoc({ entries: [entry] }))()).toEqual(baselineDoc({ entries: [entry] }));
+    for (const extra of [{ extra: 1 }, { entries: [{ ...entry, extra: 1 }] }]) {
+      expect(validators.baseline(baselineDoc(extra)), JSON.stringify(extra)).toBe(false);
+      expect(readBaselineDoc(baselineDoc(extra)), JSON.stringify(extra)).toThrow();
     }
   });
 

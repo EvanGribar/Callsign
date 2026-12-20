@@ -35,6 +35,7 @@ const versionedDocs = [
   "docs/github-action.md",
   "docs/security.md",
   "skills/callsign-setup/SKILL.md",
+  "skills/callsign-setup/references/manual-setup.md",
   "runtimes/python/README.md",
 ];
 const SEMVER = String.raw`\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?`;
@@ -97,16 +98,20 @@ expect(
   "the root package.json version (release-please's source) must match the packages",
 );
 expect(json("packages/cli/package.json").version === version, "@callsign/cli and @callsign/runtime versions differ");
-for (const [pyFile, re] of [
+for (const [runtimeFile, re] of [
   ["runtimes/python/pyproject.toml", /^(version\s*=\s*")([^"]+)(")/m],
   ["runtimes/python/src/callsign/__init__.py", /^(__version__\s*=\s*")([^"]+)(")/m],
+  ["runtimes/jvm/pom.xml", /(<artifactId>callsign-runtime<\/artifactId>\r?\n\s*<version>)([^<]+)(<\/version>)/],
+  ["runtimes/dotnet/src/Callsign.Runtime/Callsign.Runtime.csproj", /^(\s*<Version>)([^<]+)(<\/Version>)/m],
+  ["runtimes/ruby/callsign-runtime.gemspec", /^(\s*spec\.version\s*=\s*")([^"]+)(")/m],
+  ["runtimes/ruby/lib/callsign.rb", /^(\s*VERSION\s*=\s*")([^"]+)(")/m],
 ]) {
-  const path = join(root, pyFile);
+  const path = join(root, runtimeFile);
   const before = readFileSync(path, "utf8");
   const after = before.replace(re, `$1${version}$3`);
   if (write && after !== before) writeFileSync(path, after);
   const actual = re.exec(write ? after : before)?.[2];
-  expect(actual === version, `${pyFile}: version ${actual} must match the packages (${version})`);
+  expect(actual === version, `${runtimeFile}: version ${actual} must match the packages (${version})`);
 }
 for (const p of ["plugins/callsign/.claude-plugin/plugin.json", "plugins/callsign/plugin.json"]) {
   const m = json(p);

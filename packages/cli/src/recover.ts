@@ -10,7 +10,7 @@
  * one's status from the source as it is now. It never touches source files.
  */
 import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isInsideRoot, resolveInside } from "./boundary.js";
 import { git } from "./changed.js";
@@ -314,11 +314,39 @@ function diffRegistries(from: Registry, to: Registry): RegistryChange[] {
 }
 
 const SEMVER = /(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/;
+const NUMERIC_ID = /^\d+$/;
 
-/** Newest release first: by version when both names carry one, otherwise by modification time. */
-function compareManifests(root: string, a: string, b: string): number {
-  const va = SEMVER.exec(a);
-  const vb = SEMVER.exec(b);
+function stripJsonSuffix(file: string): string {
+  return file.endsWith(".json") ? file.slice(0, -5) : file;
+}
+
+/** SemVer 2.0.0 pre-release precedence (ascending: negative if `a < b`, positive if `a > b`). */
+function comparePrerelease(a: string, b: string): number {
+  const aParts = a.split(".");
+  const bParts = b.split(".");
+  const len = Math.min(aParts.length, bParts.length);
+  for (let i = 0; i < len; i++) {
+    const pa = aParts[i]!;
+    const pb = bParts[i]!;
+    if (pa === pb) continue;
+    const aNum = NUMERIC_ID.test(pa);
+    const bNum = NUMERIC_ID.test(pb);
+    if (aNum && bNum) {
+      const na = BigInt(pa);
+      const nb = BigInt(pb);
+      if (na !== nb) return na < nb ? -1 : 1;
+      continue;
+    }
+    if (aNum !== bNum) return aNum ? -1 : 1;
+    return pa < pb ? -1 : 1;
+  }
+  return aParts.length - bParts.length;
+}
+
+/** Newest release first: by SemVer (including pre-release precedence), breaking ties deterministically by UTF-16 path order. */
+function compareManifests(a: string, b: string): number {
+  const va = SEMVER.exec(stripJsonSuffix(a));
+  const vb = SEMVER.exec(stripJsonSuffix(b));
   if (va && vb) {
     for (let i = 1; i <= 3; i++) {
       const d = Number(vb[i]) - Number(va[i]);
@@ -326,19 +354,14 @@ function compareManifests(root: string, a: string, b: string): number {
     }
     // A release outranks its own pre-releases.
     if (!va[4] !== !vb[4]) return va[4] ? 1 : -1;
+    if (va[4] && vb[4]) {
+      const d = comparePrerelease(vb[4], va[4]);
+      if (d !== 0) return d;
+    }
   } else if (va || vb) {
     return va ? -1 : 1;
   }
-  const d = mtime(join(root, b)) - mtime(join(root, a));
-  return d !== 0 ? d : a.localeCompare(b);
-}
-
-function mtime(file: string): number {
-  try {
-    return statSync(file).mtimeMs;
-  } catch {
-    return 0;
-  }
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 /** Release manifests in the usual places, as paths relative to the project root, newest release first. */
@@ -348,7 +371,7 @@ function manifestFiles(root: string): string[] {
   out.push(...top);
   for (const f of readdirSafe(join(root, ".callsign", "manifests")))
     if (f.endsWith(".json")) out.push(`.callsign/manifests/${f}`);
-  return out.sort((a, b) => compareManifests(root, a, b));
+  return out.sort(compareManifests);
 }
 
 function readdirSafe(dir: string): string[] {

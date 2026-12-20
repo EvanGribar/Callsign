@@ -2,14 +2,15 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { renderAgentsSnippet } from "./agents-snippet.js";
 import { resolveInside } from "./boundary.js";
-import { check, type CheckResult } from "./check.js";
+import { checkProject, type CheckResult } from "./check.js";
 import { CONFIG_FILE, ConfigError, loadConfig } from "./config.js";
 import { AGENTS_HEADING, checkAgents, checkCi, doctor, foreignRuntimeDetails } from "./doctor.js";
-import { generate, type GenerateResult } from "./generate.js";
+import { generateFromScan, type GenerateResult } from "./generate.js";
 import { languageById } from "./languages/catalog.js";
-import { init, type InitResult } from "./project.js";
+import { initWithScan, type InitResult } from "./project.js";
 import {
   detectCliRunner,
+  formatCliCmd,
   readPackageJson,
   suggestNamespace,
   suggestProjectName,
@@ -77,8 +78,8 @@ export async function setup(root: string, version: string, options: SetupOptions
       !options.singleProject &&
       !existsSync(join(root, CONFIG_FILE))
     ) {
-      const dirs = ws.packages.map(
-        (p) => `callsign --cwd ${p.dir} setup --namespace ${suggestNamespace(p.name ?? basename(p.dir)) ?? "APP"}`,
+      const dirs = ws.packages.map((p) =>
+        formatCliCmd(root, `--cwd ${p.dir} setup --namespace ${suggestNamespace(p.name ?? basename(p.dir)) ?? "APP"}`),
       );
       throw new WorkspaceRootError(
         `This is a workspace root with ${ws.packages.length} packages. Each package that throws errors gets its own namespace, so set them up one at a time (or pass --single-project to give the whole repository one namespace).`,
@@ -91,7 +92,7 @@ export async function setup(root: string, version: string, options: SetupOptions
     const namespace = options.namespace ?? suggestNamespace(suggestProjectName(root)) ?? "APP";
 
     // 1. Config
-    const initResult = await init(root, namespace);
+    const { result: initResult, loaded, scan: initialScan } = await initWithScan(root, namespace);
     steps.push({
       id: "config",
       status: initResult.configCreated ? "done" : "skipped",
@@ -120,8 +121,7 @@ export async function setup(root: string, version: string, options: SetupOptions
         files: [],
       });
     } else {
-      const loaded = loadConfig(root);
-      gen = await generate(loaded);
+      gen = await generateFromScan(loaded, {}, initialScan);
       const generated =
         gen.problems.length === 0 &&
         gen.duplicates.length === 0 &&
@@ -165,8 +165,14 @@ export async function setup(root: string, version: string, options: SetupOptions
     );
 
     // 5. Prove it works, then list what is left.
-    const checked = skipGenerateForRuntime ? null : await check(loadConfig(root), {});
-    const report = await doctor(root, version);
+    const checkedProject = skipGenerateForRuntime
+      ? null
+      : await checkProject(loadConfig(root), {
+          scan: gen!.filesChanged.length === 0 ? initialScan : undefined,
+          includeSource: true,
+        });
+    const checked = checkedProject ? checkedProject.result : null;
+    const report = await doctor(root, version, checkedProject ? { checked: checkedProject } : {});
     const runtimeNextSteps = skipGenerateForRuntime
       ? [
           `Install the ${unverifiedLangs.join(", ")} runtime library before generating codes. ${runtimeCheck!.instructions}`,
@@ -219,7 +225,7 @@ function isGitHub(gitRoot: string): boolean {
 }
 
 const SAFE_WORKFLOW_VERSION = /^[0-9A-Za-z][0-9A-Za-z._+-]*$/;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: Reject ASCII control characters in workingDirectory
+// biome-ignore lint/suspicious/noControlCharactersInRegex: Reject ASCII control characters in workflow working-directory values
 const UNSAFE_WORKING_DIRECTORY = /[\r\n\x00-\x1f\x7f\u0085\u2028\u2029]/;
 
 export function workflowFor(version: string, workingDirectory: string): string {

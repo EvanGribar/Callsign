@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { VERSION } from "../src/cli.js";
 import { fixture, type Fixture } from "./helpers.js";
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -31,6 +32,7 @@ describe("context --event", () => {
     await fx.cli("generate");
     const missing = await fx.cli("context", "--event", "missing.json", "--json");
     expect(missing.code).toBe(2);
+    expect(missing.json.cliVersion).toBe(VERSION);
     expect(missing.json.error.type).toBe("event-invalid");
     expect(missing.json.error.message).toContain("does not exist");
 
@@ -67,6 +69,7 @@ describe("usage errors with --json", () => {
     expect(missingOption.err).toBe("");
     expect(missingOption.json).toMatchObject({
       schemaVersion: 1,
+      cliVersion: VERSION,
       command: "manifest",
       ok: false,
       error: { type: "usage" },
@@ -75,11 +78,12 @@ describe("usage errors with --json", () => {
 
     const unknown = await fx.cli("check", "--bad", "--json");
     expect(unknown.code).toBe(2);
-    expect(unknown.json).toMatchObject({ command: "check", ok: false, error: { type: "usage" } });
+    expect(unknown.json).toMatchObject({ cliVersion: VERSION, command: "check", ok: false, error: { type: "usage" } });
     expect(unknown.json.error.message).toContain("--bad");
 
     const missingArg = await fx.cli("inspect", "--json");
     expect(missingArg.code).toBe(2);
+    expect(missingArg.json.cliVersion).toBe(VERSION);
     expect(missingArg.json.command).toBe("inspect");
   });
 
@@ -244,7 +248,7 @@ describe("callsign list filters and --verbose", () => {
 
     const all = await fx.cli("list", "--json");
     expect(all.code).toBe(0);
-    expect(all.json).toMatchObject({ schemaVersion: 1, command: "list", ok: true, count: 3 });
+    expect(all.json).toMatchObject({ schemaVersion: 1, cliVersion: VERSION, command: "list", ok: true, count: 3 });
 
     // --search across message, kind, symbol, file, code (case-insensitive)
     const byMsg = await fx.cli("list", "--search", "DECLINED", "--json");
@@ -364,5 +368,120 @@ describe("inspect --release alias", () => {
     const conflict = await fx.cli("inspect", "APP-0000000A", "--manifest", "1.0.0", "--release", "2.0.0", "--json");
     expect(conflict.code).toBe(2);
     expect(conflict.json.error.type).toBe("config-invalid");
+  });
+});
+
+const ALL_SUBCOMMANDS = [
+  "init",
+  "setup",
+  "doctor",
+  "scan",
+  "annotate",
+  "generate",
+  "check",
+  "baseline",
+  "recover",
+  "inspect",
+  "exposure",
+  "context",
+  "list",
+  "manifest",
+  "diff",
+] as const;
+
+describe("CLI help surface and concise typo errors", () => {
+  it("groups all 15 subcommands in root --help and documents examples and 0/1/2 exit codes", async () => {
+    fx = fixture({});
+    const rootHelp = await fx.cli("--help");
+    expect(rootHelp.code).toBe(0);
+    expect(rootHelp.out).toContain("Setup and diagnostics");
+    expect(rootHelp.out).toContain("Assign and validate");
+    expect(rootHelp.out).toContain("Inspect and release");
+    expect(rootHelp.out).toContain("Examples:");
+    expect(rootHelp.out).toContain("Exit codes:");
+    expect(rootHelp.out).toContain("0 = ok");
+    expect(rootHelp.out).toContain("1 = check or command failed");
+    expect(rootHelp.out).toContain("2 = usage, config, or registry error");
+
+    for (const cmd of ALL_SUBCOMMANDS) {
+      const subHelp = await fx.cli(cmd, "--help");
+      expect(subHelp.code, cmd).toBe(0);
+      expect(subHelp.out, cmd).toContain("Examples:");
+      expect(subHelp.out, cmd).toContain("Exit codes:");
+      expect(subHelp.out, cmd).toContain("--cwd <dir>");
+      expect(subHelp.out, cmd).toContain("0 = ok");
+      expect(subHelp.out, cmd).toContain("1 = check or command failed");
+      expect(subHelp.out, cmd).toContain("2 = usage, config, or registry error");
+    }
+  });
+
+  it("keeps unknown command typo errors concise on stderr (< 6 lines) and exits 2", async () => {
+    fx = fixture({});
+    const typo = await fx.cli("chek");
+    expect(typo.code).toBe(2);
+    expect(typo.out).toBe("");
+    expect(typo.err).toContain("(Did you mean check?)");
+    expect(typo.err).toContain("(run with --help for usage)");
+    const lines = typo.err.trim().split(/\r?\n/);
+    expect(lines.length).toBeLessThan(6);
+  });
+});
+
+describe("runner-aware runtime hints", () => {
+  it("emits pnpm exec callsign hints across init, check, generate, annotate, and inspect", async () => {
+    fx = fixture({
+      "package.json": JSON.stringify({ name: "app" }),
+      "pnpm-lock.yaml": "",
+      "src/a.ts": `export function a() {\n  try { run(); } catch { return null; }\n  throw new Error("boom");\n}\n`,
+    });
+
+    const initRes = await fx.cli("init");
+    expect(initRes.code).toBe(0);
+    expect(initRes.out).toContain("Run `pnpm exec callsign generate --dry-run`");
+    expect(initRes.out).toContain("`pnpm exec callsign generate`");
+
+    const checkFail = await fx.cli("check");
+    expect(checkFail.code).toBe(1);
+    expect(checkFail.out).toContain("Run `pnpm exec callsign check --fix` to fix all of these.");
+
+    const planRes = await fx.cli("annotate", "--plan");
+    expect(planRes.code).toBe(0);
+    expect(planRes.out).toContain("`pnpm exec callsign annotate --apply`");
+
+    // Generate first so the original code is registered, then duplicate it to trigger --fix-duplicates hint.
+    await fx.cli("generate");
+    const [code] = Object.keys(errors());
+    fx.write(
+      "src/dup.ts",
+      `import { identify } from "@callsign/runtime";\nexport function d2() { throw identify(new Error("b"), "${code}"); }\n`,
+    );
+    const genDup = await fx.cli("generate");
+    expect(genDup.code).toBe(1);
+    expect(genDup.out).toContain("Run `pnpm exec callsign generate --fix-duplicates`");
+
+    // Missing source code for registered active error triggers runner-aware inspect check hint.
+    fx.remove("src/dup.ts");
+    fx.write("src/a.ts", "export const ok = 1;\n");
+    const insp = await fx.cli("inspect", code!);
+    expect(insp.code).toBe(0);
+    expect(insp.out).toContain("Run `pnpm exec callsign check`.");
+  });
+
+  it("emits node .callsign/cli/callsign.js hints in non-JS projects", async () => {
+    fx = fixture(
+      {
+        ".callsign/cli/callsign.js": "// stub\n",
+        "src/a.py": `def f():\n    raise ValueError("boom")\n`,
+      },
+      { namespace: "APP", include: ["src/**/*.py"] },
+    );
+
+    const initRes = await fx.cli("init");
+    expect(initRes.code).toBe(0);
+    expect(initRes.out).toContain("Run `node .callsign/cli/callsign.js generate --dry-run`");
+
+    const checkFail = await fx.cli("check");
+    expect(checkFail.code).toBe(1);
+    expect(checkFail.out).toContain("Run `node .callsign/cli/callsign.js check --fix` to fix all of these.");
   });
 });

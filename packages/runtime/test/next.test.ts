@@ -142,6 +142,25 @@ describe("withCallsign (route handlers)", () => {
     }
   });
 
+  it("re-throws Next.js static generation bailout errors and React postpone signals", async () => {
+    const bailout = Object.assign(new Error("Static generation bailout"), { code: "NEXT_STATIC_GEN_BAILOUT" });
+    const postpone = { $$typeof: Symbol.for("react.postpone"), message: "postponed" };
+    const wrappedBailout = new Error("outer", { cause: bailout });
+    const wrappedPostpone = new Error("outer", { cause: postpone });
+
+    for (const signal of [bailout, postpone, wrappedBailout, wrappedPostpone]) {
+      const onError = vi.fn();
+      const handler = withCallsign(
+        async () => {
+          throw signal;
+        },
+        { onError },
+      );
+      await expect(handler(request)).rejects.toBe(signal);
+      expect(onError).not.toHaveBeenCalled();
+    }
+  });
+
   it("uses a custom rethrow (e.g. next/navigation unstable_rethrow)", async () => {
     const special = new Error("special");
     const handler = withCallsign(
@@ -351,6 +370,48 @@ describe("error boundary helpers", () => {
     }
   });
 
+  it("recognizes NEXT_STATIC_GEN_BAILOUT and React postpone signals directly and via cause", () => {
+    const bailout = Object.assign(new Error("bailout"), { code: "NEXT_STATIC_GEN_BAILOUT" });
+    const postpone = { $$typeof: Symbol.for("react.postpone"), message: "postpone" };
+
+    expect(isNextControlError(bailout)).toBe(true);
+    expect(isNextControlError(postpone)).toBe(true);
+    expect(isNextControlError(new Error("outer", { cause: bailout }))).toBe(true);
+    expect(isNextControlError(new Error("outer", { cause: new Error("mid", { cause: postpone }) }))).toBe(true);
+
+    // Non-matching code and $$typeof values (including a non-global Symbol) must not match.
+    expect(isNextControlError(Object.assign(new Error("other"), { code: "ENOENT" }))).toBe(false);
+    expect(isNextControlError(Object.assign(new Error("other"), { code: "NEXT_STATIC_GEN_BAILOUT_OTHER" }))).toBe(
+      false,
+    );
+    expect(isNextControlError({ $$typeof: Symbol("react.postpone") })).toBe(false);
+    expect(isNextControlError({ $$typeof: Symbol.for("react.element") })).toBe(false);
+    expect(isNextControlError({ $$typeof: "react.postpone" })).toBe(false);
+  });
+
+  it("exposeErrorCode leaves static bailout and React postpone signals untouched", () => {
+    const bailout = Object.assign(identify(new Error("bailout"), "APP-8F29C2A1"), { code: "NEXT_STATIC_GEN_BAILOUT" });
+    const postpone = identify({ $$typeof: Symbol.for("react.postpone"), message: "postpone" }, "APP-8F29C2A1");
+    const wrappedBailout = identify(new Error("outer", { cause: bailout }), "APP-8F29C2A1");
+
+    expect(exposeErrorCode(bailout)).toBe(bailout);
+    expect((bailout as { digest?: unknown }).digest).toBeUndefined();
+    expect(exposeErrorCode(postpone)).toBe(postpone);
+    expect((postpone as { digest?: unknown }).digest).toBeUndefined();
+    expect(exposeErrorCode(wrappedBailout)).toBe(wrappedBailout);
+    expect((wrappedBailout as { digest?: unknown }).digest).toBeUndefined();
+  });
+
+  it("createOnRequestError skips static bailout and React postpone signals", () => {
+    const log = vi.fn();
+    const hook = createOnRequestError(log);
+
+    hook(Object.assign(new Error("bailout"), { code: "NEXT_STATIC_GEN_BAILOUT" }), undefined, undefined);
+    hook({ $$typeof: Symbol.for("react.postpone"), message: "postpone" }, undefined, undefined);
+    hook(new Error("outer", { cause: { $$typeof: Symbol.for("react.postpone") } }), undefined, undefined);
+    expect(log).not.toHaveBeenCalled();
+  });
+
   it("follows a cause defined on the prototype and stops on multi-node cycles", () => {
     class Wrapper extends Error {
       get cause(): unknown {
@@ -544,6 +605,50 @@ describe("adapter robustness against unusual thrown values", () => {
     // a control error nested under a revoked-proxy-free cause chain is still found
     const nested = new Error("outer", { cause: Object.assign(new Error(), { digest: "NEXT_NOT_FOUND" }) });
     expect(isNextControlError(nested)).toBe(true);
+  });
+
+  it("isNextControlError tolerates throwing digest, code, and $$typeof getters without skipping remaining checks or cause", () => {
+    const throwingDigestWithBailout = new Error("x");
+    Object.defineProperty(throwingDigestWithBailout, "digest", {
+      get() {
+        throw new Error("digest boom");
+      },
+    });
+    Object.assign(throwingDigestWithBailout, { code: "NEXT_STATIC_GEN_BAILOUT" });
+    expect(isNextControlError(throwingDigestWithBailout)).toBe(true);
+
+    const throwingCodeWithPostpone = {
+      get code() {
+        throw new Error("code boom");
+      },
+      $$typeof: Symbol.for("react.postpone"),
+    };
+    expect(isNextControlError(throwingCodeWithPostpone)).toBe(true);
+
+    const throwingAllWithCause = {
+      get digest() {
+        throw new Error("digest boom");
+      },
+      get code() {
+        throw new Error("code boom");
+      },
+      get $$typeof() {
+        throw new Error("typeof boom");
+      },
+      cause: { $$typeof: Symbol.for("react.postpone") },
+    };
+    expect(isNextControlError(throwingAllWithCause)).toBe(true);
+
+    const throwingCodeAndTypeofNoCause = {
+      get code() {
+        throw new Error("code boom");
+      },
+      get $$typeof() {
+        throw new Error("typeof boom");
+      },
+    };
+    expect(() => isNextControlError(throwingCodeAndTypeofNoCause)).not.toThrow();
+    expect(isNextControlError(throwingCodeAndTypeofNoCause)).toBe(false);
   });
 
   it("withCallsign returns a problem response for revoked proxies and primitives", async () => {

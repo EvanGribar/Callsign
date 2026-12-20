@@ -219,9 +219,11 @@ jobs:
       # The reviewer's workflow against the packaged CLI in a clean TypeScript project: version
       # agreement, skill commands exist in the installed CLI, init/generate/check/inspect/doctor.
       - run: node scripts/verify-packaged-workflow.mjs release
+        if: matrix.pm == 'npm'
       # Real Express, Hono and Fastify with the packaged runtime, the Next.js handlers, the Sentry,
       # OpenTelemetry and Pino helpers, and a two-package monorepo, all from the tarballs.
       - run: node scripts/verify-packaged-integrations.mjs release
+        if: matrix.pm == 'npm'
       # Upgrade safety, with the published previous release: no existing code changes, and the old
       # CLI refuses (and changes nothing in) a project that uses failure annotations.
       - run: node scripts/verify-upgrade.mjs --new release
@@ -292,6 +294,20 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # Each runtime library's own tests.
       - run: python runtimes/python/tests/test_callsign.py
+      - name: Python source build (setuptools 68 floor + default)
+        run: |
+          set -euo pipefail
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "$tmp_dir"' EXIT
+
+          python -m venv "$tmp_dir/venv-floor"
+          "$tmp_dir/venv-floor/bin/python" -m pip install "setuptools==68.2.2" wheel
+          "$tmp_dir/venv-floor/bin/python" -m pip install --no-build-isolation --no-deps runtimes/python
+          "$tmp_dir/venv-floor/bin/python" -c "import callsign"
+
+          python -m venv "$tmp_dir/venv-default"
+          "$tmp_dir/venv-default/bin/python" -m pip install --no-deps runtimes/python
+          "$tmp_dir/venv-default/bin/python" -c "import callsign"
       - run: go vet ./... && go test ./...
         working-directory: runtimes/go/callsign
       - run: mvn -B -q verify
@@ -341,3 +357,25 @@ jobs:
       # The setup skill pins one release by URL and SHA-256: well-formed, and for this version.
       - run: node scripts/pinned-release.mjs
       - run: node --test "scripts/test/*.test.mjs"
+
+  windows-compat:
+    name: Windows compatibility and installer tests (${{ matrix.os }})
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm exec vitest run packages/cli/test/platform.test.ts packages/cli/test/windows-compat.test.ts
+      - run: node --test "scripts/test/install-template.test.mjs"

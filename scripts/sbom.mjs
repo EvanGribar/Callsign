@@ -90,9 +90,8 @@ export function productionTree(pkgDir) {
 }
 
 /** SBOM for the package in `pkgDir` (production dependencies only; devDependencies never ship). */
-export function sbomForPackage(repoRoot, pkgDir, tarballPath) {
+export function sbomForPackage(repoRoot, pkgDir, tarballPath, deps = productionTree(pkgDir)) {
   const pkg = JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8"));
-  const deps = productionTree(pkgDir);
   const hashes = lockfileHashes(readFileSync(join(repoRoot, "pnpm-lock.yaml"), "utf8"));
   const licenseOf = (path) => {
     try {

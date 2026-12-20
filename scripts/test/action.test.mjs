@@ -19,6 +19,7 @@ import {
   runNode,
   createWorkDir,
   formatCodeBlock,
+  hasRuntimeDependencies,
   isSupportedNodeVersion,
   resolveProjectDir,
   resolveSarifOutputPath,
@@ -84,17 +85,20 @@ describe("GitHub Action", () => {
     }
   });
 
-  it("documents every action.yml input in docs/github-action.md and skills/callsign-setup/SKILL.md", () => {
+  it("documents every action.yml input in docs/github-action.md and skills/callsign-setup/references/manual-setup.md", () => {
     const yml = readFileSync(join(repo, "action.yml"), "utf8").replace(/\r\n/g, "\n");
     const inputsBlock = /^inputs:\n([\s\S]*?)(?=^\S|\s*$)/m.exec(yml)?.[1] ?? "";
     const inputs = [...inputsBlock.matchAll(/^ {2}([a-z0-9-]+):/gm)].map((m) => m[1]);
     assert.ok(inputs.length > 0, "expected to parse inputs from action.yml");
 
     const docs = readFileSync(join(repo, "docs/github-action.md"), "utf8");
-    const skill = readFileSync(join(repo, "skills/callsign-setup/SKILL.md"), "utf8");
+    const skill = readFileSync(join(repo, "skills/callsign-setup/references/manual-setup.md"), "utf8");
     for (const name of inputs) {
       assert.ok(docs.includes(`| \`${name}\` |`), `docs/github-action.md Inputs table is missing \`${name}\``);
-      assert.ok(skill.includes(`\`${name}\``), `skills/callsign-setup/SKILL.md is missing \`${name}\``);
+      assert.ok(
+        skill.includes(`\`${name}\``),
+        `skills/callsign-setup/references/manual-setup.md is missing \`${name}\``,
+      );
     }
   });
 
@@ -168,6 +172,42 @@ describe("GitHub Action", () => {
     const blockQuad = formatCodeBlock(withQuad, "text");
     assert.ok(blockQuad.startsWith("`````text\n"));
     assert.ok(blockQuad.endsWith("\n`````"));
+  });
+
+  it("skips npm ci when the unpacked CLI tarball declares no runtime dependencies", () => {
+    assert.equal(hasRuntimeDependencies({}), false);
+    assert.equal(hasRuntimeDependencies({ dependencies: {} }), false);
+    assert.equal(hasRuntimeDependencies({ dependencies: { commander: "^15.1.0" } }), true);
+
+    // Build a minimal self-contained CLI tarball (no `dependencies` field).
+    const stage = mkdtempSync(join(tmpdir(), "callsign-action-bundled-"));
+    dirs.push(stage);
+    mkdirSync(join(stage, "package/dist"), { recursive: true });
+    writeFileSync(
+      join(stage, "package/package.json"),
+      JSON.stringify({ name: "@callsign/cli", version: "1.0.0", type: "module" }),
+    );
+    writeFileSync(join(stage, "package/dist/bin.js"), 'console.log("bundled cli check ok");\n');
+    const tgzPath = join(stage, "callsign-cli-1.0.0.tgz");
+    const pack = spawnSync("tar", ["-czf", tgzPath, "package"], { cwd: stage, encoding: "utf8" });
+    assert.equal(pack.status, 0, pack.stderr);
+    const sha = createHash("sha256").update(readFileSync(tgzPath)).digest("hex");
+
+    const root = sandbox(pin(sha));
+    cpSync(tgzPath, join(root, "tarballs/callsign-cli-1.0.0.tgz"));
+    // Put a poison `npm` ahead of PATH so any accidental `npm ci` / `npm install` call fails immediately.
+    const fakeBin = join(stage, "fake-bin");
+    mkdirSync(fakeBin, { recursive: true });
+    if (process.platform === "win32") {
+      writeFileSync(join(fakeBin, "npm.cmd"), "@echo off\r\necho npm should not be invoked 1>&2\r\nexit /b 99\r\n");
+    } else {
+      writeFileSync(join(fakeBin, "npm"), "#!/bin/sh\necho npm should not be invoked >&2\nexit 99\n", { mode: 0o755 });
+    }
+    const pathSep = process.platform === "win32" ? ";" : ":";
+    const r = run(root, { PATH: `${fakeBin}${pathSep}${process.env.PATH ?? ""}` });
+    assert.equal(r.status, 0, `expected exit 0, got ${r.status}\nstdout: ${r.stdout}\nstderr: ${r.stderr}`);
+    assert.match(r.stdout, /bundled cli check ok/);
+    assert.doesNotMatch(r.stdout + r.stderr, /npm should not be invoked|npm-shrinkwrap/);
   });
 
   it("declares sarif-file input and output in action.yml without third-party upload steps", () => {
@@ -271,5 +311,171 @@ describe("GitHub Action", () => {
     assert.match(ghOut, /^sarif-file=packages\/app\/reports\/callsign\.sarif$/m);
     const ghSummary = readFileSync(summaryFile, "utf8");
     assert.match(ghSummary, /Callsign check: failed/);
+  });
+
+  /** Builds a sandboxed action tarball whose stub CLI runs `binSource`. */
+  function sandboxWithStubCli(binSource) {
+    const root = sandbox();
+    const pkgSrc = join(root, "stub-pkg");
+    mkdirSync(join(pkgSrc, "dist"), { recursive: true });
+    writeFileSync(
+      join(pkgSrc, "package.json"),
+      JSON.stringify({ name: "@callsign/cli", version: "1.0.0", type: "module" }),
+    );
+    writeFileSync(
+      join(pkgSrc, "npm-shrinkwrap.json"),
+      JSON.stringify({
+        name: "@callsign/cli",
+        version: "1.0.0",
+        lockfileVersion: 3,
+        requires: true,
+        packages: { "": { name: "@callsign/cli", version: "1.0.0" } },
+      }),
+    );
+    writeFileSync(join(pkgSrc, "dist/bin.js"), binSource);
+
+    const tarballPath = join(root, "tarballs/callsign-cli-1.0.0.tgz");
+    const pack = spawnSync("tar", ["-czf", tarballPath, "-C", root, "stub-pkg"], { encoding: "utf8" });
+    assert.equal(pack.status, 0, pack.stderr);
+    const sha = createHash("sha256").update(readFileSync(tarballPath)).digest("hex");
+    writeFileSync(join(root, "skills/callsign-setup/SKILL.md"), pin(sha));
+
+    const outputFile = join(root, "github-output.txt");
+    const summaryFile = join(root, "github-summary.md");
+    writeFileSync(outputFile, "");
+    writeFileSync(summaryFile, "");
+    return { root, outputFile, summaryFile };
+  }
+
+  it("populates Job Summary with structured exit-code-2 error details and emits a config error annotation", () => {
+    const { root, outputFile, summaryFile } = sandboxWithStubCli(
+      [
+        "const args = process.argv.slice(2);",
+        'if (!args.includes("--json")) {',
+        '  process.stderr.write("expected --json flag\\n");',
+        "  process.exit(2);",
+        "}",
+        "process.stdout.write(JSON.stringify({",
+        "  schemaVersion: 1,",
+        '  command: "check",',
+        "  ok: false,",
+        "  error: {",
+        '    type: "config-invalid",',
+        '    message: "Invalid callsign.config.json",',
+        '    details: ["namespace must be uppercase", "registry path is empty"],',
+        '    hint: "Fix callsign.config.json and run callsign doctor.",',
+        "  },",
+        '}) + "\\n");',
+        "process.exit(2);",
+      ].join("\n"),
+    );
+
+    const r = run(root, {
+      GITHUB_OUTPUT: outputFile,
+      GITHUB_STEP_SUMMARY: summaryFile,
+    });
+
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    const ghSummary = readFileSync(summaryFile, "utf8");
+    assert.match(ghSummary, /Callsign check: failed/);
+    assert.match(ghSummary, /Invalid callsign\.config\.json/);
+    assert.match(ghSummary, /namespace must be uppercase/);
+    assert.match(ghSummary, /registry path is empty/);
+    assert.doesNotMatch(ghSummary, /```text\n\s*\n```/);
+    assert.match(
+      r.stdout,
+      /::error::callsign check failed with an error \(config-invalid\): Invalid callsign\.config\.json/,
+    );
+    assert.doesNotMatch(r.stdout, /by hand/);
+  });
+
+  it("emits capped inline annotations prefixed with working-directory and notes omitted issues in Job Summary", () => {
+    const { root, outputFile, summaryFile } = sandboxWithStubCli(
+      [
+        "const issues = Array.from({ length: 24 }, (_, i) => ({",
+        '  type: "missing-identifier",',
+        "  file: `src/file-${i + 1}.ts`,",
+        "  line: i + 10,",
+        "  message: `Error at line ${i + 10} has no Callsign code`,",
+        '  fix: { action: "generate", command: "callsign generate --json", autoFixable: true, instructions: "Run generate." },',
+        "}));",
+        "process.stdout.write(JSON.stringify({",
+        "  schemaVersion: 1,",
+        '  command: "check",',
+        "  ok: false,",
+        "  autoFixable: true,",
+        "  issues,",
+        '}) + "\\n");',
+        "process.exit(1);",
+      ].join("\n"),
+    );
+
+    mkdirSync(join(root, "work/packages/web"), { recursive: true });
+    const r = run(root, {
+      INPUT_WORKING_DIRECTORY: "packages/web",
+      GITHUB_OUTPUT: outputFile,
+      GITHUB_STEP_SUMMARY: summaryFile,
+    });
+
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    const inlineErrors = r.stdout.split("\n").filter((line) => line.startsWith("::error file="));
+    assert.equal(inlineErrors.length, 10, `expected 10 inline annotations, got ${inlineErrors.length}`);
+    assert.match(
+      inlineErrors[0],
+      /^::error file=packages\/web\/src\/file-1\.ts,line=10,title=Callsign \(missing-identifier\)::/,
+    );
+    assert.match(r.stdout, /::error::callsign check failed .*Run `callsign generate`/);
+
+    const ghSummary = readFileSync(summaryFile, "utf8");
+    assert.match(ghSummary, /4 more issues omitted \(showing first 20 of 24\)/);
+    assert.match(ghSummary, /Inline annotations are capped at 10 per step; 14 additional located issues/);
+  });
+
+  it("falls back safely on non-JSON output and reports omitted line counts in Job Summary", () => {
+    const { root, outputFile, summaryFile } = sandboxWithStubCli(
+      [
+        "const lines = Array.from({ length: 70 }, (_, i) => `legacy line ${i + 1}`);",
+        'process.stdout.write(lines.slice(0, 65).join("\\n") + "\\n");',
+        'process.stderr.write(lines.slice(65).join("\\n") + "\\n");',
+        "process.exit(1);",
+      ].join("\n"),
+    );
+
+    const r = run(root, {
+      GITHUB_OUTPUT: outputFile,
+      GITHUB_STEP_SUMMARY: summaryFile,
+    });
+
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    const ghSummary = readFileSync(summaryFile, "utf8");
+    assert.match(ghSummary, /legacy line 1/);
+    assert.match(ghSummary, /10 more lines omitted \(showing first 60 of 70\)/);
+  });
+
+  it("emits a warning when comment: true is set with diff: false on a pull request", () => {
+    const { root, outputFile, summaryFile } = sandboxWithStubCli(
+      [
+        "process.stdout.write(JSON.stringify({",
+        "  schemaVersion: 1,",
+        '  command: "check",',
+        "  ok: true,",
+        "  autoFixable: false,",
+        "  issues: [],",
+        "  summary: { filesAnalyzed: 2, errorLocations: 3, identified: 3, ambiguous: 0 },",
+        '}) + "\\n");',
+        "process.exit(0);",
+      ].join("\n"),
+    );
+
+    const r = run(root, {
+      GITHUB_BASE_REF: "main",
+      INPUT_DIFF: "false",
+      INPUT_COMMENT: "true",
+      GITHUB_OUTPUT: outputFile,
+      GITHUB_STEP_SUMMARY: summaryFile,
+    });
+
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /::warning::comment: true requires diff: true on pull requests/);
   });
 });

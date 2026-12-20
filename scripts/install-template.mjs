@@ -61,7 +61,18 @@ const vendorPython = args.includes("--vendor-python");
 const setupArgs = args.filter((a) => a !== "--no-setup" && a !== "--no-runtime" && a !== "--vendor-python");
 if (setupArgs.some((a) => a === "-h" || a === "--help")) {
   console.log(
-    "Usage: node callsign-install.mjs [--namespace APP] [--ci none] [--no-agents] [--no-setup] [--no-runtime] [--vendor-python]",
+    [
+      "Usage: node callsign-install.mjs [options]",
+      "",
+      "Options:",
+      "  --namespace <ns>  Error code namespace passed to setup (default: derived from project name or APP)",
+      "  --ci <mode>       CI setup mode passed to setup: auto (default) or none",
+      "  --no-agents       Do not create or edit AGENTS.md or CLAUDE.md during setup",
+      "  --no-setup        Install Callsign packages only; skip running setup afterwards",
+      "  --no-runtime      Skip installing Python and Go runtime libraries",
+      "  --vendor-python   Copy callsign/__init__.py into the project instead of installing the Python wheel",
+      "  -h, --help        Display this help message",
+    ].join("\n"),
   );
   process.exit(0);
 }
@@ -149,10 +160,12 @@ try {
   }
 
   // 3. Install Python and Go runtimes when detected, and print manual runtime steps for Java, Kotlin, C#, PHP, and Ruby.
+  const runnerCmdForHints = hasJs
+    ? runnerForPackageManager(detectPackageManager(project))
+    : "node .callsign/cli/callsign.js";
   if (hasPython) installPythonRuntime(project, downloaded.python?.path, urls.python, vendorPython);
   if (hasGo) installGoRuntime(project);
-  if (manualRuntimes.length > 0)
-    printManualRuntimeGuidance(manualRuntimes, hasJs ? "callsign" : "node .callsign/cli/callsign.js");
+  if (manualRuntimes.length > 0) printManualRuntimeGuidance(manualRuntimes, runnerCmdForHints);
 } catch (e) {
   fail(e.message);
 } finally {
@@ -160,7 +173,7 @@ try {
 }
 
 // 4. Set up.
-const runnerCmd = hasJs ? "callsign" : "node .callsign/cli/callsign.js";
+const runnerCmd = hasJs ? runnerForPackageManager(detectPackageManager(project)) : "node .callsign/cli/callsign.js";
 if (noSetup) {
   console.log(
     `Installed. Next: run \`${runnerCmd} setup\` (see https://github.com/EvanGribar/Callsign/blob/v${VERSION}/docs/cli.md).`,
@@ -168,18 +181,17 @@ if (noSetup) {
   process.exit(0);
 }
 const bin = findCli(project);
-if (!bin) fail("installed, but could not find @callsign/cli in node_modules. Run `callsign setup` yourself.");
-const r = spawnSync(process.execPath, [bin, "setup", ...setupArgs], { cwd: project, stdio: "inherit" });
+if (!bin) fail(`installed, but could not find @callsign/cli in node_modules. Run \`${runnerCmd} setup\` yourself.`);
+const r = spawnCommand(process.execPath, [bin, "setup", ...setupArgs], { cwd: project, stdio: "inherit" });
 process.exit(r.status ?? 1);
 
+function spawnCommand(cmd, argv, options = {}) {
+  const prepared = prepareSpawn(cmd, argv, { platform: process.platform, ...options });
+  return spawnSync(prepared.cmd, prepared.argv, prepared.options);
+}
+
 function run(cmd, argv, cwd = project) {
-  // On Windows these go through a shell, which joins arguments unquoted; the local tarball
-  // paths can contain spaces, so quote anything the shell would split or reinterpret.
-  const quoted =
-    process.platform === "win32"
-      ? argv.map((a) => (/[\s"&^|<>%]/.test(a) ? `"${a.replaceAll('"', '\\"')}"` : a))
-      : argv;
-  const r = spawnSync(cmd, quoted, { cwd, stdio: "inherit", shell: process.platform === "win32" });
+  const r = spawnCommand(cmd, argv, { cwd, stdio: "inherit", windowsShell: true });
   if (r.status !== 0) throw new Error(`\`${cmd} ${argv[0]}\` failed (exit ${r.status}).`);
 }
 
@@ -215,6 +227,27 @@ function installLocalCli(dir, cliUrl, cliFile) {
 // Pure string helpers for rewriting the specs a package manager recorded for the local
 // tarballs back to their release URLs. Kept free of fs/process access so
 // scripts/test/install-template.test.mjs can exercise them from this shipped single file.
+function quoteWindowsShellArg(arg) {
+  const s = String(arg);
+  if (s === "") return '""';
+  if (!/[\s"&^|<>()%!]/.test(s)) return s;
+  return `"${s.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"`;
+}
+function prepareSpawn(cmd, argv = [], { platform = "linux", windowsShell = false, ...rest } = {}) {
+  const useShell = Boolean(windowsShell) && platform === "win32";
+  if (useShell) {
+    return {
+      cmd: quoteWindowsShellArg(cmd),
+      argv: argv.map(quoteWindowsShellArg),
+      options: { ...rest, shell: true },
+    };
+  }
+  return {
+    cmd,
+    argv: [...argv],
+    options: { ...rest, shell: false },
+  };
+}
 function toPosix(p) {
   return p.replaceAll("\\", "/");
 }
@@ -245,6 +278,12 @@ function workspaceRootFlagFor({ pm, berry, hasPnpmWorkspace, pkgWorkspaces }) {
   if (pm === "pnpm") return hasPnpmWorkspace ? ["-w"] : [];
   if (pm === "yarn" && !berry) return pkgWorkspaces ? ["-W"] : [];
   return [];
+}
+function runnerForPackageManager(pm) {
+  if (pm === "pnpm") return "pnpm exec callsign";
+  if (pm === "yarn") return "yarn callsign";
+  if (pm === "bun") return "bun run callsign";
+  return "npx --no -- callsign";
 }
 function packageJsonSpec(pkg, name) {
   for (const field of ["dependencies", "devDependencies", "optionalDependencies"]) {
@@ -365,7 +404,7 @@ function restoreProjectFiles(dir, snapshot) {
 
 function isBerryYarn(dir) {
   try {
-    const r = spawnSync("yarn", ["--version"], { encoding: "utf8", shell: process.platform === "win32" });
+    const r = spawnCommand("yarn", ["--version"], { encoding: "utf8", windowsShell: true });
     const major = yarnMajorFromVersion(r.stdout || "");
     if (major) return major >= 2;
   } catch {}
@@ -563,17 +602,17 @@ function installPythonRuntime(dir, wheelPath, wheelUrl, vendor) {
     return;
   }
   const venvPy = findVenvPython(dir);
-  const uvOk = spawnSync("uv", ["--version"], { stdio: "ignore", shell: process.platform === "win32" }).status === 0;
+  const uvOk = spawnCommand("uv", ["--version"], { stdio: "ignore", windowsShell: true }).status === 0;
   if (uvOk && (venvPy || existsSync(join(dir, "uv.lock")))) {
     const argv = ["pip", "install", "--no-deps", ...(venvPy ? ["--python", venvPy] : []), wheelPath];
-    if (spawnSync("uv", argv, { cwd: dir, stdio: "inherit", shell: process.platform === "win32" }).status === 0) {
+    if (spawnCommand("uv", argv, { cwd: dir, stdio: "inherit", windowsShell: true }).status === 0) {
       console.log(`Installed callsign-runtime ${VERSION} into Python environment via uv.`);
       return;
     }
   }
   if (venvPy) {
     if (
-      spawnSync(venvPy, ["-m", "pip", "install", "--no-deps", "--quiet", wheelPath], { cwd: dir, stdio: "inherit" })
+      spawnCommand(venvPy, ["-m", "pip", "install", "--no-deps", "--quiet", wheelPath], { cwd: dir, stdio: "inherit" })
         .status === 0
     ) {
       console.log(`Installed callsign-runtime ${VERSION} into ${venvPy}.`);
@@ -599,10 +638,10 @@ function installGoRuntime(dir) {
     return;
   }
   const goBin = process.env.CALLSIGN_GO || "go";
-  if (spawnSync(goBin, ["version"], { stdio: "ignore" }).status === 0) {
+  if (spawnCommand(goBin, ["version"], { stdio: "ignore" }).status === 0) {
     const replaceDir = process.env.CALLSIGN_GO_REPLACE;
     if (replaceDir) {
-      const r = spawnSync(
+      const r = spawnCommand(
         goBin,
         ["mod", "edit", `-require=${GO_MODULE}@v0.0.0`, `-replace=${GO_MODULE}=${replaceDir}`],
         { cwd: dir, stdio: "inherit" },
@@ -611,7 +650,7 @@ function installGoRuntime(dir) {
         console.log(`Wired Go runtime in go.mod (${replaceDir}).`);
         return;
       }
-    } else if (spawnSync(goBin, ["get", `${GO_MODULE}@v${VERSION}`], { cwd: dir, stdio: "inherit" }).status === 0) {
+    } else if (spawnCommand(goBin, ["get", `${GO_MODULE}@v${VERSION}`], { cwd: dir, stdio: "inherit" }).status === 0) {
       console.log(`Added ${GO_MODULE}@v${VERSION} to go.mod.`);
       return;
     }

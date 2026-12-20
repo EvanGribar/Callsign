@@ -17,10 +17,12 @@ const snippet = (p) => {
   if (!m) problems.push(`${p}: no callsign:agents-snippet block`);
   return m?.[1];
 };
-const inSkill = snippet("skills/callsign-setup/SKILL.md");
+const inSkill = snippet("skills/callsign-setup/references/manual-setup.md");
 const inDocs = snippet("docs/agents.md");
 if (inSkill && inDocs && inSkill !== inDocs) {
-  problems.push("The agent instructions snippet differs between skills/callsign-setup/SKILL.md and docs/agents.md");
+  problems.push(
+    "The agent instructions snippet differs between skills/callsign-setup/references/manual-setup.md and docs/agents.md",
+  );
 }
 
 // The copy `doctor` prints for agents (compiled into the CLI) must be the same text too.

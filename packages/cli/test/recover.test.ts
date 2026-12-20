@@ -1,7 +1,7 @@
 import * as childProcess from "node:child_process";
 import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -123,6 +123,134 @@ describe("callsign recover", () => {
     expect(r.json.sources).toEqual([expect.objectContaining({ kind: "manifest", codes: 2 })]);
     expect(errors()["APP-0000000A"]!.status).toBe("active");
     expect(errors()["APP-0000000B"]!.status).toBe("retired");
+  });
+
+  it("orders manifests by SemVer 2.0.0 pre-release precedence without capturing .json", async () => {
+    const manifestJson = (release: string, message: string) =>
+      JSON.stringify({
+        schemaVersion: 1,
+        namespace: "APP",
+        release,
+        commit: null,
+        errors: {
+          "APP-0000000A": { file: "src/a.ts", line: 3, symbol: "alpha", kind: "Error", message: "alpha" },
+          "APP-0000000B": { file: "src/b.ts", line: 3, symbol: "beta", kind: "Error", message },
+        },
+      });
+    fx = fixture({ "src/a.ts": throwing("APP-0000000A", "alpha", "alpha") });
+    const releases = [
+      "1.0.0-alpha",
+      "1.0.0-alpha.1",
+      "1.0.0-alpha.2",
+      "1.0.0-alpha.10",
+      "1.0.0-alpha.beta",
+      "1.0.0-beta",
+      "1.0.0-rc.1",
+      "1.0.0",
+    ];
+    for (const rel of releases) {
+      fx.write(`callsign-manifest-${rel}.json`, manifestJson(rel, `from ${rel}`));
+    }
+
+    const r = await fx.cli("recover", "--json");
+    expect(r.code).toBe(0);
+    expect(r.json.sources.map((s: any) => s.ref)).toEqual([
+      "callsign-manifest-1.0.0.json",
+      "callsign-manifest-1.0.0-rc.1.json",
+      "callsign-manifest-1.0.0-beta.json",
+      "callsign-manifest-1.0.0-alpha.beta.json",
+      "callsign-manifest-1.0.0-alpha.10.json",
+      "callsign-manifest-1.0.0-alpha.2.json",
+      "callsign-manifest-1.0.0-alpha.1.json",
+      "callsign-manifest-1.0.0-alpha.json",
+    ]);
+    expect(errors()["APP-0000000B"]).toMatchObject({ status: "retired", message: "from 1.0.0" });
+  });
+
+  it("produces identical manifest ordering when filesystem mtimes are flipped", async () => {
+    const manifestJson = (release: string, message: string) =>
+      JSON.stringify({
+        schemaVersion: 1,
+        namespace: "APP",
+        release,
+        commit: null,
+        errors: {
+          "APP-0000000A": { file: "src/a.ts", line: 3, symbol: "alpha", kind: "Error", message: "alpha" },
+          "APP-0000000B": { file: "src/b.ts", line: 3, symbol: "beta", kind: "Error", message },
+        },
+      });
+    fx = fixture({ "src/a.ts": throwing("APP-0000000A", "alpha", "alpha") });
+    const alphaFile = "callsign-manifest-1.0.0-alpha.1.json";
+    const rcFile = "callsign-manifest-1.0.0-rc.1.json";
+    fx.write(alphaFile, manifestJson("1.0.0-alpha.1", "from alpha.1"));
+    fx.write(rcFile, manifestJson("1.0.0-rc.1", "from rc.1"));
+
+    const older = new Date("2025-01-01T00:00:00Z");
+    const newer = new Date("2026-01-01T00:00:00Z");
+
+    // Make alpha.1 newer on disk; rc.1 must still win.
+    utimesSync(join(fx.root, rcFile), older, older);
+    utimesSync(join(fx.root, alphaFile), newer, newer);
+    const first = await fx.cli("recover", "--json");
+    expect(first.code).toBe(0);
+    expect(first.json.sources.map((s: any) => s.ref)).toEqual([rcFile, alphaFile]);
+    expect(errors()["APP-0000000B"]!.message).toBe("from rc.1");
+
+    // Flip mtimes so rc.1 is newer on disk; result must be identical.
+    fx.remove(REGISTRY);
+    utimesSync(join(fx.root, alphaFile), older, older);
+    utimesSync(join(fx.root, rcFile), newer, newer);
+    const second = await fx.cli("recover", "--json");
+    expect(second.code).toBe(0);
+    expect(second.json.sources.map((s: any) => s.ref)).toEqual([rcFile, alphaFile]);
+    expect(errors()["APP-0000000B"]!.message).toBe("from rc.1");
+  });
+
+  it("ranks semver manifests above non-semver names and breaks ties deterministically by UTF-16 path order", async () => {
+    const manifestJson = (release: string, message: string) =>
+      JSON.stringify({
+        schemaVersion: 1,
+        namespace: "APP",
+        release,
+        commit: null,
+        errors: {
+          "APP-0000000A": { file: "src/a.ts", line: 3, symbol: "alpha", kind: "Error", message: "alpha" },
+          "APP-0000000B": { file: "src/b.ts", line: 3, symbol: "beta", kind: "Error", message },
+        },
+      });
+    fx = fixture({ "src/a.ts": throwing("APP-0000000A", "alpha", "alpha") });
+    const files = [
+      ".callsign/manifests/1.0.0.json",
+      "callsign-manifest-1.0.0+build.1.json",
+      "callsign-manifest-1.0.0+build.2.json",
+      "callsign-manifest-1.0.0.json",
+      "callsign-manifest-B.json",
+      "callsign-manifest-a.json",
+    ];
+    for (const file of files) {
+      fx.write(file, manifestJson(file, `from ${file}`));
+    }
+
+    // Assign ascending mtimes in reverse of expected order to prove mtime is ignored.
+    files.forEach((file, i) => {
+      const t = new Date(Date.UTC(2025, 0, 1 + i));
+      utimesSync(join(fx.root, file), t, t);
+    });
+    const first = await fx.cli("recover", "--json");
+    expect(first.code).toBe(0);
+    expect(first.json.sources.map((s: any) => s.ref)).toEqual(files);
+    expect(errors()["APP-0000000B"]!.message).toBe("from .callsign/manifests/1.0.0.json");
+
+    // Reverse mtimes and verify identical order.
+    fx.remove(REGISTRY);
+    files.forEach((file, i) => {
+      const t = new Date(Date.UTC(2025, 0, 20 - i));
+      utimesSync(join(fx.root, file), t, t);
+    });
+    const second = await fx.cli("recover", "--json");
+    expect(second.code).toBe(0);
+    expect(second.json.sources.map((s: any) => s.ref)).toEqual(files);
+    expect(errors()["APP-0000000B"]!.message).toBe("from .callsign/manifests/1.0.0.json");
   });
 
   it("--dry-run writes nothing, not even the corrupt copy", async () => {

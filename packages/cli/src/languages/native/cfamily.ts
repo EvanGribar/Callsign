@@ -12,7 +12,6 @@ import { braceSymbols, cFamilyFunction, type BraceRules } from "../symbols.js";
 import {
   closeAngle,
   closeOf,
-  identifiersIn,
   lastSegment,
   readName,
   skipSpaces,
@@ -53,15 +52,15 @@ interface CFamily {
   pattern: (raw: string) => string | null;
   symbols: BraceRules;
   builtins: ReadonlySet<string>;
-  declarations: (lx: Lexed) => ClassDeclaration[];
+  declarations?: (lx: Lexed) => ClassDeclaration[];
   /** The identify callees this file can use, and how to wrap and import. */
-  runtime: (lx: Lexed) => { callees: string[]; instrument: Instrument };
+  runtime: (lx: Lexed, identifiers: () => ReadonlySet<string>) => { callees: string[]; instrument: Instrument };
 }
 
 function cFamily(lang: CFamily): NativeDetector {
-  const detect = ({ lx, isErrorClass }: DetectInput): FileDetection => {
+  const detect = ({ lx, isErrorClass, identifiers }: DetectInput): FileDetection => {
     const { mask } = lx;
-    const { callees, instrument } = lang.runtime(lx);
+    const { callees, instrument } = lang.runtime(lx, identifiers);
     const identifyCalls = findIdentifyCalls(lx, callees);
     const notKnown = (name: string) =>
       `\`${name}\` is not a known exception class (a built-in, a class in this project whose supertype is one, or one listed in errorClasses.kotlin)`;
@@ -149,13 +148,13 @@ function cFamily(lang: CFamily): NativeDetector {
 
     return { raises, identifyCalls, classify, instrument, symbol: braceSymbols(mask, lang.symbols) };
   };
-  return { builtins: lang.builtins, declarations: lang.declarations, detect };
+  return { builtins: lang.builtins, ...(lang.declarations ? { declarations: lang.declarations } : {}), detect };
 }
 
 // ---------------------------------------------------------------- imports
 
 function jvmRuntime(semicolon: boolean) {
-  return (lx: Lexed): { callees: string[]; instrument: Instrument } => {
+  return (lx: Lexed, identifiers: () => ReadonlySet<string>): { callees: string[]; instrument: Instrument } => {
     const fq = `${JVM_PACKAGE}.Callsign.identify`;
     const end = semicolon ? ";" : "";
     const imported = new RegExp(
@@ -167,7 +166,7 @@ function jvmRuntime(semicolon: boolean) {
       "m",
     ).test(lx.mask);
     const callees = [fq, ...(imported ? ["Callsign.identify"] : []), ...(staticImport ? ["identify"] : [])];
-    const free = !identifiersIn(lx.mask).has("Callsign");
+    const free = imported ? false : !identifiers().has("Callsign");
     const callee = imported ? "Callsign.identify" : free ? "Callsign.identify" : fq;
     const importEdit =
       imported || !free
@@ -183,11 +182,14 @@ function jvmRuntime(semicolon: boolean) {
   };
 }
 
-function dotnetRuntime(lx: Lexed): { callees: string[]; instrument: Instrument } {
+function dotnetRuntime(
+  lx: Lexed,
+  identifiers: () => ReadonlySet<string>,
+): { callees: string[]; instrument: Instrument } {
   const fq = `global::${DOTNET_NAMESPACE}.Callsign.Identify`;
   const using = new RegExp(`^\\s*(?:global\\s+)?using\\s+${DOTNET_NAMESPACE}\\s*;`, "m").test(lx.mask);
   const callees = [fq, `${DOTNET_NAMESPACE}.Callsign.Identify`, ...(using ? ["Callsign.Identify"] : [])];
-  const free = !identifiersIn(lx.mask).has("Callsign");
+  const free = using ? false : !identifiers().has("Callsign");
   const callee = using || free ? "Callsign.Identify" : fq;
   const importEdit =
     using || !free
@@ -323,7 +325,6 @@ function kotlinDeclarations(lx: Lexed): ClassDeclaration[] {
 
 // ---------------------------------------------------------------- languages
 
-const NONE = () => [] as ClassDeclaration[];
 const EMPTY = new Set<string>();
 
 export const java = cFamily({
@@ -334,7 +335,6 @@ export const java = cFamily({
   pattern: () => null,
   symbols: { cls: /(?<![:.])\b(?:class|interface|enum|record)\s+(?<name>\w+)/, fn: cFamilyFunction },
   builtins: EMPTY,
-  declarations: NONE,
   runtime: jvmRuntime(true),
 });
 
@@ -370,7 +370,6 @@ export const csharp = cFamily({
     fn: cFamilyFunction,
   },
   builtins: EMPTY,
-  declarations: NONE,
   runtime: dotnetRuntime,
 });
 
@@ -393,6 +392,5 @@ export const php = cFamily({
     },
   },
   builtins: EMPTY,
-  declarations: NONE,
   runtime: phpRuntime,
 });

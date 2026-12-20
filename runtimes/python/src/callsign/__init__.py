@@ -54,7 +54,7 @@ def _own_code(error: Any) -> Optional[str]:
     """The code in ``error``'s own attribute dict: never a class attribute, property or __getattr__."""
     try:
         code = vars(error).get(_ATTR)
-        return code if isinstance(code, str) else None
+        return code if isinstance(code, str) and code else None
     except Exception:
         return None
 
@@ -63,10 +63,11 @@ def identify(error: E, code: str) -> E:
     """Attach a Callsign code to ``error`` and return the same object.
 
     Never raises. A value that cannot carry a code (``None``, a string, an object without an
-    attribute dict) is returned unchanged. An error that already has a code keeps the first one.
+    attribute dict) or an empty ``code`` is returned unchanged. An error that already has a code
+    keeps the first one.
     """
     try:
-        if error is None or not isinstance(code, str) or _own_code(error) is not None:
+        if error is None or not isinstance(code, str) or not code or _own_code(error) is not None:
             return error
         vars(error)[_ATTR] = code
     except Exception:

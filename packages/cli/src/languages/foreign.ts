@@ -42,9 +42,18 @@ export interface ForeignFacts {
 }
 
 /** What one file contributes to the project's index: the classes it declares. */
-export function foreignFacts(source: string, lang: LanguageSpec): ForeignFacts {
+export function foreignFacts(source: string, lang: LanguageSpec, prelexed?: Lexed): ForeignFacts {
   const detector = lang.native ? DETECTORS[lang.native] : undefined;
-  return { language: lang.id, declarations: detector ? detector.declarations(lex(source, lang)) : [] };
+  if (!detector?.declarations) return { language: lang.id, declarations: [] };
+  return { language: lang.id, declarations: detector.declarations(prelexed ?? lex(source, lang)) };
+}
+
+/** Pass 1 helper: collects foreign facts and returns the `Lexed` result when lexing was needed. */
+export function collectForeignFacts(source: string, lang: LanguageSpec): { facts: ForeignFacts; lx?: Lexed } {
+  const detector = lang.native ? DETECTORS[lang.native] : undefined;
+  if (!detector?.declarations) return { facts: { language: lang.id, declarations: [] } };
+  const lx = lex(source, lang);
+  return { facts: { language: lang.id, declarations: detector.declarations(lx) }, lx };
 }
 
 /**
@@ -92,12 +101,32 @@ const truncate = (text: string) => {
 };
 
 /** Scan one file in a language from the catalog. Without `index`, only the file's own classes are known. */
-export function scanForeign(file: string, source: string, lang: LanguageSpec, index?: ForeignIndex): FileScan {
-  const lx = lex(source, lang);
+export function scanForeign(
+  file: string,
+  source: string,
+  lang: LanguageSpec,
+  index?: ForeignIndex,
+  prelexed?: Lexed,
+): FileScan {
+  const lx = prelexed ?? lex(source, lang);
   const detector = lang.native ? DETECTORS[lang.native] : undefined;
-  const own = index ?? buildForeignIndex([foreignFacts(source, lang)]);
+  const own = index ?? buildForeignIndex([foreignFacts(source, lang, lx)]);
+  let used: Set<string> | null = null;
+  let mask: string | null = lx.mask;
+  const identifiers = (): ReadonlySet<string> => {
+    if (used === null) {
+      used = identifiersIn(mask!);
+      mask = null;
+    }
+    return used;
+  };
   const detection =
-    detector?.detect({ file, lx, isErrorClass: (name, options) => own.isErrorClass(lang.id, name, options) }) ?? null;
+    detector?.detect({
+      file,
+      lx,
+      isErrorClass: (name, options) => own.isErrorClass(lang.id, name, options),
+      identifiers,
+    }) ?? null;
   const symbol: SymbolFinder =
     detection?.symbol ??
     braceSymbols(lx.mask, {
@@ -123,7 +152,6 @@ export function scanForeign(file: string, source: string, lang: LanguageSpec, in
 
   sites.sort((a, b) => a.start - b.start);
   ambiguous.sort((a, b) => a.line - b.line || a.column - b.column);
-  const used = identifiersIn(lx.mask);
   return {
     file,
     source,
@@ -131,7 +159,7 @@ export function scanForeign(file: string, source: string, lang: LanguageSpec, in
     ambiguous,
     throws,
     identifyLocal: null,
-    isNameFree: (name) => !used.has(name),
+    isNameFree: (name) => !identifiers().has(name),
     importInsertAt: 0,
     importInsertPrefix: "",
     importInsertSuffix: "",

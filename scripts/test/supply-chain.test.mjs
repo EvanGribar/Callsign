@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
-import { inflateRawSync } from "node:zlib";
+import { gzipSync, inflateRawSync } from "node:zlib";
+import { collectThirdPartyLicenses, stripRuntimeDependencies } from "../bundle-cli.mjs";
 import { checkAll, checkWorkflow } from "../check-workflows.mjs";
 import { buildPythonWheel, readPythonVersion, wheelFilename } from "../python-wheel.mjs";
 import { buildSbom, lockfileHashes, purl } from "../sbom.mjs";
-import { buildShrinkwrap, lockfileIntegrity } from "../shrinkwrap.mjs";
+import { validateTarballSourceMaps, validateTarballSourceMapsBuffer } from "../tarball-sourcemaps.mjs";
 
 const SHA = "a".repeat(40);
 const B64 = Buffer.alloc(64, 1).toString("base64"); // 64 bytes -> 128 hex chars
@@ -27,9 +29,7 @@ snapshots:
 
 describe("lockfile parsing on a CRLF checkout", () => {
   const crlf = lock.replace(/\n/g, "\r\n");
-  it("reads the same integrity and hashes as the LF lockfile", () => {
-    assert.deepEqual([...lockfileIntegrity(crlf)], [...lockfileIntegrity(lock)]);
-    assert.equal(lockfileIntegrity(crlf).size, 2);
+  it("reads the same hashes as the LF lockfile", () => {
     assert.deepEqual([...lockfileHashes(crlf)], [...lockfileHashes(lock)]);
     assert.equal(lockfileHashes(crlf).size, 2);
   });
@@ -136,45 +136,50 @@ describe("SBOM", () => {
   });
 });
 
-describe("npm-shrinkwrap.json", () => {
-  const integrity = lockfileIntegrity(lock);
-  const pkg = { name: "@callsign/x", version: "1.0.0", dependencies: { a: "^1.0.0" } };
-  it("is not written for a package without dependencies", () => {
-    assert.equal(buildShrinkwrap(pkg, {}, integrity), null);
-  });
-  it("locks every dependency to a version, URL and SHA-512", () => {
-    const deps = {
-      a: {
-        version: "1.0.0",
-        resolved: "https://registry.npmjs.org/a/-/a-1.0.0.tgz",
-        dependencies: {
-          "@scope/b": { version: "2.0.0", resolved: "https://registry.npmjs.org/@scope/b/-/b-2.0.0.tgz" },
-        },
-      },
+describe("bundled CLI release helpers", () => {
+  it("strips runtime dependencies and appends extra files without mutating the input manifest", () => {
+    const pkg = {
+      name: "@callsign/cli",
+      version: "1.0.0",
+      files: ["dist"],
+      dependencies: { commander: "^15.1.0", zod: "^4.6.7" },
     };
-    const sw = buildShrinkwrap(pkg, deps, integrity);
-    assert.equal(sw.lockfileVersion, 3);
-    assert.equal(sw.packages["node_modules/a"].integrity, `sha512-${B64}`);
-    assert.deepEqual(sw.packages["node_modules/a"].dependencies, { "@scope/b": "2.0.0" });
-    assert.ok(sw.packages["node_modules/@scope/b"].resolved.startsWith("https://registry.npmjs.org/"));
+    const stripped = stripRuntimeDependencies(pkg, ["THIRD-PARTY-LICENSES.txt", "dist"]);
+    assert.equal("dependencies" in stripped, false);
+    assert.deepEqual(stripped.files, ["dist", "THIRD-PARTY-LICENSES.txt"]);
+    assert.deepEqual(pkg.dependencies, { commander: "^15.1.0", zod: "^4.6.7" });
   });
-  it("nests a second version of a package instead of replacing the hoisted one", () => {
-    const l = lockfileIntegrity(
-      `packages:\n\n  a@1.0.0:\n    resolution: {integrity: sha512-${B64}}\n\n  a@2.0.0:\n    resolution: {integrity: sha512-${B64}}\n\n  c@1.0.0:\n    resolution: {integrity: sha512-${B64}}\n`,
-    );
-    const deps = {
-      a: { version: "1.0.0", resolved: "u/a1" },
-      c: { version: "1.0.0", resolved: "u/c", dependencies: { a: { version: "2.0.0", resolved: "u/a2" } } },
-    };
-    const sw = buildShrinkwrap(pkg, deps, l);
-    assert.equal(sw.packages["node_modules/a"].version, "1.0.0");
-    assert.equal(sw.packages["node_modules/c/node_modules/a"].version, "2.0.0");
-  });
-  it("refuses a dependency whose hash is not in the lockfile", () => {
-    assert.throws(
-      () => buildShrinkwrap(pkg, { zzz: { version: "9.9.9", resolved: "u" } }, integrity),
-      /no integrity hash for zzz@9.9.9/,
-    );
+
+  it("collects deterministic third-party license notices across direct and transitive dependencies", () => {
+    const dir = mkdtempSync(join(tmpdir(), "callsign-licenses-"));
+    try {
+      const aDir = join(dir, "a");
+      const bDir = join(dir, "b");
+      mkdirSync(aDir, { recursive: true });
+      mkdirSync(bDir, { recursive: true });
+      writeFileSync(join(aDir, "package.json"), JSON.stringify({ name: "a", version: "1.0.0", license: "MIT" }));
+      writeFileSync(join(aDir, "LICENSE-MIT"), "MIT License A\r\n");
+      writeFileSync(
+        join(bDir, "package.json"),
+        JSON.stringify({ name: "@scope/b", version: "2.0.0", license: "Apache-2.0" }),
+      );
+      writeFileSync(join(bDir, "LICENSE"), "Apache License B\n");
+      const deps = {
+        a: { version: "1.0.0", path: aDir, dependencies: { "@scope/b": { version: "2.0.0", path: bDir } } },
+        "@scope/b": { version: "2.0.0", path: bDir },
+      };
+      const out1 = collectThirdPartyLicenses(deps);
+      const out2 = collectThirdPartyLicenses(deps);
+      assert.equal(out1, out2);
+      assert.equal(out1.includes("\r"), false);
+      assert.match(out1, /- @scope\/b@2\.0\.0\n- a@1\.0\.0/);
+      assert.match(out1, /@scope\/b@2\.0\.0 \(Apache-2\.0\)/);
+      assert.match(out1, /Apache License B/);
+      assert.match(out1, /a@1\.0\.0 \(MIT\)/);
+      assert.match(out1, /MIT License A/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -215,6 +220,113 @@ describe("python wheel", () => {
       assert.ok(data, `RECORD references missing ${file}`);
       assert.equal(Number(sizeField), data.length);
       assert.equal(hashField, `sha256=${createHash("sha256").update(data).digest("base64url")}`);
+    }
+  });
+});
+
+function buildTestTgz(files) {
+  const chunks = [];
+  for (const [name, content] of Object.entries(files)) {
+    const data = Buffer.isBuffer(content) ? content : Buffer.from(content, "utf8");
+    const header = Buffer.alloc(512, 0);
+    header.write(name, 0, 100, "utf8");
+    header.write("0000644\0", 100, 8, "ascii");
+    header.write("0000000\0", 108, 8, "ascii");
+    header.write("0000000\0", 116, 8, "ascii");
+    header.write(`${data.length.toString(8).padStart(11, "0")}\0`, 124, 12, "ascii");
+    header.write("00000000000\0", 136, 12, "ascii");
+    header.fill(0x20, 148, 156);
+    header[156] = "0".charCodeAt(0);
+    header.write("ustar\0", 257, 6, "ascii");
+    header.write("00", 263, 2, "ascii");
+    let checksum = 0;
+    for (let i = 0; i < 512; i++) checksum += header[i];
+    header.write(`${checksum.toString(8).padStart(6, "0")}\0 `, 148, 8, "ascii");
+    chunks.push(header, data);
+    const pad = (512 - (data.length % 512)) % 512;
+    if (pad) chunks.push(Buffer.alloc(pad, 0));
+  }
+  chunks.push(Buffer.alloc(1024, 0));
+  return gzipSync(Buffer.concat(chunks));
+}
+
+describe("tarball source maps", () => {
+  it("accepts a tarball whose .js.map embeds non-empty sourcesContent", () => {
+    const tgz = buildTestTgz({
+      "package/dist/index.js": "export const x = 1;\n//# sourceMappingURL=index.js.map\n",
+      "package/dist/index.js.map": JSON.stringify({
+        version: 3,
+        file: "index.js",
+        sources: ["../src/index.ts"],
+        sourcesContent: ["export const x: number = 1;\n"],
+        mappings: "AAAA",
+      }),
+    });
+    assert.doesNotThrow(() => validateTarballSourceMapsBuffer(tgz, "inline.tgz"));
+  });
+
+  it("accepts a tarball whose .js.map resolves to an archived source file", () => {
+    const tgz = buildTestTgz({
+      "package/src/index.ts": "export const x: number = 1;\n",
+      "package/dist/index.js": "export const x = 1;\n//# sourceMappingURL=index.js.map\n",
+      "package/dist/index.js.map": JSON.stringify({
+        version: 3,
+        file: "index.js",
+        sources: ["../src/index.ts"],
+        mappings: "AAAA",
+      }),
+    });
+    assert.doesNotThrow(() => validateTarballSourceMapsBuffer(tgz, "archived.tgz"));
+  });
+
+  it("rejects a tarball with dangling relative sources and missing or empty sourcesContent", () => {
+    const missingContent = buildTestTgz({
+      "package/dist/index.js": "export const x = 1;\n",
+      "package/dist/index.js.map": JSON.stringify({
+        version: 3,
+        file: "index.js",
+        sources: ["../../src/index.ts"],
+        mappings: "AAAA",
+      }),
+    });
+    assert.throws(
+      () => validateTarballSourceMapsBuffer(missingContent, "dangling.tgz"),
+      /Dangling source maps in dangling\.tgz.*package\/dist\/index\.js\.map.*\.\.\/\.\.\/src\/index\.ts/s,
+    );
+
+    const emptyContent = buildTestTgz({
+      "package/dist/index.js.map": JSON.stringify({
+        version: 3,
+        file: "index.js",
+        sources: ["../src/index.ts"],
+        sourcesContent: [""],
+        mappings: "AAAA",
+      }),
+    });
+    assert.throws(
+      () => validateTarballSourceMapsBuffer(emptyContent, "empty.tgz"),
+      /Dangling source maps in empty\.tgz.*package\/dist\/index\.js\.map/s,
+    );
+  });
+
+  it("validates a .tgz file on disk via validateTarballSourceMaps", () => {
+    const dir = mkdtempSync(join(tmpdir(), "callsign-smap-"));
+    try {
+      const okPath = join(dir, "ok.tgz");
+      writeFileSync(
+        okPath,
+        buildTestTgz({
+          "package/dist/a.js.map": JSON.stringify({
+            version: 3,
+            sources: ["../src/a.ts"],
+            sourcesContent: ["export const a = 1;\n"],
+            mappings: "",
+          }),
+        }),
+      );
+      assert.doesNotThrow(() => validateTarballSourceMaps(okPath));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
