@@ -5,7 +5,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, describe, it } from "node:test";
-import { runNode, createWorkDir, formatCodeBlock, isSupportedNodeVersion, resolveProjectDir, resolveSarifOutputPath } from "../../action/run.mjs";
+import { runNode, createWorkDir, formatCodeBlock, hasRuntimeDependencies, isSupportedNodeVersion, resolveProjectDir, resolveSarifOutputPath } from "../../action/run.mjs";
 
 const repo = resolve(import.meta.dirname, "../..");
 const dirs = [];
@@ -59,17 +59,17 @@ describe("GitHub Action", () => {
     }
   });
 
-  it("documents every action.yml input in docs/github-action.md and skills/callsign-setup/SKILL.md", () => {
+  it("documents every action.yml input in docs/github-action.md and skills/callsign-setup/references/manual-setup.md", () => {
     const yml = readFileSync(join(repo, "action.yml"), "utf8").replace(/\r\n/g, "\n");
     const inputsBlock = /^inputs:\n([\s\S]*?)(?=^\S|\s*$)/m.exec(yml)?.[1] ?? "";
     const inputs = [...inputsBlock.matchAll(/^  ([a-z0-9-]+):/gm)].map((m) => m[1]);
     assert.ok(inputs.length > 0, "expected to parse inputs from action.yml");
 
     const docs = readFileSync(join(repo, "docs/github-action.md"), "utf8");
-    const skill = readFileSync(join(repo, "skills/callsign-setup/SKILL.md"), "utf8");
+    const skill = readFileSync(join(repo, "skills/callsign-setup/references/manual-setup.md"), "utf8");
     for (const name of inputs) {
       assert.ok(docs.includes(`| \`${name}\` |`), `docs/github-action.md Inputs table is missing \`${name}\``);
-      assert.ok(skill.includes(`\`${name}\``), `skills/callsign-setup/SKILL.md is missing \`${name}\``);
+      assert.ok(skill.includes(`\`${name}\``), `skills/callsign-setup/references/manual-setup.md is missing \`${name}\``);
     }
   });
 
@@ -143,6 +143,39 @@ describe("GitHub Action", () => {
     const blockQuad = formatCodeBlock(withQuad, "text");
     assert.ok(blockQuad.startsWith("`````text\n"));
     assert.ok(blockQuad.endsWith("\n`````"));
+  });
+
+  it("skips npm ci when the unpacked CLI tarball declares no runtime dependencies", () => {
+    assert.equal(hasRuntimeDependencies({}), false);
+    assert.equal(hasRuntimeDependencies({ dependencies: {} }), false);
+    assert.equal(hasRuntimeDependencies({ dependencies: { commander: "^15.1.0" } }), true);
+
+    // Build a minimal self-contained CLI tarball (no `dependencies` field).
+    const stage = mkdtempSync(join(tmpdir(), "callsign-action-bundled-"));
+    dirs.push(stage);
+    mkdirSync(join(stage, "package/dist"), { recursive: true });
+    writeFileSync(join(stage, "package/package.json"), JSON.stringify({ name: "@callsign/cli", version: "1.0.0", type: "module" }));
+    writeFileSync(join(stage, "package/dist/bin.js"), 'console.log("bundled cli check ok");\n');
+    const tgzPath = join(stage, "callsign-cli-1.0.0.tgz");
+    const pack = spawnSync("tar", ["-czf", tgzPath, "package"], { cwd: stage, encoding: "utf8" });
+    assert.equal(pack.status, 0, pack.stderr);
+    const sha = createHash("sha256").update(readFileSync(tgzPath)).digest("hex");
+
+    const root = sandbox(pin(sha));
+    cpSync(tgzPath, join(root, "tarballs/callsign-cli-1.0.0.tgz"));
+    // Put a poison `npm` ahead of PATH so any accidental `npm ci` / `npm install` call fails immediately.
+    const fakeBin = join(stage, "fake-bin");
+    mkdirSync(fakeBin, { recursive: true });
+    if (process.platform === "win32") {
+      writeFileSync(join(fakeBin, "npm.cmd"), "@echo off\r\necho npm should not be invoked 1>&2\r\nexit /b 99\r\n");
+    } else {
+      writeFileSync(join(fakeBin, "npm"), "#!/bin/sh\necho npm should not be invoked >&2\nexit 99\n", { mode: 0o755 });
+    }
+    const pathSep = process.platform === "win32" ? ";" : ":";
+    const r = run(root, { PATH: `${fakeBin}${pathSep}${process.env.PATH ?? ""}` });
+    assert.equal(r.status, 0, `expected exit 0, got ${r.status}\nstdout: ${r.stdout}\nstderr: ${r.stderr}`);
+    assert.match(r.stdout, /bundled cli check ok/);
+    assert.doesNotMatch(r.stdout + r.stderr, /npm should not be invoked|npm-shrinkwrap/);
   });
 
   it("declares sarif-file input and output in action.yml without third-party upload steps", () => {
