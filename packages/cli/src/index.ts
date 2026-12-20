@@ -35,3 +35,9 @@ export {
   type SarifLocation,
   type SarifPhysicalLocation,
 } from "./sarif.js";
+export {
+  formatGithub,
+  escapeGithubProperty,
+  escapeGithubMessage,
+  type FormatGithubOptions,
+} from "./github.js";
