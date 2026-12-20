@@ -176,13 +176,13 @@ export function failureGuidance(input) {
   }
 
   const text = String(input ?? "");
-  if (/Run `callsign generate`(?: here)? to fix all of these/.test(text)) {
+  if (/Run `[^`]*\bcallsign(?:\.js)? generate`(?: here)? to fix all of these/.test(text)) {
     return "callsign check failed (see the log above). Run `callsign generate` to fix what it can, then commit the source and registry together.";
   }
-  if (/Run `callsign baseline --prune`(?: here)? to fix all of these/.test(text)) {
+  if (/Run `[^`]*\bcallsign(?:\.js)? baseline --prune`(?: here)? to fix all of these/.test(text)) {
     return "callsign check failed (see the log above). Run `callsign baseline --prune` to remove stale baseline entries, then commit the updated baseline.";
   }
-  if (/Run `callsign check --fix[^`]*`(?: here)? to fix all of these/.test(text)) {
+  if (/Run `[^`]*\bcallsign(?:\.js)? check --fix[^`]*`(?: here)? to fix all of these/.test(text)) {
     return "callsign check failed (see the log above). Run `callsign check --fix` to fix all of these, then commit the updated files.";
   }
   return "callsign check failed (see the log above). Each problem lists its own fix; these need a change by hand, so `callsign generate` will not resolve them.";

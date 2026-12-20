@@ -45,9 +45,10 @@ release PR is what delivers skill updates to them.
 
 The Release workflow signs build provenance for every asset (`actions/attest-build-provenance`; it needs
 `id-token: write` and `attestations: write`, which `release-please.yml` grants to its call) and then
-verifies each attestation with `gh attestation verify` against the published files. The CLI tarball
-contains an `npm-shrinkwrap.json` generated from `pnpm-lock.yaml` by `scripts/shrinkwrap.mjs`, and
-`scripts/sbom.mjs` writes the SBOMs; both run inside `pnpm pack:release`. Actions are pinned by full
+verifies each attestation with `gh attestation verify` against the published files. `scripts/bundle-cli.mjs`
+bundles all `@callsign/cli` runtime dependencies into the CLI tarball (stripping `dependencies` from its
+packed `package.json` and adding `THIRD-PARTY-LICENSES.txt`), and `scripts/sbom.mjs` writes the CycloneDX
+SBOMs from the workspace dependency tree; both run inside `pnpm pack:release`. Actions are pinned by full
 commit SHA (`node scripts/check-workflows.mjs` enforces it); Dependabot keeps the pins current.
 See [docs/security.md](docs/security.md).
 
