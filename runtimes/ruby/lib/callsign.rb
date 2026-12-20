@@ -6,8 +6,9 @@ require "securerandom"
 #
 # `callsign generate` rewrites `raise OrderNotFound, "gone"` as
 # `raise Callsign.identify(OrderNotFound.new("gone"), "APP-8F29C2A1")`. identify returns the very
-# same exception, so the program behaves exactly as before. The code is kept in an
-# ObjectSpace::WeakMap keyed by the exception object: the exception's class, message, backtrace,
+# same exception, so the program behaves exactly as before. The code is kept in weak-key storage
+# keyed by the exception object (ObjectSpace::WeakKeyMap on Ruby 3.3+, or ObjectSpace::WeakMap
+# backed by a frozen string pool on older Rubies): the exception's class, message, backtrace,
 # cause, instance variables and #inspect are unchanged, and nothing keeps it alive.
 #
 # No dependencies; no method here raises.
@@ -30,8 +31,13 @@ module Callsign
     503 => "Service Unavailable", 504 => "Gateway Timeout"
   }.freeze
 
-  @codes = ObjectSpace::WeakMap.new
-  @interned = {}
+  if defined?(ObjectSpace::WeakKeyMap)
+    @codes = ObjectSpace::WeakKeyMap.new
+    @code_pool = nil
+  else
+    @codes = ObjectSpace::WeakMap.new
+    @code_pool = {}
+  end
   @lock = Mutex.new
 
   class << self
@@ -42,12 +48,17 @@ module Callsign
 
       @lock.synchronize do
         unless @codes.key?(error)
-          interned = @interned[code]
-          unless interned
-            interned = code.dup.freeze
-            @interned[interned] = interned
-          end
-          @codes[error] = interned
+          @codes[error] =
+            if @code_pool
+              stored = @code_pool[code]
+              unless stored
+                stored = code.dup.freeze
+                @code_pool[stored] = stored
+              end
+              stored
+            else
+              code.dup.freeze
+            end
         end
       end
       error

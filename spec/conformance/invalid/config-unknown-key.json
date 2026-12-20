@@ -1,0 +1,4 @@
+{
+  "namespace": "APP",
+  "includes": ["src/**/*.ts"]
+}
