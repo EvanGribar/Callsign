@@ -314,12 +314,25 @@ by hand (`git log` usually shows which is newer), then run `generate`.
 ## check
 
 ```bash
-callsign check [--changed [base]] [--base <ref> [--allow-identifier-changes]] [--strict | --baseline] [--json]
+callsign check [--changed [base]] [--base <ref> [--allow-identifier-changes]] [--strict | --baseline] [--fix | --write] [--unsafe] [--dry-run] [--json]
 ```
 
-Validates the project without modifying anything. Run it in CI. Exit 0 when everything is
-consistent, 1 otherwise. `--strict` and `--baseline` choose how ambiguous locations are enforced
-(also `"enforcement"` in the config); see [Enforcement levels](#enforcement-levels).
+Validates the project without modifying anything by default. Run it without `--fix` in CI. Exit 0
+when everything is consistent, 1 otherwise. `--strict` and `--baseline` choose how ambiguous
+locations are enforced (also `"enforcement"` in the config); see [Enforcement levels](#enforcement-levels).
+
+Pass `--fix` (or its alias `--write`) to apply safe automatic fixes in deterministic order and then
+re-run `check`:
+
+1. Restore lost or rewritten registry history (`recover --from <base>`) when `--base <ref>` is a valid revision.
+2. Assign missing identifiers and reconcile the registry (`generate`).
+3. Prune stale baseline entries (`baseline --prune`).
+
+Add `--unsafe` (requires `--fix`) to also replace fixable duplicate identifiers and reused retired
+codes during the `generate` step. Add `--dry-run` (requires `--fix`) to preview planned fixes and
+provisional codes without writing any files. `--fix` cannot be combined with `--changed`. Under
+`--json`, `--fix` adds an `appliedFixes` array (and `dryRun` / `provisional` / `provisionalNotice`
+when previewing).
 
 Retired codes on unrelated errors are always reported (`retired-code-reused`). With `--base <ref>`
 (for example `--base origin/main`), `check` also compares the registry with the one committed at
@@ -405,10 +418,10 @@ Every issue has a `fix` object, so an agent can act without parsing the message:
 | `autoFixable` | `true` when running `command` alone fixes the issue |
 | `instructions` | The same fix in one plain sentence |
 
-The top-level `autoFixable` is `true` when there is at least one issue and `callsign generate`
-alone fixes every one of them. (`baseline-stale` is auto-fixable too, but by its own command,
-`callsign baseline --prune`.) The human-readable output
-prints each issue's instructions on a `Fix:` line.
+The top-level `autoFixable` is `true` when there is at least one issue and every reported issue can
+be resolved by safe remediation actions (`callsign check --fix`: `generate`, `baseline --prune`,
+and `recover --from <base>` when `--base` is a valid revision). The human-readable output prints
+each issue's instructions on a `Fix:` line.
 
 ### Throw accounting
 

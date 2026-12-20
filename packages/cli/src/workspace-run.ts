@@ -7,10 +7,12 @@ import { addThrowSummaries, emptyThrowSummary, type ThrowSummary } from "./throw
  */
 import { statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { BoundaryError, isInsideRoot, isSymlink } from "./boundary.js";
 import { changedFilesFor } from "./changed.js";
-import { check, type CheckIssue, type CheckOptions, type CheckResult } from "./check.js";
+import { check, checkAndFix, type AppliedFix, type CheckFixOptions, type CheckIssue, type CheckOptions, type CheckResult } from "./check.js";
 import { CONFIG_FILE, ConfigError, loadConfig, type LoadedConfig } from "./config.js";
 import { CURRENT, DiffSourceError, diff, type DiffResult } from "./diff.js";
+import { PROVISIONAL_NOTICE } from "./generate.js";
 import type { FixHint } from "./hints.js";
 import { ManifestFileError, locateManifest, readManifest } from "./manifests.js";
 import type { WorkspaceProject } from "./workspaces.js";
@@ -60,22 +62,27 @@ export type WorkspaceIssue = Omit<CheckIssue, "type" | "fix"> & {
 
 export interface WorkspaceCheckResult {
   ok: boolean;
-  /** True when every issue can be fixed by running `callsign generate` at the workspace root. */
+  /** True when every issue can be fixed by running `callsign check --fix` at the workspace root. */
   autoFixable: boolean;
   /** Every issue, with `file` relative to the workspace root and `workspace` naming its project. */
   issues: WorkspaceIssue[];
   summary: { projects: number; filesAnalyzed: number; errorLocations: number; identified: number; ambiguous: number; throws: ThrowSummary };
   workspaces: ({ dir: string; name: string | null; namespace: string } & CheckResult)[];
+  /** Present with `--fix`: remediation actions applied (or planned when `--dry-run`) across workspace projects. */
+  appliedFixes?: AppliedFix[];
+  /** Present with `--fix --dry-run`: true when no files were written. */
+  dryRun?: boolean;
+  /** Present with `--fix --dry-run` when any project would mint provisional preview codes. */
+  provisional?: boolean;
+  /** Present with `--fix --dry-run` when any project would mint provisional preview codes. */
+  provisionalNotice?: string | null;
 }
 
-export async function checkWorkspace(projects: LoadedProject[], options: CheckOptions): Promise<WorkspaceCheckResult> {
-  const workspaces: WorkspaceCheckResult["workspaces"] = [];
-  // `--changed`: ask git once per repository, not once per package.
-  const changed = options.changed === undefined ? undefined : changedFilesFor(projects.map((p) => p.loaded.root), options.changed === true ? undefined : options.changed);
-  for (const p of projects) {
-    const changedResult = changed?.get(p.loaded.root);
-    workspaces.push({ ...describeProject(p), ...(await check(p.loaded, changedResult === undefined ? options : { ...options, changedResult })) });
-  }
+function aggregateWorkspaceCheck(
+  projects: LoadedProject[],
+  workspaces: WorkspaceCheckResult["workspaces"],
+  extra: Partial<Pick<WorkspaceCheckResult, "appliedFixes" | "dryRun" | "provisional" | "provisionalNotice">> = {},
+): WorkspaceCheckResult {
   const issues: WorkspaceIssue[] = namespaceConflicts(projects).map((c) => ({
     type: "namespace-conflict",
     workspace: c.dirs[1]!,
@@ -94,7 +101,7 @@ export async function checkWorkspace(projects: LoadedProject[], options: CheckOp
   const sum = (k: "filesAnalyzed" | "errorLocations" | "identified" | "ambiguous") => workspaces.reduce((n, w) => n + w.summary[k], 0);
   return {
     ok: issues.length === 0,
-    autoFixable: issues.length > 0 && issues.every((i) => i.fix.autoFixable && i.fix.action === "generate"),
+    autoFixable: issues.length > 0 && issues.every((i) => i.fix.autoFixable),
     issues,
     summary: {
       projects: workspaces.length,
@@ -105,7 +112,35 @@ export async function checkWorkspace(projects: LoadedProject[], options: CheckOp
       throws: workspaces.reduce((acc, w) => addThrowSummaries(acc, w.summary.throws), emptyThrowSummary()),
     },
     workspaces,
+    ...extra,
   };
+}
+
+export async function checkWorkspace(projects: LoadedProject[], options: CheckOptions): Promise<WorkspaceCheckResult> {
+  const workspaces: WorkspaceCheckResult["workspaces"] = [];
+  // `--changed`: ask git once per repository, not once per package.
+  const changed = options.changed === undefined ? undefined : changedFilesFor(projects.map((p) => p.loaded.root), options.changed === true ? undefined : options.changed);
+  for (const p of projects) {
+    const changedResult = changed?.get(p.loaded.root);
+    workspaces.push({ ...describeProject(p), ...(await check(p.loaded, changedResult === undefined ? options : { ...options, changedResult })) });
+  }
+  return aggregateWorkspaceCheck(projects, workspaces);
+}
+
+export async function checkWorkspaceAndFix(projects: LoadedProject[], options: CheckOptions & CheckFixOptions): Promise<WorkspaceCheckResult> {
+  const workspaces: WorkspaceCheckResult["workspaces"] = [];
+  const appliedFixes: AppliedFix[] = [];
+  for (const p of projects) {
+    const r = await checkAndFix(p.loaded, options);
+    workspaces.push({ ...describeProject(p), ...r });
+    for (const f of r.appliedFixes ?? []) appliedFixes.push({ ...f, workspace: p.dir });
+  }
+  const dryRun = Boolean(options.dryRun);
+  const provisional = dryRun && workspaces.some((w) => w.provisional);
+  return aggregateWorkspaceCheck(projects, workspaces, {
+    appliedFixes,
+    ...(dryRun ? { dryRun: true, ...(provisional ? { provisional: true, provisionalNotice: PROVISIONAL_NOTICE } : {}) } : {}),
+  });
 }
 
 /** One project's part of `callsign diff` at a workspace root: the comparison, or why it could not be made. */
@@ -114,7 +149,8 @@ export type WorkspaceDiffEntry = { dir: string; name: string | null; namespace: 
   | { skipped: { type: string; message: string; details: string[] } }
 );
 
-function isFile(path: string): boolean {
+function isWorkspaceFile(workspaceRoot: string, path: string): boolean {
+  if (!isInsideRoot(workspaceRoot, path) || isSymlink(path)) return false;
   try {
     return statSync(path).isFile();
   } catch {
@@ -129,14 +165,21 @@ function isFile(path: string): boolean {
  */
 function refFor(workspaceRoot: string, p: LoadedProject, ref: string): { ref: string; fromRoot: boolean } {
   if (ref === CURRENT) return { ref, fromRoot: false };
+  const jsonPath = /\.json$/i.test(ref);
   try {
-    locateManifest(p.root, ref);
+    locateManifest(p.root, ref, { versionOnly: !jsonPath });
     return { ref, fromRoot: false };
-  } catch {
-    // not a manifest of this project
+  } catch (err) {
+    if (!(err instanceof ManifestFileError)) {
+      if (!(err instanceof BoundaryError) || !isInsideRoot(workspaceRoot, resolve(workspaceRoot, ref))) throw err;
+    }
   }
+  if (!jsonPath) return { ref, fromRoot: false };
   const abs = resolve(workspaceRoot, ref);
-  return isFile(abs) ? { ref: abs, fromRoot: true } : { ref, fromRoot: false };
+  if (!isInsideRoot(workspaceRoot, abs)) {
+    throw new BoundaryError(`Manifest path resolves outside the workspace root: ${ref}`);
+  }
+  return isWorkspaceFile(workspaceRoot, abs) ? { ref: abs, fromRoot: true } : { ref, fromRoot: false };
 }
 
 /**
@@ -152,12 +195,12 @@ export function diffWorkspace(workspaceRoot: string, projects: LoadedProject[], 
       const sides = [refFor(workspaceRoot, p, from), refFor(workspaceRoot, p, to)];
       for (const side of sides) {
         if (!side.fromRoot) continue;
-        const namespace = readManifest(side.ref).namespace;
+        const namespace = readManifest(side.ref, workspaceRoot).namespace;
         if (namespace !== p.loaded.config.namespace) {
           throw new DiffSourceError("diff-source-not-found", `${side.ref} is a manifest for namespace ${namespace}, not ${p.loaded.config.namespace}`);
         }
       }
-      return { ...describeProject(p), ...diff(p.loaded, sides[0]!.ref, sides[1]!.ref) };
+      return { ...describeProject(p), ...diff(p.loaded, sides[0]!.ref, sides[1]!.ref, { manifestRoot: workspaceRoot }) };
     } catch (err) {
       if (!(err instanceof DiffSourceError || err instanceof ManifestFileError)) throw err;
       first.push(err);

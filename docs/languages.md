@@ -69,7 +69,7 @@ included when it has the most files or when no native language was found. It pri
 ```text
 Languages:
   ✓ Python: 41 files, errors get codes
-  ✓ Rust: 3 files, callsign:failure marks
+  - Rust: 3 files, callsign:failure marks (not covered: annotations only; add its glob to "include" to register callsign:failure marks in Rust)
 ```
 
 To add a language by hand, add its extensions to `include` in `callsign.config.json`:
@@ -135,11 +135,12 @@ changing the error's type, message or stack.
 | Ruby | `Callsign.get_error_code(e)` | `Callsign.find_error_code(e)` follows `cause` |
 
 Python and Go runtimes install directly from the GitHub release (wheel URL or `go get` above);
-the remaining five libraries live in [`runtimes/`](../runtimes) in this repository and are not yet
-published to Maven Central, NuGet, Packagist or RubyGems. Depend on those from a checkout of this
-repository (`mvn install` in `runtimes/jvm`, a `ProjectReference`, a Composer `path` repository,
-`gem build`) or by copying the single source file into your project. The examples in
-[`runtimes/examples`](../runtimes/examples) show each one wired up.
+the remaining four libraries (covering five languages, since Java and Kotlin share `runtimes/jvm`)
+live in [`runtimes/`](../runtimes) in this repository and are not yet published to Maven Central,
+NuGet, Packagist or RubyGems. Depend on those from a checkout of this repository (`mvn install` in
+`runtimes/jvm`, a `ProjectReference`, a Composer `path` repository, `gem build`) or by copying the
+single source file into your project. The examples in [`runtimes/examples`](../runtimes/examples)
+show each one wired up.
 
 ## How it is tested
 

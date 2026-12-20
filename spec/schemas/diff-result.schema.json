@@ -44,32 +44,55 @@
         "workspaces": {
           "type": "array",
           "items": {
-            "allOf": [
-              {
-                "$ref": "#/$defs/result"
+            "type": "object",
+            "required": [
+              "dir",
+              "name",
+              "namespace"
+            ],
+            "properties": {
+              "dir": {
+                "type": "string",
+                "description": "The project directory, from the workspace root (`.` for the root itself)."
               },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "namespace": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9]{1,9}$"
+              }
+            },
+            "oneOf": [
               {
-                "type": "object",
-                "required": [
-                  "dir",
-                  "name",
-                  "namespace"
+                "title": "Compared project",
+                "allOf": [
+                  {
+                    "$ref": "#/$defs/result"
+                  }
                 ],
                 "properties": {
-                  "dir": {
-                    "type": "string",
-                    "description": "The project directory, from the workspace root (`.` for the root itself)."
+                  "skipped": false
+                }
+              },
+              {
+                "title": "Skipped project",
+                "required": [
+                  "skipped"
+                ],
+                "properties": {
+                  "skipped": {
+                    "$ref": "#/$defs/skipped"
                   },
-                  "name": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "namespace": {
-                    "type": "string",
-                    "pattern": "^[A-Z][A-Z0-9]{1,9}$"
-                  }
+                  "summary": false,
+                  "added": false,
+                  "retired": false,
+                  "relocated": false,
+                  "modified": false,
+                  "notes": false
                 }
               }
             ]
@@ -146,6 +169,33 @@
           }
         },
         "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "skipped": {
+      "type": "object",
+      "required": [
+        "type",
+        "message",
+        "details"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "diff-source-not-found",
+            "manifest-not-found",
+            "manifest-invalid",
+            "registry-invalid"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "details": {
           "type": "array",
           "items": {
             "type": "string"

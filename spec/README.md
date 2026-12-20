@@ -4,9 +4,9 @@ The specification itself is [docs/spec.md](../docs/spec.md). This folder holds i
 
 - `schemas/`: JSON Schema (2020-12) for `callsign.config.json` (`config.schema.json`), the
   registry, release manifest, baseline, `check --json` result, `diff --json` result,
-  `exposure --json` result and RFC 9457 problem details with a Callsign `code`. The `check` and
-  `diff` schemas also describe the workspace envelope printed at a workspace root (`workspaces`:
-  one result per project). `config.schema.json` is published at
+  `exposure --json` result and RFC 9457 problem details with a Callsign `code`. The `check`,
+  `diff` and `exposure` schemas also describe the workspace envelope printed at a workspace root
+  (`workspaces`: one result per project). `config.schema.json` is published at
   `https://raw.githubusercontent.com/EvanGribar/Callsign/main/spec/schemas/config.schema.json`
   and bundled in `@callsign/cli` as `@callsign/cli/config.schema.json`.
 - `conformance/valid/` and `conformance/invalid/`: example documents. File names start with the

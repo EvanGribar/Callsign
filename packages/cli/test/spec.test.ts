@@ -172,6 +172,44 @@ describe("workspace output matches the schemas", () => {
     expectValid("diff-result", r.json);
   });
 
+  it("diff --json at a workspace root with a skipped project", async () => {
+    fx = monorepo("API");
+    await fx.cli("generate");
+    const m = await fx.cli("--cwd", join(fx.root, "apps/web"), "manifest", "--release", "1.0.0", "--out", "callsign-manifest-1.0.0.json");
+    expect(m.code).toBe(0);
+    const r = await fx.cli("diff", "1.0.0", "--json");
+    expect(r.code).toBe(0);
+    expect(r.json.workspaces).toHaveLength(2);
+    expect(r.json.workspaces.some((w: any) => "summary" in w)).toBe(true);
+    expect(r.json.workspaces.some((w: any) => w.skipped?.type === "diff-source-not-found")).toBe(true);
+    expectValid("diff-result", r.json);
+  });
+
+  it("exposure --json at a workspace root", async () => {
+    fx = monorepo("API");
+    fx.write(
+      "apps/web/src/a.ts",
+      `export function a() {\n  try { run(); } catch {\n    // callsign:failure[user-facing] Save failed\n    return "x";\n  }\n}\n`,
+    );
+    await fx.cli("generate");
+    const r = await fx.cli("exposure", "--json");
+    expect(r.code).toBe(0);
+    expect(r.json.workspaces).toHaveLength(2);
+    expectValid("exposure-result", r.json);
+  });
+
+  it("every skipped.type emitted by DiffSourceError and ManifestFileError is in diff-result.schema.json", () => {
+    const schema = readJson(join(SPEC, "schemas/diff-result.schema.json"));
+    const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+    const errorTypeUnion = (text: string, className: string) => {
+      const afterClass = text.slice(text.indexOf(`class ${className}`));
+      const typeDecl = afterClass.slice(afterClass.indexOf("readonly type:")).split(",")[0]!;
+      return [...typeDecl.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]!);
+    };
+    const emitted = [...new Set([...errorTypeUnion(src("diff.ts"), "DiffSourceError"), ...errorTypeUnion(src("manifests.ts"), "ManifestFileError")])].sort();
+    expect([...schema.$defs.skipped.properties.type.enum].sort()).toEqual(emitted);
+  });
+
   it("every issue type and fix action the workspace check can emit is in the schema", () => {
     const schema = readJson(join(SPEC, "schemas/check-result.schema.json"));
     const text = readFileSync(new URL("../src/workspace-run.ts", import.meta.url), "utf8");

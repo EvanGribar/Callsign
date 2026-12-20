@@ -9,17 +9,38 @@
  * Every helper never throws and never invents a code.
  */
 import { findErrorCode } from "./index.js";
+import { parseErrorDigest, readDigest } from "./next-client.js";
 
 /** The attribute, tag or field name used everywhere: `callsign.code`. */
 export const CODE_ATTRIBUTE = "callsign.code";
 
+function resolveErrorCode(error: unknown, maxDepth = 10): string | undefined {
+  const own = findErrorCode(error, maxDepth);
+  if (own !== undefined) return own;
+  let current: unknown = error;
+  const seen = new Set<unknown>();
+  for (let depth = 0; depth <= maxDepth && current !== null && (typeof current === "object" || typeof current === "function"); depth++) {
+    if (seen.has(current)) break;
+    seen.add(current);
+    const parsed = parseErrorDigest(readDigest(current));
+    if (parsed !== null) return parsed.code;
+    try {
+      current = (current as { cause?: unknown }).cause;
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
 /**
- * `{ "callsign.code": code }` for a registered error (following `cause`), or
- * `{}` otherwise. Spread it into any properties or attributes object, such as
- * PostHog's `captureException` properties or a log record.
+ * `{ "callsign.code": code }` for a registered error (following `cause`, or
+ * falling back to a Callsign `error.digest`), or `{}` otherwise. Spread it into
+ * any properties or attributes object, such as PostHog's `captureException`
+ * properties or a log record.
  */
 export function errorAttributes(error: unknown): { [CODE_ATTRIBUTE]?: string } {
-  const code = findErrorCode(error);
+  const code = resolveErrorCode(error);
   return code === undefined ? {} : { [CODE_ATTRIBUTE]: code };
 }
 
@@ -61,7 +82,7 @@ export function sentryIntegration(options: SentryIntegrationOptions = {}): {
         // A code already on the event (set by `captureFailure`, or by the app) wins over the
         // exception's own, so the tag and the grouping always name the same code.
         const existing = event.tags?.[CODE_ATTRIBUTE];
-        const code = typeof existing === "string" && existing.length > 0 ? existing : findErrorCode(hint?.originalException);
+        const code = typeof existing === "string" && existing.length > 0 ? existing : resolveErrorCode(hint?.originalException);
         if (code === undefined) return event;
         if (typeof existing !== "string" || existing.length === 0) event.tags = { ...event.tags, [CODE_ATTRIBUTE]: code };
         if (options.groupByCode && !(event.fingerprint && event.fingerprint.length > 0)) {
