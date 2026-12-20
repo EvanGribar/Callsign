@@ -4,7 +4,8 @@
 //   2. every workflow declares top-level `permissions:` (no implicit, possibly write-all, token);
 //   3. no `pull_request_target` trigger (it runs with secrets against untrusted code);
 //   4. no `${{ github.event.* }}` / `github.head_ref` interpolated straight into a `run:` script
-//      (script injection): pass it through `env:` instead.
+//      (script injection): pass it through `env:` instead;
+//   5. every `actions/checkout` step sets `persist-credentials: false` inside `with:`.
 // The checks are line-based so the script needs no YAML dependency. `--root <dir>` is for tests.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -74,6 +75,51 @@ export function checkWorkflow(name, text) {
       const ref = uses[1].replace(/^["']|["']$/g, "");
       const local = ref.startsWith("./");
       if (!local && !/@[0-9a-f]{40}$/.test(ref)) problems.push(`${at}: "${ref}" is not pinned to a full commit SHA`);
+      if (/^actions\/checkout(?:@|$)/.test(ref)) {
+        const stepKeyIndent = raw.indexOf("uses:");
+        let stepStart = i;
+        if (!/^\s*-\s+uses:/.test(line)) {
+          for (let j = i - 1; j >= 0; j--) {
+            const prev = lines[j].replace(/\s+#.*$/, "").trimEnd();
+            if (/^\s*$/.test(prev)) continue;
+            const prevIndent = lines[j].length - lines[j].trimStart().length;
+            if (prevIndent >= stepKeyIndent) {
+              stepStart = j;
+              continue;
+            }
+            const dashMatch = /^(\s*-\s+)\S/.exec(prev);
+            if (dashMatch && dashMatch[1].length === stepKeyIndent) stepStart = j;
+            break;
+          }
+        }
+        let stepEnd = i + 1;
+        for (let j = i + 1; j < lines.length; j++) {
+          const next = lines[j].replace(/\s+#.*$/, "").trimEnd();
+          if (/^\s*$/.test(next)) continue;
+          const nextIndent = lines[j].length - lines[j].trimStart().length;
+          if (nextIndent < stepKeyIndent) break;
+          stepEnd = j + 1;
+        }
+        let persistFalse = false;
+        for (let j = stepStart; j < stepEnd; j++) {
+          const stepLine = lines[j].replace(/\s+#.*$/, "").trimEnd();
+          const withMatch = /^(\s*(?:-\s+)?)with:\s*$/.exec(stepLine);
+          if (!withMatch || withMatch[1].length !== stepKeyIndent) continue;
+          let withChildIndent;
+          for (let k = j + 1; k < stepEnd; k++) {
+            const wLine = lines[k].replace(/\s+#.*$/, "").trimEnd();
+            if (/^\s*$/.test(wLine)) continue;
+            const wIndent = lines[k].length - lines[k].trimStart().length;
+            if (wIndent <= stepKeyIndent) break;
+            if (withChildIndent === undefined) withChildIndent = wIndent;
+            if (wIndent !== withChildIndent) continue;
+            const persist = /^\s*persist-credentials:\s*(\S+)\s*$/.exec(wLine);
+            if (persist) persistFalse = persist[1].replace(/^["']|["']$/g, "") === "false";
+          }
+          break;
+        }
+        if (!persistFalse) problems.push(`${at}: actions/checkout must set "persist-credentials: false"`);
+      }
     }
     if (/^\s*pull_request_target\s*:?/.test(line) || /\[.*pull_request_target.*\]/.test(line)) problems.push(`${at}: pull_request_target is not allowed`);
     const indent = raw.length - raw.trimStart().length;
