@@ -25,12 +25,10 @@ export interface Baseline {
   entries: BaselineEntry[];
 }
 
-const baselineSchema = z
-  .object({
-    version: z.literal(1),
-    entries: z.array(z.object({ file: z.string().min(1), symbol: z.string().nullable(), expression: z.string().min(1) }).strict()),
-  })
-  .strict();
+const baselineSchema = z.strictObject({
+  version: z.literal(1),
+  entries: z.array(z.strictObject({ file: z.string().min(1), symbol: z.string().nullable(), expression: z.string().min(1) })),
+});
 
 export class BaselineError extends Error {
   constructor(
