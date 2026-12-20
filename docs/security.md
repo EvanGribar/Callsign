@@ -13,7 +13,7 @@ of materials, and can be verified with one command. To report a vulnerability, s
 | CLI (`callsign ...`) | Source files that match `include`, `callsign.config.json`, the registry, the baseline, release manifests, git history (for `--changed` and `diff`) | Only: source files, when you run `generate` (adds or changes the code in an error); the registry; the baseline; `callsign.config.json` (`init`); `manifest --out`; and CI and `AGENTS.md` files (`setup`) | None |
 | Runtime (`@callsign/runtime`) | Nothing | Nothing | None. It has no dependencies. |
 | GitHub Action | Your checkout | The job summary, and a pull request comment only if you turn `comment` on | Downloads the pinned CLI release from GitHub, and its few dependencies from the npm registry (see below) |
-| Installer (`callsign-install.mjs`) | `package.json` | What your package manager writes, plus `callsign setup`'s files | Downloads two tarballs from the GitHub release, checks their SHA-256, and installs those verified copies (recording the release URL and the integrity computed from them); on failure it restores `package.json` and the lockfiles |
+| Installer (`callsign-install.mjs`) | `package.json` (and lockfiles), plus Python (`pyproject.toml`, `requirements*.txt`, `*.py`, virtualenv) and Go (`go.mod`, `*.go`) project markers | For JS/TS: what your package manager writes (restored on failure); without `package.json`: `.callsign/cli/`; for Python: installs the verified wheel into an active or project virtualenv (or writes `callsign/__init__.py` with `--vendor-python`); for Go: updates `go.mod` via `go get`; plus `callsign setup`'s files | Downloads the needed GitHub release assets (CLI tarball, JS runtime tarball when `package.json` is present, and Python wheel when Python is detected), checks every SHA-256 before installing (recording the release URL and the integrity computed from those verified copies for JS/TS, and restoring `package.json` and lockfiles on failure), and runs `go get` for Go projects |
 
 Callsign **parses** your code with Babel. It does not run, import or evaluate it, so a malicious
 file in a pull request cannot execute anything through Callsign.
@@ -72,15 +72,17 @@ between runs.
 - **Built in CI from a tag.** The Release workflow runs the tests, packs the tarballs, installs them
   into real projects with npm and pnpm, and only then publishes. It runs with the least privilege
   each job needs, and every third-party action is pinned to a commit SHA (a CI check enforces this).
-- **Signed provenance.** Every release file (tarballs, installer, SBOMs and `SHA256SUMS`) has a
+- **Signed provenance.** Every release file (tarballs, Python wheel `callsign_runtime-X.Y.Z-py3-none-any.whl`,
+  installer, SBOMs and `SHA256SUMS`) has a
   Sigstore-signed [build provenance attestation](https://docs.github.com/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds)
   that names the repository, workflow and commit that built it. The workflow verifies them after
   publishing.
 - **SBOM.** `callsign-cli-X.Y.Z.cdx.json` and `callsign-runtime-X.Y.Z.cdx.json` are
   [CycloneDX](https://cyclonedx.org/) software bills of materials of what each tarball depends on
   (production dependencies only, with SHA-512 hashes from the lockfile). The runtime has none.
-- **Pinned hashes.** The setup skill, the installer and the Action pin the SHA-256 of each tarball,
-  so a changed download is refused.
+- **Pinned hashes.** The setup skill, the installer and the Action pin the SHA-256 of each
+  downloaded release archive (the CLI and JS runtime tarballs, plus the Python wheel in the
+  installer), so a changed download is refused.
 - **Automated upkeep.** Dependabot proposes updates to actions and dependencies, CodeQL scans the
   code and the workflows, and a weekly audit checks the production dependencies for known
   vulnerabilities.

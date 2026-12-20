@@ -146,7 +146,7 @@ export interface BaselineResult {
 export async function updateBaseline(loaded: LoadedConfig, options: { prune?: boolean; dryRun?: boolean } = {}): Promise<BaselineResult> {
   const path = baselinePath(loaded);
   const previous = readBaseline(path) ?? { version: 1 as const, entries: [] };
-  const scan = await scanProject(loaded);
+  const scan = await scanProject(loaded, { includeSource: false });
   if (scan.problems.length > 0) {
     // A partial scan would drop entries for files that failed to parse.
     throw new BaselineError("Cannot update the baseline while files fail to parse", scan.problems.map((p) => `${p.file}: ${p.message}`));

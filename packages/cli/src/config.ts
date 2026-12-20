@@ -16,6 +16,7 @@ import {
 } from "./validate.js";
 
 export const CONFIG_FILE = "callsign.config.json";
+export const CONFIG_SCHEMA_URL = "https://raw.githubusercontent.com/EvanGribar/Callsign/main/spec/schemas/config.schema.json";
 export const RUNTIME_MODULE = "@callsign/runtime";
 
 /** How strictly `check` treats ambiguous error locations. */
@@ -87,7 +88,7 @@ export interface CallsignConfig {
   enforcement: Enforcement;
 }
 
-const CONFIG_KEYS = new Set([
+export const CONFIG_KEYS: readonly string[] = [
   "$schema",
   "namespace",
   "include",
@@ -101,9 +102,12 @@ const CONFIG_KEYS = new Set([
   "exposure",
   "strict",
   "baseline",
-]);
+];
 
-const PACKAGE_ERROR_KEYS = new Set(["classes", "factories", "classFactories"]);
+export const PACKAGE_ERROR_KEYS: readonly string[] = ["classes", "factories", "classFactories"];
+
+const CONFIG_KEY_SET = new Set(CONFIG_KEYS);
+const PACKAGE_ERROR_KEY_SET = new Set(PACKAGE_ERROR_KEYS);
 const DEFAULT_INCLUDE = ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"];
 const CONFIG_NAMESPACE_PATTERN = /^[A-Z][A-Z0-9]{1,9}$/;
 
@@ -124,7 +128,7 @@ function validatePackageErrorConfig(
     issues.push({ path, message: "expected object" });
     return undefined;
   }
-  checkStrictKeys(value, PACKAGE_ERROR_KEYS, path, issues);
+  checkStrictKeys(value, PACKAGE_ERROR_KEY_SET, path, issues);
   const out: PackageErrorConfig = {};
   for (const field of ["classes", "factories", "classFactories"] as const) {
     if (hasOwn(value, field) && value[field] !== undefined) {
@@ -140,12 +144,12 @@ function validatePackageErrorConfig(
   return out;
 }
 
-function validateConfig(raw: unknown): ValidationResult<CallsignConfig> {
+export function validateConfig(raw: unknown): ValidationResult<CallsignConfig> {
   if (!isPlainObject(raw)) {
     return { ok: false, issues: [{ path: [], message: "expected object" }] };
   }
   const issues: ValidationIssue[] = [];
-  checkStrictKeys(raw, CONFIG_KEYS, [], issues);
+  checkStrictKeys(raw, CONFIG_KEY_SET, [], issues);
 
   const $schema =
     hasOwn(raw, "$schema") && raw.$schema !== undefined
@@ -305,6 +309,12 @@ export class ConfigError extends Error {
   }
 }
 
+function validConfigKeysForPath(path: readonly PropertyKey[]): readonly string[] | undefined {
+  if (path.length === 0) return CONFIG_KEYS;
+  if (path.length === 2 && path[0] === "packageErrors") return PACKAGE_ERROR_KEYS;
+  return undefined;
+}
+
 export function loadConfig(root: string): LoadedConfig {
   const path = resolveInside(root, CONFIG_FILE, CONFIG_FILE);
   let raw: unknown = {};
@@ -320,7 +330,7 @@ export function loadConfig(root: string): LoadedConfig {
   if (!parsed.ok) {
     throw new ConfigError(
       `${CONFIG_FILE} is invalid`,
-      formatIssues(parsed.issues),
+      formatIssues(parsed.issues, { validKeysForPath: validConfigKeysForPath }),
     );
   }
   return {
@@ -338,6 +348,7 @@ export function writeDefaultConfig(root: string, namespace: string, layout?: { i
     throw new ConfigError("Invalid namespace", parsed.issues.map((i) => i.message));
   }
   const body = {
+    $schema: CONFIG_SCHEMA_URL,
     namespace: parsed.data.namespace,
     include: layout?.include ?? parsed.data.include,
     exclude: layout?.exclude ?? ["**/*.test.*", "**/*.spec.*"],

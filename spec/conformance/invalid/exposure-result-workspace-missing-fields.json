@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "command": "exposure",
+  "ok": true,
+  "workspaces": [
+    {
+      "dir": "apps/web",
+      "name": "web",
+      "namespace": "WEB",
+      "scope": "failure-annotations"
+    }
+  ]
+}

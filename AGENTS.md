@@ -13,6 +13,7 @@ Monorepo for Callsign (`pnpm@10.28.0`, Node >=22.12, TypeScript 7, Vitest 5): de
 Scoped instructions live in `packages/cli/AGENTS.md`, `packages/runtime/AGENTS.md`, and `runtimes/AGENTS.md`.
 
 ## Commands
+- `pnpm prepare` — configure local Git hooks (`core.hooksPath` -> `.githooks`); runs automatically on `pnpm install` outside CI
 - `pnpm build` — build `packages/*`
 - `pnpm typecheck` — typecheck `packages/*`
 - `pnpm test` — build and run Vitest
@@ -25,6 +26,7 @@ Scoped instructions live in `packages/cli/AGENTS.md`, `packages/runtime/AGENTS.m
 Knowledge index, invariant-to-evidence map, and AI-native SDLC governance live in `docs/knowledge/` and `docs/ai-sdlc/`.
 
 ## Invariants
+- **Do not skip Git hooks:** `pnpm install` (or manual `pnpm prepare`) configures repository-local `core.hooksPath` to `.githooks`. `.githooks/pre-commit` automatically runs path-scoped checks on staged files (`check-workflows.mjs`, `check-agent-docs.mjs`, `check-plugins.mjs`, `pinned-release.mjs`, and `pnpm typecheck`). Never bypass pre-commit checks with `git commit --no-verify` (`-n`); fix the underlying error instead.
 - **Keep agent docs & plugin in sync:** When editing `skills/`, `docs/agents.md`, or `packages/cli/src/agents-snippet.ts`, keep the `callsign:agents-snippet` block identical and run `pnpm skills:sync`.
 - **Keep workflows hardened:** Every third-party `uses:` in `.github/workflows/*.yml` and `action.yml` must be pinned to a full 40-char commit SHA. Every workflow must declare top-level `permissions:` and `concurrency:` with group and cancellation policy. Set `timeout-minutes:` on each runner job. Every `actions/checkout` step must set `persist-credentials: false`. Never use `pull_request_target` or interpolate `${{ github.event.* }}` / `github.head_ref` directly into `run:`.
 - **Keep versions aligned:** `package.json`, `packages/cli/package.json`, `packages/runtime/package.json`, plugin manifests, and `runtimes/python/` versions must match (managed by release-please + `scripts/check-plugins.mjs`).

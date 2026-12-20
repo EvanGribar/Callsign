@@ -7,6 +7,8 @@
 export interface ValidationIssue {
   path: PropertyKey[];
   message: string;
+  code?: string;
+  keys?: string[];
 }
 
 export type ValidationResult<T> =
@@ -31,18 +33,27 @@ export function checkStrictKeys(
   path: PropertyKey[],
   issues: ValidationIssue[],
 ): void {
-  const seenProto = false;
-  let protoReported = seenProto;
+  const unknownKeys: string[] = [];
+  let protoReported = false;
   for (const key of Object.keys(obj)) {
     if (key === "__proto__") {
-      issues.push({ path: [...path, key], message: 'unrecognized key "__proto__"' });
+      unknownKeys.push("__proto__");
       protoReported = true;
     } else if (!allowed.has(key)) {
-      issues.push({ path: [...path, key], message: `unrecognized key "${key}"` });
+      unknownKeys.push(key);
     }
   }
   if (!protoReported && hasOwn(obj, "__proto__")) {
-    issues.push({ path: [...path, "__proto__"], message: 'unrecognized key "__proto__"' });
+    unknownKeys.push("__proto__");
+  }
+  if (unknownKeys.length > 0) {
+    const label = unknownKeys.length === 1 ? "Unrecognized key" : "Unrecognized keys";
+    issues.push({
+      path,
+      code: "unrecognized_keys",
+      keys: unknownKeys,
+      message: `${label}: ${unknownKeys.map((k) => JSON.stringify(k)).join(", ")}`,
+    });
   }
 }
 

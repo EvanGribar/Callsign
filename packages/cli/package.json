@@ -30,16 +30,18 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./config.schema.json": "./config.schema.json"
   },
   "files": [
-    "dist"
+    "dist",
+    "config.schema.json"
   ],
   "engines": {
     "node": ">=22.12"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node --input-type=module -e \"import { copyFileSync } from 'node:fs'; copyFileSync('../../spec/schemas/config.schema.json', 'config.schema.json')\"",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
