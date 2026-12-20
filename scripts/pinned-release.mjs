@@ -18,10 +18,9 @@
 // The release workflow runs --built before it publishes and --published after, and the release-please
 // sync job runs --write on the release PR, so the skill can never ship hashes of the wrong files.
 import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const root = resolve(import.meta.dirname, "..");
 const SKILL = join(root, "skills/callsign-setup/SKILL.md");
 const START = "<!-- callsign:pinned-release:start -->";
 const END = "<!-- callsign:pinned-release:end -->";

@@ -17,10 +17,9 @@
 // Usage: node scripts/check-plugins.mjs          (check; exit 1 on drift)
 //        node scripts/check-plugins.mjs --write  (copy the skills into the plugin first)
 import { cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const root = resolve(import.meta.dirname, "..");
 const write = process.argv.includes("--write");
 const problems = [];
 const json = (p) => JSON.parse(readFileSync(join(root, p), "utf8"));
