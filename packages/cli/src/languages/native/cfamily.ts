@@ -36,6 +36,8 @@ const DOTNET_NAMESPACE = "CallsignRuntime";
 interface CFamily {
   /** `new X(...)` is how errors are made (true), or a constructor is a plain call (Kotlin). */
   usesNew: boolean;
+  /** `new X { ... }` is valid without `()` (C# object initializers). */
+  braceInitWithoutParens?: boolean;
   seps: string[];
   /** Statements end at a newline (Kotlin) as well as at `;`. */
   newlineEnds: boolean;
@@ -62,23 +64,24 @@ function cFamily(lang: CFamily): NativeDetector {
         if (mask.startsWith("class", k) && !/\w/.test(mask[k + 5] ?? "")) return { type: "site", start: s, end: e, kind: "class", message: null, messagePattern: null };
         const n = readName(mask, k, lang.seps);
         if (n) {
-          k = skipSpaces(mask, n.end);
-          if (mask[k] === "<") {
+          k = Math.min(skipSpaces(mask, n.end, true), e);
+          if (k < e && mask[k] === "<") {
             const after = closeAngle(mask, k);
-            if (after > 0) k = skipSpaces(mask, after);
+            if (after > 0 && after <= e) k = Math.min(skipSpaces(mask, after, true), e);
           }
           let args: [number, number][] = [];
-          if (mask[k] === "(") {
+          if (k < e && mask[k] === "(") {
             const close = closeOf(mask, k);
-            if (close < 0) return skip("other", OTHER);
+            if (close < 0 || close > e) return skip("other", OTHER);
             args = splitTop(mask, k + 1, close - 1);
-            k = skipSpaces(mask, close, true);
-          } else if (!lang.seps.includes("\\")) {
-            return skip("other", OTHER); // `new X` without arguments is PHP only.
+            k = Math.min(skipSpaces(mask, close, true), e);
+          } else if (!(lang.braceInitWithoutParens && k < e && mask[k] === "{") && !lang.seps.includes("\\")) {
+            return skip("other", OTHER); // `new X` without arguments is PHP only (or C# object initializer).
           }
-          if (mask[k] === "{") {
+          if (k < e && mask[k] === "{") {
             const close = closeOf(mask, k);
-            if (close > 0) k = close;
+            if (close < 0 || close > e) return skip("other", OTHER);
+            k = close;
           }
           if (trim(mask, k, e)[0] === e) {
             return { type: "site", start: s, end: e, kind: lastSegment(n.name), ...messageOf(lx, args[0], lang.syntax, lang.pattern) };
@@ -108,7 +111,7 @@ function cFamily(lang: CFamily): NativeDetector {
       const at = m.index!;
       if (!standsAlone(mask, at, 5)) continue;
       const s = skipSpaces(mask, at + 5, !lang.newlineEnds);
-      const [vs, ve] = trim(mask, s, valueEnd(mask, s, { newline: lang.newlineEnds, comma: true }));
+      const [vs, ve] = trim(mask, s, valueEnd(mask, s, { newline: lang.newlineEnds, comma: true, colon: !lang.newlineEnds }));
       if (ve <= vs) raises.push({ start: at, values: [], bare: true });
       else raises.push({ start: at, values: [[vs, ve]] });
     }
@@ -313,6 +316,7 @@ export const kotlin = cFamily({
 
 export const csharp = cFamily({
   usesNew: true,
+  braceInitWithoutParens: true,
   seps: ["."],
   newlineEnds: false,
   syntax: { interpolatingPrefix: /\$/ },
