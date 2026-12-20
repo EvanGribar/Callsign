@@ -6,7 +6,7 @@ released together, and the agent plugin carries the same version.
 
 | Channel | What ships | Where it's defined |
 |---|---|---|
-| GitHub Releases | `callsign-cli-X.Y.Z.tgz`, `callsign-runtime-X.Y.Z.tgz`, `callsign-install.mjs`, CycloneDX SBOMs (`*.cdx.json`), `SHA256SUMS`, each with a signed provenance attestation | [`.github/workflows/release.yml`](.github/workflows/release.yml) |
+| GitHub Releases | `callsign-cli-X.Y.Z.tgz`, `callsign-runtime-X.Y.Z.tgz`, `callsign_runtime-X.Y.Z-py3-none-any.whl`, `callsign-install.mjs`, CycloneDX SBOMs (`*.cdx.json`), `SHA256SUMS`, each with a signed provenance attestation, plus the Go submodule tag `runtimes/go/callsign/vX.Y.Z` | [`.github/workflows/release.yml`](.github/workflows/release.yml) |
 | Claude Code plugin | The `callsign` plugin (skills `callsign` and `callsign-setup`) | [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json), [`plugins/callsign`](plugins/callsign) |
 | Codex plugin | The same plugin directory | [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json), [`plugins/callsign/plugin.json`](plugins/callsign/plugin.json) |
 | skills.sh | The two skills | [`skills/`](skills) |
@@ -23,14 +23,20 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
    `BREAKING CHANGE:` footer a breaking one (a minor bump while Callsign is below 1.0). `docs:`,
    `chore:`, `ci:`, `test:` and `refactor:` don't trigger a release.
 2. **release-please keeps a release PR open** (`chore(main): release X.Y.Z`) and updates it on every
-   push to `main`. It bumps the version in the root `package.json`, both packages, both plugin
-   manifests and `.release-please-manifest.json`, and writes the `CHANGELOG.md` entry. A follow-up
-   job in the same workflow updates the versioned install URLs in `README.md`, `docs/install.md`
-   and the setup skill, and re-syncs the plugin's copy of the skills.
+   push to `main`. It bumps the version across all seven versioned files (the root `package.json`,
+   `packages/cli/package.json`, `packages/runtime/package.json`, both plugin manifests
+   `plugins/callsign/.claude-plugin/plugin.json` and `plugins/callsign/plugin.json`,
+   `runtimes/python/pyproject.toml`, and `runtimes/python/src/callsign/__init__.py`) along with
+   `.release-please-manifest.json`, and writes the `CHANGELOG.md` entry. A follow-up job in the
+   same workflow updates the versioned release URLs across all seven synced docs (`README.md`,
+   `docs/install.md`, `docs/languages.md`, `docs/github-action.md`, `docs/security.md`,
+   `skills/callsign-setup/SKILL.md`, and `runtimes/python/README.md`) and re-syncs the plugin's
+   copy of the skills.
 3. **Merging the release PR is the release.** release-please creates the tag `vX.Y.Z` and the GitHub
-   release, then calls the Release workflow, which builds, verifies and attaches the tarballs and
-   `SHA256SUMS`, adds install instructions to the release notes, and re-verifies from the public
-   URLs.
+   release, then calls the Release workflow, which builds, verifies and attaches the tarballs, the
+   Python wheel (`callsign_runtime-X.Y.Z-py3-none-any.whl`), `callsign-install.mjs`, SBOMs and
+   `SHA256SUMS`, pushes the Go submodule tag `runtimes/go/callsign/vX.Y.Z`, adds install
+   instructions to the release notes, and re-verifies from the public URLs.
 
 Claude Code keeps users on a plugin version until it changes, so the plugin version bump in the
 release PR is what delivers skill updates to them.
@@ -50,10 +56,12 @@ See [docs/security.md](docs/security.md).
 
 - Settings, Actions, General: turn on **Allow GitHub Actions to create and approve pull requests**,
   so release-please can open its PR.
-- Optional: add a fine-grained personal access token for this repository (Contents and Pull
-  requests: read and write) as the secret `RELEASE_PLEASE_TOKEN`. Without it, release-please uses
-  the default `GITHUB_TOKEN`, and GitHub doesn't run CI on PRs that token opens. The release PR
-  then shows no checks; the Release workflow still runs the full verification before publishing.
+- Checks on the release PR need no secret. GitHub doesn't start workflows for PRs that the default
+  `GITHUB_TOKEN` opens, so after each update the `release-pr-checks` job in `release-please.yml`
+  starts CI and CodeQL on the release PR branch with `workflow_dispatch`, which GitHub does allow.
+  Their results are the PR's required checks. Optional: a fine-grained personal access token for
+  this repository (Contents and Pull requests: read and write) as the secret `RELEASE_PLEASE_TOKEN`
+  is still used when set.
 
 ## First release (v0.1.0)
 
@@ -83,21 +91,26 @@ has nothing to install.
 - **Dry run:** run the **Release** workflow by hand from the Actions tab. It builds and verifies the
   tarballs and uploads them as a workflow artifact without touching any release.
 - **Manual release:** pushing a `vX.Y.Z` tag still runs the Release workflow and creates the release.
-  The version must already be `X.Y.Z` in all four manifests (`pnpm plugins:check` verifies them and
-  the docs). Prefer the release PR.
+  The version must already be `X.Y.Z` in all seven versioned files (`package.json`,
+  `packages/cli/package.json`, `packages/runtime/package.json`, both plugin manifests,
+  `runtimes/python/pyproject.toml`, and `runtimes/python/src/callsign/__init__.py`;
+  `pnpm plugins:check` verifies all seven files and all seven synced docs). Prefer the release PR.
 
 For any release, the Release workflow:
 
 1. runs the typecheck and tests, and fails if the tag doesn't match both package versions;
-2. builds both tarballs with `pnpm pack` (which rewrites any `workspace:` ranges) and writes
-   `SHA256SUMS`;
+2. builds both tarballs with `pnpm pack` (which rewrites any `workspace:` ranges), packs the Python
+   wheel (`callsign_runtime-X.Y.Z-py3-none-any.whl`), generates `callsign-install.mjs` and the
+   CycloneDX SBOMs, and writes `SHA256SUMS`;
 3. installs the Next.js demo from those tarballs by URL with npm and with pnpm, checks that the
    lockfile pins each URL with an integrity hash, reinstalls from the lockfile alone, then runs
    `callsign check`, a production build and the end-to-end test;
-4. attaches the tarballs and `SHA256SUMS` to the GitHub release `vX.Y.Z`, creating it if
-   release-please hasn't, and puts install instructions above the changelog entry in its notes;
-5. downloads the published assets, checks them against `SHA256SUMS`, and repeats the demo install
-   from the real release URLs.
+4. attests build provenance for every file in `release/`, attaches the tarballs, Python wheel,
+   installer, SBOMs and `SHA256SUMS` to the GitHub release `vX.Y.Z` (creating it if
+   release-please hasn't), puts install instructions above the changelog entry in its notes, and
+   pushes the Go submodule tag `runtimes/go/callsign/vX.Y.Z`;
+5. downloads the published assets, checks them against `SHA256SUMS` and verifies their build
+   provenance attestations, and repeats the demo install from the real release URLs.
 
 A release's assets are its install URLs, so don't delete or replace them after publishing. If a
 release is broken, merge a `fix:` and release a new patch version.
