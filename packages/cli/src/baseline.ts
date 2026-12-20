@@ -121,7 +121,7 @@ export async function prepareBaseline(loaded: LoadedConfig, options: { prune?: b
   const path = baselinePath(loaded);
   const existing = readBaseline(path);
   if (options.prune && existing === null) return { path, existing: null, scan: null };
-  const scan = await scanProject(loaded);
+  const scan = await scanProject(loaded, { includeSource: false });
   if (scan.problems.length > 0) {
     // A partial scan would drop entries for files that failed to parse.
     throw new BaselineError("Cannot update the baseline while files fail to parse", scan.problems.map((p) => `${p.file}: ${p.message}`));
