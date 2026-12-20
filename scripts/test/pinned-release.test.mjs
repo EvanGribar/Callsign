@@ -54,9 +54,10 @@ describe("pinned release in the setup skill", () => {
     const version = JSON.parse(readFileSync(join(root, "packages/cli/package.json"), "utf8")).version;
     const sha = (k) => new RegExp(`\\| ${k} \\| \\S+ \\| \`([0-9a-f]{64})\``).exec(text)?.[1];
     mkdirSync(join(root, "built"));
-    // The installer row exists from the release that first shipped it; the built SHA256SUMS then lists it too.
+    // Optional rows (installer, python) exist from the releases that first shipped them; the built SHA256SUMS then lists them too.
     const installer = sha("installer") ? `${sha("installer")}  callsign-install.mjs\n` : "";
-    const sums = (cli, runtime) => `${cli}  callsign-cli-${version}.tgz\n${runtime}  callsign-runtime-${version}.tgz\n${installer}`;
+    const python = sha("python") ? `${sha("python")}  callsign_runtime-${version}-py3-none-any.whl\n` : "";
+    const sums = (cli, runtime) => `${cli}  callsign-cli-${version}.tgz\n${runtime}  callsign-runtime-${version}.tgz\n${installer}${python}`;
     writeFileSync(join(root, "built/SHA256SUMS"), sums("0".repeat(64), sha("runtime")));
     const bad = run(root, "--built", join(root, "built"));
     assert.equal(bad.status, 1);
@@ -115,5 +116,36 @@ describe("pinned release in the setup skill", () => {
     assert.equal(run(root, "--write", "--built", join(root, "built")).status, 0);
     assert.match(readFileSync(skill(root), "utf8"), new RegExp(`\\| python \\| \\S+callsign_runtime-${version}-py3-none-any\\.whl \\| \`${"d".repeat(64)}\``));
     assert.equal(run(root, "--built", join(root, "built")).status, 0);
+  });
+
+  it("drops stale optional rows when --write --built omits them, and still fails on missing required rows", () => {
+    const root = sandbox();
+    const version = JSON.parse(readFileSync(join(root, "packages/cli/package.json"), "utf8")).version;
+    mkdirSync(join(root, "built"));
+    // First pin a release that includes the optional python wheel row.
+    writeFileSync(
+      join(root, "built/SHA256SUMS"),
+      `${"a".repeat(64)}  callsign-cli-${version}.tgz\n${"b".repeat(64)}  callsign-runtime-${version}.tgz\n${"c".repeat(64)}  callsign-install.mjs\n${"d".repeat(64)}  callsign_runtime-${version}-py3-none-any.whl\n`,
+    );
+    assert.equal(run(root, "--write", "--built", join(root, "built")).status, 0);
+    assert.match(readFileSync(skill(root), "utf8"), /\| python \|/);
+
+    // Rewriting with SHA256SUMS that omits the wheel must drop the stale python row so --built succeeds.
+    writeFileSync(
+      join(root, "built/SHA256SUMS"),
+      `${"a".repeat(64)}  callsign-cli-${version}.tgz\n${"b".repeat(64)}  callsign-runtime-${version}.tgz\n${"c".repeat(64)}  callsign-install.mjs\n`,
+    );
+    assert.equal(run(root, "--write", "--built", join(root, "built")).status, 0);
+    assert.doesNotMatch(readFileSync(skill(root), "utf8"), /\| python \|/);
+    assert.equal(run(root, "--built", join(root, "built")).status, 0);
+
+    // Omitting a required artifact must still fail --write --built.
+    writeFileSync(
+      join(root, "built/SHA256SUMS"),
+      `${"b".repeat(64)}  callsign-runtime-${version}.tgz\n${"c".repeat(64)}  callsign-install.mjs\n`,
+    );
+    const missing = run(root, "--write", "--built", join(root, "built"));
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, new RegExp(`no SHA-256 for callsign-cli-${version}\\.tgz`));
   });
 });

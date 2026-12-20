@@ -70,7 +70,7 @@ else if (flag("--write") && pinnedVersion !== version) sums = await fetchSums();
 if (flag("--write")) {
   const keep = (k) => (pinnedVersion === version ? current[k]?.sha : undefined);
   const row = (k) => {
-    const sha = sums?.[files[k]] ?? keep(k);
+    const sha = sums ? sums[files[k]] : keep(k);
     if (!sha && OPTIONAL.has(k)) return "";
     if (!sha) fail(`no SHA-256 for ${files[k]}: build the release first (pnpm pack:release) or publish it`);
     return `| ${k} | ${base}/${files[k]} | \`${sha}\` |\n`;
