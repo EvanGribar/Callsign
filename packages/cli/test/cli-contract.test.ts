@@ -500,6 +500,7 @@ describe("centralized CLI envelope and flag contracts", () => {
     expect(enveloped.err).toBe("");
     expect(enveloped.json).toEqual({
       schemaVersion: 1,
+      cliVersion: VERSION,
       command: "manifest",
       ok: true,
       manifest: rawManifest,
