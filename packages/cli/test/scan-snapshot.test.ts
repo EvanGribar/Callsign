@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
 import { loadConfig } from "../src/config.js";
 import { exposureReport } from "../src/exposure.js";
@@ -5,6 +6,8 @@ import { scanFailures } from "../src/failures.js";
 import { scanSummary } from "../src/project.js";
 import { scanProject } from "../src/scan.js";
 import { fixture } from "./helpers.js";
+
+const cliVersion = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
 it("resolves imports across the tree cache boundary without retaining stale sources", async () => {
   const fx = fixture({ "src/a.ts": "export class Fault extends Error {}" });
@@ -44,7 +47,7 @@ it("fuses failure analysis across the 512-file tree cache boundary with zero ext
     const expectedSummary = await scanSummary(loaded);
     const expectedFailures = await scanFailures(loaded);
     const expectedJson = JSON.stringify(
-      { schemaVersion: 1, command: "scan", ok: true, ...expectedSummary, failures: expectedFailures },
+      { schemaVersion: 1, cliVersion, command: "scan", ok: true, ...expectedSummary, failures: expectedFailures },
       null,
       2,
     );
