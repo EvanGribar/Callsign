@@ -13,6 +13,7 @@
  * the package is inside it, or else into the other package's source, read but
  * never written (see `WorkspaceModules`).
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, posix, relative, resolve } from "node:path";
 import { globSync } from "tinyglobby";
@@ -98,17 +99,27 @@ function patternsIn(dir: string): { patterns: string[]; source: Workspace["sourc
   return { patterns: list.filter((p): p is string => typeof p === "string" && p.length > 0), source: "package.json" };
 }
 
-const cache = new Map<string, Workspace | null>();
+const workspaceCache = new AsyncLocalStorage<Map<string, Workspace | null>>();
 
-/** Forget cached workspaces (tests change files between runs). */
+/**
+ * Run `fn` with a per-invocation workspace cache. Reuses the active scope if
+ * one is already running in the current async context.
+ */
+export function withWorkspaceCache<T>(fn: () => T): T {
+  if (workspaceCache.getStore()) return fn();
+  return workspaceCache.run(new Map(), fn);
+}
+
+/** Forget cached workspaces in the active invocation scope, if any. */
 export function clearWorkspaceCache(): void {
-  cache.clear();
+  workspaceCache.getStore()?.clear();
 }
 
 /** Read the workspace rooted at `root` (absolute), or null when `root` declares no workspaces. */
 export function readWorkspace(root: string): Workspace | null {
   const key = resolve(root);
-  if (cache.has(key)) return cache.get(key)!;
+  const cache = workspaceCache.getStore();
+  if (cache?.has(key)) return cache.get(key)!;
   const declared = patternsIn(key);
   let ws: Workspace | null = null;
   if (declared) {
@@ -140,7 +151,7 @@ export function readWorkspace(root: string): Workspace | null {
     }
     ws = { root: key, source: declared.source, packages };
   }
-  cache.set(key, ws);
+  cache?.set(key, ws);
   return ws;
 }
 

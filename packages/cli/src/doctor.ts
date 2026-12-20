@@ -11,7 +11,7 @@ import { languageById } from "./languages/catalog.js";
 import { codeOnly, importsModule, usesName } from "./wiring.js";
 import type { ScanResult } from "./scan.js";
 import { toPosix } from "./util.js";
-import { findWorkspace, listProjects, type Workspace } from "./workspaces.js";
+import { findWorkspace, listProjects, withWorkspaceCache, type Workspace } from "./workspaces.js";
 
 /**
  * `callsign doctor`: a health report on a project's whole Callsign setup, so an
@@ -118,14 +118,16 @@ export interface PackageJson {
 }
 
 export async function doctor(root: string, version: string, options: { fix?: boolean } = {}): Promise<DoctorResult> {
-  const fixed: DoctorResult["fixed"] = [];
-  if (options.fix) {
-    const first = await diagnose(root, version);
-    fixed.push(...(await applyFixes(first.loaded, first.checks, first.scan)));
-    if (fixed.length === 0) return result(first.checks, version, fixed);
-  }
-  const { checks } = await diagnose(root, version);
-  return result(checks, version, fixed);
+  return withWorkspaceCache(async () => {
+    const fixed: DoctorResult["fixed"] = [];
+    if (options.fix) {
+      const first = await diagnose(root, version);
+      fixed.push(...(await applyFixes(first.loaded, first.checks, first.scan)));
+      if (fixed.length === 0) return result(first.checks, version, fixed);
+    }
+    const { checks } = await diagnose(root, version);
+    return result(checks, version, fixed);
+  });
 }
 
 function result(checks: DoctorCheck[], version: string, fixed: DoctorResult["fixed"]): DoctorResult {

@@ -26,7 +26,7 @@ import {
 import { packageErrors } from "./packages.js";
 import { ancestorsAt, collectMarks, FAILURE_SITE, MARK_KIND, type FailureMark } from "./failure-marks.js";
 import { toPosix } from "./util.js";
-import { workspaceModules } from "./workspaces.js";
+import { withWorkspaceCache, workspaceModules } from "./workspaces.js";
 import { languageOf } from "./languages/catalog.js";
 import { buildForeignIndex, foreignFacts, scanForeign, type ForeignFacts, type ForeignIndex } from "./languages/foreign.js";
 import type { Instrument } from "./languages/native/common.js";
@@ -255,25 +255,27 @@ function applyGitignore(loaded: LoadedConfig, files: string[]): string[] {
 }
 
 export async function scanProject(loaded: LoadedConfig): Promise<ScanResult> {
-  const fileNames = discoverFilesSync(loaded);
-  const reads = await readSources(loaded.root, fileNames);
-  const { parsed, foreign, problems, index } = indexProjectFrom(loaded, fileNames, reads, new Map());
-  const foreignIndex = buildForeignIndex(foreign.map((f) => f.facts), loaded.config.errorClasses);
-  const branches = new Map<string, Set<number>>();
-  const jsFiles = parsed.map((p) => {
-    const tree = p.tree ?? parseFile(p.file, p.source);
-    p.tree = undefined;
-    return classify(tree, index, branches);
+  return withWorkspaceCache(async () => {
+    const fileNames = discoverFilesSync(loaded);
+    const reads = await readSources(loaded.root, fileNames);
+    const { parsed, foreign, problems, index } = indexProjectFrom(loaded, fileNames, reads, new Map());
+    const foreignIndex = buildForeignIndex(foreign.map((f) => f.facts), loaded.config.errorClasses);
+    const branches = new Map<string, Set<number>>();
+    const jsFiles = parsed.map((p) => {
+      const tree = p.tree ?? parseFile(p.file, p.source);
+      p.tree = undefined;
+      return classify(tree, index, branches);
+    });
+    // An importing file may be visited after its helper. Resolve those references once.
+    for (const f of jsFiles) {
+      const starts = branches.get(f.file);
+      if (starts?.size) addFreshBranches(f, parseFile(f.file, f.source), index, starts);
+    }
+    const files = [...jsFiles, ...foreign.map((f) => scanForeign(f.file, f.source, languageOf(f.file)!, foreignIndex))].sort((a, b) =>
+      a.file < b.file ? -1 : a.file > b.file ? 1 : 0,
+    );
+    return { files, problems, sites: files.flatMap((f) => f.sites), ambiguous: files.flatMap((f) => f.ambiguous), throws: files.flatMap((f) => f.throws), index, foreignIndex };
   });
-  // An importing file may be visited after its helper. Resolve those references once.
-  for (const f of jsFiles) {
-    const starts = branches.get(f.file);
-    if (starts?.size) addFreshBranches(f, parseFile(f.file, f.source), index, starts);
-  }
-  const files = [...jsFiles, ...foreign.map((f) => scanForeign(f.file, f.source, languageOf(f.file)!, foreignIndex))].sort((a, b) =>
-    a.file < b.file ? -1 : a.file > b.file ? 1 : 0,
-  );
-  return { files, problems, sites: files.flatMap((f) => f.sites), ambiguous: files.flatMap((f) => f.ambiguous), throws: files.flatMap((f) => f.throws), index, foreignIndex };
 }
 
 /** Workspace package root -> its index (null while it is being built, to stop import cycles). */

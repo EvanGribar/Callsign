@@ -8,7 +8,7 @@ import { AGENTS_HEADING, checkAgents, checkCi, doctor, readPackageJson, upToRepo
 import { generate, type GenerateResult } from "./generate.js";
 import { init, type InitResult } from "./project.js";
 import { toPosix } from "./util.js";
-import { findWorkspace } from "./workspaces.js";
+import { findWorkspace, withWorkspaceCache } from "./workspaces.js";
 import { WorkspaceRootError } from "./workspace-run.js";
 
 /**
@@ -120,6 +120,7 @@ export interface SetupOptions {
 }
 
 export async function setup(root: string, version: string, options: SetupOptions = {}): Promise<SetupResult> {
+  return withWorkspaceCache(async () => {
   root = resolve(root);
   const pkg = readPackageJson(root);
   const ws = findWorkspace(root);
@@ -172,6 +173,7 @@ export async function setup(root: string, version: string, options: SetupOptions
     ...report.checks.filter((c) => (c.status === "warn" || c.status === "fail") && c.fix && !(c.id === "ambiguous" && initResult.advice.nextSteps.length > 0)).map((c) => `${c.message}. ${c.fix!.instructions}`),
   ];
   return { ok: checked.ok && steps.every((s) => s.status !== "failed"), namespace: initResult.namespace, packageManager: cli.packageManager, runner: cli.runner, steps, init: initResult, generate: gen, check: checked, nextSteps };
+  });
 }
 
 // ---------------------------------------------------------------- CI
