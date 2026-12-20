@@ -502,6 +502,7 @@ interface ExprPos {
   expression: string;
   identifyUsable: boolean;
   ignored: boolean;
+  tracked: boolean;
 }
 
 /** Compact, AST-free representation of a candidate expression extracted in Pass 1. */
@@ -545,6 +546,7 @@ type ExprCandidate =
       end: number;
       line: number;
       ignored: boolean;
+      tracked: boolean;
       /** Declaration start if this identifier resolves to a `const` in `constInits`, else null. */
       declStart: number | null;
       /** True when the resolved `const` is declared in the same enclosing function and is immutable. */
@@ -569,8 +571,8 @@ interface IdentifiedCandidate {
   code: string;
   start: number;
   end: number;
-  codeStart: number;
-  codeEnd: number;
+  codeStart: number | null;
+  codeEnd: number | null;
   inner: ExprCandidate | null;
 }
 
@@ -614,6 +616,9 @@ const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFu
 
 /** Comment text that skips the next error location: `// callsign-ignore` (optionally followed by a reason). */
 const IGNORE_COMMENT = /^\s*\*?\s*callsign-ignore\b/;
+
+/** Comment text that opts an ambiguous error location into `generate`: `// callsign-track` (optionally followed by a reason). */
+const TRACK_COMMENT = /^\s*\*?\s*callsign-track\b/;
 
 function parseAst(file: string, source: string): { program: Node; comments: Node[] } {
   const ast = parse(source, {
@@ -683,8 +688,11 @@ function throwFallbackSkip(e: Node | null): { skipKind: SkipKind; reason: string
 function parseAndExtract(file: string, source: string, includeSource: boolean): { facts: FileFacts; extracted: ExtractedFile } {
   const { program, comments } = parseAst(file, source);
   const ignoreLines = new Set<number>();
+  const trackLines = new Set<number>();
   for (const c of comments) {
-    if (IGNORE_COMMENT.test(c.value as string)) ignoreLines.add((c.loc as unknown as { end: { line: number } }).end.line);
+    const endLine = (c.loc as unknown as { end: { line: number } }).end.line;
+    if (IGNORE_COMMENT.test(c.value as string)) ignoreLines.add(endLine);
+    if (TRACK_COMMENT.test(c.value as string)) trackLines.add(endLine);
   }
   const scope = new ScopeIndex(collectBindings(program, RUNTIME_MODULE));
   const constInits = new Map<number, Node>();
@@ -704,6 +712,7 @@ function parseAndExtract(file: string, source: string, includeSource: boolean): 
   }
 
   const isIgnoredLine = (line: number) => ignoreLines.has(line) || ignoreLines.has(line - 1);
+  const isTrackedLine = (line: number) => trackLines.has(line) || trackLines.has(line - 1);
   const isIdentifyUsable = (start: number) => identifyLocal === null || scope.resolve(identifyLocal, start)?.runtimeIdentify === true;
 
   const neededConsts = new Set<number>();
@@ -735,6 +744,7 @@ function parseAndExtract(file: string, source: string, includeSource: boolean): 
         end: e.end,
         line,
         ignored: isIgnoredLine(line),
+        tracked: isTrackedLine(line),
         declStart: hasInit ? b!.declStart : null,
         isLocalConst,
       };
@@ -761,6 +771,7 @@ function parseAndExtract(file: string, source: string, includeSource: boolean): 
         expression: truncateExpr(source, e.start, e.end),
         identifyUsable: isIdentifyUsable(e.start),
         ignored: isIgnoredLine(line),
+        tracked: isTrackedLine(line),
         branchRefs,
         ref,
         arg0: argMessage(e.arguments[0] as Node | undefined),
@@ -781,6 +792,7 @@ function parseAndExtract(file: string, source: string, includeSource: boolean): 
           expression: truncateExpr(source, e.start, e.end),
           identifyUsable: isIdentifyUsable(e.start),
           ignored: isIgnoredLine(line),
+          tracked: isTrackedLine(line),
           inner: extractExpr(e.arguments[0] as Node | undefined, enclosingFn),
         };
       }
@@ -798,6 +810,7 @@ function parseAndExtract(file: string, source: string, includeSource: boolean): 
         expression: truncateExpr(source, e.start, e.end),
         identifyUsable: isIdentifyUsable(e.start),
         ignored: isIgnoredLine(line),
+        tracked: isTrackedLine(line),
         ref,
         builtinMsg,
         firstArgIsIdentifier: args[0]?.type === "Identifier",
@@ -841,19 +854,20 @@ function parseAndExtract(file: string, source: string, includeSource: boolean): 
           // `"APP-12345678" as const` is the literal itself; only the literal is a code to rewrite.
           const codeNode = codeArg ? unwrapTs(codeArg) : codeArg;
           const code = staticString(codeNode);
-          if (inner && inner.type !== "SpreadElement" && code !== null) {
-            identified.push({
-              line: node.loc.start.line,
-              column: node.loc.start.column + 1,
-              symbol: enclosingSymbol(ancestors),
-              code,
-              start: inner.start,
-              end: inner.end,
-              codeStart: codeNode!.start,
-              codeEnd: codeNode!.end,
-              inner: extractExpr(inner, findEnclosingFn(ancestors)),
-            });
-          }
+          const hasInner = Boolean(inner && inner.type !== "SpreadElement");
+          // Record even incomplete (1-arg) or dynamic-code identify() calls with an empty code so
+          // `check` flags them as `invalid-identifier` instead of silently skipping them.
+          identified.push({
+            line: node.loc.start.line,
+            column: node.loc.start.column + 1,
+            symbol: enclosingSymbol(ancestors),
+            code: code ?? "",
+            start: hasInner ? inner!.start : node.start,
+            end: hasInner ? inner!.end : node.end,
+            codeStart: code !== null ? codeNode!.start : null,
+            codeEnd: code !== null ? codeNode!.end : null,
+            inner: hasInner ? extractExpr(inner, findEnclosingFn(ancestors)) : null,
+          });
         } else if (node.arguments.length >= 1) {
           // Promise.reject(<error>), or reject(<error>) where reject is a Promise executor's parameter.
           const callee = node.callee as Node;
@@ -1143,15 +1157,36 @@ function resolveFile(extracted: ExtractedFile, index: ErrorIndex, requests?: Map
 
   /** Thrown or rejected `const` variables, by declaration position. */
   const heldErrors = new Set<number>();
+  /** Held `const` variables whose throw/reject site had `// callsign-track`. */
+  const trackedHeldErrors = new Set<number>();
 
   /** An expression that may raise an error: record it as a site to identify, or as ambiguous. */
-  const consider = (e: ExprCandidate, symbol: string | null) => {
+  const consider = (e: ExprCandidate, symbol: string | null, forceTrack = false) => {
     if (e.kind !== "new" && e.kind !== "call" && e.kind !== "object-assign") return;
     // `// callsign-ignore` on the line above (or at the end of the same line) skips the location.
     if (e.ignored) return;
     const c = classifyExpr(e);
     if (c.type === "ignore") return;
     if (c.type === "ambiguous") {
+      // `// callsign-track` opts an ambiguous error location into `generate` (unless ignored).
+      if (e.tracked || forceTrack) {
+        sites.push({
+          file,
+          line: e.line,
+          column: e.column,
+          kind: null,
+          symbol,
+          message: null,
+          messagePattern: null,
+          code: null,
+          start: e.start,
+          end: e.end,
+          identifyUsable: e.identifyUsable,
+          codeStart: null,
+          codeEnd: null,
+        });
+        return;
+      }
       if (requests && e.kind === "call" && e.firstArgIsIdentifier && e.ref) {
         const target = index.freshBranches(e.ref);
         if (target) {
@@ -1187,23 +1222,26 @@ function resolveFile(extracted: ExtractedFile, index: ErrorIndex, requests?: Map
    * `const` holding one (`const err = new Error(); err.status = 404; throw err;`), whose
    * initializer becomes the site. Other values (`throw err` from a catch) are rethrows.
    */
-  const considerValue = (e: ExprCandidate | null, symbol: string | null) => {
+  const considerValue = (e: ExprCandidate | null, symbol: string | null, forceTrack = false) => {
     if (!e) return;
     if (e.kind === "conditional") {
-      considerValue(e.consequent, symbol);
-      considerValue(e.alternate, symbol);
+      considerValue(e.consequent, symbol, forceTrack);
+      considerValue(e.alternate, symbol, forceTrack);
       return;
     }
     if (e.kind === "identifier") {
       // `// callsign-ignore` above `throw err` leaves the variable's initializer alone.
       if (e.ignored) return;
-      if (e.isLocalConst && e.declStart !== null) heldErrors.add(e.declStart);
+      if (e.isLocalConst && e.declStart !== null) {
+        heldErrors.add(e.declStart);
+        if (e.tracked || forceTrack) trackedHeldErrors.add(e.declStart);
+      }
       return;
     }
     // A wrapper that returns its argument: the error is what is passed in, and that is what gets identified.
     const through = passedThrough(e);
-    if (through) return considerValue(through, symbol);
-    consider(e, symbol);
+    if (through) return considerValue(through, symbol, forceTrack || (e.kind === "call" && e.tracked && !e.ignored));
+    consider(e, symbol, forceTrack);
   };
 
   for (const cand of identified) {
@@ -1233,7 +1271,7 @@ function resolveFile(extracted: ExtractedFile, index: ErrorIndex, requests?: Map
   // A Set visits entries added while iterating, so `const a = c ? b : new X()` with a held `b` is followed too.
   for (const decl of heldErrors) {
     const cand = constCandidates?.get(decl);
-    if (cand?.followInHeld) considerValue(cand.expr, cand.symbol);
+    if (cand?.followInHeld) considerValue(cand.expr, cand.symbol, trackedHeldErrors.has(decl));
   }
 
   for (const start of fresh ?? []) {
@@ -1275,7 +1313,7 @@ function resolveFile(extracted: ExtractedFile, index: ErrorIndex, requests?: Map
     };
     if (myAmbiguous.length) return { ...base, outcome: "ambiguous", skipKind: null, reason: myAmbiguous[0]!.reason, codes: [] };
     if (mySites.length) {
-      const codes = mySites.map((s) => s.code).filter((c): c is string => c !== null);
+      const codes = mySites.map((s) => s.code).filter((c): c is string => c !== null && c.length > 0);
       const outcome = codes.length === mySites.length ? "registered" : "unregistered";
       return { ...base, outcome, skipKind: null, reason: null, codes: outcome === "registered" ? codes : [] };
     }
