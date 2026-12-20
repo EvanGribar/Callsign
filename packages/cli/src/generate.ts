@@ -125,6 +125,7 @@ function findPackageType(root: string, file: string, cache: Map<string, "module"
 }
 
 function moduleStyle(root: string, fs: FileScan, caches: PackageCaches): "esm" | "cjs" {
+  if (/\.cts$/.test(fs.file)) return "esm";
   if (fs.moduleKind !== "unknown") return fs.moduleKind;
   if (/\.(ts|tsx)$/.test(fs.file)) return "esm";
   return findPackageType(root, fs.file, caches.types) === "module" ? "esm" : "cjs";
@@ -700,7 +701,7 @@ function unfixedDuplicates(
       sites: r.sites.map(viewSite),
       original: r.original ? viewSite(r.original) : null,
       copies: r.copies.map(viewSite),
-      fixable: r.original !== null,
+      fixable: r.original !== null && failures.length === 0,
       reason: failures.length ? `${r.reason}. Could not rewrite a copy: ${failures[0]}` : r.reason,
     });
   }

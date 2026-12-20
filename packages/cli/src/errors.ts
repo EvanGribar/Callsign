@@ -319,6 +319,8 @@ function collectExports(program: Node, scope: ScopeIndex, facts: FileFacts, decl
         declare(d.start, d, "default");
         exports.set("default", { t: "local", file, decl: d.start });
       }
+    } else if (stmt.type === "TSExportAssignment") {
+      collectCommonJsValueExport(stmt.expression, scope, facts, declare);
     } else if (stmt.type === "ExpressionStatement") {
       collectCommonJsExport(stmt.expression, scope, facts, declare);
     }
@@ -328,26 +330,30 @@ function collectExports(program: Node, scope: ScopeIndex, facts: FileFacts, decl
 /** Values written in place that `declare` can follow. */
 const INLINE_VALUES = new Set(["ClassExpression", "FunctionExpression", "ArrowFunctionExpression", "ObjectExpression"]);
 
-/** CommonJS: `module.exports = { A, B: C }`, `exports.A = A`, `module.exports.A = A`. */
-function collectCommonJsExport(e: Node, scope: ScopeIndex, facts: FileFacts, declare: Declare): void {
+/** Record a single-value or object export from `module.exports = <expr>` or `export = <expr>`. */
+function collectCommonJsValueExport(expr: Node, scope: ScopeIndex, facts: FileFacts, declare: Declare): void {
   const { file, exports } = facts;
-  if (e.type !== "AssignmentExpression" || e.operator !== "=") return;
-  const isModuleExports = (n: Node) =>
-    n.type === "MemberExpression" && !n.computed && n.object.type === "Identifier" && n.object.name === "module" &&
-    n.property.name === "exports" && scope.resolve("module", n.object.start) === null;
-  const isExports = (n: Node) => n.type === "Identifier" && n.name === "exports" && scope.resolve("exports", n.start) === null;
-  const right = unwrapTs(e.right);
+  const setDefault = (ref: Ref) => {
+    if (exports.has("default")) {
+      exports.set("default", { t: "unknown", reason: `export "default" is assigned more than once` });
+    } else {
+      exports.set("default", ref);
+    }
+  };
+  const right = unwrapTs(expr);
   // `const codes = { A: ..., B: ... }; module.exports = codes`: each property is an export.
   // Read through the object, so writes to it (`codes.A = ...`) still make A unknown.
-  if (isModuleExports(e.left) && right.type === "Identifier") {
+  // Also record single-value exports (e.g. `module.exports = AppError`) under `"default"`.
+  if (right.type === "Identifier") {
     const base = refOf(right, scope, file);
     const table = base.t === "local" ? facts.members.get(base.decl) : undefined;
     if (table) {
       for (const key of table.keys()) exports.set(key, { t: "member", base, prop: key });
-      return;
     }
+    if (!table?.has("default")) setDefault(base);
+    return;
   }
-  if (isModuleExports(e.left) && right.type === "ObjectExpression") {
+  if (right.type === "ObjectExpression") {
     for (const p of right.properties as Node[]) {
       if ((p.type !== "ObjectProperty" && p.type !== "ObjectMethod") || p.computed || p.key.type !== "Identifier") continue;
       if (p.type === "ObjectMethod") {
@@ -367,6 +373,29 @@ function collectCommonJsExport(e: Node, scope: ScopeIndex, facts: FileFacts, dec
     }
     return;
   }
+  if (right.type === "ClassExpression" || right.type === "FunctionExpression" || right.type === "ArrowFunctionExpression" || right.type === "CallExpression") {
+    if (right.id) {
+      setDefault({ t: "local", file, decl: right.id.start });
+    } else {
+      declare(right.start, right, "default");
+      setDefault({ t: "local", file, decl: right.start });
+    }
+  }
+}
+
+/** CommonJS: `module.exports = <expr>`, `exports.A = A`, `module.exports.A = A`. */
+function collectCommonJsExport(e: Node, scope: ScopeIndex, facts: FileFacts, declare: Declare): void {
+  const { file, exports } = facts;
+  if (e.type !== "AssignmentExpression" || e.operator !== "=") return;
+  const isModuleExports = (n: Node) =>
+    n.type === "MemberExpression" && !n.computed && n.object.type === "Identifier" && n.object.name === "module" &&
+    n.property.name === "exports" && scope.resolve("module", n.object.start) === null;
+  const isExports = (n: Node) => n.type === "Identifier" && n.name === "exports" && scope.resolve("exports", n.start) === null;
+  if (isModuleExports(e.left)) {
+    collectCommonJsValueExport(e.right, scope, facts, declare);
+    return;
+  }
+  const right = unwrapTs(e.right);
   const left = e.left;
   if (
     left.type !== "MemberExpression" || left.computed || left.property.type !== "Identifier" ||
@@ -747,8 +776,12 @@ export class ErrorIndex {
       }
       return { t: "external", module: ref.source, path: ref.imported };
     }
-    if (ref.imported === "*") return { t: "unknown", reason: "it is accessed through a namespace import" };
     const facts = this.facts(target)!;
+    if (ref.imported === "*") {
+      const def = facts.exports.get("default");
+      if (def) return this.deref(def, seen);
+      return { t: "unknown", reason: "it is accessed through a namespace import" };
+    }
     const exported = facts.exports.get(ref.imported);
     if (exported) return this.deref(exported, seen);
     if (ref.imported !== "default") {

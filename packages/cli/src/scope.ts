@@ -192,12 +192,21 @@ export function collectBindings(program: Node, runtimeModule: string): Binding[]
         case "FunctionDeclaration":
         case "ClassDeclaration":
         case "TSEnumDeclaration":
-        case "TSImportEqualsDeclaration":
           if (node.id?.type === "Identifier") {
             add(node.id, nearest(ancestors, BLOCK_LIKE));
             if (node.type === "ClassDeclaration") add(node.id, node);
           }
           if (node.type === "FunctionDeclaration") addParams(node);
+          break;
+        case "TSImportEqualsDeclaration":
+          if (node.importKind === "type" || node.importKind === "typeof") break;
+          if (node.id?.type === "Identifier") {
+            const source =
+              node.moduleReference?.type === "TSExternalModuleReference"
+                ? staticString(node.moduleReference.expression)
+                : null;
+            add(node.id, nearest(ancestors, BLOCK_LIKE), false, source !== null ? { source, imported: "*" } : undefined);
+          }
           break;
         case "TSModuleDeclaration":
           if (node.id?.type === "Identifier" && !node.declare) add(node.id, nearest(ancestors, BLOCK_LIKE));

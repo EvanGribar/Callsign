@@ -8,6 +8,7 @@ import { recover, type RecoverResult } from "./recover.js";
 import { BaselineError, updateBaseline, type BaselineEntry, type BaselineResult } from "./baseline.js";
 import { check, checkAndFix, type CheckFixPreview, type CheckResult } from "./check.js";
 import { formatAutoFixCommand, type AutoFixAction } from "./hints.js";
+import { formatGithub } from "./github.js";
 import { formatSarif } from "./sarif.js";
 import { generate, type GenerateResult } from "./generate.js";
 import { doctor, docsUrl, type DoctorCheck, type DoctorResult } from "./doctor.js";
@@ -95,11 +96,11 @@ function isFormatJsonArg(argv: string[]): boolean {
   return false;
 }
 
-type CheckFormat = "text" | "json" | "sarif";
+type CheckFormat = "text" | "json" | "sarif" | "github";
 
 function resolveCheckFormat(opts: { json?: boolean; format?: string }): CheckFormat {
-  if (opts.format !== undefined && opts.format !== "text" && opts.format !== "json" && opts.format !== "sarif") {
-    throw new ConfigError('--format must be "text", "json" or "sarif"');
+  if (opts.format !== undefined && opts.format !== "text" && opts.format !== "json" && opts.format !== "sarif" && opts.format !== "github") {
+    throw new ConfigError('--format must be "text", "json", "sarif" or "github"');
   }
   if (opts.json && opts.format !== undefined && opts.format !== "json") {
     throw new ConfigError(`--json cannot be used together with --format ${opts.format}`);
@@ -487,7 +488,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .option("--write", "alias for --fix")
     .option("--unsafe", "with --fix: also replace fixable duplicate identifiers and reused retired codes")
     .option("--dry-run", "with --fix: preview planned fixes without writing files (codes shown are provisional previews)")
-    .option("--format <format>", "output format: text, json or sarif")
+    .option("--format <format>", "output format: text, json, sarif or github")
     .option("--sarif-file <path>", "also write a SARIF 2.1.0 report to a project-relative file")
     .option("--json", "machine-readable output (alias for --format json)")
     .addHelpText(
@@ -547,7 +548,10 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
             }
             if (format === "json") emitJson(io, "check", r.ok, r);
             else if (format === "sarif") io.out(sarifJson!);
-            else printText();
+            else if (format === "github") {
+              const output = formatGithub(r, { root: root() });
+              if (output) io.out(output);
+            } else printText();
             return r.ok ? EXIT.ok : EXIT.failed;
           };
           const runner = cliRunner();
@@ -1476,7 +1480,11 @@ function printGenerate(io: Io, r: GenerateResult, runner: string): void {
     io.out(`  ~ ${c.code}${c.provisional ? " (provisional)" : ""}  ${describe(c)} (carried the retired code ${c.from}, ${r.dryRun ? "would get" : "given"} a new identifier)`);
   }
   for (const s of r.reused) {
-    io.out(`Retired code ${s.code} is used at ${describe(s)} for a different error. Run \`${formatCliCommand(runner, "generate --fix-reused")}\` to give it a new identifier.${s.reason ? ` Could not rewrite it: ${s.reason}` : ""}`);
+    io.out(
+      s.reason
+        ? `Retired code ${s.code} is used at ${describe(s)} for a different error. Could not rewrite it: ${s.reason}. Fix this site by hand, then run \`${formatCliCommand(runner, "generate")}\`.`
+        : `Retired code ${s.code} is used at ${describe(s)} for a different error. Run \`${formatCliCommand(runner, "generate --fix-reused")}\` to give it a new identifier.`,
+    );
   }
   for (const c of r.recoded) {
     io.out(`  ~ ${c.code}${c.provisional ? " (provisional)" : ""}  ${describe(c)} (copy of ${c.from}, ${r.dryRun ? "would get" : "given"} a new identifier)`);
@@ -1494,11 +1502,19 @@ function printDuplicates(io: Io, r: GenerateResult, runner: string): void {
       io.out(`  ${describe(s)}${d.original ? `  [${role}]` : ""}`);
     }
     io.out(`  ${d.reason}`);
-    io.out(
-      d.fixable
-        ? `  Run \`${formatCliCommand(runner, "generate --fix-duplicates")}\` to give the copies new identifiers.`
-        : `  Fix by hand: remove the identify() wrapper from each copy (check \`git log\` to find the newer one), then run \`${formatCliCommand(runner, "generate")}\`.`,
-    );
+    if (d.fixable) {
+      io.out(`  Run \`${formatCliCommand(runner, "generate --fix-duplicates")}\` to give the copies new identifiers.`);
+    } else {
+      const hasFailureSite = d.sites.some((s) => s.type === "failure-site");
+      const hasWrapper = d.sites.some((s) => s.type !== "failure-site");
+      const action =
+        hasFailureSite && hasWrapper
+          ? "remove the identify() wrapper or the code in the `callsign:failure` comment from each copy"
+          : hasFailureSite
+            ? "remove the code from the `callsign:failure` comment on each copy"
+            : "remove the identify() wrapper from each copy";
+      io.out(`  Fix by hand: ${action} (check \`git log\` to find the newer one), then run \`${formatCliCommand(runner, "generate")}\`.`);
+    }
   }
 }
 
