@@ -83,10 +83,10 @@ When a command cannot run (exit code 2), the result carries an `error` instead:
 | `registry-invalid` | The registry is not valid JSON or fails validation |
 | `outside-project` | A configured or given path resolves outside the project root |
 | `baseline-invalid` | The baseline file is not valid JSON or fails validation |
-| `manifest-not-found` | (`inspect --manifest`, `context --release`) The manifest file or release cannot be found |
-| `manifest-invalid` | (`inspect --manifest`, `context --release`, `diff`) The manifest file is not valid JSON or fails validation |
+| `manifest-not-found` | (`inspect --manifest`/`--release`, `context --release`/`--manifest`) The manifest file or release cannot be found |
+| `manifest-invalid` | (`inspect --manifest`/`--release`, `context --release`/`--manifest`, `diff`) The manifest file is not valid JSON or fails validation |
 | `diff-source-not-found` | (`diff`) The `<from>` or `[to]` release, manifest file, or git revision cannot be found |
-| `usage` | The command line itself is wrong (a missing required argument or option, an unknown flag). With `--json` this is the same envelope, on stdout, and nothing is written to stderr |
+| `usage` | The command line itself is wrong (a missing required argument or option, an unknown flag, an invalid flag value, or conflicting flags). With `--json` this is the same envelope, on stdout, and nothing is written to stderr |
 | `event-invalid` | (`context --event`) The event file is missing, not a regular file, over 8 MB, or not a JSON object |
 | `workspace-root` | (`setup`, `annotate`, `manifest`) Run at a workspace root; run in a single package with `--cwd <package>` (or pass `--single-project` for `setup`) |
 | `internal` | Anything else; please report it |
@@ -688,12 +688,13 @@ expressions in the same function are two entries.
 ## inspect
 
 ```bash
-callsign inspect <code> [--manifest <file|release>] [--json]
+callsign inspect <code> [--manifest <file|release> | --release <file|release>] [--json]
 ```
 
 Looks up one code and resolves its **current** line from source. The code is case-insensitive.
-With `--manifest`, it also shows where the code was in an older release (see
-[below](#errors-from-older-releases)).
+With `--manifest` (or its alias `--release`), it also shows where the code was in an older release (see
+[below](#errors-from-older-releases)). Passing both `--manifest` and `--release` with different
+values exits with code 2 (`usage`).
 
 ```json
 {
@@ -810,19 +811,20 @@ on that file, where the code was in the release the failure came from, and a sho
 Sentry event. It works offline. Nothing is sent anywhere and no Sentry token is needed.
 
 ```bash
-callsign context <code> [--release <file|release>] [--lines <n>] [--json]
-callsign context --event <file|-> [--release <file|release>] [--lines <n>] [--json]
+callsign context <code> [--release <file|release> | --manifest <file|release>] [--lines <n>] [--json]
+callsign context --event <file|-> [--release <file|release> | --manifest <file|release>] [--lines <n>] [--json]
 ```
 
 `--event` takes a Sentry event as JSON (saved from the Sentry UI, fetched from the Sentry API, or
 returned by a Sentry tool the agent already has; `-` reads standard input). Callsign reads the
 `callsign.code` tag (an object, `[key, value]` pairs or `{ key, value }` objects all work) and the
-event's `release`. Give a `<code>` as well to override the event's. `--release` names a release
-(or a manifest file) when the event has none. `--lines` is how many lines of source to show on each
+event's `release`. Give a `<code>` as well to override the event's. `--release` (or its alias
+`--manifest`) names a release (or a manifest file) when the event has none; passing both with
+different values exits with code 2 (`usage`). `--lines` is how many lines of source to show on each
 side of the location (default 8).
 
 A release read from an event is treated only as a release name (letters, digits and `. _ + @ -`),
-never as a file path; only `--release` can point at a manifest file.
+never as a file path; only `--release` / `--manifest` can point at a manifest file.
 
 `--json` prints `{ code, type, inspect, excerpt, history, release, event, notes }`:
 
@@ -858,9 +860,11 @@ callsign manifest --release <version> [--out <file>] [--json]
 ```
 
 Writes a snapshot of every active code with its file and **line** for one release, so an error
-reported from that version can still be found after the code has moved on. Without `--out` it
-prints the manifest to stdout. With `--out` it writes the file (inside the project) and prints a
-short confirmation, `{ path, errors }` with `--json`.
+reported from that version can still be found after the code has moved on. Without `--out` and
+without `--json`, it prints the raw manifest JSON to stdout (suitable for redirecting to a file).
+With `--json` and without `--out`, it prints the shared JSON envelope
+`{ schemaVersion: 1, command: "manifest", ok: true, manifest }`. With `--out` it writes the file
+(inside the project) and prints a short confirmation, `{ path, errors }` with `--json`.
 
 It refuses to run unless `check` passes (exit 1, `registry-inconsistent`), so a manifest never
 records missing, duplicated or stale codes. See the [manifest format](configuration.md#release-manifest).
@@ -878,7 +882,7 @@ Parent folders of `--out` are created if needed.
 ## diff
 
 ```bash
-callsign diff <from> [to] [--markdown] [--json]
+callsign diff <from> [to] [--markdown | --json]
 ```
 
 **In short:** shows how your error codes changed between two points in time: which codes are new,
@@ -918,7 +922,8 @@ Callsign diff: release 1.0.0 → working tree
 ```
 
 `--markdown` prints GitHub-flavored Markdown with a summary table and one table per category, ready
-for a pull request comment or a job summary. For example, in GitHub Actions (fetch enough history
+for a pull request comment or a job summary. `--markdown` and `--json` are mutually exclusive;
+passing both exits with code 2 (`usage`). For example, in GitHub Actions (fetch enough history
 for the base branch):
 
 ```yaml
