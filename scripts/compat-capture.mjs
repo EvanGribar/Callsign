@@ -7,7 +7,7 @@
 //          --runtime /tmp/x/node_modules/@callsign/runtime
 //   The release workflow runs it on the new release with the freshly built packages.
 // The recording is written to compat/releases/<version>/ and never edited afterwards.
-import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { releasesDir, runCli, runScenario, runtimeSurface, tempDir } from "./compat-lib.mjs";
@@ -25,12 +25,20 @@ if (reported !== a.version) console.warn(`note: the CLI says it is ${reported}, 
 const work = tempDir("capture");
 try {
   const project = join(work, "project");
-  const shapes = runScenario(bin, project);
+  const projectV2 = join(work, "project-v2");
+  const shapes = runScenario(bin, project, { v2Dir: projectV2 });
   const out = join(releasesDir(root), a.version);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  for (const junk of ["node_modules"]) rmSync(join(project, junk), { recursive: true, force: true });
+  for (const junk of ["node_modules"]) {
+    rmSync(join(project, junk), { recursive: true, force: true });
+    rmSync(join(projectV2, junk), { recursive: true, force: true });
+  }
   cpSync(project, join(out, "project"), { recursive: true });
+  const v2RegPath = join(projectV2, ".callsign/errors.json");
+  if (existsSync(v2RegPath) && JSON.parse(readFileSync(v2RegPath, "utf8")).schemaVersion === 2) {
+    cpSync(projectV2, join(out, "project-v2"), { recursive: true });
+  }
   writeFileSync(join(out, "shapes.json"), JSON.stringify(shapes, null, 2) + "\n");
   writeFileSync(join(out, "runtime.json"), JSON.stringify(await runtimeSurface(resolve(a.runtime)), null, 2) + "\n");
   console.log(`recorded ${a.version}: ${Object.keys(shapes).length} command shapes`);

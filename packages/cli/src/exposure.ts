@@ -19,13 +19,12 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parse } from "@babel/parser";
 import { forEachChild, unwrapTs, type Node } from "./ast.js";
 import type { LoadedConfig } from "./config.js";
 import { ancestorsAt, collectMarks, type FailureIntent, type FailureMark } from "./failure-marks.js";
 import { loadRegistry, registryPath, type Registry } from "./registry.js";
 import { languageOf } from "./languages/catalog.js";
-import { type ScanResult, discoverFiles, enclosingSymbol, pluginsFor, RECOVERABLE } from "./scan.js";
+import { type ScanResult, discoverFiles, enclosingSymbol, parseAst } from "./scan.js";
 
 export type ExposureStatus =
   /** The mark's own code is written in its function (directly or through a constant in the same file). */
@@ -255,14 +254,8 @@ export function analyzeSource(
   registry: Registry | null,
   namespace: string,
 ): { findings: ExposureFinding[]; diagnostics: ExposureDiagnostic[] } {
-  const ast = parse(source, {
-    sourceType: "unambiguous",
-    plugins: pluginsFor(file),
-    errorRecovery: true,
-  }) as unknown as { program: Node; errors?: { reasonCode?: string }[]; comments?: Node[] };
-  const fatal = (ast.errors ?? []).find((e) => !RECOVERABLE.has(e.reasonCode ?? ""));
-  if (fatal) throw fatal;
-  const marks: FailureMark[] = collectMarks((ast.comments ?? []) as never, source);
+  const ast = parseAst(file, source);
+  const marks: FailureMark[] = collectMarks(ast.comments, source);
   if (marks.length === 0) return { findings: [], diagnostics: [] };
   const consts = moduleConstants(ast.program);
 
@@ -414,14 +407,7 @@ function analyzeBoundary(file: string, source: string): BoundaryFinding | null {
   });
   let program: Node;
   try {
-    const ast = parse(source, {
-      sourceType: "unambiguous",
-      plugins: pluginsFor(file),
-      errorRecovery: true,
-    }) as unknown as { program: Node; errors?: { reasonCode?: string }[] };
-    if ((ast.errors ?? []).some((e) => !RECOVERABLE.has(e.reasonCode ?? "")))
-      return unclear("the file could not be parsed");
-    program = ast.program;
+    program = parseAst(file, source).program;
   } catch {
     return unclear("the file could not be parsed");
   }
@@ -490,7 +476,7 @@ export async function exposureReport(
   const inputs = snapshot ?? (await discoverFiles(loaded)).map((file) => ({ file, source: undefined }));
   for (const { file, source: cached } of inputs) {
     // Exposure reads JavaScript's functions and error pages; marks in other languages are only registered.
-    if (file.endsWith(".d.ts") || languageOf(file) !== null) continue;
+    if (/\.d\.(?:m|c)?ts$/.test(file) || languageOf(file) !== null) continue;
     let source: string;
     try {
       source = cached ?? readFileSync(join(loaded.root, file), "utf8");

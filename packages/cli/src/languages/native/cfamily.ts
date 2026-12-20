@@ -22,6 +22,7 @@ import {
 } from "../text.js";
 import {
   callShape,
+  eolOf,
   findIdentifyCalls,
   insertAfter,
   literalAt,
@@ -45,6 +46,8 @@ const DOTNET_NAMESPACE = "CallsignRuntime";
 interface CFamily {
   /** `new X(...)` is how errors are made (true), or a constructor is a plain call (Kotlin). */
   usesNew: boolean;
+  /** `new X { ... }` is valid without `()` (C# object initializers). */
+  braceInitWithoutParens?: boolean;
   seps: string[];
   /** Statements end at a newline (Kotlin) as well as at `;`. */
   newlineEnds: boolean;
@@ -72,23 +75,24 @@ function cFamily(lang: CFamily): NativeDetector {
           return { type: "site", start: s, end: e, kind: "class", message: null, messagePattern: null };
         const n = readName(mask, k, lang.seps);
         if (n) {
-          k = skipSpaces(mask, n.end);
-          if (mask[k] === "<") {
+          k = Math.min(skipSpaces(mask, n.end, true), e);
+          if (k < e && mask[k] === "<") {
             const after = closeAngle(mask, k);
-            if (after > 0) k = skipSpaces(mask, after);
+            if (after > 0 && after <= e) k = Math.min(skipSpaces(mask, after, true), e);
           }
           let args: [number, number][] = [];
-          if (mask[k] === "(") {
+          if (k < e && mask[k] === "(") {
             const close = closeOf(mask, k);
-            if (close < 0) return skip("other", OTHER);
+            if (close < 0 || close > e) return skip("other", OTHER);
             args = splitTop(mask, k + 1, close - 1);
-            k = skipSpaces(mask, close, true);
-          } else if (!lang.seps.includes("\\")) {
-            return skip("other", OTHER); // `new X` without arguments is PHP only.
+            k = Math.min(skipSpaces(mask, close, true), e);
+          } else if (!(lang.braceInitWithoutParens && k < e && mask[k] === "{") && !lang.seps.includes("\\")) {
+            return skip("other", OTHER); // `new X` without arguments is PHP only (or C# object initializer).
           }
-          if (mask[k] === "{") {
+          if (k < e && mask[k] === "{") {
             const close = closeOf(mask, k);
-            if (close > 0) k = close;
+            if (close < 0 || close > e) return skip("other", OTHER);
+            k = close;
           }
           if (trim(mask, k, e)[0] === e) {
             return {
@@ -141,7 +145,11 @@ function cFamily(lang: CFamily): NativeDetector {
       const at = m.index!;
       if (!standsAlone(mask, at, 5)) continue;
       const s = skipSpaces(mask, at + 5, !lang.newlineEnds);
-      const [vs, ve] = trim(mask, s, valueEnd(mask, s, { newline: lang.newlineEnds, comma: true }));
+      const [vs, ve] = trim(
+        mask,
+        s,
+        valueEnd(mask, s, { newline: lang.newlineEnds, comma: true, colon: !lang.newlineEnds }),
+      );
       if (ve <= vs) raises.push({ start: at, values: [], bare: true });
       else raises.push({ start: at, values: [[vs, ve]] });
     }
@@ -182,24 +190,73 @@ function jvmRuntime(semicolon: boolean) {
   };
 }
 
+const CSHARP_PP_IF = /^[ \t]*#[ \t]*if\b/;
+const CSHARP_PP_ENDIF = /^[ \t]*#[ \t]*endif\b/;
+const CSHARP_CALLSIGN_USING = new RegExp(`^[ \\t]*(?:global\\s+)?using\\s+${DOTNET_NAMESPACE}\\s*;`);
+const CSHARP_TOP_USING = /^(?:global\s+)?using\s+(?:static\s+)?[\w.]+(?:\s*=\s*[\w.<>, ]+)?\s*;/;
+
+/** Scan top-level C# `using` directives outside `#if` / `#endif` conditional blocks. */
+function scanDotnetUsings(mask: string): { hasCallsignUsing: boolean; foundTopUsing: boolean; lastUsingNl: number } {
+  let depth = 0;
+  let hasCallsignUsing = false;
+  let foundTopUsing = false;
+  let lastUsingNl = -1;
+  let pos = 0;
+  while (pos < mask.length) {
+    const nl = mask.indexOf("\n", pos);
+    const lineEnd = nl < 0 ? mask.length : nl;
+    const line = mask.slice(pos, lineEnd);
+    if (CSHARP_PP_IF.test(line)) {
+      depth++;
+    } else if (CSHARP_PP_ENDIF.test(line)) {
+      if (depth > 0) depth--;
+    } else if (depth === 0) {
+      if (CSHARP_CALLSIGN_USING.test(line)) hasCallsignUsing = true;
+      if (CSHARP_TOP_USING.test(line)) {
+        foundTopUsing = true;
+        lastUsingNl = nl;
+      }
+    }
+    if (nl < 0) break;
+    pos = nl + 1;
+  }
+  return { hasCallsignUsing, foundTopUsing, lastUsingNl };
+}
+
+function dotnetImportEdit(
+  lx: Lexed,
+  foundTopUsing: boolean,
+  lastUsingNl: number,
+  line: string,
+): { at: number; text: string } {
+  const { mask, source } = lx;
+  const eol = eolOf(source);
+  if (foundTopUsing) {
+    return lastUsingNl < 0
+      ? { at: source.length, text: `${eol}${line}${eol}` }
+      : { at: lastUsingNl + 1, text: `${line}${eol}` };
+  }
+  // Fall back to the top of the file, after leading comments and blank lines.
+  let k = 0;
+  while (k < source.length) {
+    const nl = source.indexOf("\n", k);
+    if (mask.slice(k, nl < 0 ? mask.length : nl).trim() !== "") break;
+    k = nl < 0 ? source.length : nl + 1;
+  }
+  return { at: k, text: `${line}${eol}${eol}` };
+}
+
 function dotnetRuntime(
   lx: Lexed,
   identifiers: () => ReadonlySet<string>,
 ): { callees: string[]; instrument: Instrument } {
   const fq = `global::${DOTNET_NAMESPACE}.Callsign.Identify`;
-  const using = new RegExp(`^\\s*(?:global\\s+)?using\\s+${DOTNET_NAMESPACE}\\s*;`, "m").test(lx.mask);
+  const { hasCallsignUsing: using, foundTopUsing, lastUsingNl } = scanDotnetUsings(lx.mask);
   const callees = [fq, `${DOTNET_NAMESPACE}.Callsign.Identify`, ...(using ? ["Callsign.Identify"] : [])];
   const free = using ? false : !identifiers().has("Callsign");
   const callee = using || free ? "Callsign.Identify" : fq;
   const importEdit =
-    using || !free
-      ? null
-      : insertAfter(
-          lx,
-          /^(?:global\s+)?using\s+(?:static\s+)?[\w.]+(?:\s*=\s*[\w.<>, ]+)?\s*;[^\n]*/gm,
-          null,
-          `using ${DOTNET_NAMESPACE};`,
-        );
+    using || !free ? null : dotnetImportEdit(lx, foundTopUsing, lastUsingNl, `using ${DOTNET_NAMESPACE};`);
   return { callees, instrument: { wrap: (expr, code) => `${callee}(${expr}, "${code}")`, importEdit } };
 }
 
@@ -361,6 +418,7 @@ export const kotlin = cFamily({
 
 export const csharp = cFamily({
   usesNew: true,
+  braceInitWithoutParens: true,
   seps: ["."],
   newlineEnds: false,
   syntax: { interpolatingPrefix: /\$/ },

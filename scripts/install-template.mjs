@@ -50,9 +50,9 @@ const fail = (msg) => {
   console.error(`callsign-install: ${msg}`);
   process.exit(1);
 };
-const [major, minor] = process.versions.node.split(".").map(Number);
-if (major < 22 || (major === 22 && minor < 12))
-  fail(`Node.js 22.12 or newer is required (this is ${process.versions.node}).`);
+if (!isSupportedNodeVersion(process.versions.node)) {
+  fail(`Node.js ^22.18.0 or >=24.11.0 is required (this is ${process.versions.node}).`);
+}
 
 const args = process.argv.slice(2);
 const noSetup = args.includes("--no-setup");
@@ -227,6 +227,13 @@ function installLocalCli(dir, cliUrl, cliFile) {
 // Pure string helpers for rewriting the specs a package manager recorded for the local
 // tarballs back to their release URLs. Kept free of fs/process access so
 // scripts/test/install-template.test.mjs can exercise them from this shipped single file.
+function isSupportedNodeVersion(version) {
+  const match = /^\s*v?(\d+)\.(\d+)(?:\.\d+)?(?:[-+].*)?$/.exec(String(version ?? ""));
+  if (!match) return false;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  return (major === 22 && minor >= 18) || (major === 24 && minor >= 11) || major > 24;
+}
 function quoteWindowsShellArg(arg) {
   const s = String(arg);
   if (s === "") return '""';

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,7 +9,7 @@ import { gzipSync, inflateRawSync } from "node:zlib";
 import { collectThirdPartyLicenses, stripRuntimeDependencies } from "../bundle-cli.mjs";
 import { checkAll, checkWorkflow } from "../check-workflows.mjs";
 import { buildPythonWheel, readPythonVersion, wheelFilename } from "../python-wheel.mjs";
-import { buildSbom, lockfileHashes, purl } from "../sbom.mjs";
+import { buildSbom, formatLicense, lockfileHashes, purl, pypiPurl, sbomForPythonWheel } from "../sbom.mjs";
 import { validateTarballSourceMaps, validateTarballSourceMapsBuffer } from "../tarball-sourcemaps.mjs";
 
 const SHA = "a".repeat(40);
@@ -133,6 +134,109 @@ describe("SBOM", () => {
   });
   it("has no components for a dependency-free package", () => {
     assert.deepEqual(buildSbom({ name: "r", version: "1.0.0" }, {}, hashes, "f".repeat(64)).components, []);
+  });
+  it("maps single SPDX IDs, compound SPDX expressions, and non-SPDX text accurately", () => {
+    assert.deepEqual(formatLicense("MIT"), { license: { id: "MIT" } });
+    assert.deepEqual(formatLicense("Apache-2.0"), { license: { id: "Apache-2.0" } });
+    assert.deepEqual(formatLicense("BSD-3-Clause"), { license: { id: "BSD-3-Clause" } });
+    assert.deepEqual(formatLicense("(MIT OR Apache-2.0)"), { expression: "(MIT OR Apache-2.0)" });
+    assert.deepEqual(formatLicense("MIT OR Apache-2.0"), { expression: "MIT OR Apache-2.0" });
+    assert.deepEqual(formatLicense("Apache-2.0 WITH LLVM-exception"), { expression: "Apache-2.0 WITH LLVM-exception" });
+    assert.deepEqual(formatLicense("SEE LICENSE IN LICENSE.md"), { license: { name: "SEE LICENSE IN LICENSE.md" } });
+    assert.deepEqual(formatLicense("UNLICENSED"), { license: { name: "UNLICENSED" } });
+    assert.deepEqual(formatLicense("Proprietary"), { license: { name: "Proprietary" } });
+    assert.deepEqual(formatLicense("MIT License"), { license: { name: "MIT License" } });
+    assert.equal(formatLicense("   "), undefined);
+
+    const deps = {
+      a: { version: "1.0.0", path: "/dep/a" },
+      "@scope/b": { version: "2.0.0", path: "/dep/b" },
+    };
+    const licenseByPath = {
+      "/dep/a": "(MIT OR Apache-2.0)",
+      "/dep/b": "SEE LICENSE IN LICENSE.md",
+    };
+    const bom = buildSbom(
+      { name: "@callsign/x", version: "1.2.3", license: "MIT AND ISC" },
+      deps,
+      hashes,
+      "f".repeat(64),
+      (p) => licenseByPath[p],
+    );
+    assert.deepEqual(bom.metadata.component.licenses, [{ expression: "MIT AND ISC" }]);
+    const compA = bom.components.find((c) => c.name === "a");
+    const compB = bom.components.find((c) => c.name === "@scope/b");
+    assert.deepEqual(compA.licenses, [{ expression: "(MIT OR Apache-2.0)" }]);
+    assert.deepEqual(compB.licenses, [{ license: { name: "SEE LICENSE IN LICENSE.md" } }]);
+  });
+  it("builds a deterministic CycloneDX 1.5 SBOM for the Python wheel", () => {
+    const repoRoot = resolve(import.meta.dirname, "../..");
+    const version = readPythonVersion(repoRoot);
+    const dir = mkdtempSync(join(tmpdir(), "callsign-py-sbom-"));
+    try {
+      const wheelBytes = buildPythonWheel(repoRoot, version);
+      const wheelPath = join(dir, wheelFilename(version));
+      writeFileSync(wheelPath, wheelBytes);
+      const expectedSha = createHash("sha256").update(wheelBytes).digest("hex");
+
+      const bomA = sbomForPythonWheel(repoRoot, wheelPath);
+      const bomB = sbomForPythonWheel(repoRoot, wheelPath);
+      assert.equal(JSON.stringify(bomA), JSON.stringify(bomB));
+      assert.equal(bomA.bomFormat, "CycloneDX");
+      assert.equal(bomA.specVersion, "1.5");
+      assert.equal(bomA.metadata.component.name, "callsign-runtime");
+      assert.equal(bomA.metadata.component.version, version);
+      assert.equal(bomA.metadata.component.purl, pypiPurl("callsign-runtime", version));
+      assert.equal(bomA.metadata.component.purl, `pkg:pypi/callsign-runtime@${version}`);
+      assert.deepEqual(bomA.metadata.component.licenses, [{ license: { id: "MIT" } }]);
+      assert.deepEqual(bomA.metadata.component.hashes, [{ alg: "SHA-256", content: expectedSha }]);
+      assert.deepEqual(bomA.components, []);
+      assert.deepEqual(bomA.dependencies, [{ ref: `pkg:pypi/callsign-runtime@${version}`, dependsOn: [] }]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("release notes", () => {
+  const repoRoot = resolve(import.meta.dirname, "../..");
+  const script = join(repoRoot, "scripts/release-notes.mjs");
+  const version = JSON.parse(readFileSync(join(repoRoot, "packages/cli/package.json"), "utf8")).version;
+  const tag = `v${version}`;
+
+  it("documents installer, JS tarballs, Python wheel, Go submodule, and verification snippets", () => {
+    const out = execFileSync(process.execPath, [script, tag], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      env: { ...process.env, GITHUB_REPOSITORY: "" },
+    });
+    const base = `https://github.com/EvanGribar/Callsign/releases/download/${tag}`;
+    assert.match(out, new RegExp(`curl -fsSLO ${base}/callsign-install\\.mjs`));
+    assert.match(out, /node callsign-install\.mjs --namespace APP/);
+    assert.match(out, new RegExp(`npm install ${base}/callsign-runtime-${version}\\.tgz`));
+    assert.match(out, new RegExp(`npm install --save-dev ${base}/callsign-cli-${version}\\.tgz`));
+    assert.match(out, new RegExp(`pip install ${base}/${wheelFilename(version)}`));
+    assert.match(out, new RegExp(`go get github\\.com/EvanGribar/Callsign/runtimes/go/callsign@${tag}`));
+    assert.match(out, /`pnpm add`/);
+    assert.match(out, /`SHA256SUMS`/);
+    assert.match(out, /gh attestation verify <file> --repo EvanGribar\/Callsign/);
+    assert.match(out, /\*\.cdx\.json/);
+  });
+
+  it("propagates GITHUB_REPOSITORY into installer, wheel, tarball, and Go module snippets", () => {
+    const fork = "acme-corp/Callsign";
+    const out = execFileSync(process.execPath, [script, tag], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      env: { ...process.env, GITHUB_REPOSITORY: fork },
+    });
+    const base = `https://github.com/${fork}/releases/download/${tag}`;
+    assert.match(out, new RegExp(`curl -fsSLO ${base}/callsign-install\\.mjs`));
+    assert.match(out, new RegExp(`npm install ${base}/callsign-runtime-${version}\\.tgz`));
+    assert.match(out, new RegExp(`npm install --save-dev ${base}/callsign-cli-${version}\\.tgz`));
+    assert.match(out, new RegExp(`pip install ${base}/${wheelFilename(version)}`));
+    assert.match(out, new RegExp(`go get github\\.com/${fork}/runtimes/go/callsign@${tag}`));
+    assert.match(out, new RegExp(`gh attestation verify <file> --repo ${fork}`));
   });
 });
 

@@ -97,6 +97,8 @@ export interface ValueEndOptions {
   newline: boolean;
   /** A comma at depth 0 ends the value. */
   comma?: boolean;
+  /** A ternary `:` at depth 0 ends the value (C#, PHP, Java). */
+  colon?: boolean;
   /** Words that end the value at depth 0: Python `from`, Ruby `if`/`unless`. */
   stopWords?: string[];
 }
@@ -104,6 +106,7 @@ export interface ValueEndOptions {
 /** The end of a value that starts at `s`: the first statement end at bracket depth 0. */
 export function valueEnd(mask: string, s: number, opts: ValueEndOptions): number {
   let depth = 0;
+  let ternary = 0;
   for (let k = s; k < mask.length; k++) {
     const ch = mask[k]!;
     if (OPENERS[ch]) depth++;
@@ -113,6 +116,27 @@ export function valueEnd(mask: string, s: number, opts: ValueEndOptions): number
     } else if (depth === 0) {
       if (ch === ";") return k;
       if (opts.comma && ch === ",") return k;
+      if (opts.colon) {
+        if (ch === "?") {
+          const prev = mask[k - 1];
+          const next = mask[k + 1];
+          if (
+            prev !== "?" &&
+            next !== "?" &&
+            next !== "." &&
+            next !== "[" &&
+            next !== ":" &&
+            next !== ">" &&
+            next !== "," &&
+            !(next === "-" && mask[k + 2] === ">")
+          ) {
+            ternary++;
+          }
+        } else if (ch === ":" && mask[k - 1] !== ":" && mask[k + 1] !== ":" && mask[k - 1] !== "?") {
+          if (ternary > 0) ternary--;
+          else return k;
+        }
+      }
       if (opts.newline && ch === "\n") {
         // A backslash, or a trailing operator, continues the line.
         let p = k - 1;

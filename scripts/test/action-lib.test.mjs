@@ -532,6 +532,16 @@ describe("formatCheckOutput and formatCheckSummary", () => {
     assert.match(md, /5 more issues omitted \(showing first 20 of 25\)/);
     assert.match(md, /Inline annotations are capped at 10 per step; 15 additional located issues/);
 
+    const mdNoAnnotations = formatCheckSummary({
+      ok: false,
+      scope: "the whole project",
+      parsed,
+      exitCode: 1,
+      annotations: false,
+    });
+    assert.match(mdNoAnnotations, /5 more issues omitted \(showing first 20 of 25\)/);
+    assert.doesNotMatch(mdNoAnnotations, /Inline annotations are capped/);
+
     const rawLong = Array.from({ length: 75 }, (_, i) => `line ${i + 1}`).join("\n");
     const rawMd = formatCheckSummary({
       ok: false,

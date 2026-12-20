@@ -101,6 +101,7 @@ const TRIG_LINE = 2;
 const TRIG_STR_OPEN = 4;
 const TRIG_STR_PREFIX = 8;
 const TRIG_AFTER_PREFIX = 16;
+const TRIG_NEWLINE = 32;
 
 interface CompiledBlock {
   open: string;
@@ -130,11 +131,16 @@ interface CompiledStringRule {
   char: boolean;
   rawHashes: boolean;
   longBracket: boolean;
-  heredoc: boolean;
+  heredoc: "php" | "ruby" | null;
   regex: boolean;
   hasPrefixes: boolean;
   prefixAscii: Uint8Array | null;
   prefixHasNonAscii: boolean;
+}
+
+interface PendingHeredoc {
+  label: string;
+  allowIndent: boolean;
 }
 
 interface CompiledLanguage {
@@ -196,6 +202,10 @@ function compileLanguage(lang: LanguageSpec): CompiledLanguage {
     const close = rule.close ?? rule.open;
     const openCode = rule.open.length > 0 ? rule.open.charCodeAt(0) : -1;
     const closeCode = close.length > 0 ? close.charCodeAt(0) : -1;
+    const heredoc: "php" | "ruby" | null = rule.heredoc === true ? "php" : rule.heredoc || null;
+    if (heredoc === "ruby") {
+      triggers[10]! |= TRIG_NEWLINE;
+    }
     if (rule.longBracket) {
       hasLongBracket = true;
       triggers[91]! |= TRIG_STR_OPEN; // '['
@@ -239,7 +249,7 @@ function compileLanguage(lang: LanguageSpec): CompiledLanguage {
       char: Boolean(rule.char),
       rawHashes: Boolean(rule.rawHashes),
       longBracket: Boolean(rule.longBracket),
-      heredoc: Boolean(rule.heredoc),
+      heredoc,
       regex: Boolean(rule.regex),
       hasPrefixes,
       prefixAscii,
@@ -342,14 +352,16 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
     return k < len && source.charCodeAt(k) === 91 ? k - at - 1 : -1;
   };
 
-  /** Whether `/` at `at` is in an expression position where a Ruby regex literal can start. */
-  const isRegexPosition = (at: number): boolean => {
+  const pendingHeredocs: PendingHeredoc[] = [];
+
+  /** Walk backwards over the already-lexed mask (including unflushed plain text before `at`). */
+  const prevMaskScanner = (at: number) => {
     let inPlain = true;
     let plainPos = at - 1;
     let chunkIdx = mask.length - 1;
     let chunkPos = chunkIdx >= 0 ? mask[chunkIdx]!.length - 1 : -1;
 
-    const prevCode = (): number => {
+    return (): number => {
       if (inPlain) {
         if (plainPos >= plainStart) return source.charCodeAt(plainPos--);
         inPlain = false;
@@ -361,7 +373,11 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
       }
       return -1;
     };
+  };
 
+  /** Whether `/` at `at` is in an expression position where a Ruby regex literal can start. */
+  const isRegexPosition = (at: number): boolean => {
+    const prevCode = prevMaskScanner(at);
     let c = prevCode();
     while (c === 32 || c === 9) c = prevCode();
     if (c < 0 || c === 10 || c === 13) return true;
@@ -380,8 +396,90 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
     return false;
   };
 
-  /** Try to read a string or regex literal at `i`. Returns the `LexString`, or null. */
-  const readString = (i: number, code: number): (LexString & { isRegex?: true }) | null => {
+  /** Whether `<<` at `at` can open a Ruby heredoc rather than acting as shift/append. */
+  const isHeredocPosition = (at: number): boolean => {
+    if (at > 0) {
+      const imm = source.charCodeAt(at - 1);
+      if (
+        isIdentCode(imm) ||
+        imm === 41 || // ')'
+        imm === 93 || // ']'
+        imm === 125 || // '}'
+        imm === 34 || // '"'
+        imm === 39 || // "'"
+        imm === 96 || // '`'
+        imm === 46 // '.'
+      ) {
+        return false;
+      }
+    }
+    const prevCode = prevMaskScanner(at);
+    let c = prevCode();
+    while (c === 32 || c === 9) c = prevCode();
+    if (c < 0 || c === 10 || c === 13) return true;
+    const ch = String.fromCharCode(c);
+    if (REGEX_PREV.has(ch)) return true;
+    if ((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 95) {
+      let word = ch;
+      let prev = prevCode();
+      while ((prev >= 97 && prev <= 122) || (prev >= 65 && prev <= 90) || (prev >= 48 && prev <= 57) || prev === 95) {
+        word = String.fromCharCode(prev) + word;
+        prev = prevCode();
+      }
+      const first = word.charCodeAt(0);
+      if (first >= 48 && first <= 57) return false;
+      if (word === "class" && prev !== 46 && prev !== 58 && prev !== 64 && prev !== 36) return false;
+      return true;
+    }
+    return false;
+  };
+
+  /** Mask all queued Ruby heredoc bodies starting at `start` (immediately after `\n`). */
+  const consumePendingHeredocs = (start: number): number => {
+    const queued = pendingHeredocs.splice(0);
+    let pos = start;
+    for (let q = 0; q < queued.length; q++) {
+      if (pos >= len) break;
+      const h = queued[q]!;
+      const bodyStart = pos;
+      let lineStart = pos;
+      let found = false;
+      while (lineStart < len) {
+        let m = lineStart;
+        if (h.allowIndent) {
+          while (m < len && (source.charCodeAt(m) === 32 || source.charCodeAt(m) === 9)) m++;
+        }
+        if (source.startsWith(h.label, m)) {
+          const after = m + h.label.length;
+          const isLineEnd =
+            after === len ||
+            source.charCodeAt(after) === 10 ||
+            (source.charCodeAt(after) === 13 && (after + 1 === len || source.charCodeAt(after + 1) === 10));
+          if (isLineEnd) {
+            let closeEnd = after;
+            if (closeEnd < len && source.charCodeAt(closeEnd) === 13) closeEnd++;
+            if (closeEnd < len && source.charCodeAt(closeEnd) === 10) closeEnd++;
+            blank(bodyStart, closeEnd);
+            pos = closeEnd;
+            found = true;
+            break;
+          }
+        }
+        const nl = source.indexOf("\n", lineStart);
+        if (nl < 0) break;
+        lineStart = nl + 1;
+      }
+      if (!found) {
+        blank(bodyStart, len);
+        pos = len;
+        break;
+      }
+    }
+    return pos;
+  };
+
+  /** Try to read a string, heredoc, or regex literal at `i`. Returns the `LexString`, or null. */
+  const readString = (i: number, code: number): (LexString & { isRegex?: true; isHeredocOpener?: true }) | null => {
     const prevIsIdent = i > 0 && isIdentCode(source.charCodeAt(i - 1));
     if (prevIsIdent) {
       // A quote right after an identifier character starts a string only for prefixed literals,
@@ -406,7 +504,7 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
           }
         }
         const at = i + p;
-        if (rule.heredoc) {
+        if (rule.heredoc === "php") {
           if (p > 0) break;
           if (at >= len || source.charCodeAt(at) !== 60 || !source.startsWith("<<<", at)) continue;
           let k = at + 3;
@@ -451,6 +549,50 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
             lineStart = nl + 1;
           }
           return { start: i, end: len, contentStart, contentEnd: len, prefix: "", open: source.slice(at, openEnd) };
+        }
+        if (rule.heredoc === "ruby") {
+          if (p > 0) break;
+          if (at + 2 >= len || source.charCodeAt(at) !== 60 || source.charCodeAt(at + 1) !== 60) continue;
+          if (!isHeredocPosition(at)) continue;
+          let k = at + 2;
+          let allowIndent = false;
+          const mod = source.charCodeAt(k);
+          if (mod === 45 || mod === 126) {
+            allowIndent = true;
+            k++;
+          }
+          if (k >= len) continue;
+          const q = source.charCodeAt(k);
+          let label: string;
+          if (q === 39 || q === 34 || q === 96) {
+            k++;
+            const labelStart = k;
+            while (k < len && source.charCodeAt(k) !== q && source.charCodeAt(k) !== 10 && source.charCodeAt(k) !== 13)
+              k++;
+            if (k >= len || source.charCodeAt(k) !== q) continue;
+            label = source.slice(labelStart, k);
+            k++;
+          } else {
+            if (!((q >= 97 && q <= 122) || (q >= 65 && q <= 90) || q === 95)) continue;
+            const labelStart = k;
+            k++;
+            while (k < len) {
+              const c = source.charCodeAt(k);
+              if ((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 95) k++;
+              else break;
+            }
+            label = source.slice(labelStart, k);
+          }
+          pendingHeredocs.push({ label, allowIndent });
+          return {
+            start: i,
+            end: k,
+            contentStart: at,
+            contentEnd: k,
+            prefix: "",
+            open: source.slice(at, k),
+            isHeredocOpener: true,
+          };
         }
         if (rule.regex) {
           if (p > 0) break;
@@ -588,8 +730,14 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
     let checkString: boolean;
     if (code < 128) {
       const bits = triggers[code]!;
-      if ((bits & (TRIG_BLOCK | TRIG_LINE | TRIG_STR_OPEN | TRIG_STR_PREFIX)) === 0) {
+      if ((bits & (TRIG_BLOCK | TRIG_LINE | TRIG_STR_OPEN | TRIG_STR_PREFIX | TRIG_NEWLINE)) === 0) {
         i++;
+        continue;
+      }
+      if ((bits & TRIG_NEWLINE) !== 0 && pendingHeredocs.length > 0) {
+        mask.push(source.slice(plainStart, i + 1));
+        i = consumePendingHeredocs(i + 1);
+        plainStart = i;
         continue;
       }
       checkBlock = (bits & TRIG_BLOCK) !== 0;
@@ -725,6 +873,10 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
         if (i > plainStart) mask.push(source.slice(plainStart, i));
         if (str.isRegex) {
           blank(i, str.end);
+        } else if (str.isHeredocOpener) {
+          mask.push('"');
+          blank(i + 1, str.end - 1);
+          if (str.end - i > 1) mask.push('"');
         } else {
           strings.push(str);
           mask.push('"');

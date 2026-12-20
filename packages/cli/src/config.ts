@@ -28,6 +28,8 @@ const DEFAULT_EXCLUDE = [
   "**/.turbo/**",
   "**/.vercel/**",
   "**/*.d.ts",
+  "**/*.d.mts",
+  "**/*.d.cts",
   "**/*.min.js",
 ];
 

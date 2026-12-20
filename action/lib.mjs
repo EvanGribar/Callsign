@@ -344,6 +344,7 @@ export function formatCheckSummary({
   maxIssues = 20,
   maxLines = 60,
   maxAnnotations = 10,
+  annotations = true,
 }) {
   const notices = [];
   let bodyText = "";
@@ -390,7 +391,7 @@ export function formatCheckSummary({
       }
 
       const locatedCount = parsed.issues.filter((i) => typeof i?.file === "string" && i.file.trim().length > 0).length;
-      if (locatedCount > maxAnnotations) {
+      if (annotations && locatedCount > maxAnnotations) {
         const extraAnnotations = locatedCount - maxAnnotations;
         notices.push(
           `Inline annotations are capped at ${maxAnnotations} per step; ${extraAnnotations} additional located ${extraAnnotations === 1 ? "issue is" : "issues are"} listed in the workflow log.`,

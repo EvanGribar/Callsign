@@ -35,34 +35,51 @@ describe("callsign annotate", () => {
     expect(r.json).toMatchObject({ mode: "plan", entries: 1, pending: 1 });
     expect(fx.read("src/a.ts")).toBe(SRC);
     const e = plan().entries[0];
-    expect(e).toMatchObject({ file: "src/a.ts", decision: "pending", pattern: "catch-block" });
+    expect(e).toMatchObject({ file: "src/a.ts", decision: "pending", intent: "unspecified", pattern: "catch-block" });
     expect(e.label.length).toBeGreaterThan(0);
   });
 
   it("applies only accepted entries, dry run first, then generate assigns a code", async () => {
     fx = fixture({ "src/a.ts": SRC });
     await fx.cli("annotate", "--plan");
-    const dry = await fx.cli("annotate", "--apply", "--json");
-    expect(dry.json.outcomes).toEqual([]);
+    const empty = await fx.cli("annotate", "--apply", "--json");
+    expect(empty.code).toBe(0);
+    expect(empty.json.ok).toBe(true);
+    expect(empty.json.outcomes).toEqual([]);
     decide((e) => {
       e.decision = "accept";
       e.label = "Invoice sync could not reach Stripe";
     });
-    const preview = await fx.cli("annotate", "--apply", "--json");
+    const preview = await fx.cli("annotate", "--apply", "--dry-run", "--json");
+    expect(preview.code).toBe(0);
+    expect(preview.json.ok).toBe(true);
+    expect(preview.json.dryRun).toBe(true);
+    expect(preview.json.write).toBe(false);
     expect(preview.json.outcomes[0].status).toBe("would-annotate");
     expect(fx.read("src/a.ts")).toBe(SRC);
-    const w = await fx.cli("annotate", "--apply", "--write", "--json");
+    const w = await fx.cli("annotate", "--apply", "--json");
+    expect(w.code).toBe(0);
+    expect(w.json.ok).toBe(true);
+    expect(w.json.write).toBe(true);
+    expect(w.json.dryRun).toBe(false);
     expect(w.json.outcomes[0].status).toBe("annotated");
     expect(fx.read("src/a.ts")).toContain(
       "  } catch (err) {\n    // callsign:failure Invoice sync could not reach Stripe\n    console.log",
     );
     const gen = await fx.cli("generate", "--json");
     expect(gen.json.assigned[0]).toMatchObject({ type: "failure-site", symbol: "syncInvoices" });
-    // already marked: a second plan has nothing left, and a second apply changes nothing
+    // re-applying the same plan skips the already-changed/marked file and exits 1
+    const reapply = await fx.cli("annotate", "--apply", "--json");
+    expect(reapply.code).toBe(1);
+    expect(reapply.json.ok).toBe(false);
+    expect(reapply.json.outcomes.every((o: any) => o.status === "skipped")).toBe(true);
+    // already marked: a second plan has nothing left, and a second apply has nothing to do
     const again = await fx.cli("annotate", "--plan", "--json");
     expect(again.json.alreadyMarked).toBe(1);
-    const second = await fx.cli("annotate", "--apply", "--write", "--json");
-    expect(second.json.outcomes.every((o: any) => o.status === "skipped")).toBe(true);
+    const second = await fx.cli("annotate", "--apply", "--json");
+    expect(second.code).toBe(0);
+    expect(second.json.ok).toBe(true);
+    expect(second.json.outcomes).toEqual([]);
   });
 
   it("never writes rejected or pending entries, and remembers rejections", async () => {
@@ -87,11 +104,15 @@ describe("callsign annotate", () => {
       e.label = "bad */ label\nsecond line";
     });
     fx.write("src/a.ts", `// edited\n${SRC}`);
-    const stale = await fx.cli("annotate", "--apply", "--write", "--json");
+    const stale = await fx.cli("annotate", "--apply", "--json");
+    expect(stale.code).toBe(1);
+    expect(stale.json.ok).toBe(false);
     expect(stale.json.outcomes[0].status).toBe("skipped");
     expect(stale.json.outcomes[0].reason).toMatch(/changed since/);
     fx.write("src/a.ts", SRC);
-    const ok = await fx.cli("annotate", "--apply", "--write", "--json");
+    const ok = await fx.cli("annotate", "--apply", "--json");
+    expect(ok.code).toBe(0);
+    expect(ok.json.ok).toBe(true);
     expect(ok.json.outcomes[0].status).toBe("annotated");
     expect(fx.read("src/a.ts")).toContain("// callsign:failure bad label second line\n");
   });
@@ -103,7 +124,9 @@ describe("callsign annotate", () => {
       e.decision = "accept";
       e.file = "../outside.ts";
     });
-    const r = await fx.cli("annotate", "--apply", "--write", "--json");
+    const r = await fx.cli("annotate", "--apply", "--json");
+    expect(r.code).toBe(1);
+    expect(r.json.ok).toBe(false);
     expect(r.json.outcomes[0].status).toBe("skipped");
     fx.write(PLAN, "{}");
     const bad = await fx.cli("annotate", "--apply", "--json");
@@ -250,6 +273,178 @@ export async function loadAll() {
     expect(out).toContain(".catch(/* callsign:failure stripe.customers.list */ (e)");
     const again = await fx.cli("annotate", "--plan", "--json");
     expect(again.json.alreadyMarked).toBe(2);
+  });
+
+  it("writes [user-facing] and [internal] intent brackets, keeps legacy plans valid, and rejects invalid intent", async () => {
+    fx = fixture({ "src/a.ts": SRC });
+    await fx.cli("annotate", "--plan");
+    decide((e) => {
+      e.decision = "accept";
+      e.intent = "user-facing";
+      e.label = "Invoice sync failed";
+    });
+    // Preserves intent across re-plan while site code is unchanged.
+    await fx.cli("annotate", "--plan");
+    expect(plan().entries[0].intent).toBe("user-facing");
+
+    const applied = await fx.cli("annotate", "--apply");
+    expect(applied.code).toBe(0);
+    expect(applied.out).toContain("callsign generate");
+    expect(applied.out).toContain("callsign exposure");
+    expect(fx.read("src/a.ts")).toContain("// callsign:failure[user-facing] Invoice sync failed\n");
+
+    // Reset file and test [internal] + deprecated --write alias.
+    fx.write("src/a.ts", SRC);
+    await fx.cli("annotate", "--plan");
+    decide((e) => {
+      e.decision = "accept";
+      e.intent = "internal";
+      e.label = "Background invoice sync failed";
+    });
+    const withWrite = await fx.cli("annotate", "--apply", "--write", "--json");
+    expect(withWrite.code).toBe(0);
+    expect(withWrite.json.ok).toBe(true);
+    expect(fx.read("src/a.ts")).toContain("// callsign:failure[internal] Background invoice sync failed\n");
+
+    // Legacy schemaVersion 1 plan without intent field still works as unspecified.
+    fx.write("src/a.ts", SRC);
+    await fx.cli("annotate", "--plan");
+    decide((e) => {
+      e.decision = "accept";
+      delete e.intent;
+      e.label = "Legacy plan entry";
+    });
+    const legacy = await fx.cli("annotate", "--apply", "--json");
+    expect(legacy.code).toBe(0);
+    expect(fx.read("src/a.ts")).toContain("// callsign:failure Legacy plan entry\n");
+
+    // Invalid intent fails plan validation with exit 2.
+    decide((e) => {
+      e.intent = "public";
+    });
+    const bad = await fx.cli("annotate", "--apply", "--json");
+    expect(bad.code).toBe(2);
+    expect(bad.json.ok).toBe(false);
+
+    // --dry-run cannot be combined with --write or --plan.
+    expect((await fx.cli("annotate", "--apply", "--dry-run", "--write", "--json")).code).toBe(2);
+    expect((await fx.cli("annotate", "--plan", "--dry-run", "--json")).code).toBe(2);
+  });
+
+  it("prints non-zero alreadyMarked, skippedExperimental, and skippedUnsupported counts in --plan text output", async () => {
+    fx = fixture({
+      "src/a.ts": `import Stripe from "stripe";
+const stripe = new Stripe("k");
+
+export async function already() {
+  try {
+    await stripe.invoices.list();
+  } catch (err) {
+    // callsign:failure Already marked
+    console.log(err);
+  }
+}
+
+export async function oneLine() {
+  try { await stripe.invoices.list(); } catch (err) { console.log(err); }
+}
+
+export async function httpFail() {
+  const res = await fetch("/x");
+  if (!res.ok) return null;
+  return res.json();
+}
+`,
+    });
+    const text = await fx.cli("annotate", "--plan");
+    expect(text.code).toBe(0);
+    expect(text.out).toContain("1 already marked");
+    expect(text.out).toContain("1 experimental skipped");
+    expect(text.out).toContain("1 unsupported skipped");
+  });
+
+  it("annotates an unmarked .catch() sibling when another .catch() in Promise.all is already marked", async () => {
+    fx = fixture({
+      "src/a.ts": `import Stripe from "stripe";
+const stripe = new Stripe("k");
+
+export async function loadAll() {
+  const both = await Promise.all([
+    stripe.invoices.list().catch(/* callsign:failure invoice list failed */ (e) => { console.log(e); return []; }),
+    stripe.customers.list().catch((e) => { console.log(e); return []; }),
+  ]);
+  return both;
+}
+`,
+    });
+    const planned = await fx.cli("annotate", "--plan", "--json");
+    expect(planned.code).toBe(0);
+    expect(planned.json).toMatchObject({ entries: 1, alreadyMarked: 1 });
+    const entries = plan().entries;
+    expect(entries).toHaveLength(1);
+    expect(entries[0].guarded).toBe("stripe.customers.list");
+    decide((e) => {
+      e.decision = "accept";
+      e.label = "customer list failed";
+    });
+    const w = await fx.cli("annotate", "--apply", "--write", "--json");
+    expect(w.json.outcomes.map((o: any) => o.status)).toEqual(["annotated"]);
+    const out = fx.read("src/a.ts");
+    expect(out).toContain(".catch(/* callsign:failure invoice list failed */ (e)");
+    expect(out).toContain(".catch(/* callsign:failure customer list failed */ (e)");
+    const again = await fx.cli("annotate", "--plan", "--json");
+    expect(again.json).toMatchObject({ entries: 0, alreadyMarked: 2 });
+  });
+
+  it("annotates statement-start chained .catch() calls inline", async () => {
+    const { locate } = await import("../src/annotate.js");
+    const expr = 'fetch("/a").catch(() => {}).then(() => fetch("/b").catch(() => {}));\n';
+    const first = locate("src/a.ts", expr, 1, 1);
+    expect(first).toMatchObject({ kind: "insert", inline: true, offset: expr.indexOf("() => {}") });
+
+    const src = `export function loadChained() {
+  fetch("/a").catch((e) => { console.log(e); }).then(() => fetch("/b").catch((e) => { console.log(e); }));
+}
+`;
+    fx = fixture({ "src/a.ts": src });
+    const planned = await fx.cli("annotate", "--plan", "--json");
+    expect(planned.code).toBe(0);
+    expect(planned.json).toMatchObject({ entries: 2, alreadyMarked: 0 });
+    const labels = ["first fetch failed", "second fetch failed"];
+    decide((e) => {
+      e.decision = "accept";
+      e.label = labels.shift()!;
+    });
+    const w = await fx.cli("annotate", "--apply", "--write", "--json");
+    expect(w.json.outcomes.map((o: any) => o.status)).toEqual(["annotated", "annotated"]);
+    const out = fx.read("src/a.ts");
+    expect(out).toContain('fetch("/a").catch(/* callsign:failure first fetch failed */ (e) => { console.log(e); })');
+    expect(out).toContain('fetch("/b").catch(/* callsign:failure second fetch failed */ (e) => { console.log(e); })');
+    const again = await fx.cli("annotate", "--plan", "--json");
+    expect(again.json).toMatchObject({ entries: 0, alreadyMarked: 2 });
+  });
+
+  it("treats a mark above a statement-start .catch() as marking only that call", async () => {
+    const src = `export function loadChained() {
+  // callsign:failure first fetch failed
+  fetch("/a").catch((e) => { console.log(e); }).then(() => fetch("/b").catch((e) => { console.log(e); }));
+}
+`;
+    fx = fixture({ "src/a.ts": src });
+    const planned = await fx.cli("annotate", "--plan", "--json");
+    expect(planned.code).toBe(0);
+    expect(planned.json).toMatchObject({ entries: 1, alreadyMarked: 1 });
+    decide((e) => {
+      e.decision = "accept";
+      e.label = "second fetch failed";
+    });
+    const w = await fx.cli("annotate", "--apply", "--write", "--json");
+    expect(w.json.outcomes.map((o: any) => o.status)).toEqual(["annotated"]);
+    const out = fx.read("src/a.ts");
+    expect(out).toContain('// callsign:failure first fetch failed\n  fetch("/a").catch((e) => { console.log(e); })');
+    expect(out).toContain('fetch("/b").catch(/* callsign:failure second fetch failed */ (e) => { console.log(e); })');
+    const again = await fx.cli("annotate", "--plan", "--json");
+    expect(again.json).toMatchObject({ entries: 0, alreadyMarked: 2 });
   });
 });
 

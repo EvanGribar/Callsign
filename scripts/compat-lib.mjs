@@ -3,8 +3,11 @@
 //
 // What is recorded for each release, under compat/releases/<version>/:
 //   project/        a small project exactly as that release's CLI left it: callsign.config.json,
-//                   the registry, a baseline (if the release has one), a release manifest, and the
-//                   source files. The current CLI must read all of it.
+//                   the registry (schemaVersion 1, throw-only), a baseline (if the release has
+//                   one), a release manifest, and the source files. The current CLI must read all
+//                   of it.
+//   project-v2/     an annotated project with failure annotations (schemaVersion 2 registry and
+//                   manifest) and a catch-block failure candidate, for releases that support them.
 //   shapes.json     the "shape" of every `--json` result of that release: each key path and the
 //                   JSON types seen there. The current CLI must still print every path, with no
 //                   type it did not print before.
@@ -39,6 +42,79 @@ export function rethrow(fn: () => void) {
 `,
 };
 export const CONFIG = { namespace: "APP", include: ["src/**/*.ts"] };
+
+export const V2_FAILURE_SOURCE = {
+  "src/failures.ts": `export async function syncCart(fetchFn: () => Promise<void>) {
+  try {
+    await fetchFn();
+  } catch (err) {
+    // callsign:failure[user-facing] Cart sync failed
+    return { error: "Could not sync cart" };
+  }
+}
+
+export async function flushMetrics(sendFn: () => Promise<void>) {
+  try {
+    await sendFn();
+  } catch (err) {
+    // callsign:failure[internal] Metrics flush failed
+    console.error("metrics flush failed", err);
+  }
+}
+
+export async function loadRecommendations(loadFn: () => Promise<string[]>) {
+  try {
+    return await loadFn();
+  } catch (err) {
+    console.error("recommendations failed", err);
+    return [];
+  }
+}
+`,
+};
+
+function writeFiles(dir, files) {
+  mkdirSync(dir, { recursive: true });
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, file)), { recursive: true });
+    writeFileSync(join(dir, file), text);
+  }
+}
+
+function recordShape(shapes, bin, dir, name, args, expectCodes = [0, 1]) {
+  const r = runCli(bin, dir, args);
+  if (r.json && expectCodes.includes(r.code) && r.json.command === name.split(":")[0].split(".")[0]) {
+    shapes[name] ??= {};
+    merge(shapes[name], shapeOf(r.json));
+  }
+  return r;
+}
+
+/**
+ * Drive the schemaVersion 2 scenario with failure annotations and a catch-block failure candidate
+ * in a fresh project at `dir`. Leaves `dir` with a schemaVersion 2 registry and release manifest
+ * and returns the recorded JSON shapes for `exposure` and `annotate`.
+ */
+export function runV2Scenario(bin, dir) {
+  writeFiles(dir, { ...SOURCE, ...V2_FAILURE_SOURCE });
+  writeFileSync(join(dir, "callsign.config.json"), JSON.stringify(CONFIG));
+  const shapes = {};
+  runCli(bin, dir, ["generate", "--json"]);
+  runCli(bin, dir, ["manifest", "--release", "1.0.0", "--out", "callsign-manifest-1.0.0.json", "--json"]);
+  recordShape(shapes, bin, dir, "exposure", ["exposure", "--json"]);
+  recordShape(shapes, bin, dir, "annotate.plan", ["annotate", "--plan", "--json"]);
+  const planPath = join(dir, ".callsign/annotation-plan.json");
+  if (existsSync(planPath)) {
+    const plan = JSON.parse(readFileSync(planPath, "utf8"));
+    if (Array.isArray(plan.entries) && plan.entries.length > 0) {
+      plan.entries[0].decision = "accept";
+      writeFileSync(planPath, JSON.stringify(plan, null, 2) + "\n");
+    }
+    recordShape(shapes, bin, dir, "annotate.apply", ["annotate", "--apply", "--json"]);
+    rmSync(planPath, { force: true });
+  }
+  return shapes;
+}
 
 /** A stable choice among random codes: the site in src/payments.ts that throws a plain Error. */
 export function pickCode(reg) {
@@ -96,22 +172,11 @@ const merge = (into, shape) => {
  * Drive the standard scenario with the CLI at `bin` in a fresh project at `dir` and return the
  * shapes of every JSON result. Commands a release does not have are simply not recorded.
  */
-export function runScenario(bin, dir) {
-  mkdirSync(dir, { recursive: true });
-  for (const [file, text] of Object.entries(SOURCE)) {
-    mkdirSync(dirname(join(dir, file)), { recursive: true });
-    writeFileSync(join(dir, file), text);
-  }
+export function runScenario(bin, dir, options = {}) {
+  writeFiles(dir, SOURCE);
   writeFileSync(join(dir, "callsign.config.json"), JSON.stringify(CONFIG));
   const shapes = {};
-  const record = (name, args, expectCodes = [0, 1]) => {
-    const r = runCli(bin, dir, args);
-    if (r.json && expectCodes.includes(r.code) && r.json.command === name.split(":")[0].split(".")[0]) {
-      shapes[name] ??= {};
-      merge(shapes[name], shapeOf(r.json));
-    }
-    return r;
-  };
+  const record = (name, args, expectCodes = [0, 1]) => recordShape(shapes, bin, dir, name, args, expectCodes);
   record("scan", ["scan", "--json"]);
   record("generate.dry-run", ["generate", "--dry-run", "--json"]);
   record("check.failing", ["check", "--json"]);
@@ -122,6 +187,8 @@ export function runScenario(bin, dir) {
   record("list", ["list", "--json"]);
   record("inspect", ["inspect", first, "--json"]);
   record("manifest", ["manifest", "--release", "1.0.0", "--out", "callsign-manifest-1.0.0.json", "--json"]);
+  record("context", ["context", first, "--json"]);
+  record("context.release", ["context", first, "--release", "callsign-manifest-1.0.0.json", "--json"]);
   record("baseline", ["baseline", "--json"]);
   record("check.baseline", ["check", "--baseline", "--json"]);
   record("doctor", ["doctor", "--json"]);
@@ -136,6 +203,42 @@ export function runScenario(bin, dir) {
   // Remove the new file again so the project on disk matches the recorded manifest's sources.
   rmSync(join(dir, "src/orders.ts"));
   runCli(bin, dir, ["generate"]);
+
+  // Stateful commands and the schemaVersion 2 scenario run in isolated temp directories so
+  // the primary `project/` fixture stays at schemaVersion 1 with zero failure annotations.
+  const isolated = tempDir("scenario-isolated");
+  try {
+    const initDir = join(isolated, "init");
+    writeFiles(initDir, SOURCE);
+    recordShape(shapes, bin, initDir, "init", ["init", "--json"]);
+
+    const setupDir = join(isolated, "setup");
+    writeFiles(setupDir, SOURCE);
+    recordShape(shapes, bin, setupDir, "setup", ["setup", "--ci", "none", "--no-agents", "--json"]);
+
+    const recoverDir = join(isolated, "recover");
+    writeFiles(recoverDir, SOURCE);
+    writeFileSync(join(recoverDir, "callsign.config.json"), JSON.stringify(CONFIG));
+    runCli(bin, recoverDir, ["generate"]);
+    execFileSync("git", ["init", "-q"], { cwd: recoverDir, stdio: "ignore" });
+    execFileSync("git", ["config", "user.email", "compat@example.com"], { cwd: recoverDir, stdio: "ignore" });
+    execFileSync("git", ["config", "user.name", "Callsign Compat"], { cwd: recoverDir, stdio: "ignore" });
+    execFileSync("git", ["add", "-A"], { cwd: recoverDir, stdio: "ignore" });
+    execFileSync("git", ["commit", "-q", "--no-verify", "--no-gpg-sign", "-m", "initial"], {
+      cwd: recoverDir,
+      stdio: "ignore",
+    });
+    recordShape(shapes, bin, recoverDir, "recover", ["recover", "--dry-run", "--json"]);
+
+    const v2Dir = options.v2Dir ?? join(isolated, "project-v2");
+    const v2Shapes = runV2Scenario(bin, v2Dir);
+    for (const [name, shape] of Object.entries(v2Shapes)) {
+      shapes[name] ??= {};
+      merge(shapes[name], shape);
+    }
+  } finally {
+    rmSync(isolated, { recursive: true, force: true });
+  }
   return shapes;
 }
 

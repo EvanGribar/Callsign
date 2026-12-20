@@ -5,7 +5,7 @@ import { dirname, join, posix, relative, resolve } from "node:path";
 import { parse, type ParserPlugin } from "@babel/parser";
 import ignore, { type Ignore } from "ignore";
 import { globSync } from "tinyglobby";
-import { insideRootChecker, isInsideRoot } from "./boundary.js";
+import { insideRootChecker } from "./boundary.js";
 import { CONFIG_FILE, ConfigError, loadConfig, RUNTIME_MODULE, type LoadedConfig } from "./config.js";
 import { forEachChild, messagePattern, staticString, unwrapTs, type Node } from "./ast.js";
 import { collectBindings, isRuntimeSource, ScopeIndex } from "./scope.js";
@@ -158,7 +158,7 @@ export interface ScanResult {
 }
 
 export async function discoverFiles(loaded: LoadedConfig): Promise<string[]> {
-  return discoverFilesSync(loaded);
+  return discoverProjectFilesSync(loaded).files;
 }
 
 /**
@@ -180,9 +180,15 @@ function nestedProjects(loaded: LoadedConfig): string[] {
     .sort();
 }
 
-function discoverFilesSync(loaded: LoadedConfig): string[] {
-  const nested = nestedProjects(loaded).map((d) => `${d}/`);
-  const files = globSync(loaded.config.include, {
+interface DiscoveryResult {
+  files: string[];
+  nested: string[];
+}
+
+function discoverProjectFilesSync(loaded: LoadedConfig): DiscoveryResult {
+  const patterns = [...loaded.config.include, `**/${CONFIG_FILE}`];
+  if (loaded.config.gitignore) patterns.push("**/.gitignore");
+  const raw = globSync(patterns, {
     cwd: loaded.root,
     ignore: ["**/.git/**", ...loaded.exclude],
     onlyFiles: true,
@@ -190,15 +196,39 @@ function discoverFilesSync(loaded: LoadedConfig): string[] {
     expandDirectories: false,
     followSymbolicLinks: false,
   });
+
+  const configSuffix = `/${CONFIG_FILE}`;
+  const nestedDirs: string[] = [];
+  const ignoreFiles: string[] = [];
+  const candidates: string[] = [];
+  for (const entry of raw) {
+    const f = toPosix(entry);
+    if (f === CONFIG_FILE) continue;
+    if (f.endsWith(configSuffix)) {
+      nestedDirs.push(f.slice(0, -configSuffix.length));
+    } else if (loaded.config.gitignore && (f === ".gitignore" || f.endsWith("/.gitignore"))) {
+      ignoreFiles.push(f);
+    } else {
+      candidates.push(f);
+    }
+  }
+  nestedDirs.sort();
+  const nestedPrefixes = nestedDirs.map((d) => `${d}/`);
+
   // Never read or rewrite anything outside the project, or reached through a symlink
   // (a symlink can point outside the root, or alias a file that is already scanned).
   const insideRoot = insideRootChecker(loaded.root, { rejectSymlinks: true });
-  const normalized = files.map(toPosix).filter((f) => {
+  const normalized = candidates.filter((f) => {
     const abs = join(loaded.root, f);
-    return insideRoot(abs) && !nested.some((d) => f.startsWith(d));
+    return insideRoot(abs) && !nestedPrefixes.some((d) => f.startsWith(d));
   });
-  const filtered = loaded.config.gitignore ? applyGitignore(loaded, normalized) : normalized;
-  return filtered.sort();
+  const projectIgnoreFiles = nestedPrefixes.length
+    ? ignoreFiles.filter((f) => !nestedPrefixes.some((d) => f.startsWith(d)))
+    : ignoreFiles;
+  const filtered = loaded.config.gitignore
+    ? applyGitignore(loaded, normalized, projectIgnoreFiles, insideRoot)
+    : normalized;
+  return { files: filtered.sort(), nested: nestedDirs };
 }
 
 interface IgnoreScope {
@@ -225,15 +255,12 @@ function findRepoRoot(root: string): string | null {
  * directory of the file that declares them, deeper files take precedence, and
  * negations (`!pattern`) re-include files.
  */
-function applyGitignore(loaded: LoadedConfig, files: string[]): string[] {
-  const ignoreFiles = globSync(["**/.gitignore"], {
-    cwd: loaded.root,
-    ignore: ["**/.git/**", "**/node_modules/**"],
-    dot: true,
-    onlyFiles: true,
-    expandDirectories: false,
-    followSymbolicLinks: false,
-  });
+function applyGitignore(
+  loaded: LoadedConfig,
+  files: string[],
+  ignoreFiles: string[],
+  insideRoot: (target: string) => boolean,
+): string[] {
   const scopes: IgnoreScope[] = [];
   // When the project sits inside a larger repository (a package of a monorepo), git also applies the
   // ignore files of every directory above it, up to the repository root, and the repository's exclude file.
@@ -256,13 +283,13 @@ function applyGitignore(loaded: LoadedConfig, files: string[]): string[] {
   const baseFrom = (d: string) => `${toPosix(relative(d, rootAbs))}/`;
   if (repoRoot && repoRoot !== rootAbs)
     addIgnoreFile(join(repoRoot, ".git/info/exclude"), { dir: "", base: baseFrom(repoRoot) });
-  else if (isInsideRoot(loaded.root, join(loaded.root, ".git/info/exclude")))
+  else if (insideRoot(join(loaded.root, ".git/info/exclude")))
     addIgnoreFile(join(loaded.root, ".git/info/exclude"), { dir: "" });
   for (const d of above) addIgnoreFile(join(d, ".gitignore"), { dir: "", base: baseFrom(d) });
-  for (const f of ignoreFiles.map(toPosix)) {
+  for (const f of ignoreFiles) {
     const dir = f.slice(0, f.length - ".gitignore".length);
     const path = join(loaded.root, f);
-    if (!isInsideRoot(loaded.root, path)) continue;
+    if (!insideRoot(path)) continue;
     addIgnoreFile(path, { dir });
   }
   scopes.sort((a, b) => a.dir.split("/").length - b.dir.split("/").length || a.dir.localeCompare(b.dir));
@@ -283,14 +310,17 @@ function applyGitignore(loaded: LoadedConfig, files: string[]): string[] {
 export async function scanProject(loaded: LoadedConfig, options: ScanOptions = {}): Promise<ScanResult> {
   return withWorkspaceCache(async () => {
     const includeSource = options.includeSource ?? true;
-    const fileNames = discoverFilesSync(loaded);
+    const { files: fileNames, nested } = discoverProjectFilesSync(loaded);
     const reads = await readSources(loaded.root, fileNames);
     const failureCollector = options.failures ? createFailureCollector() : undefined;
-    const { extracted, foreign, problems, index } = indexProjectFrom(loaded, fileNames, reads, new Map(), {
-      extract: true,
-      includeSource,
-      failureCollector,
-    });
+    const { extracted, foreign, problems, index } = indexProjectFrom(
+      loaded,
+      fileNames,
+      reads,
+      new Map(),
+      { extract: true, includeSource, failureCollector },
+      nested,
+    );
     const foreignIndex = buildForeignIndex(
       foreign.map((f) => f.facts),
       loaded.config.errorClasses,
@@ -370,11 +400,15 @@ function indexProject(
   loaded: LoadedConfig,
   cache: IndexCache,
 ): { extracted: ExtractedFile[]; foreign: ForeignFile[]; problems: ScanProblem[]; index: ErrorIndex } {
-  const fileNames = discoverFilesSync(loaded);
-  return indexProjectFrom(loaded, fileNames, readSourcesSync(loaded.root, fileNames), cache, {
-    extract: false,
-    includeSource: false,
-  });
+  const { files: fileNames, nested } = discoverProjectFilesSync(loaded);
+  return indexProjectFrom(
+    loaded,
+    fileNames,
+    readSourcesSync(loaded.root, fileNames),
+    cache,
+    { extract: false, includeSource: false },
+    nested,
+  );
 }
 
 function indexProjectFrom(
@@ -383,6 +417,7 @@ function indexProjectFrom(
   reads: SourceRead[],
   cache: IndexCache,
   options: { extract: boolean; includeSource: boolean; failureCollector?: FailureCollector },
+  nested?: string[],
 ): { extracted: ExtractedFile[]; foreign: ForeignFile[]; problems: ScanProblem[]; index: ErrorIndex } {
   const extracted: ExtractedFile[] = [];
   const factsByFile = new Map<string, FileFacts>();
@@ -437,7 +472,7 @@ function indexProjectFrom(
     aliases: aliasResolver(loaded.root, loaded.config.tsconfig),
     subpathImports: subpathImportResolver(loaded.root),
     packages: packageErrors(loaded.config.packageErrors),
-    workspace: workspaceHook(loaded, cache),
+    workspace: workspaceHook(loaded, cache, nested),
   });
   return { extracted, foreign, problems, index };
 }
@@ -458,8 +493,8 @@ interface ForeignFile {
  * project resolves to its scanned files; one outside it is indexed on demand
  * (read only, with its own config when it has one) and asked about the export.
  */
-function workspaceHook(loaded: LoadedConfig, cache: IndexCache): WorkspaceHook | null {
-  const modules = workspaceModules(loaded.root, () => nestedProjects(loaded));
+function workspaceHook(loaded: LoadedConfig, cache: IndexCache, nested?: string[]): WorkspaceHook | null {
+  const modules = workspaceModules(loaded.root, nested ? () => nested : () => nestedProjects(loaded));
   if (!modules) return null;
   return {
     paths(source) {
@@ -496,21 +531,25 @@ function workspaceHook(loaded: LoadedConfig, cache: IndexCache): WorkspaceHook |
   };
 }
 
-export function pluginsFor(file: string): ParserPlugin[] {
-  // Decorators (NestJS, TypeORM, Angular, MobX) are common enough to always enable.
-  if (/\.(ts|mts|cts)$/.test(file)) return ["typescript", "decorators"];
-  if (/\.tsx$/.test(file)) return ["typescript", "jsx", "decorators"];
-  return ["jsx", "decorators"];
+const BASE_PLUGINS: ParserPlugin[] = ["decorators", "decoratorAutoAccessors", "deferredImportEvaluation"];
+
+function pluginsFor(file: string): ParserPlugin[] {
+  // Decorators (NestJS, TypeORM, Angular, MobX), auto-accessors (TS 4.9+), and deferred imports (TS 5.9+)
+  // are standard enough to always enable.
+  if (/\.(ts|mts|cts)$/.test(file)) return ["typescript", ...BASE_PLUGINS];
+  if (/\.tsx$/.test(file)) return ["typescript", "jsx", ...BASE_PLUGINS];
+  return ["jsx", ...BASE_PLUGINS];
 }
 
 /**
  * Errors Babel reports that leave a complete, correct syntax tree, so the file can
  * still be analyzed: TypeScript parameter decorators (`constructor(@Inject() x)`,
- * which only the legacy decorators proposal defines), and a name declared twice,
- * which Babel flags for valid TypeScript such as a `declare global { var x }` beside
- * `export const x` (scope analysis already treats such names as unknown).
+ * which only the legacy decorators proposal defines), decorated `declare` fields
+ * and decorated abstract methods (`DecoratorAbstractMethod`), and a name declared
+ * twice, which Babel flags for valid TypeScript such as a `declare global { var x }`
+ * beside `export const x` (scope analysis already treats such names as unknown).
  */
-export const RECOVERABLE = new Set(["UnsupportedParameterDecorator", "VarRedeclaration"]);
+const RECOVERABLE = new Set(["UnsupportedParameterDecorator", "VarRedeclaration", "DecoratorAbstractMethod"]);
 
 function keyName(key: Node | undefined): string | null {
   if (!key) return null;
@@ -702,12 +741,23 @@ const IGNORE_COMMENT = /^\s*\*?\s*callsign-ignore\b/;
 /** Comment text that opts an ambiguous error location into `generate`: `// callsign-track` (optionally followed by a reason). */
 const TRACK_COMMENT = /^\s*\*?\s*callsign-track\b/;
 
-function parseAst(file: string, source: string): { program: Node; comments: Node[] } {
+export type ParsedComment = Node & {
+  value: string;
+  loc: { start: { line: number; column: number }; end: { line: number; column: number } };
+};
+
+export interface ParsedAst {
+  program: Node;
+  comments: ParsedComment[];
+}
+
+export function parseAst(file: string, source: string): ParsedAst {
   const ast = parse(source, {
     sourceType: "unambiguous",
     plugins: pluginsFor(file),
+    allowReturnOutsideFunction: true,
     errorRecovery: true,
-  }) as unknown as { program: Node; errors?: { reasonCode?: string }[]; comments?: Node[] };
+  }) as unknown as { program: Node; errors?: { reasonCode?: string }[]; comments?: ParsedComment[] };
   const fatal = (ast.errors ?? []).find((e) => !RECOVERABLE.has(e.reasonCode ?? ""));
   if (fatal) throw fatal;
   return { program: ast.program, comments: ast.comments ?? [] };

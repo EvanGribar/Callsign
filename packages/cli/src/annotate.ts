@@ -12,14 +12,13 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { parse } from "@babel/parser";
 import { walk, type Node } from "./ast.js";
 import { resolveInside } from "./boundary.js";
 import type { LoadedConfig } from "./config.js";
 import { ConfigError } from "./config.js";
-import { collectMarks } from "./failure-marks.js";
+import { collectMarks, type FailureIntent } from "./failure-marks.js";
 import { scanFailures, type FailureSite } from "./failures.js";
-import { pluginsFor, RECOVERABLE } from "./scan.js";
+import { parseAst, type ParsedAst } from "./scan.js";
 import { languageOf } from "./languages/catalog.js";
 
 const PLAN_KIND = "callsign-annotation-plan";
@@ -27,6 +26,7 @@ export const DEFAULT_PLAN = ".callsign/annotation-plan.json";
 const MAX_LABEL = 120;
 
 export type Decision = "pending" | "accept" | "reject";
+const VALID_INTENTS: readonly FailureIntent[] = ["user-facing", "internal", "unspecified"];
 
 export interface PlanEntry {
   /** Stable across line moves: what a decision is remembered by. */
@@ -49,6 +49,8 @@ export interface PlanEntry {
   snippet: string;
   /** Edit this, or leave it. It becomes the text after `// callsign:failure`. */
   label: string;
+  /** Who is meant to see the failure's code (`"user-facing"`, `"internal"`, or `"unspecified"`). */
+  intent?: FailureIntent;
   decision: Decision;
   /** Reviewer's reason, kept so a rejected site is not proposed again. */
   note?: string;
@@ -117,7 +119,8 @@ export function readPlan(path: string): AnnotationPlan {
       typeof e.fileHash !== "string" ||
       typeof e.siteHash !== "string" ||
       typeof e.label !== "string" ||
-      !["pending", "accept", "reject"].includes(e.decision as string)
+      !["pending", "accept", "reject"].includes(e.decision as string) ||
+      (e.intent !== undefined && !VALID_INTENTS.includes(e.intent))
     ) {
       throw new ConfigError(`${path} has a malformed entry; regenerate it with callsign annotate --plan`);
     }
@@ -185,6 +188,7 @@ export async function planAnnotations(
       siteHash,
       snippet: snippetAt(source, s.line),
       label: prev && prev.decision !== "pending" && prev.label ? prev.label : suggestLabel(s),
+      intent: prev?.intent ?? "unspecified",
       decision: prev?.decision ?? "pending",
       ...(prev?.note ? { note: prev.note } : {}),
       ...(changed ? { note: `The code changed since it was marked ${found!.decision}; review again.` } : {}),
@@ -240,7 +244,7 @@ const isStatement = (n: Node) =>
   n.type !== "FunctionDeclaration" &&
   n.type !== "ClassDeclaration";
 
-type Parsed = { program: Node; errors?: { reasonCode?: string }[]; comments?: Node[] };
+type Parsed = ParsedAst;
 
 /**
  * The last few parses, so a file is parsed once however many sites in it are located and
@@ -256,7 +260,7 @@ function parseSource(file: string, source: string): Parsed {
   if (!entry) {
     entry = { file, source };
     try {
-      entry.ast = parseUncached(file, source);
+      entry.ast = parseAst(file, source);
     } catch (err) {
       entry.error = err;
     }
@@ -265,17 +269,6 @@ function parseSource(file: string, source: string): Parsed {
   parsed.length = Math.min(parsed.length, PARSE_CACHE_SIZE);
   if (entry.error !== undefined) throw entry.error;
   return entry.ast!;
-}
-
-function parseUncached(file: string, source: string): Parsed {
-  const ast = parse(source, {
-    sourceType: "unambiguous",
-    plugins: pluginsFor(file),
-    errorRecovery: true,
-  }) as unknown as { program: Node; errors?: { reasonCode?: string }[]; comments?: Node[] };
-  const fatal = (ast.errors ?? []).find((e) => !RECOVERABLE.has(e.reasonCode ?? ""));
-  if (fatal) throw fatal;
-  return ast;
 }
 
 /** Where a mark for the site at (line, column) goes: inside the catch handler, or above the statement. */
@@ -303,16 +296,20 @@ export function locate(file: string, source: string, line: number, column: numbe
   const indentOf = (n: number) => /^[ \t]*/.exec(lineText(n))![0];
 
   let clause: Node | null = null;
+  let catchCall: Node | null = null;
   let stmt: { node: Node } | null = null;
   let best: { node: Node; ancestors: Node[] } | null = null;
   walk(ast.program, [], (node, ancestors) => {
-    if (node.start !== offset) return;
+    if (node.type === "Program" || node.start !== offset) return;
     if (!best) best = { node, ancestors: [...ancestors] };
     if (node.type === "CatchClause" && !clause) clause = node;
+    if ((node.type === "CallExpression" || node.type === "OptionalCallExpression") && isCatchCall(node) && !catchCall)
+      catchCall = node;
   });
   const found = best as { node: Node; ancestors: Node[] } | null;
   if (!found) return { kind: "unsupported", reason: "site not found at its recorded position" };
   const clauseNode = clause as Node | null;
+  const catchNode = catchCall as Node | null;
   const chain = [...found.ancestors, found.node];
   for (let i = chain.length - 1; i >= 0; i--) {
     const n = chain[i]!;
@@ -396,26 +393,25 @@ export function locate(file: string, source: string, line: number, column: numbe
   }
   if (!stmt) return { kind: "unsupported", reason: "no enclosing statement to put the comment above" };
   const s = stmt.node;
-  if (marked(s.start, s.end)) return { kind: "marked" };
   // Several `.catch()` sites in one statement would share its insertion point: put each mark inside its own call.
-  const call = found.node;
-  if ((call.type === "CallExpression" || call.type === "OptionalCallExpression") && isCatchCall(call)) {
+  if (catchNode) {
     let catches = 0;
     walk(s, [], (n) => {
       if ((n.type === "CallExpression" || n.type === "OptionalCallExpression") && isCatchCall(n)) catches++;
     });
     if (catches > 1) {
-      if (marked(call.start, call.end)) return { kind: "marked" };
+      if (marked(catchNode.start, catchNode.end)) return { kind: "marked" };
       return {
         kind: "insert",
-        offset: (call.arguments as Node[])[0]!.start,
+        offset: (catchNode.arguments as Node[])[0]!.start,
         indent: "",
         eol,
-        siteHash: normalized(source.slice(call.start, call.end)),
+        siteHash: normalized(source.slice(catchNode.start, catchNode.end)),
         inline: true,
       };
     }
   }
+  if (marked(s.start, s.end)) return { kind: "marked" };
   const sLine = s.loc.start.line;
   if (source.slice(lineStarts[sLine - 1]!, s.start).trim() !== "")
     return { kind: "unsupported", reason: "the statement does not start its line" };
@@ -514,10 +510,12 @@ export function applyPlan(loaded: LoadedConfig, plan: AnnotationPlan, write: boo
       if (at.kind === "marked") skip(e, "already has a callsign:failure mark");
       else if (at.kind === "unsupported") skip(e, at.reason);
       else {
+        const bracket = e.intent === "user-facing" || e.intent === "internal" ? `[${e.intent}]` : "";
+        const marker = `callsign:failure${bracket}`;
         edits.push({
           e: { ...e, label },
           offset: at.offset,
-          text: at.inline ? `/* callsign:failure ${label} */ ` : `${at.indent}// callsign:failure ${label}${at.eol}`,
+          text: at.inline ? `/* ${marker} ${label} */ ` : `${at.indent}// ${marker} ${label}${at.eol}`,
         });
       }
     }

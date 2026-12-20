@@ -9,7 +9,7 @@ import { statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { BoundaryError, isInsideRoot, isSymlink } from "./boundary.js";
 import { applyBaseline, prepareBaseline, type BaselineResult } from "./baseline.js";
-import { changedFilesFor } from "./changed.js";
+import { changedFilesFor, stagedFilesFor } from "./changed.js";
 import {
   check,
   checkAndFix,
@@ -29,6 +29,7 @@ import {
   type GenerateResult,
 } from "./generate.js";
 import { fixHint, type FixHint } from "./hints.js";
+import { routeWorkspacePaths } from "./target-paths.js";
 import { ManifestFileError, locateManifest, readManifest } from "./manifests.js";
 import { normalizeRelPosix } from "./util.js";
 import type { WorkspaceProject } from "./workspaces.js";
@@ -156,8 +157,24 @@ export type WorkspaceGenerateEntry = {
  */
 export async function generateWorkspace(
   projects: LoadedProject[],
-  options: GenerateOptions = {},
+  options: GenerateOptions & { workspaceRoot?: string } = {},
 ): Promise<WorkspaceGenerateEntry[]> {
+  const staged = options.staged ? stagedFilesFor(projects.map((p) => p.loaded.root)) : undefined;
+  if (staged) {
+    for (const answer of staged.values()) {
+      if (!answer.ok) {
+        throw new ConfigError(`Cannot resolve --staged files: ${answer.reason}`);
+      }
+    }
+  }
+  const routedPaths =
+    options.paths !== undefined
+      ? routeWorkspacePaths(
+          options.workspaceRoot ?? process.cwd(),
+          projects.map((p) => ({ root: p.loaded.root })),
+          options.paths,
+        )
+      : undefined;
   const validated = await runInWorkspace(projects, (p) => validateGenerateRegistry(p.loaded));
   const generated = (r: GenerateResult) =>
     r.problems.length === 0 &&
@@ -168,7 +185,14 @@ export async function generateWorkspace(
   return runInWorkspace(
     projects.map((project, i) => ({ ...project, validated: validated[i]! })),
     async (p) => {
-      const r = await generateFromScan(p.loaded, options, undefined, p.validated);
+      const stagedResult = staged?.get(p.loaded.root);
+      const resolvedPaths = routedPaths?.get(p.loaded.root);
+      const projectOpts: GenerateOptions = {
+        ...options,
+        ...(stagedResult !== undefined ? { stagedResult } : {}),
+        ...(resolvedPaths !== undefined ? { paths: undefined, resolvedPaths } : {}),
+      };
+      const r = await generateFromScan(p.loaded, projectOpts, undefined, p.validated);
       return { ...describeProject(p), ok: generated(r), ...r };
     },
   );
@@ -243,8 +267,11 @@ function aggregateWorkspaceCheck(
   };
 }
 
-export async function checkWorkspace(projects: LoadedProject[], options: CheckOptions): Promise<WorkspaceCheckResult> {
-  // `--changed`: ask git once per repository, not once per package.
+export async function checkWorkspace(
+  projects: LoadedProject[],
+  options: CheckOptions & { workspaceRoot?: string },
+): Promise<WorkspaceCheckResult> {
+  // `--changed` / `--staged`: ask git once per repository, not once per package.
   const changed =
     options.changed === undefined
       ? undefined
@@ -252,12 +279,26 @@ export async function checkWorkspace(projects: LoadedProject[], options: CheckOp
           projects.map((p) => p.loaded.root),
           options.changed === true ? undefined : options.changed,
         );
+  const staged = options.staged ? stagedFilesFor(projects.map((p) => p.loaded.root)) : undefined;
+  const routedPaths =
+    options.paths !== undefined
+      ? routeWorkspacePaths(
+          options.workspaceRoot ?? process.cwd(),
+          projects.map((p) => ({ root: p.loaded.root })),
+          options.paths,
+        )
+      : undefined;
   const workspaces = await runInWorkspace(projects, async (p) => {
     const changedResult = changed?.get(p.loaded.root);
-    return {
-      ...describeProject(p),
-      ...(await check(p.loaded, changedResult === undefined ? options : { ...options, changedResult })),
+    const stagedResult = staged?.get(p.loaded.root);
+    const resolvedPaths = routedPaths?.get(p.loaded.root);
+    const projectOpts: CheckOptions = {
+      ...options,
+      ...(changedResult !== undefined ? { changedResult } : {}),
+      ...(stagedResult !== undefined ? { stagedResult } : {}),
+      ...(resolvedPaths !== undefined ? { paths: undefined, resolvedPaths } : {}),
     };
+    return { ...describeProject(p), ...(await check(p.loaded, projectOpts)) };
   });
   return aggregateWorkspaceCheck(projects, workspaces, options.base);
 }

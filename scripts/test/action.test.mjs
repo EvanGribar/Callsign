@@ -15,14 +15,16 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, describe, it } from "node:test";
+import { pathToFileURL } from "node:url";
 import {
-  runNode,
   createWorkDir,
   formatCodeBlock,
   hasRuntimeDependencies,
+  isMainModule,
   isSupportedNodeVersion,
   resolveProjectDir,
   resolveSarifOutputPath,
+  runNode,
 } from "../../action/run.mjs";
 
 const repo = resolve(import.meta.dirname, "../..");
@@ -115,20 +117,27 @@ describe("GitHub Action", () => {
     }
   });
 
-  it("enforces Node.js >=22.12 (#147)", () => {
+  it("enforces Node.js ^22.18.0 || >=24.11.0 (#147)", () => {
     assert.equal(isSupportedNodeVersion("21.7.3"), false);
     assert.equal(isSupportedNodeVersion("22.11.0"), false);
-    assert.equal(isSupportedNodeVersion("22.12.0"), true);
-    assert.equal(isSupportedNodeVersion("23.0.0"), true);
+    assert.equal(isSupportedNodeVersion("22.17.9"), false);
+    assert.equal(isSupportedNodeVersion("23.0.0"), false);
+    assert.equal(isSupportedNodeVersion("24.10.9"), false);
+    assert.equal(isSupportedNodeVersion(""), false);
+    assert.equal(isSupportedNodeVersion("not-a-version"), false);
+    assert.equal(isSupportedNodeVersion("22.18.0"), true);
+    assert.equal(isSupportedNodeVersion("24.11.0"), true);
+    assert.equal(isSupportedNodeVersion("24.11.0-rc.1"), true);
+    assert.equal(isSupportedNodeVersion("25.0.0"), true);
 
-    const preload = "Object.defineProperty(process.versions, 'node', { value: '22.11.0' });";
+    const preload = "Object.defineProperty(process.versions, 'node', { value: '22.17.9' });";
     const r = spawnSync(
       process.execPath,
       ["--import", `data:text/javascript,${encodeURIComponent(preload)}`, join(sandbox(), "action/run.mjs")],
       { encoding: "utf8" },
     );
     assert.equal(r.status, 1);
-    assert.match(r.stderr, /Node\.js 22\.12 or newer.*22\.11\.0/);
+    assert.match(r.stderr, /Node\.js \^22\.18\.0 or >=24\.11\.0.*22\.17\.9/);
   });
 
   it("allows ..foo directories, rejects escapes and symlinks, and uses unique temp dirs (#148)", () => {
@@ -431,6 +440,49 @@ describe("GitHub Action", () => {
     assert.match(ghSummary, /Inline annotations are capped at 10 per step; 14 additional located issues/);
   });
 
+  it("suppresses inline annotations and cap notice when annotations input is false", () => {
+    const { root, outputFile, summaryFile } = sandboxWithStubCli(
+      [
+        "const issues = Array.from({ length: 12 }, (_, i) => ({",
+        '  type: "missing-identifier",',
+        "  file: `src/file-${i + 1}.ts`,",
+        "  line: i + 1,",
+        "  message: `Missing code #${i + 1}`,",
+        '  fix: { action: "generate", command: "callsign generate --json", autoFixable: true, instructions: "Run generate." },',
+        "}));",
+        "process.stdout.write(JSON.stringify({",
+        "  schemaVersion: 1,",
+        '  command: "check",',
+        "  ok: false,",
+        "  autoFixable: true,",
+        "  issues,",
+        '}) + "\\n");',
+        "process.exit(1);",
+      ].join("\n"),
+    );
+
+    const r = run(root, {
+      INPUT_ANNOTATIONS: "false",
+      GITHUB_OUTPUT: outputFile,
+      GITHUB_STEP_SUMMARY: summaryFile,
+    });
+
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    const inlineErrors = r.stdout.split("\n").filter((line) => line.startsWith("::error file="));
+    assert.equal(
+      inlineErrors.length,
+      0,
+      `expected 0 inline annotations when annotations=false, got ${inlineErrors.length}`,
+    );
+    assert.match(r.stdout, /::error::callsign check failed .*Run `callsign generate`/);
+
+    const ghOut = readFileSync(outputFile, "utf8");
+    assert.match(ghOut, /^ok=false$/m);
+    const ghSummary = readFileSync(summaryFile, "utf8");
+    assert.match(ghSummary, /Callsign check: failed/);
+    assert.doesNotMatch(ghSummary, /Inline annotations are capped/);
+  });
+
   it("falls back safely on non-JSON output and reports omitted line counts in Job Summary", () => {
     const { root, outputFile, summaryFile } = sandboxWithStubCli(
       [
@@ -477,5 +529,63 @@ describe("GitHub Action", () => {
 
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /::warning::comment: true requires diff: true on pull requests/);
+  });
+
+  it("canonicalizes entry paths for symlinks and Windows drive-letter casing", () => {
+    const root = sandbox();
+    const scriptPath = join(root, "action/run.mjs");
+    const moduleUrl = pathToFileURL(scriptPath).href;
+
+    assert.equal(isMainModule(undefined, moduleUrl), false);
+    assert.equal(isMainModule("", moduleUrl), false);
+    assert.equal(isMainModule(join(root, "action/other.mjs"), moduleUrl), false);
+    assert.equal(isMainModule(scriptPath, moduleUrl), true);
+
+    const linkedActionDir = join(root, "linked-action");
+    symlinkSync(join(root, "action"), linkedActionDir, process.platform === "win32" ? "junction" : "dir");
+    assert.equal(isMainModule(join(linkedActionDir, "run.mjs"), moduleUrl), true);
+
+    const winModuleUrl = "file:///C:/actions/Callsign/action/run.mjs";
+    const winLowerEntry =
+      process.platform === "win32" ? "c:\\actions\\callsign\\action\\run.mjs" : "/c:/actions/callsign/action/run.mjs";
+    const winExactEntry =
+      process.platform === "win32" ? "C:\\actions\\Callsign\\action\\run.mjs" : "/C:/actions/Callsign/action/run.mjs";
+    assert.equal(isMainModule(winLowerEntry, winModuleUrl, "win32"), true);
+    assert.equal(isMainModule(winLowerEntry, winModuleUrl, "linux"), false);
+    assert.equal(isMainModule(winExactEntry, winModuleUrl, "linux"), true);
+  });
+
+  it("executes main() when action/run.mjs is invoked through a symlink", () => {
+    const root = sandbox();
+    const linkedActionDir = join(root, "linked-action");
+    symlinkSync(join(root, "action"), linkedActionDir, process.platform === "win32" ? "junction" : "dir");
+
+    const dirLinkRun = spawnSync(process.execPath, [join(linkedActionDir, "run.mjs")], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GITHUB_WORKSPACE: join(root, "work"),
+        RUNNER_TEMP: join(root, "tmp"),
+        CALLSIGN_ACTION_TARBALL_DIR: join(root, "tarballs"),
+      },
+    });
+    assert.equal(dirLinkRun.status, 1, dirLinkRun.stdout + dirLinkRun.stderr);
+    assert.match(dirLinkRun.stdout + dirLinkRun.stderr, /no pinned CLI release/);
+
+    if (process.platform !== "win32") {
+      const fileLink = join(root, "run-link.mjs");
+      symlinkSync(join(root, "action/run.mjs"), fileLink);
+      const fileLinkRun = spawnSync(process.execPath, [fileLink], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GITHUB_WORKSPACE: join(root, "work"),
+          RUNNER_TEMP: join(root, "tmp"),
+          CALLSIGN_ACTION_TARBALL_DIR: join(root, "tarballs"),
+        },
+      });
+      assert.equal(fileLinkRun.status, 1, fileLinkRun.stdout + fileLinkRun.stderr);
+      assert.match(fileLinkRun.stdout + fileLinkRun.stderr, /no pinned CLI release/);
+    }
   });
 });

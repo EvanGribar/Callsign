@@ -1,8 +1,13 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/config.js";
 import { scanFailures, scanFailureSource, type FailureSite } from "../src/failures.js";
 import { scanSummary } from "../src/project.js";
 import { fixture, type Fixture } from "./helpers.js";
+
+const cliVersion = (
+  JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }
+).version;
 
 const scan = (source: string, file = "src/a.ts") => scanFailureSource(file, source);
 const only = (source: string, file?: string): FailureSite => {
@@ -400,9 +405,17 @@ describe("scan --failures", () => {
     expect(r.code).toBe(0);
     expect(r.out).toContain("1 candidates, 1 expected outcomes");
     expect(r.out).toContain("1 expected outcomes not listed");
+    expect(r.out).toContain("callsign annotate --plan");
     expect(f.read("src/load.ts")).toBe(before);
     const check = await f.cli("check", "--json");
     expect(check.json.ok).toBe(true);
+  });
+
+  it("omits annotate --plan hint when there are no primary failure candidates", async () => {
+    f = fixture({ "src/parse.ts": files["src/parse.ts"] });
+    const r = await f.cli("scan", "--failures");
+    expect(r.code).toBe(0);
+    expect(r.out).not.toContain("callsign annotate --plan");
   });
 
   it("lists expected outcomes only on request", async () => {
@@ -432,6 +445,7 @@ describe("scan --failures", () => {
     const expectedJson = JSON.stringify(
       {
         schemaVersion: 1,
+        cliVersion,
         command: "scan",
         ok: expectedSummary.problems.length === 0,
         ...expectedSummary,

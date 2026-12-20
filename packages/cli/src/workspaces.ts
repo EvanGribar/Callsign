@@ -412,19 +412,34 @@ export interface ImportedPackage {
 /** Resolves bare imports of workspace packages, as seen from one project. */
 class WorkspaceModules {
   private readonly byName = new Map<string, { dir: string; pkg: PackageJson }>();
+  private readonly nested: string[];
 
   constructor(
     readonly workspace: Workspace,
     /** Absolute root of the importing project. */
     readonly projectRoot: string,
     /** Directories (relative to `projectRoot`) of nested projects with their own config: scanned as those projects, not as part of this one. */
-    private readonly nested: string[] = [],
+    nested: string[] = [],
   ) {
+    const allNested = new Set(nested);
+    const checkedDirs = new Set<string>();
     for (const p of workspace.packages) {
+      const rel = toPosix(relative(projectRoot, join(workspace.root, p.dir)));
+      if (rel !== "" && !rel.startsWith("..") && !posix.isAbsolute(rel)) {
+        if (p.hasConfig) allNested.add(rel);
+        const parts = rel.split("/");
+        for (let i = 1; i < parts.length; i++) {
+          const prefix = parts.slice(0, i).join("/");
+          if (checkedDirs.has(prefix)) continue;
+          checkedDirs.add(prefix);
+          if (existsSync(join(projectRoot, prefix, CONFIG_FILE))) allNested.add(prefix);
+        }
+      }
       if (!p.name || this.byName.has(p.name)) continue;
       const pkg = readJson(join(workspace.root, p.dir, "package.json"));
       if (pkg) this.byName.set(p.name, { dir: p.dir, pkg });
     }
+    this.nested = [...allNested];
   }
 
   /** The workspace package that a bare specifier names, or null. */

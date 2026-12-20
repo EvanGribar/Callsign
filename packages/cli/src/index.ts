@@ -30,7 +30,7 @@ export {
   type Registry,
 } from "./registry.js";
 export { init, scanSummary, inspect, inspectRelease, list, type ListFilter } from "./project.js";
-export { generate, type GenerateResult } from "./generate.js";
+export { generate, type GenerateOptions, type GenerateResult, type GenerateScope } from "./generate.js";
 export {
   check,
   checkAndFix,
@@ -83,3 +83,9 @@ export {
   type SarifLocation,
   type SarifPhysicalLocation,
 } from "./sarif.js";
+export {
+  formatGithub,
+  escapeGithubProperty,
+  escapeGithubMessage,
+  type FormatGithubOptions,
+} from "./github.js";

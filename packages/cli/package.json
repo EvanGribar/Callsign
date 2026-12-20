@@ -38,7 +38,7 @@
     "config.schema.json"
   ],
   "engines": {
-    "node": ">=22.12"
+    "node": "^22.18.0 || >=24.11.0"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && node --input-type=module -e \"import { copyFileSync } from 'node:fs'; copyFileSync('../../spec/schemas/config.schema.json', 'config.schema.json')\"",

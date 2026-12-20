@@ -1,11 +1,12 @@
-import { parse } from "@babel/parser";
 import { ancestorsAt, collectMarks } from "./failure-marks.js";
 import { summarizeThrows, type ThrowSummary } from "./throws.js";
 import { existsSync, readFileSync } from "node:fs";
 import { atomicWrite } from "./atomic-write.js";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { isInsideRoot, isSymlink } from "./boundary.js";
-import { RUNTIME_MODULE, type LoadedConfig } from "./config.js";
+import { stagedFiles, type StagedFiles } from "./changed.js";
+import { ConfigError, RUNTIME_MODULE, type LoadedConfig } from "./config.js";
+import { matchesTargetPaths, resolveTargetPaths } from "./target-paths.js";
 import { resolveDuplicate, type DuplicateResolution } from "./duplicates.js";
 import type { ErrorIndex } from "./errors.js";
 import { findReuses, retiredHistory } from "./integrity.js";
@@ -22,7 +23,7 @@ import {
   type RegistryChange,
 } from "./registry.js";
 import {
-  pluginsFor,
+  parseAst,
   scanProject,
   scanSource,
   type AmbiguousSite,
@@ -36,12 +37,23 @@ import { groupBy } from "./util.js";
 import { languageOf } from "./languages/catalog.js";
 import type { ForeignIndex } from "./languages/foreign.js";
 
+export type GenerateScope =
+  { mode: "full" } | { mode: "staged"; stagedFiles: string[] } | { mode: "paths"; paths: string[] };
+
 export interface GenerateOptions {
   dryRun?: boolean;
   /** Give copies of a duplicated code new codes when the original is clear from the registry. */
   fixDuplicates?: boolean;
   /** Give errors that carry a retired code of a different error a new code. */
   fixReused?: boolean;
+  /** Only instrument files staged in the git index. */
+  staged?: boolean;
+  /** Only instrument the given project-relative files or directories. */
+  paths?: string[];
+  /** With `staged`: the answer already computed for this project (a workspace asks git once per repository). */
+  stagedResult?: StagedFiles;
+  /** Already-resolved project-relative target paths (internal, used by workspace routing). */
+  resolvedPaths?: string[];
   idSource?: IdSource;
 }
 
@@ -53,6 +65,7 @@ export const PROVISIONAL_NOTICE =
 
 export interface GenerateResult {
   dryRun: boolean;
+  scope: GenerateScope;
   /** True with --dry-run: every code in `assigned`, `recoded` and `registry.changes` is a provisional preview, not the code a real run assigns. */
   provisional: boolean;
   /** `PROVISIONAL_NOTICE` when `provisional`, otherwise null. */
@@ -251,10 +264,18 @@ function splitCopies(fs: FileScan, copies: ErrorSite[]): { recodable: ErrorSite[
   return { recodable, failed };
 }
 
+export interface SourceEdit {
+  start: number;
+  end: number;
+  newText: string;
+}
+
 interface Rewrite {
   /** Shown codes that could not be updated, with the reason (the recode itself still happened). */
   notes: { site: ErrorSite; reason: string }[];
   text: string;
+  /** Non-overlapping edits in original source coordinates (sorted ascending by offset). */
+  sourceEdits: SourceEdit[];
   assigned: ErrorSite[];
   recoded: { from: ErrorSite; to: ErrorSite }[];
   freshBranches?: ReadonlySet<number>;
@@ -290,18 +311,16 @@ function shownCodeRanges(
   const none = { ranges: [], refused: null };
   // Other languages: the mark's code is rewritten, any copy of it shown in a message is not.
   if (languageOf(file)) return none;
-  let ast: ReturnType<typeof parse>;
+  let ast: ReturnType<typeof parseAst>;
   try {
-    ast = parse(source, { sourceType: "unambiguous", plugins: pluginsFor(file), errorRecovery: true });
+    ast = parseAst(file, source);
   } catch {
     return none;
   }
-  const path = ancestorsAt(ast.program as never, markStart) as { type: string; start: number; end: number }[];
+  const path = ancestorsAt(ast.program, markStart) as { type: string; start: number; end: number }[];
   const fn = [...path].reverse().find((n) => FUNCTION_NODES.has(n.type));
   if (!fn) return none;
-  const marks = collectMarks((ast.comments ?? []) as never, source).filter(
-    (m) => m.start >= fn.start && m.end <= fn.end,
-  );
+  const marks = collectMarks(ast.comments, source).filter((m) => m.start >= fn.start && m.end <= fn.end);
   const re = new RegExp(`(?<![A-Za-z0-9-])${code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9-])`, "g");
   const ranges: { start: number; end: number }[] = [];
   let nested = false;
@@ -452,6 +471,16 @@ function rewrite(
   const assigned: ErrorSite[] = [];
   const recoded: Rewrite["recoded"] = [];
   const minted = new Map<ErrorSite, string>();
+  const reversedEdits: SourceEdit[] = [];
+  const recordEdit = (start: number, end: number, newText: string): void => {
+    const prev = reversedEdits[reversedEdits.length - 1];
+    if (prev && prev.start === start && prev.end === end && start === end) {
+      // Applying backwards: a later zero-width insertion at the same offset lands in front of the earlier one.
+      prev.newText = newText + prev.newText;
+    } else {
+      reversedEdits.push({ start, end, newText });
+    }
+  };
   const origFresh = fs.freshBranches;
   const shiftedFresh = origFresh?.length ? [...origFresh] : undefined;
   const shiftFresh = (editStart: number, editEnd: number, replacementLength: number) => {
@@ -465,6 +494,7 @@ function rewrite(
   for (const edit of edits) {
     if ("statement" in edit) {
       text = text.slice(0, edit.start) + edit.statement + text.slice(edit.start);
+      recordEdit(edit.start, edit.start, edit.statement);
       shiftFresh(edit.start, edit.start, edit.statement.length);
       continue;
     }
@@ -472,11 +502,13 @@ function rewrite(
     minted.set(edit.site, code);
     if (edit.shown) {
       text = `${text.slice(0, edit.start)}${code}${text.slice(edit.end)}`;
+      recordEdit(edit.start, edit.end, code);
       shiftFresh(edit.start, edit.end, code.length);
       continue;
     }
     const replacement = edit.text(code);
     text = `${text.slice(0, edit.start)}${replacement}${text.slice(edit.end)}`;
+    recordEdit(edit.start, edit.end, replacement);
     shiftFresh(edit.start, edit.end, replacement.length);
     if (!edit.track) continue; // a wrap's opener: the closer records the site
     if (edit.site.code === null) assigned.unshift({ ...edit.site, code });
@@ -484,6 +516,7 @@ function rewrite(
   }
   return {
     text,
+    sourceEdits: reversedEdits.reverse(),
     assigned,
     recoded,
     notes,
@@ -514,6 +547,50 @@ function verifyRewrite(
   }
 }
 
+export interface FileRewritePlan {
+  text: string;
+  edits: SourceEdit[];
+  assigned: ErrorSite[];
+  recoded: { from: ErrorSite; to: ErrorSite }[];
+}
+
+/**
+ * Plan and verify source edits for a single file (used by the LSP server for quick fixes and
+ * `source.fixAll`). Returns null when nothing can be safely rewritten.
+ */
+export function planFileRewrite(
+  fs: FileScan,
+  root: string,
+  options: {
+    wrapSites?: ErrorSite[];
+    markSites?: ErrorSite[];
+    recodeSites?: ErrorSite[];
+    mint: () => string;
+    index: ErrorIndex;
+    foreignIndex: ForeignIndex;
+  },
+): FileRewritePlan | null {
+  const fullPlan = planWraps(fs);
+  const wrapFilter = options.wrapSites ? new Set(options.wrapSites) : null;
+  const markFilter = options.markSites ? new Set(options.markSites) : null;
+  const wrappable = wrapFilter ? fullPlan.wrappable.filter((s) => wrapFilter.has(s)) : fullPlan.wrappable;
+  const marks = markFilter ? fullPlan.marks.filter((s) => markFilter.has(s)) : fullPlan.marks;
+  const needsImport = fullPlan.needsImport && wrappable.length > 0;
+  const plan: WrapPlan = { ...fullPlan, wrappable, marks, needsImport };
+
+  const { recodable } = splitCopies(fs, options.recodeSites ?? []);
+  if (plan.wrappable.length === 0 && plan.marks.length === 0 && recodable.length === 0) return null;
+
+  const caches: PackageCaches = { types: new Map(), runtimeModules: new Map() };
+  const out = rewrite(fs, plan, recodable, options.mint, root, caches);
+  try {
+    verifyRewrite(fs, out, recodable, options.index, options.foreignIndex);
+  } catch {
+    return null;
+  }
+  return { text: out.text, edits: out.sourceEdits, assigned: out.assigned, recoded: out.recoded };
+}
+
 // ---------------------------------------------------------------- generate
 
 /** Read and verify a project's registry before writing any files (parseability, boundary, namespace). */
@@ -542,6 +619,22 @@ export async function generateFromScan(
   validated?: { regPath: string; read: ReadRegistry },
 ): Promise<GenerateResult> {
   const dryRun = options.dryRun ?? false;
+  let scope: GenerateScope = { mode: "full" };
+  let inScope: ((file: string) => boolean) | null = null;
+  if (options.staged) {
+    const staged = options.stagedResult ?? stagedFiles(loaded.root);
+    if (!staged.ok) {
+      throw new ConfigError(`Cannot resolve --staged files: ${staged.reason}`);
+    }
+    scope = { mode: "staged", stagedFiles: staged.files };
+    const stagedSet = new Set(staged.files);
+    inScope = (file) => stagedSet.has(file);
+  } else if (options.resolvedPaths !== undefined || options.paths !== undefined) {
+    const targets = options.resolvedPaths ?? resolveTargetPaths(loaded.root, options.paths!);
+    scope = { mode: "paths", paths: targets.map((t) => (t === "" ? "." : t)) };
+    inScope = (file) => matchesTargetPaths(file, targets);
+  }
+
   const { namespace } = loaded.config;
   const {
     regPath,
@@ -551,13 +644,14 @@ export async function generateFromScan(
 
   const result: GenerateResult = {
     dryRun,
+    scope,
     provisional: dryRun,
     provisionalNotice: dryRun ? PROVISIONAL_NOTICE : null,
     assigned: [],
     preserved: 0,
     filesChanged: [],
     skipped: [],
-    ambiguous: scan.ambiguous,
+    ambiguous: inScope ? scan.ambiguous.filter((a) => inScope(a.file)) : scan.ambiguous,
     throwSummary: summarizeThrows(scan.throws),
     duplicates: [],
     recoded: [],
@@ -574,7 +668,7 @@ export async function generateFromScan(
 
   const { identified, valid, invalid } = splitSites(scan, namespace);
   result.preserved = identified.length;
-  result.invalid = invalid.map(viewSite);
+  result.invalid = (inScope ? invalid.filter((s) => inScope(s.file)) : invalid).map(viewSite);
 
   // Duplicates: decide which location is the original from the registry. With
   // --fix-duplicates, copies of a clearly identified original get new codes;
@@ -582,7 +676,7 @@ export async function generateFromScan(
   const resolutions = findDuplicates(valid).map((d) => resolveDuplicate(d, previous?.errors[d.code]));
   // Retired codes on a different error: never reactivated. With --fix-reused they get new codes.
   const reuses = findReuses(valid, retiredHistory(previous)).map((r) => r.site);
-  result.reused = reuses.map(viewSite);
+  result.reused = (inScope ? reuses.filter((s) => inScope(s.file)) : reuses).map(viewSite);
   const reusedSet = new Set<ErrorSite>(options.fixReused ? reuses : []);
   const copiesByFile = groupBy(
     [...new Set<ErrorSite>([...(options.fixDuplicates ? resolutions.flatMap((r) => r.copies) : []), ...reusedSet])],
@@ -600,6 +694,7 @@ export async function generateFromScan(
   const failedCopies = new Map<ErrorSite, string>();
 
   for (const fs of scan.files) {
+    if (inScope && !inScope(fs.file)) continue;
     const plan = planWraps(fs);
     result.skipped.push(...plan.skipped);
     const { recodable, failed } = splitCopies(fs, copiesByFile.get(fs.file) ?? []);
@@ -643,7 +738,8 @@ export async function generateFromScan(
     }
   }
 
-  result.duplicates = unfixedDuplicates(resolutions, recodedOld, failedCopies, options.fixDuplicates ?? false);
+  const allDuplicates = unfixedDuplicates(resolutions, recodedOld, failedCopies, options.fixDuplicates ?? false);
+  result.duplicates = inScope ? allDuplicates.filter((d) => d.sites.some((s) => inScope(s.file))) : allDuplicates;
 
   const siteKey = (s: { file: string; line: number; column: number }) => `${s.file}:${s.line}:${s.column}`;
   const recodedReusedSites = new Set(result.recodedReused.map(siteKey));
@@ -659,7 +755,23 @@ export async function generateFromScan(
     [...valid.filter((s) => !recodedOld.has(s)), ...newSites],
     previous,
   );
-  result.registry.changes = changes;
+  // Scoped generate must never retire registry codes belonging to untouched files outside the target scope.
+  let finalChanges = changes;
+  if (inScope && previous) {
+    const preservedRetired = new Set<string>();
+    for (const c of changes) {
+      if (c.change !== "retired") continue;
+      const prevEntry = previous.errors[c.code];
+      if (prevEntry && prevEntry.status === "active" && !inScope(prevEntry.file)) {
+        registry.errors[c.code] = { ...prevEntry };
+        preservedRetired.add(c.code);
+      }
+    }
+    if (preservedRetired.size > 0) {
+      finalChanges = changes.filter((c) => !(c.change === "retired" && preservedRetired.has(c.code)));
+    }
+  }
+  result.registry.changes = finalChanges;
   const current = existsSync(regPath) ? readFileSync(regPath, "utf8") : null;
   result.registry.changed = current !== serializeRegistry(registry);
   if (!dryRun) writeRegistry(regPath, registry);
@@ -686,7 +798,7 @@ function unfixedDuplicates(
       sites: r.sites.map(viewSite),
       original: r.original ? viewSite(r.original) : null,
       copies: r.copies.map(viewSite),
-      fixable: r.original !== null,
+      fixable: r.original !== null && failures.length === 0,
       reason: failures.length ? `${r.reason}. Could not rewrite a copy: ${failures[0]}` : r.reason,
     });
   }
