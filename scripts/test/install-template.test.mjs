@@ -33,8 +33,30 @@ describe("install-template pure helpers", () => {
   const end = text.indexOf("// installer-pure-helpers:end");
   assert.ok(start !== -1 && end > start, "pure helper markers present");
   const helpers = new Function(
-    `${text.slice(start, end)}\nreturn { quoteWindowsShellArg, prepareSpawn, toPosix, localSpecForms, escapeJsonStringContent, yarnMajorFromVersion, isBerryYarnLockText, workspaceRootFlagFor, pnpmWorkspaceAddPlan, runnerForPackageManager, packageJsonSpec, npmLockSpecStrings, npmLockIntegrity, npmLockIntegrities, parsePnpmWorkspaceText, stripJsoncComments, matchWorkspaceDirs, findYarnBerryChecksum, rewriteTextLockfile, detectManualRuntimeIds, manualRuntimeGuidance };`,
+    `${text.slice(start, end)}\nreturn { isSupportedNodeVersion, quoteWindowsShellArg, prepareSpawn, toPosix, localSpecForms, escapeJsonStringContent, yarnMajorFromVersion, isBerryYarnLockText, workspaceRootFlagFor, pnpmWorkspaceAddPlan, runnerForPackageManager, packageJsonSpec, npmLockSpecStrings, npmLockIntegrity, npmLockIntegrities, parsePnpmWorkspaceText, stripJsoncComments, matchWorkspaceDirs, findYarnBerryChecksum, rewriteTextLockfile, detectManualRuntimeIds, manualRuntimeGuidance };`,
   )();
+
+  it("enforces Node.js ^22.18.0 || >=24.11.0", () => {
+    assert.equal(helpers.isSupportedNodeVersion("21.7.3"), false);
+    assert.equal(helpers.isSupportedNodeVersion("22.17.9"), false);
+    assert.equal(helpers.isSupportedNodeVersion("23.0.0"), false);
+    assert.equal(helpers.isSupportedNodeVersion("24.10.9"), false);
+    assert.equal(helpers.isSupportedNodeVersion(""), false);
+    assert.equal(helpers.isSupportedNodeVersion("not-a-version"), false);
+    assert.equal(helpers.isSupportedNodeVersion("22.18.0"), true);
+    assert.equal(helpers.isSupportedNodeVersion("24.11.0"), true);
+    assert.equal(helpers.isSupportedNodeVersion("24.11.0-rc.1"), true);
+    assert.equal(helpers.isSupportedNodeVersion("25.0.0"), true);
+
+    const preload = "Object.defineProperty(process.versions, 'node', { value: '23.0.0' });";
+    const r = spawnSync(
+      process.execPath,
+      ["--import", `data:text/javascript,${encodeURIComponent(preload)}`, join(repo, "scripts/install-template.mjs"), "--help"],
+      { encoding: "utf8" },
+    );
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /Node\.js \^22\.18\.0 or >=24\.11\.0 is required \(this is 23\.0\.0\)\./);
+  });
 
   it("quotes Windows shell arguments with spaces, quotes, trailing backslashes, and metacharacters", () => {
     assert.equal(helpers.quoteWindowsShellArg("install"), "install");
