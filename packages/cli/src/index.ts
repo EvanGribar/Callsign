@@ -1,5 +1,5 @@
 export { run, EXIT, VERSION } from "./cli.js";
-export { loadConfig, ConfigError, CONFIG_FILE, RUNTIME_MODULE, ENFORCEMENT_LEVELS, type CallsignConfig, type Enforcement, type LoadedConfig } from "./config.js";
+export { loadConfig, ConfigError, CONFIG_FILE, EXTENDS_ROOT, RUNTIME_MODULE, ENFORCEMENT_LEVELS, type CallsignConfig, type Enforcement, type LoadedConfig } from "./config.js";
 export { CODE_PATTERN, isValidCode, mintCode } from "./ids.js";
 export { scanProject, scanSource, SUPPORTED_CONSTRUCTORS, type AmbiguousSite, type ErrorSite, type ScanOptions, type ScanResult } from "./scan.js";
 export { ErrorIndex } from "./errors.js";
@@ -12,6 +12,16 @@ export { resolveDuplicate, type DuplicateResolution } from "./duplicates.js";
 export { manifest, locateManifest, readManifest, ManifestFileError, type ManifestFile } from "./manifests.js";
 export { diff, formatMarkdown, formatWorkspaceMarkdown, formatText, DiffSourceError, CURRENT, type DiffResult, type DiffSource, type DiffEntry, type ChangedCode, type WorkspaceMarkdownEntry } from "./diff.js";
 export { recover, type RecoverResult, type RecoverOptions } from "./recover.js";
+export {
+  eject,
+  ejectWorkspace,
+  type EjectArtifact,
+  type EjectFileEdit,
+  type EjectOptions,
+  type EjectResult,
+  type ManualFollowUp,
+  type WorkspaceEjectResult,
+} from "./eject.js";
 export {
   formatSarif,
   SARIF_RULES,

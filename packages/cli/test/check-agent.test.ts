@@ -381,14 +381,27 @@ describe("--compact and --max-issues", () => {
     });
   });
 
-  it("rejects non-positive or non-integer --max-issues with exit code 2 and config-invalid", async () => {
+  it("rejects non-positive or non-integer --max-issues with exit code 2 and usage", async () => {
     fx = fixture({ "src/a.ts": `export const a = 1;\n` });
     for (const bad of ["0", "-1", "1.5", "abc", ""]) {
       const r = await fx.cli("check", "--json", "--max-issues", bad);
       expect(r.code, bad).toBe(2);
+      expect(r.err, bad).toBe("");
       expect(r.json.ok, bad).toBe(false);
-      expect(r.json.error.type, bad).toBe("config-invalid");
+      expect(r.json.error.type, bad).toBe("usage");
+      expect(r.json.error.details, bad).toEqual([]);
     }
+
+    const compactErr = await fx.cli("--json", "--compact", "check", "--max-issues", "0");
+    expect(compactErr.code).toBe(2);
+    expect(compactErr.err).toBe("");
+    expect(compactErr.out.trimEnd()).not.toContain("\n");
+    expect(compactErr.json).toMatchObject({
+      schemaVersion: 1,
+      command: "check",
+      ok: false,
+      error: { type: "usage", details: [] },
+    });
   });
 
   it("emits single-line JSON on scan --json --compact and leaves text output unchanged", async () => {

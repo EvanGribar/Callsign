@@ -125,6 +125,7 @@ function findPackageType(root: string, file: string, cache: Map<string, "module"
 }
 
 function moduleStyle(root: string, fs: FileScan, caches: PackageCaches): "esm" | "cjs" {
+  if (/\.cts$/.test(fs.file)) return "esm";
   if (fs.moduleKind !== "unknown") return fs.moduleKind;
   if (/\.(ts|tsx)$/.test(fs.file)) return "esm";
   return findPackageType(root, fs.file, caches.types) === "module" ? "esm" : "cjs";

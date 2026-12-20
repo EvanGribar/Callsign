@@ -62,37 +62,40 @@ describe("the real Sentry SDK with identify from @callsign/runtime/next", () => 
     expect(eb!.fingerprint).toBeUndefined();
   });
 
-  it("with groupByCode, every occurrence has the same fingerprint, and the digest is not in it", async () => {
+  it("with groupByCode, every occurrence has the same fingerprint, tags callsign.incident_id, and keeps the incident ID out of grouping inputs", async () => {
     const a = occurrence();
     const b = occurrence();
     const [ea, eb] = await capture([sentryIntegration({ groupByCode: true })], [a, b]);
     expect(ea!.fingerprint).toEqual(["callsign", CODE]);
     expect(eb!.fingerprint).toEqual(["callsign", CODE]);
     for (const [event, error] of [[ea!, a], [eb!, b]] as const) {
-      expect(JSON.stringify(event)).not.toContain(error.digest.split(":")[1]!);
+      const incidentId = error.digest.split(":")[1]!;
+      expect(event.tags?.["callsign.incident_id"]).toBe(incidentId);
+      expect(JSON.stringify({ ...event, tags: { ...event.tags, "callsign.incident_id": undefined } })).not.toContain(incidentId);
     }
   });
 
-  it("recovers callsign.code and groupByCode fingerprints for RSC-serialized errors that carry only error.digest", async () => {
+  it("recovers callsign.code, callsign.incident_id, and groupByCode fingerprints for RSC-serialized errors that carry only error.digest", async () => {
     const a = rscSerializedOccurrence();
     const b = rscSerializedOccurrence();
     expect(a.digest).not.toBe(b.digest);
 
     const [plainA, plainB] = await capture([sentryIntegration()], [a, b]);
-    expect(plainA!.tags).toMatchObject({ "callsign.code": CODE });
-    expect(plainB!.tags).toMatchObject({ "callsign.code": CODE });
+    expect(plainA!.tags).toMatchObject({ "callsign.code": CODE, "callsign.incident_id": a.digest.split(":")[1]! });
+    expect(plainB!.tags).toMatchObject({ "callsign.code": CODE, "callsign.incident_id": b.digest.split(":")[1]! });
     expect(plainA!.fingerprint).toBeUndefined();
     expect(plainB!.fingerprint).toBeUndefined();
 
     const c = rscSerializedOccurrence();
     const d = rscSerializedOccurrence();
     const [groupedC, groupedD] = await capture([sentryIntegration({ groupByCode: true })], [c, d]);
-    expect(groupedC!.tags).toMatchObject({ "callsign.code": CODE });
-    expect(groupedD!.tags).toMatchObject({ "callsign.code": CODE });
+    expect(groupedC!.tags).toMatchObject({ "callsign.code": CODE, "callsign.incident_id": c.digest.split(":")[1]! });
+    expect(groupedD!.tags).toMatchObject({ "callsign.code": CODE, "callsign.incident_id": d.digest.split(":")[1]! });
     expect(groupedC!.fingerprint).toEqual(["callsign", CODE]);
     expect(groupedD!.fingerprint).toEqual(["callsign", CODE]);
     for (const [event, error] of [[groupedC!, c], [groupedD!, d]] as const) {
-      expect(JSON.stringify(event)).not.toContain(error.digest.split(":")[1]!);
+      const incidentId = error.digest.split(":")[1]!;
+      expect(JSON.stringify({ ...event, tags: { ...event.tags, "callsign.incident_id": undefined } })).not.toContain(incidentId);
     }
   });
 

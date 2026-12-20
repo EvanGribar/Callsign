@@ -177,5 +177,73 @@
       "cycleType": "multi-error",
       "expectFindCode": null
     }
+  ],
+  "incidentId": {
+    "pattern": "^[0-9A-HJKMNP-TV-Z]{20}$",
+    "length": 20
+  },
+  "problemDetailsCases": [
+    {
+      "id": "identified-error-404",
+      "node": { "code": "APP-8F29C2A1" },
+      "status": 404,
+      "expectStatus": 404,
+      "expectTitle": "Not Found",
+      "expectCode": "APP-8F29C2A1"
+    },
+    {
+      "id": "unidentified-error-500",
+      "node": {},
+      "status": 500,
+      "expectStatus": 500,
+      "expectTitle": "Internal Server Error",
+      "expectCode": null
+    },
+    {
+      "id": "empty-code-omits-code",
+      "node": { "code": "" },
+      "status": 400,
+      "expectStatus": 400,
+      "expectTitle": "Bad Request",
+      "expectCode": null
+    },
+    {
+      "id": "invalid-status-defaults-to-500",
+      "node": {},
+      "status": 999,
+      "expectStatus": 500,
+      "expectTitle": "Internal Server Error",
+      "expectCode": null
+    },
+    {
+      "id": "wrapped-cause-code-surfaces",
+      "node": { "cause": { "code": "APP-22222222" } },
+      "status": 503,
+      "expectStatus": 503,
+      "expectTitle": "Service Unavailable",
+      "expectCode": "APP-22222222"
+    }
+  ],
+  "attributesCases": [
+    {
+      "id": "identified-error-emits-code",
+      "node": { "code": "APP-8F29C2A1" },
+      "expectCode": "APP-8F29C2A1"
+    },
+    {
+      "id": "unidentified-error-empty",
+      "node": {},
+      "expectCode": null
+    },
+    {
+      "id": "empty-code-omits-attribute",
+      "node": { "code": "" },
+      "expectCode": null
+    },
+    {
+      "id": "wrapped-cause-emits-code",
+      "node": { "cause": { "code": "APP-22222222" } },
+      "expectCode": "APP-22222222"
+    }
   ]
 }

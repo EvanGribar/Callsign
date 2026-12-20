@@ -51,6 +51,11 @@ Latest release this table knows: 0.6.0
 | `callsign doctor` | 0.3.0 |
 | `callsign doctor --fix` | 0.3.0 |
 | `callsign doctor --json` | 0.3.0 |
+| `callsign eject` | unreleased |
+| `callsign eject --dry-run` | unreleased |
+| `callsign eject --json` | unreleased |
+| `callsign eject --keep-artifacts` | unreleased |
+| `callsign eject --remove-comments` | unreleased |
 | `callsign exposure` | 0.6.0 |
 | `callsign exposure --json` | 0.6.0 |
 | `callsign generate` | 0.2.0 |
