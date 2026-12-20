@@ -55,8 +55,87 @@ export function versionProblem(raw: unknown, field: "schemaVersion" | "version",
     : `${field} is ${v}, which this Callsign no longer reads. Use a Callsign release that still reads it, or see docs/compatibility.md.`;
 }
 
-export function formatIssues(issues: readonly { path: readonly PropertyKey[]; message: string }[]): string[] {
-  return issues.map((i) => `${i.path.map(String).join(".") || "(root)"}: ${i.message}`);
+export interface FormatIssuesOptions {
+  /** Valid object keys at the given issue path, used to suggest spelling fixes for unrecognized keys. */
+  validKeysForPath?: (path: readonly PropertyKey[]) => readonly string[] | undefined;
+}
+
+/** Standard Levenshtein edit distance between two strings. */
+export function levenshtein(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  let curr = new Array<number>(n + 1);
+  for (let i = 1; i <= m; i++) {
+    curr[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j]! + 1, curr[j - 1]! + 1, prev[j - 1]! + cost);
+    }
+    [prev, curr] = [curr, prev];
+  }
+  return prev[n]!;
+}
+
+/** Closest valid key for a mistyped key, or null when no candidate is close enough. */
+export function closestKey(unknownKey: string, validKeys: readonly string[]): string | null {
+  if (unknownKey.length === 0 || validKeys.length === 0) return null;
+  const lower = unknownKey.toLowerCase();
+  let best: string | null = null;
+  let bestLowerDist = Number.POSITIVE_INFINITY;
+  let bestExactDist = Number.POSITIVE_INFINITY;
+  for (const candidate of validKeys) {
+    const lowerDist = levenshtein(lower, candidate.toLowerCase());
+    const maxDist = Math.min(3, Math.floor(Math.max(unknownKey.length, candidate.length) * 0.4) || 1);
+    if (lowerDist > maxDist) continue;
+    const exactDist = levenshtein(unknownKey, candidate);
+    if (
+      lowerDist < bestLowerDist ||
+      (lowerDist === bestLowerDist && exactDist < bestExactDist) ||
+      (lowerDist === bestLowerDist && exactDist === bestExactDist && best !== null && candidate < best)
+    ) {
+      best = candidate;
+      bestLowerDist = lowerDist;
+      bestExactDist = exactDist;
+    }
+  }
+  return best;
+}
+
+function unrecognizedKeysHint(keys: readonly string[], validKeys: readonly string[]): string {
+  if (keys.length === 0 || validKeys.length === 0) return "";
+  if (keys.length === 1) {
+    const match = closestKey(keys[0]!, validKeys);
+    return match ? `. Did you mean "${match}"?` : `. Valid keys: ${validKeys.join(", ")}`;
+  }
+  const suggestions: string[] = [];
+  let unmatched = false;
+  for (const key of keys) {
+    const match = closestKey(key, validKeys);
+    if (match) suggestions.push(`"${match}" (for "${key}")`);
+    else unmatched = true;
+  }
+  const parts: string[] = [];
+  if (suggestions.length > 0) parts.push(`Did you mean ${suggestions.join(", ")}?`);
+  if (unmatched) parts.push(`Valid keys: ${validKeys.join(", ")}`);
+  return parts.length > 0 ? `. ${parts.join(" ")}` : "";
+}
+
+export function formatIssues(
+  issues: readonly { path: readonly PropertyKey[]; message: string; code?: string }[],
+  options?: FormatIssuesOptions,
+): string[] {
+  return issues.map((i) => {
+    const loc = i.path.map(String).join(".") || "(root)";
+    let hint = "";
+    if (i.code === "unrecognized_keys" && options?.validKeysForPath && "keys" in i && Array.isArray(i.keys)) {
+      const validKeys = options.validKeysForPath(i.path);
+      if (validKeys) hint = unrecognizedKeysHint(i.keys as readonly string[], validKeys);
+    }
+    return `${loc}: ${i.message}${hint}`;
+  });
 }
 
 /**

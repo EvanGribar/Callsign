@@ -6,6 +6,7 @@ import { formatIssues, toPosix } from "./util.js";
 import { findWorkspace } from "./workspaces.js";
 
 export const CONFIG_FILE = "callsign.config.json";
+export const CONFIG_SCHEMA_URL = "https://raw.githubusercontent.com/EvanGribar/Callsign/main/spec/schemas/config.schema.json";
 export const RUNTIME_MODULE = "@callsign/runtime";
 /** Biome-style token meaning "extend the nearest workspace root's callsign.config.json". */
 export const EXTENDS_ROOT = "//";
@@ -134,7 +135,7 @@ const rawConfigSchema = z
 
 type RawConfig = z.output<typeof rawConfigSchema>;
 
-const configSchema = z
+const configBaseSchema = z
   .object({
     $schema: baseConfigFields.$schema,
     extends: baseConfigFields.extends,
@@ -151,7 +152,12 @@ const configSchema = z
     strict: baseConfigFields.strict,
     baseline: baseConfigFields.baseline.default(".callsign/baseline.json"),
   })
-  .strict()
+  .strict();
+
+export const CONFIG_KEYS: readonly string[] = Object.keys(configBaseSchema.shape);
+export const PACKAGE_ERROR_KEYS: readonly string[] = Object.keys(packageErrorEntrySchema.shape);
+
+export const configSchema = configBaseSchema
   .superRefine(checkStrictConflict)
   .transform(({ strict, enforcement, ...rest }) => ({
     ...rest,
@@ -179,6 +185,12 @@ export class ConfigError extends Error {
   }
 }
 
+function validConfigKeysForPath(path: readonly PropertyKey[]): readonly string[] | undefined {
+  if (path.length === 0) return CONFIG_KEYS;
+  if (path.length === 2 && path[0] === "packageErrors") return PACKAGE_ERROR_KEYS;
+  return undefined;
+}
+
 function readRawConfigFile(filePath: string, label: string): RawConfig {
   let raw: unknown;
   try {
@@ -188,7 +200,7 @@ function readRawConfigFile(filePath: string, label: string): RawConfig {
   }
   const parsed = rawConfigSchema.safeParse(raw);
   if (!parsed.success) {
-    throw new ConfigError(`${label} is invalid`, formatIssues(parsed.error.issues));
+    throw new ConfigError(`${label} is invalid`, formatIssues(parsed.error.issues, { validKeysForPath: validConfigKeysForPath }));
   }
   return parsed.data;
 }
@@ -330,7 +342,7 @@ export function loadConfig(root: string): LoadedConfig {
   if (!parsed.success) {
     throw new ConfigError(
       `${CONFIG_FILE} is invalid`,
-      formatIssues(parsed.error.issues),
+      formatIssues(parsed.error.issues, { validKeysForPath: validConfigKeysForPath }),
     );
   }
   return {
@@ -348,6 +360,7 @@ export function writeDefaultConfig(root: string, namespace: string, layout?: { i
     throw new ConfigError("Invalid namespace", parsed.error.issues.map((i) => i.message));
   }
   const body = {
+    $schema: CONFIG_SCHEMA_URL,
     namespace: parsed.data.namespace,
     include: layout?.include ?? parsed.data.include,
     exclude: layout?.exclude ?? ["**/*.test.*", "**/*.spec.*"],

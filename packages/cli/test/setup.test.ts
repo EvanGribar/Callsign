@@ -1,8 +1,9 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { renderAgentsSnippet } from "../src/agents-snippet.js";
 import { checkCi, readPackageJson } from "../src/doctor.js";
-import { detectPackageManager, suggestNamespace, workflowFor } from "../src/setup.js";
+import { detectCliRunner, detectPackageManager, suggestNamespace, workflowFor } from "../src/setup.js";
 import { fixture, type Fixture } from "./helpers.js";
 
 let fx: Fixture;
@@ -21,7 +22,10 @@ describe("callsign setup", () => {
     expect(fx.read(".github/workflows/callsign.yml")).toMatch(/uses: EvanGribar\/Callsign@v\d+\.\d+\.\d+/);
     const agents = fx.read("AGENTS.md");
     expect(agents).toContain("## Error codes (Callsign)");
-    expect(agents).toContain("pnpm exec callsign inspect");
+    expect(agents).toContain("BILLINGAPI-8F29C2A1");
+    expect(agents).toContain("pnpm exec callsign context <code> --json");
+    expect(agents).toContain("pnpm exec callsign inspect <code> --json");
+    expect(agents.indexOf("pnpm exec callsign context")).toBeLessThan(agents.indexOf("pnpm exec callsign inspect"));
     expect(agents).not.toContain("npx --no --");
     expect((await fx.cli("check", "--json")).code).toBe(0);
     expect((await fx.cli("doctor", "--json")).json.checks.filter((c: any) => c.status === "warn" && ["ci", "agents"].includes(c.id))).toEqual([]);
@@ -239,6 +243,31 @@ describe("callsign setup", () => {
     expect(suggestNamespace(undefined)).toBeNull();
     fx = fixture({ "yarn.lock": "" }, null);
     expect(detectPackageManager(fx.root).runner).toBe("yarn callsign");
+    expect(detectCliRunner(fx.root)).toEqual({ packageManager: "yarn", runner: "yarn callsign" });
+  });
+
+  it("renders context-first agent snippets with custom runners and namespaces", () => {
+    const rendered = renderAgentsSnippet("node .callsign/cli/callsign.js", "BILL");
+    expect(rendered).toContain("BILL-8F29C2A1");
+    expect(rendered).toContain("node .callsign/cli/callsign.js context <code> --json");
+    expect(rendered).toContain("node .callsign/cli/callsign.js inspect <code> --json");
+    expect(rendered.indexOf("context <code> --json")).toBeLessThan(rendered.indexOf("inspect <code> --json"));
+    expect(rendered).toContain("node .callsign/cli/callsign.js check --json");
+    expect(rendered).toContain("never a bare `npx callsign`");
+    expect(rendered).not.toContain("npx --no --");
+    expect(rendered).not.toContain("APP-8F29C2A1");
+  });
+
+  it("writes non-JS .callsign/cli runner into AGENTS.md during setup", async () => {
+    fx = fixture({ ".callsign/cli/callsign.js": "// stub\n", "pyproject.toml": '[project]\nname = "orders-svc"\n', "src/a.py": 'def f():\n    raise ValueError("a")\n' }, null);
+    const r = await fx.cli("setup", "--ci", "none", "--json");
+    expect(r.code).toBe(0);
+    expect(r.json).toMatchObject({ ok: true, namespace: "ORDERSSVC", packageManager: null, runner: "node .callsign/cli/callsign.js" });
+    const agents = fx.read("AGENTS.md");
+    expect(agents).toContain("ORDERSSVC-8F29C2A1");
+    expect(agents).toContain("node .callsign/cli/callsign.js context <code> --json");
+    expect(agents).toContain("node .callsign/cli/callsign.js inspect <code> --json");
+    expect(agents).not.toContain("npx --no --");
   });
 
   it("validates and safely double-quotes workingDirectory and version in workflowFor", () => {

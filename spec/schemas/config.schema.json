@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/EvanGribar/Callsign/spec/schemas/config.schema.json",
+  "title": "Callsign configuration",
+  "description": "Project configuration in callsign.config.json: which files to scan, which namespace prefix to use for error codes, package error definitions, and check enforcement levels.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "JSON Schema URL or local path for editor autocomplete and validation. Ignored by Callsign at runtime."
+    },
+    "extends": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Inherit shared settings from the nearest workspace root config (\"//\") or a workspace-relative path to another config file."
+    },
+    "namespace": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]{1,9}$",
+      "default": "APP",
+      "description": "Prefix of every error code: 2 to 10 uppercase letters or digits, starting with a letter (e.g. APP)."
+    },
+    "include": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/projectRelativePath" },
+      "default": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+      "description": "Project-relative glob patterns of source files to scan."
+    },
+    "exclude": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "default": [],
+      "description": "Glob patterns to skip, added to the built-in exclusions."
+    },
+    "registry": {
+      "$ref": "#/$defs/projectRelativePath",
+      "default": ".callsign/errors.json",
+      "description": "Project-relative path to the Callsign registry file."
+    },
+    "gitignore": {
+      "type": "boolean",
+      "default": true,
+      "description": "Skip files ignored by .gitignore (root and nested) and .git/info/exclude."
+    },
+    "tsconfig": {
+      "description": "Project-relative path to a tsconfig.json or jsconfig.json for path aliases, or false to disable alias resolution. Defaults to each file's nearest tsconfig.json or jsconfig.json.",
+      "oneOf": [
+        { "$ref": "#/$defs/projectRelativePath" },
+        { "const": false }
+      ]
+    },
+    "packageErrors": {
+      "type": "object",
+      "default": {},
+      "description": "Error classes, factories, and class factories exported by packages, added to the built-in list. Keys are module specifiers as imported.",
+      "propertyNames": { "type": "string", "minLength": 1 },
+      "additionalProperties": { "$ref": "#/$defs/packageErrorEntry" }
+    },
+    "errorClasses": {
+      "type": "object",
+      "default": {},
+      "description": "Exception classes from libraries, per language id (e.g. python, kotlin, ruby), that Callsign cannot see declared in the project.",
+      "propertyNames": { "type": "string", "minLength": 1 },
+      "additionalProperties": {
+        "type": "array",
+        "items": { "type": "string", "minLength": 1 }
+      }
+    },
+    "enforcement": {
+      "type": "string",
+      "enum": ["default", "strict", "baseline"],
+      "default": "default",
+      "description": "How `check` treats ambiguous error locations: `default` reports them without failing, `strict` fails on every one, `baseline` fails only on ones not recorded in the baseline file."
+    },
+    "exposure": {
+      "type": "string",
+      "enum": ["report", "strict"],
+      "default": "report",
+      "description": "What `check` does with failure-annotation exposure: `report` changes nothing; `strict` fails on a provably stale reference."
+    },
+    "strict": {
+      "type": "boolean",
+      "description": "Older spelling of `\"enforcement\": \"strict\"`. Cannot conflict with `enforcement`."
+    },
+    "baseline": {
+      "$ref": "#/$defs/projectRelativePath",
+      "default": ".callsign/baseline.json",
+      "description": "Project-relative path where `callsign baseline` records existing ambiguous locations."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": ["strict"],
+        "properties": { "strict": { "const": true } }
+      },
+      "then": {
+        "properties": { "enforcement": { "const": "strict" } }
+      }
+    },
+    {
+      "if": {
+        "required": ["strict"],
+        "properties": { "strict": { "const": false } }
+      },
+      "then": {
+        "properties": { "enforcement": { "not": { "const": "strict" } } }
+      }
+    }
+  ],
+  "$defs": {
+    "projectRelativePath": {
+      "type": "string",
+      "minLength": 1,
+      "not": {
+        "anyOf": [
+          { "pattern": "^([a-zA-Z]:|[\\\\/])" },
+          { "pattern": "(^|[\\\\/])\\.\\.([\\\\/]|$)" }
+        ]
+      }
+    },
+    "packageErrorEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "classes": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Exported error classes instantiated with `new`."
+        },
+        "factories": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Exported factory functions that return a new error on each call."
+        },
+        "classFactories": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Exported functions that return a new error class to be instantiated with `new`."
+        }
+      }
+    }
+  }
+}

@@ -24,7 +24,7 @@ import {
   type WorkspaceHook,
 } from "./errors.js";
 import { packageErrors } from "./packages.js";
-import { ancestorsAt, collectMarks, FAILURE_SITE, MARK_KIND } from "./failure-marks.js";
+import { ancestorsAt, collectMarks, markToSite } from "./failure-marks.js";
 import { toPosix } from "./util.js";
 import { workspaceModules } from "./workspaces.js";
 import { languageOf } from "./languages/catalog.js";
@@ -964,22 +964,7 @@ function parseAndExtract(file: string, source: string, includeSource: boolean): 
   else if (hasEsmSyntax) moduleKind = "esm";
   else if (hasRequire) moduleKind = "cjs";
 
-  const markSites: ErrorSite[] = marks.map((m) => ({
-    file,
-    line: m.line,
-    column: m.column,
-    kind: MARK_KIND,
-    type: FAILURE_SITE,
-    symbol: enclosingSymbol(ancestorsAt(program, m.anchor)),
-    message: m.label,
-    messagePattern: null,
-    code: m.code,
-    start: m.start,
-    end: m.end,
-    identifyUsable: true,
-    codeStart: m.codeStart,
-    codeEnd: m.codeEnd,
-  }));
+  const markSites: ErrorSite[] = marks.map((m) => markToSite(file, m, enclosingSymbol(ancestorsAt(program, m.anchor))));
 
   const insertion = importInsertion(program, source);
 

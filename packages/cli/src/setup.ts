@@ -1,17 +1,28 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
-import { AGENTS_SNIPPET } from "./agents-snippet.js";
+import { renderAgentsSnippet } from "./agents-snippet.js";
 import { resolveInside } from "./boundary.js";
 import { check, type CheckResult } from "./check.js";
 import { CONFIG_FILE, ConfigError, loadConfig, writeExtendedConfig, writeWorkspaceRootConfig, type LoadedConfig } from "./config.js";
-import { AGENTS_HEADING, checkAgents, checkCi, doctor, readPackageJson, upToRepoRoot } from "./doctor.js";
+import { AGENTS_HEADING, checkAgents, checkCi, doctor } from "./doctor.js";
 import { generate, type GenerateResult } from "./generate.js";
 import { configFor, detectLanguages } from "./languages/detect.js";
 import { init, type InitResult } from "./project.js";
+import {
+  detectCliRunner,
+  detectPackageManager,
+  readPackageJson,
+  suggestNamespace,
+  suggestProjectName,
+  upToRepoRoot,
+  type PackageManager,
+} from "./runner.js";
 import { discoverFiles } from "./scan.js";
 import { toPosix } from "./util.js";
 import { checkWorkspace, fromRoot, loadProjects, type WorkspaceCheckResult } from "./workspace-run.js";
 import { clearWorkspaceCache, findWorkspace, isRootProjectConfig, listProjects, type Workspace } from "./workspaces.js";
+
+export { detectCliRunner, detectPackageManager, suggestNamespace, suggestProjectName, type PackageManager };
 
 /**
  * `callsign setup`: everything between "the CLI is installed" and "`callsign check` passes in CI",
@@ -71,73 +82,6 @@ export function isWorkspaceSetupResult(r: AnySetupResult): r is WorkspaceSetupRe
   return "workspaces" in r;
 }
 
-export interface PackageManager {
-  name: "npm" | "pnpm" | "yarn" | "bun";
-  /** How to run the project's own local `callsign`, never a bare `npx callsign`. */
-  runner: string;
-}
-
-const LOCKFILES: [string, PackageManager][] = [
-  ["pnpm-lock.yaml", { name: "pnpm", runner: "pnpm exec callsign" }],
-  ["yarn.lock", { name: "yarn", runner: "yarn callsign" }],
-  ["bun.lock", { name: "bun", runner: "bun run callsign" }],
-  ["bun.lockb", { name: "bun", runner: "bun run callsign" }],
-  ["package-lock.json", { name: "npm", runner: "npx --no -- callsign" }],
-];
-
-export function detectPackageManager(root: string): PackageManager {
-  for (const dir of upToRepoRoot(root)) {
-    for (const [file, pm] of LOCKFILES) if (existsSync(join(dir, file))) return pm;
-  }
-  return { name: "npm", runner: "npx --no -- callsign" };
-}
-
-/** Detect the package manager (for JS) and the local CLI runner (for JS, Python, Go, etc.). */
-export function detectCliRunner(root: string): { packageManager: PackageManager["name"] | null; runner: string } {
-  for (const dir of upToRepoRoot(root)) {
-    for (const [file, pm] of LOCKFILES) if (existsSync(join(dir, file))) return { packageManager: pm.name, runner: pm.runner };
-  }
-  if (existsSync(join(root, "package.json"))) return { packageManager: "npm", runner: "npx --no -- callsign" };
-  if (existsSync(join(root, ".callsign", "cli", "callsign.js"))) return { packageManager: null, runner: "node .callsign/cli/callsign.js" };
-  if (existsSync(join(root, ".callsign", "cli", "package.json"))) return { packageManager: null, runner: "node .callsign/cli/node_modules/@callsign/cli/dist/bin.js" };
-  return { packageManager: null, runner: "callsign" };
-}
-
-/** Read a project name from package.json, pyproject.toml, or go.mod to derive a default namespace. */
-export function suggestProjectName(root: string): string | null {
-  const pkg = readPackageJson(root);
-  if (pkg?.name) return pkg.name;
-  const pyproject = join(root, "pyproject.toml");
-  if (existsSync(pyproject)) {
-    try {
-      const text = readFileSync(pyproject, "utf8");
-      const section = /^\[(?:project|tool\.poetry)\][ \t]*\r?$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(text)?.[1] ?? "";
-      const name = /^\s*name\s*=\s*["']([^"']+)["']/m.exec(section)?.[1];
-      if (name) return name;
-    } catch {}
-  }
-  const gomod = join(root, "go.mod");
-  if (existsSync(gomod)) {
-    try {
-      const mod = /^\s*module\s+(\S+)/m.exec(readFileSync(gomod, "utf8"))?.[1];
-      if (mod) {
-        const parts = mod.replace(/^["']|["']$/g, "").split("/").filter(Boolean);
-        const last = parts.at(-1);
-        const seg = last && /^v\d+$/.test(last) ? parts.at(-2) : last;
-        if (seg) return seg;
-      }
-    } catch {}
-  }
-  return null;
-}
-
-/** A valid namespace from a package name (`@acme/billing-api` -> `BILLINGAPI`), or null. */
-export function suggestNamespace(packageName: string | null | undefined): string | null {
-  const base = (packageName ?? "").replace(/^@[^/]+\//, "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-  const ns = base.replace(/^[0-9]+/, "").slice(0, 10);
-  return ns.length >= 2 ? ns : null;
-}
-
 /** Pick a deterministic, valid namespace not in `used`, appending numeric suffixes (2, 3, ...) on collision. */
 export function resolveUniqueNamespace(base: string, used: Set<string>): string {
   if (!used.has(base)) {
@@ -153,7 +97,6 @@ export function resolveUniqueNamespace(base: string, used: Set<string>): string 
     }
   }
 }
-
 export interface SetupOptions {
   /** Defaults to one made from package.json, pyproject.toml or go.mod, or APP. Ignored when the config exists. */
   namespace?: string;
@@ -449,7 +392,7 @@ function setupAgents(root: string, version: string, runner: string, namespace: s
   if (existing.status === "pass") return { id: "agents", status: "skipped", message: `Agent instructions already there (${existing.details.join(", ")})`, files: [] };
   const target = ["AGENTS.md", "CLAUDE.md"].find((f) => existsSync(join(root, f))) ?? "AGENTS.md";
   const file = resolveInside(root, target, "agent instructions");
-  const block = AGENTS_SNIPPET.replaceAll("npx --no -- callsign", runner).replaceAll("APP-8F29C2A1", `${namespace}-8F29C2A1`);
+  const block = renderAgentsSnippet(runner, namespace);
   const current = existsSync(file) ? readFileSync(file, "utf8") : "";
   if (AGENTS_HEADING.test(current)) return { id: "agents", status: "skipped", message: `${target} already has the Error codes section`, files: [] };
   writeFileSync(file, current === "" ? `${block}\n` : `${current.replace(/\s*$/, "")}\n\n${block}\n`);
