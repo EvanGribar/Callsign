@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { languageById, languageOf } from "../src/languages/catalog.js";
+import { detectLanguages } from "../src/languages/detect.js";
 import { lex } from "../src/languages/lexer.js";
 import { identifiersIn, isIdentStart, lastSegment } from "../src/languages/text.js";
 import { scanSource } from "../src/scan.js";
@@ -888,5 +889,36 @@ describe("Python and Go simplified setup and doctor", () => {
     fx.write("requirements.txt", "callsign-runtime\n");
     doc = (await fx.cli("doctor", "--json")).json;
     expect(doc.checks.find((c: any) => c.id === "runtime").status).toBe("pass");
+  });
+});
+
+describe("detectLanguages", () => {
+  it("excludes .d.ts, .d.mts, and .d.cts from file counts while keeping .ts, .mts, and .cts", () => {
+    fx = fixture(
+      {
+        "package.json": JSON.stringify({ name: "pkg" }),
+        "src/types.d.ts": "export const A: string;\n",
+        "src/types.d.mts": "export const B: string;\n",
+        "src/types.d.cts": "export const C: string;\n",
+        "src/index.ts": "export const a = 1;\n",
+        "src/index.mts": "export const b = 2;\n",
+        "src/utils.cts": "export const c = 3;\n",
+      },
+      null,
+    );
+    const langs = detectLanguages(fx.root);
+    expect(langs).toHaveLength(1);
+    expect(langs[0]).toMatchObject({ id: "javascript", files: 3, included: true });
+
+    fx.cleanup();
+    fx = fixture(
+      {
+        "src/types.d.ts": "export const A: string;\n",
+        "src/types.d.mts": "export const B: string;\n",
+        "src/types.d.cts": "export const C: string;\n",
+      },
+      null,
+    );
+    expect(detectLanguages(fx.root)).toEqual([]);
   });
 });
