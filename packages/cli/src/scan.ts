@@ -7,7 +7,7 @@ import ignore, { type Ignore } from "ignore";
 import { globSync } from "tinyglobby";
 import { insideRootChecker, isInsideRoot } from "./boundary.js";
 import { CONFIG_FILE, ConfigError, loadConfig, RUNTIME_MODULE, type LoadedConfig } from "./config.js";
-import { messagePattern, staticString, unwrapTs, type Node } from "./ast.js";
+import { forEachChild, messagePattern, staticString, unwrapTs, type Node } from "./ast.js";
 import { collectBindings, isRuntimeSource, ScopeIndex } from "./scope.js";
 import { aliasResolver } from "./aliases.js";
 import {
@@ -904,33 +904,7 @@ function parseAndExtract(file: string, source: string, includeSource: boolean): 
     }
 
     ancestors.push(node);
-    for (const key in node) {
-      if (!Object.hasOwn(node, key)) continue;
-      switch (key) {
-        case "loc":
-        case "start":
-        case "end":
-        case "type":
-        case "extra":
-        case "range":
-        case "leadingComments":
-        case "trailingComments":
-        case "innerComments":
-        case "tokens":
-          continue;
-        default:
-          break;
-      }
-      const value = node[key];
-      if (Array.isArray(value)) {
-        for (let i = 0; i < value.length; i++) {
-          const child = value[i];
-          if (child !== null && typeof child === "object" && typeof child.type === "string") visitNode(child);
-        }
-      } else if (value !== null && typeof value === "object" && typeof value.type === "string") {
-        visitNode(value);
-      }
-    }
+    forEachChild(node, visitNode);
     ancestors.pop();
   };
   visitNode(program);
