@@ -28,7 +28,7 @@ function keywordFunction(header: string): string | null | undefined {
   return cFamilyFunction(header);
 }
 
-export const DETECTORS: Record<string, NativeDetector> = { python, go, java, kotlin, csharp, php, ruby };
+const DETECTORS: Record<string, NativeDetector> = { python, go, java, kotlin, csharp, php, ruby };
 
 /** Exception classes known across the project, per language. */
 export interface ForeignIndex {

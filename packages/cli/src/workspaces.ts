@@ -275,7 +275,7 @@ export interface ImportedPackage {
 }
 
 /** Resolves bare imports of workspace packages, as seen from one project. */
-export class WorkspaceModules {
+class WorkspaceModules {
   private readonly byName = new Map<string, { dir: string; pkg: PackageJson }>();
 
   constructor(
@@ -306,6 +306,8 @@ export class WorkspaceModules {
     return { root, inProject, candidates: entryCandidates(hit.pkg, parts.subpath) };
   }
 }
+
+export type { WorkspaceModules };
 
 /** Workspace import resolution for a project root, or null when it is not in a workspace. */
 export function workspaceModules(projectRoot: string, nested: () => string[] = () => []): WorkspaceModules | null {

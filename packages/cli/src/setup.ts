@@ -63,7 +63,7 @@ export function detectPackageManager(root: string): PackageManager {
 }
 
 /** Detect the package manager (for JS) and the local CLI runner (for JS, Python, Go, etc.). */
-export function detectCliRunner(root: string): { packageManager: PackageManager["name"] | null; runner: string } {
+function detectCliRunner(root: string): { packageManager: PackageManager["name"] | null; runner: string } {
   for (const dir of upToRepoRoot(root)) {
     for (const [file, pm] of LOCKFILES) if (existsSync(join(dir, file))) return { packageManager: pm.name, runner: pm.runner };
   }
@@ -74,7 +74,7 @@ export function detectCliRunner(root: string): { packageManager: PackageManager[
 }
 
 /** Read a project name from package.json, pyproject.toml, or go.mod to derive a default namespace. */
-export function suggestProjectName(root: string): string | null {
+function suggestProjectName(root: string): string | null {
   const pkg = readPackageJson(root);
   if (pkg?.name) return pkg.name;
   const pyproject = join(root, "pyproject.toml");
@@ -191,7 +191,7 @@ function isGitHub(gitRoot: string): boolean {
   }
 }
 
-export function workflowFor(version: string, workingDirectory: string): string {
+function workflowFor(version: string, workingDirectory: string): string {
   return `name: Callsign
 on:
   pull_request:

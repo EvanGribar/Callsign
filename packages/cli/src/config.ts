@@ -10,8 +10,8 @@ export const RUNTIME_MODULE = "@callsign/runtime";
 /** How strictly `check` treats ambiguous error locations. */
 export const ENFORCEMENT_LEVELS = ["default", "strict", "baseline"] as const;
 export type Enforcement = (typeof ENFORCEMENT_LEVELS)[number];
-export const EXPOSURE_LEVELS = ["report", "strict"] as const;
-export type ExposureLevel = (typeof EXPOSURE_LEVELS)[number];
+const EXPOSURE_LEVELS = ["report", "strict"] as const;
+export type ExposureLevel = "report" | "strict";
 
 const DEFAULT_EXCLUDE = [
   "**/.callsign/**",

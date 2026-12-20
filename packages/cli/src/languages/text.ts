@@ -7,7 +7,7 @@ const OPENERS: Record<string, string> = { "(": ")", "[": "]", "{": "}" };
 const CLOSERS = new Set([")", "]", "}"]);
 
 export const isIdentStart = (ch: string | undefined) => ch !== undefined && /[\p{L}_]/u.test(ch);
-export const isIdent = (ch: string | undefined) => ch !== undefined && /[\p{L}\p{N}_]/u.test(ch);
+const isIdent = (ch: string | undefined) => ch !== undefined && /[\p{L}\p{N}_]/u.test(ch);
 
 /** `i` is at an opening bracket: the offset just after its matching close, or -1. */
 export function closeOf(mask: string, i: number): number {

@@ -47,7 +47,7 @@ export interface InitResult {
 const STRICT_MAX = 5;
 const EXAMPLES = 5;
 
-export function adviseEnforcement(summary: ScanSummary, current: EnforcementLevel): InitAdvice {
+function adviseEnforcement(summary: ScanSummary, current: EnforcementLevel): InitAdvice {
   const unproven = summary.throws.filter((t) => t.outcome === "ambiguous");
   const base = {
     unprovenThrows: unproven.length,

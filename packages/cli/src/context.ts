@@ -77,7 +77,7 @@ function obj(v: unknown): Json | null {
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
 
 /** Sentry writes tags as an object, as `[key, value]` pairs, or as `{ key, value }` objects. */
-export function eventTag(event: Json, name: string): string | null {
+function eventTag(event: Json, name: string): string | null {
   const tags = event.tags;
   if (Array.isArray(tags)) {
     for (const t of tags) {
@@ -132,7 +132,7 @@ function eventRelease(event: Json): string | null {
   return str(r) ?? str(obj(r)?.version) ?? eventTag(event, "release");
 }
 
-export function summarizeEvent(event: Json): EventSummary {
+function summarizeEvent(event: Json): EventSummary {
   const values = obj(event.exception)?.values;
   const list = Array.isArray(values) ? values : [];
   const last = obj(list[list.length - 1]);

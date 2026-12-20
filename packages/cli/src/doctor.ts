@@ -83,7 +83,7 @@ const CLI_PACKAGE = "@callsign/cli";
 const REPO_URL = "https://github.com/EvanGribar/Callsign";
 
 /** A documentation page as it was at `version`, readable without a checkout of the repository. */
-export function docsUrl(version: string, page: string): string {
+function docsUrl(version: string, page: string): string {
   return `${REPO_URL}/blob/v${version}/docs/${page}`;
 }
 
