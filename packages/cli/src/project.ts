@@ -84,13 +84,14 @@ function adviseEnforcement(summary: ScanSummary, current: EnforcementLevel): Ini
 }
 
 export async function init(root: string, namespace = "APP"): Promise<InitResult> {
-  return (await initWithScan(root, namespace)).result;
+  return (await initWithScan(root, namespace, { includeSource: false })).result;
 }
 
 /** Internal to setup: also returns the loaded config and initial scan snapshot. */
 export async function initWithScan(
   root: string,
   namespace = "APP",
+  options: { includeSource?: boolean } = {},
 ): Promise<{ result: InitResult; loaded: LoadedConfig; scan: ScanResult }> {
   let configCreated = false;
   let languages = detectLanguages(root);
@@ -99,7 +100,7 @@ export async function initWithScan(
     configCreated = true;
   }
   const loaded = loadConfig(root);
-  const scan = await scanProject(loaded);
+  const scan = await scanProject(loaded, { includeSource: options.includeSource ?? true });
   if (!configCreated) {
     // An existing config decides what is covered: report that, not what a new one would do.
     const covered = new Set<string>();
