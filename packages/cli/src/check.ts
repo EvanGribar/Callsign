@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { exposureReport } from "./exposure.js";
 import { summarizeThrows, type ThrowSummary } from "./throws.js";
-import { changedFiles, type ChangedFiles } from "./changed.js";
+import { changedFiles, stagedFiles, type ChangedFiles, type StagedFiles } from "./changed.js";
+import { matchesTargetPaths, resolveTargetPaths } from "./target-paths.js";
 import { BaselineError, baselinePath, compareBaseline, readBaseline, updateBaseline } from "./baseline.js";
 import { CONFIG_FILE, type Enforcement, type LoadedConfig } from "./config.js";
 import { generate, PROVISIONAL_NOTICE, type GenerateResult } from "./generate.js";
@@ -66,7 +67,9 @@ type Issue = Omit<CheckIssue, "fix">;
  */
 export type CheckScope =
   | { mode: "full"; base: string | null; fallbackReason: string | null }
-  | { mode: "changed"; base: string; changedFiles: string[]; hiddenIssues: number };
+  | { mode: "changed"; base: string; changedFiles: string[]; hiddenIssues: number }
+  | { mode: "staged"; stagedFiles: string[]; hiddenIssues: number }
+  | { mode: "paths"; paths: string[]; hiddenIssues: number };
 
 export interface AppliedFix {
   action: "restore-registry-history" | "generate" | "prune-baseline";
@@ -229,6 +232,10 @@ export function formatCheckJson(
 export interface CheckOptions {
   /** Only report issues in files changed since this git revision (`true` = since HEAD). */
   changed?: string | true;
+  /** Only report issues in files staged in the git index. */
+  staged?: boolean;
+  /** Only report issues in the given project-relative files or directories. */
+  paths?: string[];
   /** How to treat ambiguous locations. Defaults to `enforcement` in callsign.config.json. */
   enforcement?: Enforcement;
   /**
@@ -240,6 +247,10 @@ export interface CheckOptions {
   allowIdentifierChanges?: boolean;
   /** With `changed`: the answer already computed for this project (a workspace asks git once per repository). */
   changedResult?: ChangedFiles;
+  /** With `staged`: the answer already computed for this project (a workspace asks git once per repository). */
+  stagedResult?: StagedFiles;
+  /** Already-resolved project-relative target paths (internal, used by workspace routing). */
+  resolvedPaths?: string[];
 }
 
 /** Issue types that make the whole result unreliable, so `--changed` always reports them. */
@@ -385,6 +396,13 @@ export async function checkProject(
   options: CheckProjectOptions = {},
 ): Promise<CheckProjectResult> {
   const { namespace } = loaded.config;
+  // Validate positional paths against the project boundary before scanning.
+  const targetPaths =
+    options.resolvedPaths !== undefined
+      ? options.resolvedPaths
+      : options.paths !== undefined
+        ? resolveTargetPaths(loaded.root, options.paths)
+        : undefined;
   const includeSource = options.includeSource ?? loaded.config.exposure === "strict";
   const scan = options.scan ?? await scanProject(loaded, { includeSource });
   const sites = splitSites(scan, namespace);
@@ -409,9 +427,13 @@ export async function checkProject(
   const registryFile = normalizeRelPosix(loaded.config.registry);
   const baselineFile = normalizeRelPosix(loaded.config.baseline);
   const { reported, scope } =
-    options.changed === undefined
-      ? { reported: issues, scope: FULL }
-      : limitToChanged(loaded, issues, options.changed, registryFile, baselineFile, options.changedResult);
+    options.changed !== undefined
+      ? limitToChanged(loaded, issues, options.changed, registryFile, baselineFile, options.changedResult)
+      : options.staged
+        ? limitToStaged(loaded, issues, registryFile, baselineFile, options.stagedResult)
+        : targetPaths !== undefined
+          ? limitToPaths(issues, targetPaths, registryFile, baselineFile)
+          : { reported: issues, scope: FULL };
 
   const withFixes = reported.map((i) => ({ ...i, fix: fixHint(i, { registryFile, baselineFile, configFile: CONFIG_FILE, base: options.base }) }));
   const result: CheckResult = {
@@ -615,5 +637,67 @@ function limitToChanged(
   return {
     reported,
     scope: { mode: "changed", base: changed.base, changedFiles: changed.files, hiddenIssues: issues.length - reported.length },
+  };
+}
+
+/** `check --staged`: keep issues in files staged in the git index, or fall back to full and say why. */
+function limitToStaged(
+  loaded: LoadedConfig,
+  issues: Issue[],
+  registryFile: string,
+  baselineFile: string,
+  known?: StagedFiles,
+): { reported: Issue[]; scope: CheckScope } {
+  const staged = known ?? stagedFiles(loaded.root);
+  if (!staged.ok) return { reported: issues, scope: { mode: "full", base: null, fallbackReason: staged.reason } };
+  if (staged.files.includes(CONFIG_FILE)) {
+    return { reported: issues, scope: { mode: "full", base: null, fallbackReason: `${CONFIG_FILE} is staged` } };
+  }
+  if (staged.files.includes(baselineFile)) {
+    return { reported: issues, scope: { mode: "full", base: null, fallbackReason: `${baselineFile} is staged` } };
+  }
+  const files = new Set(staged.files);
+  const registryChanged = files.has(registryFile);
+  const reported = issues.filter(
+    (i) =>
+      ALWAYS_REPORTED.has(i.type) ||
+      (registryChanged && i.type === "registry-out-of-date") ||
+      i.file === undefined ||
+      files.has(i.file),
+  );
+  return {
+    reported,
+    scope: { mode: "staged", stagedFiles: staged.files, hiddenIssues: issues.length - reported.length },
+  };
+}
+
+/** `check [paths...]`: keep issues in targeted files/directories, or fall back to full on config/baseline targets. */
+function limitToPaths(
+  issues: Issue[],
+  targets: string[],
+  registryFile: string,
+  baselineFile: string,
+): { reported: Issue[]; scope: CheckScope } {
+  if (matchesTargetPaths(CONFIG_FILE, targets)) {
+    return { reported: issues, scope: { mode: "full", base: null, fallbackReason: `${CONFIG_FILE} was targeted` } };
+  }
+  if (matchesTargetPaths(baselineFile, targets)) {
+    return { reported: issues, scope: { mode: "full", base: null, fallbackReason: `${baselineFile} was targeted` } };
+  }
+  const registryTargeted = matchesTargetPaths(registryFile, targets);
+  const reported = issues.filter(
+    (i) =>
+      ALWAYS_REPORTED.has(i.type) ||
+      (registryTargeted && i.type === "registry-out-of-date") ||
+      i.file === undefined ||
+      matchesTargetPaths(i.file, targets),
+  );
+  return {
+    reported,
+    scope: {
+      mode: "paths",
+      paths: targets.map((t) => (t === "" ? "." : t)),
+      hiddenIssues: issues.length - reported.length,
+    },
   };
 }
