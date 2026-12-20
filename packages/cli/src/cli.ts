@@ -144,11 +144,18 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .option("--ci <mode>", "auto (GitHub Actions workflow for a GitHub repository) or none", "auto")
     .option("--no-agents", "do not touch AGENTS.md or CLAUDE.md")
     .option("--single-project", "at a workspace root, treat the whole repository as one project")
+    .option("--allow-unverified-runtime", "run generate even when a detected native language runtime is not verified")
     .option("--json", "machine-readable output")
     .action(
-      guard("setup", async (opts: { namespace?: string; ci: string; agents: boolean; singleProject?: boolean; json?: boolean }) => {
+      guard("setup", async (opts: { namespace?: string; ci: string; agents: boolean; singleProject?: boolean; allowUnverifiedRuntime?: boolean; json?: boolean }) => {
         if (opts.ci !== "auto" && opts.ci !== "none") throw new ConfigError('--ci must be "auto" or "none"');
-        const r = await setup(root(), VERSION, { namespace: opts.namespace, ci: opts.ci, agents: opts.agents, singleProject: opts.singleProject });
+        const r = await setup(root(), VERSION, {
+          namespace: opts.namespace,
+          ci: opts.ci,
+          agents: opts.agents,
+          singleProject: opts.singleProject,
+          allowUnverifiedRuntime: opts.allowUnverifiedRuntime,
+        });
         if (opts.json) emitJson(io, "setup", r.ok, r);
         else printSetup(io, r);
         return r.ok ? EXIT.ok : EXIT.failed;
@@ -649,7 +656,11 @@ function printSetup(io: Io, r: SetupResult): void {
     for (const [i, step] of r.nextSteps.entries()) io.out(`  ${i + 1}. ${step.replace(/\n[\s\S]*$/, "")}`);
     io.out("Run `callsign doctor` for the full list.");
   }
-  io.out("\nReview the changes with git diff, then commit callsign.config.json, .callsign/errors.json and the source changes together.");
+  if (r.generate === null) {
+    io.out(`\nNo source files were modified. Install the runtime library, then run \`${r.runner} generate\` and \`${r.runner} check\`.`);
+  } else {
+    io.out("\nReview the changes with git diff, then commit callsign.config.json, .callsign/errors.json and the source changes together.");
+  }
 }
 
 function printLanguages(io: Io, languages: LanguageUse[]): void {

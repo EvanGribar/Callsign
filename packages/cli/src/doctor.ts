@@ -175,7 +175,7 @@ async function diagnose(root: string, version: string): Promise<{ loaded: Loaded
   const foreignNative = [
     ...new Set(
       scanFiles
-        .filter((f) => f.language !== undefined && f.instrument && f.sites.some((s) => s.code !== null && s.type !== "failure-site"))
+        .filter((f) => f.language !== undefined && f.instrument && f.sites.some((s) => s.type !== "failure-site"))
         .map((f) => f.language!),
     ),
   ];
@@ -410,7 +410,15 @@ function goRuntimeStatus(root: string): string | null {
   return null;
 }
 
-function foreignRuntimeDetails(root: string, version: string, foreignIds: string[]): {
+const MANUAL_RUNTIME_STEPS: Record<string, string> = {
+  java: "Java: add the JVM runtime from `runtimes/jvm` in the Callsign repository (`mvn install` in `runtimes/jvm` or copy the single source file; see `runtimes/examples`).",
+  kotlin: "Kotlin: add the JVM runtime from `runtimes/jvm` in the Callsign repository (`mvn install` in `runtimes/jvm` or copy the single source file; see `runtimes/examples`).",
+  csharp: "C#: add the .NET runtime from `runtimes/dotnet` in the Callsign repository (a `ProjectReference` or copy the single source file; see `runtimes/examples`).",
+  php: "PHP: add the PHP runtime from `runtimes/php` in the Callsign repository (a Composer `path` repository or copy the single source file; see `runtimes/examples`).",
+  ruby: "Ruby: add the Ruby runtime from `runtimes/ruby` in the Callsign repository (`gem build` in `runtimes/ruby` or copy the single source file; see `runtimes/examples`).",
+};
+
+export function foreignRuntimeDetails(root: string, version: string, foreignIds: string[]): {
   verified: string[];
   missingIds: string[];
   unverifiedNames: string[];
@@ -439,10 +447,10 @@ function foreignRuntimeDetails(root: string, version: string, foreignIds: string
     } else {
       const name = languageById(id)?.name ?? id;
       unverifiedNames.push(name);
+      const manual = MANUAL_RUNTIME_STEPS[id];
+      if (manual) steps.push(manual);
+      else steps.push(`Make sure the ${name} runtime library from runtimes/ in the Callsign repository is added to the project.`);
     }
-  }
-  if (unverifiedNames.length > 0) {
-    steps.push(`Make sure the ${unverifiedNames.join(", ")} runtime library from runtimes/ in the Callsign repository is added to the project.`);
   }
   return { verified, missingIds, unverifiedNames, instructions: steps.join(" ") };
 }
@@ -745,7 +753,7 @@ export function checkAgents(root: string, version: string): DoctorCheck {
       action: "add-agent-instructions",
       command: null,
       autoFixable: false,
-      instructions: `Append this block to ${target}, replacing \`npx --no -- callsign\` with the project's own runner (pnpm exec callsign, yarn callsign, bun run callsign) if it is not npm:\n\n${AGENTS_SNIPPET}`,
+      instructions: `Append this block to ${target}, replacing \`npx --no -- callsign\` with the project's own runner (pnpm exec callsign, yarn callsign, bun run callsign, or node .callsign/cli/callsign.js) if it is not npm:\n\n${AGENTS_SNIPPET}`,
       docs: docsUrl(version, "agents.md"),
     },
   };
