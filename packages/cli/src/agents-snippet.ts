@@ -2,7 +2,7 @@
 // docs/agents.md and skills/callsign-setup/SKILL.md; scripts/check-agent-docs.mjs fails CI if
 // the three differ. It is here so the advice is complete for someone who has only the installed
 // package, not a checkout of the repository.
-export const AGENTS_SNIPPET = `## Error codes (Callsign)
+const AGENTS_SNIPPET = `## Error codes (Callsign)
 
 This project gives every error a permanent code like \`APP-8F29C2A1\`, using Callsign. The codes
 let anyone go from a bug report or log line straight to the code that failed, so keep them correct.
