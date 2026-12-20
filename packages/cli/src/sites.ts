@@ -31,7 +31,7 @@ export function viewSite(site: ErrorSite): SiteView {
 }
 
 /** Sites with a code (`identified`, split into `valid` and `invalid` for the namespace) and without one (`missing`). */
-export function splitSites(scan: ScanResult, namespace: string) {
+export function splitSites(scan: Pick<ScanResult, "sites">, namespace: string) {
   const identified = scan.sites.filter((s) => s.code !== null);
   const valid = identified.filter((s) => isValidCode(s.code!, namespace));
   const invalid = identified.filter((s) => !isValidCode(s.code!, namespace));

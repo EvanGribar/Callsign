@@ -5,7 +5,6 @@
  * Every source edit is verified to parse cleanly and leave zero remaining `identify` calls before
  * writing via `atomicWrite`. Package manager uninstall commands are printed, never run automatically.
  */
-import { parse } from "@babel/parser";
 import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { forEachChild, staticString, unwrapTs, type Node } from "./ast.js";
@@ -25,7 +24,7 @@ import { ruby } from "./languages/native/ruby.js";
 import { closeOf, identifiersIn } from "./languages/text.js";
 import { safeUnlinkSync } from "./platform.js";
 import { detectCliRunner, readPackageJson, type PackageJson } from "./runner.js";
-import { pluginsFor, scanProject, scanSource, type ScanProblem } from "./scan.js";
+import { parseAst, scanProject, scanSource, type ScanProblem } from "./scan.js";
 import { collectBindings, isRuntimeSource, ScopeIndex } from "./scope.js";
 import { toPosix } from "./util.js";
 import { describeProject, fromRoot, runInWorkspace, type LoadedProject } from "./workspace-run.js";
@@ -119,40 +118,6 @@ const CLI_PACKAGE = "@callsign/cli";
 
 const IGNORE_COMMENT = /^\s*\*?\s*callsign-ignore\b/;
 const TRACK_COMMENT = /^\s*\*?\s*callsign-track\b/;
-
-// Matches scan.ts RECOVERABLE set so eject accepts the same JS/TS files scan does.
-const RECOVERABLE = new Set([
-  "ParamDupe",
-  "IllegalReturn",
-  "IllegalBreakContinue",
-  "MissingSemicolon",
-  "StrictOctalLiteral",
-  "StrictDelete",
-  "StrictEvalArguments",
-  "StrictFunction",
-  "StrictWith",
-  "VarRedeclaration",
-  "InvalidEscapedReservedWord",
-  "UnexpectedTokenUnaryExponentiation",
-  "UnsupportedMetaProperty",
-  "DeclarationMissingInitializer",
-  "InvalidPropertyBindingPattern",
-  "ModuleExportUndefined",
-  "ImportMetaOutsideModule",
-  "AwaitBindingIdentifier",
-  "YieldBindingIdentifier",
-]);
-
-function parseJsAst(file: string, source: string): { program: Node; comments: Node[] } {
-  const ast = parse(source, {
-    sourceType: "unambiguous",
-    plugins: pluginsFor(file),
-    errorRecovery: true,
-  }) as unknown as { program: Node; errors?: { reasonCode?: string }[]; comments?: Node[] };
-  const fatal = (ast.errors ?? []).find((e) => !RECOVERABLE.has(e.reasonCode ?? ""));
-  if (fatal) throw fatal;
-  return { program: ast.program, comments: ast.comments ?? [] };
-}
 
 function isAnyCallsignRuntimeModule(source: unknown): source is string {
   return typeof source === "string" && (source === RUNTIME_MODULE || source.startsWith(`${RUNTIME_MODULE}/`));
@@ -402,7 +367,7 @@ function requiredModuleOf(raw: Node | null | undefined, scope: ScopeIndex): stri
 }
 
 function ejectJsSource(file: string, source: string, removeComments: boolean): FileEjectOutcome {
-  const { program, comments } = parseJsAst(file, source);
+  const { program, comments } = parseAst(file, source);
   const bindings = collectBindings(program, RUNTIME_MODULE);
   const scope = new ScopeIndex(bindings);
   const isRuntimeIdentify = makeIsRuntimeIdentify(scope);
@@ -1133,7 +1098,7 @@ function ejectForeignSource(file: string, source: string, lang: LanguageSpec, re
 function verifyEjectedSource(file: string, text: string, lang: LanguageSpec | undefined, removeComments: boolean): void {
   if (!lang) {
     // JS/TS: must parse cleanly with Babel and have zero remaining runtime identify(...) calls.
-    const { program, comments } = parseJsAst(file, text);
+    const { program, comments } = parseAst(file, text);
     const scope = new ScopeIndex(collectBindings(program, RUNTIME_MODULE));
     const isRuntimeIdentify = makeIsRuntimeIdentify(scope);
     let remainingIdentify = 0;

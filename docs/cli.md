@@ -11,19 +11,20 @@ print JSON for scripts and coding agents.
 | [`callsign init`](#init) | Create `callsign.config.json` and report what Callsign would identify | Creates the config if missing |
 | [`callsign setup`](#setup) | One step from "installed" to "`check` passes in CI": config, identifiers, a CI check and agent instructions | Yes |
 | [`callsign scan`](#scan) | List every supported error location | No |
-| [`callsign annotate`](#annotate) | Add [failure annotations](failure-annotations.md) after review (`--plan`, then `--apply`) | Only with `--apply --write` |
+| [`callsign annotate`](#annotate) | Add [failure annotations](failure-annotations.md) after review (`--plan`, then `--apply`) | Yes with `--apply` (not with `--dry-run`) |
 | [`callsign generate`](#generate) | Assign codes to new errors and update the registry | Yes (not with `--dry-run`) |
 | [`callsign check`](#check) | Validate codes and registry, with a fix for each problem; exit 1 on problems | No |
 | [`callsign doctor`](#doctor) | Check the whole setup (packages, config, registry, CI, agent instructions, monitoring, framework adapters) and say how to fix each problem | Only with `--fix` |
 | [`callsign baseline`](#baseline) | Record existing ambiguous locations so only new ones fail ([baseline enforcement](#enforcement-levels)) | Yes (not with `--dry-run`) |
 | [`callsign recover`](#recover) | Rebuild a lost or damaged registry from git history and release manifests, losing no code | Yes (not with `--dry-run`) |
 | [`callsign inspect <code>`](#inspect) | Look up one code | No |
-| [`callsign exposure`](#exposure) | Check, from source only, that each failure annotation's code is written in its function | No |
+| [`callsign exposure`](#exposure) | Check, from source only, that each failure annotation's code is written in its function; exit 1 on violations or parse errors | No |
 | [`callsign context [code]`](#context) | Everything to debug one code in one answer: location, source, history, release and a Sentry event | No |
 | [`callsign list`](#list) | List registered codes | No |
 | [`callsign manifest`](#manifest) | Snapshot codes and their lines for a release | Only with `--out` |
 | [`callsign diff <from> [to]`](#diff) | Show codes added, retired, relocated or modified between releases or branches | No |
 | [`callsign eject`](#eject) | Remove Callsign: unwrap `identify()` calls, remove runtime imports, and clean up setup artifacts | Yes (not with `--dry-run`) |
+| [`callsign lsp`](#lsp) | Start the Language Server Protocol (LSP) server over stdio for real-time editor diagnostics, quick fixes, hover, and definitions | Editor-driven (via workspace edits) |
 
 Run the CLI that is installed in your project: `npx --no -- callsign <command>` or
 `pnpm exec callsign <command>` (see [why](install.md#why-npx---no)).
@@ -217,10 +218,10 @@ Exit 1 if `problems` is not empty. Ambiguous locations are reported but never ca
 
 Add [failure annotations](failure-annotations.md#marking-after-review-callsign-annotate-experimental-opt-in) after review. Exactly one of:
 
-- `callsign annotate --plan [--file F]` writes a review file (default `.callsign/annotation-plan.json`) of primary failure candidates. Changes no source. Existing decisions in the file are kept.
-- `callsign annotate --apply [--write] [--file F]` adds a `// callsign:failure <label>` comment for each entry with `decision: "accept"`. A dry run unless `--write`.
+- `callsign annotate --plan [--file F]` writes a review file (default `.callsign/annotation-plan.json`) of primary failure candidates, each with an `intent` field (`"user-facing"`, `"internal"`, or `"unspecified"`). Changes no source. Existing decisions and intents in the file are kept while the site's code is unchanged. Text output also prints non-zero counts of already-marked, experimental, and unsupported sites omitted from the plan.
+- `callsign annotate --apply [--dry-run] [--file F]` adds a `// callsign:failure <label>` comment (or `// callsign:failure[user-facing] <label>` / `// callsign:failure[internal] <label>` when `intent` is set) for each entry with `decision: "accept"`. Writes files by default; pass `--dry-run` to preview without writing. `--write` is accepted as a deprecated no-op alias (cannot be combined with `--dry-run`).
 
-`--json` output (`schemaVersion` 1, `command: "annotate"`): for plan, `mode`, `file`, `entries`, `pending`, `accepted`, `rejected`, `skippedExperimental`, `skippedUnsupported`, `alreadyMarked`; for apply, `mode`, `write`, `pending`, `rejected`, `outcomes` (`{ key, file, line, label, status: annotated | would-annotate | skipped, reason? }`). Exit 0 on success, 2 for a bad plan or config.
+`--json` output (`schemaVersion` 1, `command: "annotate"`): for plan, `mode`, `file`, `entries`, `pending`, `accepted`, `rejected`, `skippedExperimental`, `skippedUnsupported`, `alreadyMarked`; for apply, `mode`, `write`, `dryRun`, `pending`, `rejected`, `outcomes` (`{ key, file, line, label, status: annotated | would-annotate | skipped, reason? }`). Exit `0` (`ok: true`) on success, `1` (`ok: false`) when `--apply` skips one or more accepted entries, and `2` for a bad plan or config.
 
 ## generate
 
@@ -774,7 +775,7 @@ covers failure annotations, not every error Callsign manages (throws are not cov
 callsign exposure [--json]
 ```
 
-Exit code `0` unless Callsign could not run. At a workspace root it reports every project, like [`check`](#check).
+Exit code `0` (`ok: true`) when no violations or parse errors are found (warnings, `info` findings, and `invalid-intent` diagnostics are non-blocking), `1` (`ok: false`) when `problems` is non-empty or `summary.violations > 0`, and `2` when Callsign could not run. At a workspace root it reports every project, like [`check`](#check), and exits `1` (`ok: false`) if any project has problems or violations.
 
 | Status | Meaning |
 |---|---|
@@ -962,4 +963,30 @@ workspaces.
 - Verifies every rewritten source file parses cleanly with zero remaining `identify` calls before
   writing. Never runs package manager uninstall commands automatically; prints the exact uninstall
   commands for detected packages instead.
+
+## `lsp`
+
+Starts a Language Server Protocol (LSP) server over stdio (`Content-Length` JSON-RPC 2.0) so any
+LSP-capable editor gets real-time diagnostics, quick fixes, hover cards, and Go to Definition
+without leaving the editor.
+
+```bash
+callsign lsp
+callsign --cwd apps/web lsp
+```
+
+- **Diagnostics:** Publishes inline diagnostics on open, debounced edit, and save for
+  `missing-identifier`, `duplicate-identifier`, `invalid-identifier`, `retired-code-reused`,
+  `unresolved-error` (under `strict` or `baseline` enforcement), `stale-code-reference` (under
+  `exposure: "strict"`), and `parse-error`.
+- **Code actions:** Provides `quickfix` actions to assign codes to unidentified errors, recode
+  fixable duplicate copies, or replace reused retired codes, plus `source.fixAll` /
+  `source.fixAll.callsign` to fix all issues in a file and update the registry in one atomic
+  workspace edit.
+- **Hover and Go to Definition:** Hovering over any Callsign code in a string literal or
+  `callsign:failure` comment shows its status, error kind, enclosing symbol, location, and message
+  or template pattern; Go to Definition jumps directly to the error site in source.
+- **Workspaces & watching:** Automatically discovers single projects and monorepo workspace
+  packages, enforces project root path boundaries, and watches `callsign.config.json`, the
+  registry, and the baseline for external changes.
 
