@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "command": "exposure",
+  "ok": true,
+  "scope": "failure-annotations",
+  "summary": {
+    "failureAnnotations": 0,
+    "byStatus": {
+      "referenced": 0,
+      "not-referenced": 0,
+      "stale-reference": 0,
+      "ambiguous": 0,
+      "unassigned": 0
+    },
+    "byIntent": {
+      "user-facing": 0,
+      "internal": 0,
+      "unspecified": 0
+    },
+    "violations": 0,
+    "warnings": 0
+  },
+  "findings": [],
+  "boundaries": [],
+  "problems": [],
+  "diagnostics": [],
+  "workspaces": []
+}

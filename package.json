@@ -8,6 +8,7 @@
     "node": ">=22.12"
   },
   "scripts": {
+    "prepare": "node scripts/setup-git-hooks.mjs",
     "build": "pnpm --filter \"./packages/*\" build",
     "test": "pnpm build && vitest run",
     "typecheck": "pnpm --filter \"./packages/*\" typecheck",
