@@ -394,7 +394,7 @@ describe("workspace --staged and positional paths", () => {
 
 describe("root .pre-commit-hooks.yaml", () => {
   it("defines valid filename-based and staged pre-commit hooks without shell wrappers", () => {
-    const content = readFileSync(join(REPO_ROOT, ".pre-commit-hooks.yaml"), "utf8");
+    const content = readFileSync(join(REPO_ROOT, ".pre-commit-hooks.yaml"), "utf8").replace(/\r\n/g, "\n");
     expect(content).toContain("- id: callsign-check");
     expect(content).toContain("entry: callsign check\n");
     expect(content).toContain("pass_filenames: true");
