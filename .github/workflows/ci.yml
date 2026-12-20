@@ -196,14 +196,6 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - name: Cache npm registry packages
-        if: matrix.pm == 'npm'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.npm
-          key: ${{ runner.os }}-node24-tarball-npm-${{ hashFiles('examples/nextjs-app/package.json', 'scripts/verify-packaged-integrations.mjs') }}
-          restore-keys: |
-            ${{ runner.os }}-node24-tarball-npm-
       - run: pnpm install --frozen-lockfile
       - run: pnpm pack:release
       - run: node scripts/verify-tarball-install.mjs --serve release --pm ${{ matrix.pm }}
@@ -240,14 +232,6 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - name: Cache npm registry packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.npm
-          key: ${{ runner.os }}-node24-next-${{ matrix.next }}-react-${{ matrix.react }}-${{ hashFiles('scripts/verify-next-boundaries.mjs') }}
-          restore-keys: |
-            ${{ runner.os }}-node24-next-${{ matrix.next }}-react-${{ matrix.react }}-
-            ${{ runner.os }}-node24-next-
       - run: pnpm install --frozen-lockfile
       - run: pnpm pack:release
       # A real production build per Next.js version with the packed runtime: what every kind of error
