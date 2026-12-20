@@ -268,11 +268,25 @@ export async function checkAndFix(loaded: LoadedConfig, options: CheckOptions & 
   return { ...after, appliedFixes };
 }
 
+export interface CheckProjectOptions extends CheckOptions {
+  /** Retain each file's full source string on `FileScan.source` when running a fresh scan. */
+  includeSource?: boolean;
+  /** Internal: reuse a precomputed scan snapshot when no source files changed since it was taken. */
+  scan?: ScanResult;
+}
+
+export type CheckProjectResult = {
+  result: CheckResult;
+  scan: ScanResult;
+  registry: Registry | null;
+  exposure?: Awaited<ReturnType<typeof exposureReport>>;
+};
+
 /** `check`, also returning the scan and registry it read (so `manifest` does not read them twice). */
 export async function checkProject(
   loaded: LoadedConfig,
-  options: CheckOptions & { includeSource?: boolean } = {},
-): Promise<{ result: CheckResult; scan: ScanResult; registry: Registry | null; exposure?: Awaited<ReturnType<typeof exposureReport>> }> {
+  options: CheckProjectOptions = {},
+): Promise<CheckProjectResult> {
   const { namespace } = loaded.config;
   // Validate positional paths against the project boundary before scanning.
   const targetPaths =
@@ -282,7 +296,7 @@ export async function checkProject(
         ? resolveTargetPaths(loaded.root, options.paths)
         : undefined;
   const includeSource = options.includeSource ?? loaded.config.exposure === "strict";
-  const scan = await scanProject(loaded, { includeSource });
+  const scan = options.scan ?? await scanProject(loaded, { includeSource });
   const sites = splitSites(scan, namespace);
   const issues = sourceIssues(scan, sites, namespace);
   const enforcement = options.enforcement ?? loaded.config.enforcement;

@@ -233,6 +233,7 @@ interface Rewrite {
   text: string;
   assigned: ErrorSite[];
   recoded: { from: ErrorSite; to: ErrorSite }[];
+  freshBranches?: ReadonlySet<number>;
 }
 
 
@@ -386,28 +387,48 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
   const assigned: ErrorSite[] = [];
   const recoded: Rewrite["recoded"] = [];
   const minted = new Map<ErrorSite, string>();
+  const origFresh = fs.freshBranches;
+  const shiftedFresh = origFresh?.length ? [...origFresh] : undefined;
+  const shiftFresh = (editStart: number, editEnd: number, replacementLength: number) => {
+    if (!shiftedFresh || !origFresh) return;
+    const delta = replacementLength - (editEnd - editStart);
+    if (delta === 0) return;
+    for (let i = 0; i < origFresh.length; i++) {
+      if (editStart <= origFresh[i]!) shiftedFresh[i]! += delta;
+    }
+  };
   for (const edit of edits) {
     if ("statement" in edit) {
       text = text.slice(0, edit.start) + edit.statement + text.slice(edit.start);
+      shiftFresh(edit.start, edit.start, edit.statement.length);
       continue;
     }
     const code = minted.get(edit.site) ?? mint();
     minted.set(edit.site, code);
     if (edit.shown) {
       text = `${text.slice(0, edit.start)}${code}${text.slice(edit.end)}`;
+      shiftFresh(edit.start, edit.end, code.length);
       continue;
     }
-    text = `${text.slice(0, edit.start)}${edit.text(code)}${text.slice(edit.end)}`;
+    const replacement = edit.text(code);
+    text = `${text.slice(0, edit.start)}${replacement}${text.slice(edit.end)}`;
+    shiftFresh(edit.start, edit.end, replacement.length);
     if (!edit.track) continue; // a wrap's opener: the closer records the site
     if (edit.site.code === null) assigned.unshift({ ...edit.site, code });
     else recoded.unshift({ from: edit.site, to: { ...edit.site, code } });
   }
-  return { text, assigned, recoded, notes };
+  return {
+    text,
+    assigned,
+    recoded,
+    notes,
+    ...(shiftedFresh ? { freshBranches: new Set(shiftedFresh) } : {}),
+  };
 }
 
 /** Safety net: the rewritten file must still parse and contain exactly the codes we expect. Throws otherwise. */
 function verifyRewrite(fs: FileScan, out: Rewrite, recodable: ErrorSite[], index: ErrorIndex, foreignIndex: ForeignIndex): void {
-  const after = scanSource(fs.file, out.text, index, foreignIndex);
+  const after = scanSource(fs.file, out.text, index, foreignIndex, out.freshBranches);
   const codesAfter = after.sites.filter((s) => s.code !== null).map((s) => s.code!).sort();
   const expected = [
     ...fs.sites.filter((s) => s.code !== null && !recodable.includes(s)).map((s) => s.code!),
