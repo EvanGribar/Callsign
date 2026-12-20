@@ -96,7 +96,7 @@ export function detectLanguages(root: string): LanguageUse[] {
   const insideRoot = insideRootChecker(root, { rejectSymlinks: true });
   const matched = globSync(DETECT_PATTERNS, {
     cwd: root,
-    ignore: [...NEVER, "**/*.d.ts", "**/*.min.js"],
+    ignore: [...NEVER, "**/*.d.ts", "**/*.d.mts", "**/*.d.cts", "**/*.min.js"],
     onlyFiles: true,
     dot: false,
     expandDirectories: false,
