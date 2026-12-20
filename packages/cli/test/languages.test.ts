@@ -498,6 +498,28 @@ describe("Ruby", () => {
     expect(out).toContain(`      raise\n    rescue KeyError => e\n      raise e\n`);
     expect((await fx.cli("check")).code).toBe(0);
   });
+
+  it("places require after leading comments, handles missing EOF newline, and skips existing require", async () => {
+    fx = fixture(
+      {
+        "lib/comments.rb": `# frozen_string_literal: true\n# license\n\ndef fail_now\n  raise "boom"\nend\n`,
+        "lib/no_eof_nl.rb": `def fail_now\n  raise "boom"\nend\nrequire "json"`,
+        "lib/existing.rb": `require "callsign"\nrequire "json"\n\ndef fail_now\n  raise "boom"\nend\n`,
+      },
+      config(["**/*.rb"]),
+    );
+    await fx.cli("generate");
+    expect(blind(fx.read("lib/comments.rb"))).toBe(
+      `# frozen_string_literal: true\n# license\n\nrequire "callsign"\n\ndef fail_now\n  raise Callsign.identify(RuntimeError.new("boom"), "CODE")\nend\n`,
+    );
+    expect(blind(fx.read("lib/no_eof_nl.rb"))).toBe(
+      `def fail_now\n  raise Callsign.identify(RuntimeError.new("boom"), "CODE")\nend\nrequire "json"\nrequire "callsign"\n`,
+    );
+    expect(blind(fx.read("lib/existing.rb"))).toBe(
+      `require "callsign"\nrequire "json"\n\ndef fail_now\n  raise Callsign.identify(RuntimeError.new("boom"), "CODE")\nend\n`,
+    );
+    expect((await fx.cli("check")).code).toBe(0);
+  });
 });
 
 describe("one project, many languages", () => {
