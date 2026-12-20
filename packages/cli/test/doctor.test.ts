@@ -153,7 +153,7 @@ describe("doctor", () => {
   it("--fix runs generate when that alone fixes check, and reports it", async () => {
     fx = installed({ "src/a.ts": `export function a() {\n  throw new Error("a");\n}\n` });
     const before = await fx.cli("doctor", "--json");
-    expect(byId(before.json).check.fix).toMatchObject({ action: "generate", command: "callsign generate --json", autoFixable: true });
+    expect(byId(before.json).check.fix).toMatchObject({ action: "generate", command: "npx --no -- callsign generate --json", autoFixable: true });
 
     const r = await fx.cli("doctor", "--fix", "--json");
     expect(r.code).toBe(0);
@@ -253,7 +253,7 @@ describe("doctor", () => {
     expect(r.out).toContain("Callsign doctor");
     expect(r.out).toContain("✓ Configuration valid");
     expect(r.out).toContain("✗ callsign check fails with");
-    expect(r.out).toContain("Run `callsign doctor --fix`");
+    expect(r.out).toContain("Run `npx --no -- callsign doctor --fix`");
     expect(r.out).toMatch(/\d+ checks passed · \d+ warnings · 1 failed/);
   });
 });

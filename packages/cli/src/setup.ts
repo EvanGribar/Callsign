@@ -10,6 +10,7 @@ import { languageById } from "./languages/catalog.js";
 import { init, type InitResult } from "./project.js";
 import {
   detectCliRunner,
+  formatCliCommand,
   readPackageJson,
   suggestNamespace,
   suggestProjectName,
@@ -69,9 +70,10 @@ export async function setup(root: string, version: string, options: SetupOptions
   return withWorkspaceCache(async () => {
   root = resolve(root);
   const pkg = readPackageJson(root);
+  const cli = detectCliRunner(root);
   const ws = findWorkspace(root);
   if (ws && ws.root === root && ws.packages.length > 0 && !options.singleProject && !existsSync(join(root, CONFIG_FILE))) {
-    const dirs = ws.packages.map((p) => `callsign --cwd ${p.dir} setup --namespace ${suggestNamespace(p.name ?? basename(p.dir)) ?? "APP"}`);
+    const dirs = ws.packages.map((p) => formatCliCommand(cli.runner, `--cwd ${p.dir} setup --namespace ${suggestNamespace(p.name ?? basename(p.dir)) ?? "APP"}`));
     throw new WorkspaceRootError(
       `This is a workspace root with ${ws.packages.length} packages. Each package that throws errors gets its own namespace, so set them up one at a time (or pass --single-project to give the whole repository one namespace).`,
       dirs,
@@ -79,7 +81,6 @@ export async function setup(root: string, version: string, options: SetupOptions
   }
 
   const steps: SetupStep[] = [];
-  const cli = detectCliRunner(root);
   const namespace = options.namespace ?? suggestNamespace(suggestProjectName(root)) ?? "APP";
 
   // 1. Config

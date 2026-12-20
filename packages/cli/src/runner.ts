@@ -59,6 +59,17 @@ export function detectCliRunner(root: string): { packageManager: PackageManager[
   return { packageManager: null, runner: "callsign" };
 }
 
+/** Format a human-facing Callsign CLI command using the detected local runner. */
+export function formatCliCommand(runner: string, args: string): string {
+  const trimmed = args.trim();
+  return trimmed ? `${runner} ${trimmed}` : runner;
+}
+
+/** Format a machine-readable (`--json`) Callsign CLI command using the detected local runner. */
+export function formatCliJsonCommand(runner: string, args: string): string {
+  return `${formatCliCommand(runner, args)} --json`;
+}
+
 /** Read a project name from package.json, pyproject.toml, or go.mod to derive a default namespace. */
 export function suggestProjectName(root: string): string | null {
   const pkg = readPackageJson(root);

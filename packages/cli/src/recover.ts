@@ -28,6 +28,7 @@ import {
   type RegistryChange,
   type RegistryEntry,
 } from "./registry.js";
+import { detectCliRunner, formatCliCommand } from "./runner.js";
 import { scanProject, type ScanProblem } from "./scan.js";
 import { splitSites } from "./sites.js";
 import { normalizeRelPosix } from "./util.js";
@@ -52,11 +53,18 @@ export interface RecoverSource {
   codes: number;
 }
 
+export interface RecoverFailure {
+  source: string;
+  reason: string;
+}
+
 export interface RecoverResult {
   dryRun: boolean;
   sources: RecoverSource[];
   /** Records that could not be used, and why. */
   skipped: { source: string; reason: string }[];
+  /** Explicit recovery sources (`--from` or `--history`) that failed to load. */
+  failures: RecoverFailure[];
   /** Codes that are in the recovered registry but were not valid in the one on disk. */
   recovered: { code: string; status: "active" | "retired"; from: string }[];
   registry: { path: string; changed: boolean; changes: RegistryChange[]; total: number };
@@ -84,10 +92,12 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
   const root = loaded.root;
   const regPath = registryPath(root, loaded.config.registry);
   const regRel = normalizeRelPosix(loaded.config.registry);
+  const { runner } = detectCliRunner(root);
   const result: RecoverResult = {
     dryRun,
     sources: [],
     skipped: [],
+    failures: [],
     recovered: [],
     registry: { path: loaded.config.registry, changed: false, changes: [], total: 0 },
     corruptCopy: null,
@@ -118,19 +128,24 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
     }
     return { ok: true, codes: n };
   };
-  const add = (kind: SourceKind, ref: string, registry: Registry) => {
+  const add = (kind: SourceKind, ref: string, registry: Registry): boolean => {
     const outcome = ingestRegistry(ref, registry);
     if (!outcome.ok) {
       result.skipped.push({ source: ref, reason: outcome.reason });
-      return;
+      if (kind === "from") result.failures.push({ source: ref, reason: outcome.reason });
+      return false;
     }
     result.sources.push({ kind, ref, codes: outcome.codes });
+    return true;
   };
-  const addText = (kind: SourceKind, ref: string, text: string) => {
+  const addText = (kind: SourceKind, ref: string, text: string): boolean => {
     try {
-      add(kind, ref, parseRegistryText(text).registry);
+      return add(kind, ref, parseRegistryText(text).registry);
     } catch (err) {
-      result.skipped.push({ source: ref, reason: (err as Error).message });
+      const reason = (err as Error).message;
+      result.skipped.push({ source: ref, reason });
+      if (kind === "from") result.failures.push({ source: ref, reason });
+      return false;
     }
   };
   const show = (rev: string): string | null => {
@@ -145,16 +160,24 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
   // 1. Explicit revisions: authoritative for the codes they hold.
   for (const ref of options.from ?? []) {
     if (!safeRef(ref)) {
-      result.skipped.push({ source: ref, reason: "not a git revision" });
+      const entry = { source: ref, reason: "not a git revision" };
+      result.skipped.push(entry);
+      result.failures.push(entry);
       continue;
     }
     const text = show(ref);
-    if (text === null) result.skipped.push({ source: ref, reason: `no registry at ${regRel} in ${ref} (or ${ref} does not exist)` });
-    else addText("from", ref, text);
+    if (text === null) {
+      const entry = { source: ref, reason: `no registry at ${regRel} in ${ref} (or ${ref} does not exist)` };
+      result.skipped.push(entry);
+      result.failures.push(entry);
+    } else {
+      addText("from", ref, text);
+    }
   }
 
-  // 2. The registry on disk, if it can be read; otherwise keep a copy of it.
+  // 2. The registry on disk, if it can be read; otherwise plan a backup copy before replacing it.
   let onDisk: Registry | null = null;
+  let pendingCorruptCopy: { rel: string; dest: string } | null = null;
   if (existsSync(regPath)) {
     const text = readFileSync(regPath, "utf8");
     try {
@@ -165,15 +188,13 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
       } else {
         // Readable but not this project's: it is replaced below, so keep a copy like any other unusable registry.
         result.skipped.push({ source: regRel, reason: `its namespace is ${parsed.namespace}, not ${namespace}` });
-        result.corruptCopy = `${loaded.config.registry}.corrupt`;
-        const copy = resolveInside(root, result.corruptCopy, "registry backup");
-        if (!dryRun) copyFileSync(regPath, copy);
+        const rel = `${loaded.config.registry}.corrupt`;
+        pendingCorruptCopy = { rel, dest: resolveInside(root, rel, "registry backup") };
       }
     } catch (err) {
       result.skipped.push({ source: regRel, reason: `unreadable: ${(err as Error).message}` });
-      result.corruptCopy = `${loaded.config.registry}.corrupt`;
-      const copy = resolveInside(root, result.corruptCopy, "registry backup");
-      if (!dryRun) copyFileSync(regPath, copy);
+      const rel = `${loaded.config.registry}.corrupt`;
+      pendingCorruptCopy = { rel, dest: resolveInside(root, rel, "registry backup") };
     }
   }
 
@@ -188,7 +209,9 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
     try {
       historyCommits = readHistoryCommits(root, regRel, max);
     } catch {
-      result.skipped.push({ source: "git history", reason: "git log failed (not a git repository?)" });
+      const entry = { source: "git history", reason: "git log failed (not a git repository?)" };
+      result.skipped.push(entry);
+      result.failures.push(entry);
     }
     if (historyCommits.length > 0) {
       const uniqueSpecs: string[] = [];
@@ -213,7 +236,9 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
             }
           });
         } catch (err) {
-          result.skipped.push({ source: "git history", reason: (err as Error).message });
+          const entry = { source: "git history", reason: (err as Error).message };
+          result.skipped.push(entry);
+          result.failures.push(entry);
         }
         for (const entry of historyCommits) {
           if (entry.spec === null) continue;
@@ -260,13 +285,21 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
     result.recovered.push({ code, status: registry.errors[code]!.status, from: candidates.get(code)?.from ?? "source" });
   }
   const before = onDisk ? serializeRegistry(onDisk) : null;
+  if (result.failures.length > 0) {
+    result.registry.changed = false;
+    return result;
+  }
+  if (pendingCorruptCopy) {
+    result.corruptCopy = pendingCorruptCopy.rel;
+    if (!dryRun) copyFileSync(regPath, pendingCorruptCopy.dest);
+  }
   result.registry.changed = before !== serializeRegistry(registry);
   if (!dryRun) writeRegistry(regPath, registry);
 
-  result.nextSteps.push("Run `callsign check --json`: it also reports errors that still have no code (fix with `callsign generate`).");
+  result.nextSteps.push(`Run \`${formatCliCommand(runner, "check")}\`: it also reports errors that still have no code (fix with \`${formatCliCommand(runner, "generate")}\`).`);
   if (result.corruptCopy) result.nextSteps.push(`The unreadable registry was kept as ${result.corruptCopy}; delete it once you have confirmed the recovery.`);
   if (!options.history && result.recovered.length === 0 && result.sources.length <= 1) {
-    result.nextSteps.push("Nothing else was found. If codes are still missing, try `callsign recover --history` (reads every commit that changed the registry) or `--from <branch>`.");
+    result.nextSteps.push(`Nothing else was found. If codes are still missing, try \`${formatCliCommand(runner, "recover --history")}\` (reads every commit that changed the registry) or \`--from <branch>\`.`);
   }
   return result;
 }

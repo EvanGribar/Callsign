@@ -14,10 +14,11 @@ import { check, checkAndFix, type AppliedFix, type CheckFixOptions, type CheckIs
 import { CONFIG_FILE, ConfigError, loadConfig, type LoadedConfig } from "./config.js";
 import { CURRENT, DiffSourceError, diff, type DiffResult } from "./diff.js";
 import { generateFromScan, PROVISIONAL_NOTICE, validateGenerateRegistry, type GenerateOptions, type GenerateResult } from "./generate.js";
-import { fixHint, type FixHint } from "./hints.js";
+import { fixHint, orderedAutoFixActions, type AutoFixAction, type FixHint } from "./hints.js";
 import { ManifestFileError, locateManifest, readManifest } from "./manifests.js";
+import { detectCliRunner } from "./runner.js";
 import { normalizeRelPosix } from "./util.js";
-import type { WorkspaceProject } from "./workspaces.js";
+import { findWorkspace, type WorkspaceProject } from "./workspaces.js";
 
 export interface LoadedProject extends WorkspaceProject {
   loaded: LoadedConfig;
@@ -107,6 +108,8 @@ export interface WorkspaceCheckResult {
   ok: boolean;
   /** True when every issue can be fixed by running `callsign check --fix` at the workspace root. */
   autoFixable: boolean;
+  /** Ordered safe auto-fixable actions present in `issues`. */
+  autoFixActions: AutoFixAction[];
   /** Every issue, with `file` relative to the workspace root and `workspace` naming its project. */
   issues: WorkspaceIssue[];
   summary: { projects: number; filesAnalyzed: number; errorLocations: number; identified: number; ambiguous: number; throws: ThrowSummary };
@@ -179,6 +182,8 @@ function aggregateWorkspaceCheck(
   }));
   workspaces.forEach((w, idx) => {
     const p = projects[idx]!;
+    const wsRoot = findWorkspace(p.loaded.root)?.root ?? p.loaded.root;
+    const { runner } = detectCliRunner(wsRoot);
     const registryFile = fromRoot(w.dir, normalizeRelPosix(p.loaded.config.registry));
     const baselineFile = fromRoot(w.dir, normalizeRelPosix(p.loaded.config.baseline));
     const configFile = fromRoot(w.dir, CONFIG_FILE);
@@ -187,7 +192,7 @@ function aggregateWorkspaceCheck(
         ...i,
         workspace: w.dir,
         ...(i.file !== undefined ? { file: fromRoot(w.dir, i.file) } : {}),
-        fix: fixHint(i, { registryFile, baselineFile, configFile, base }),
+        fix: fixHint(i, { registryFile, baselineFile, configFile, base, runner }),
       });
     }
   });
@@ -195,6 +200,7 @@ function aggregateWorkspaceCheck(
   return {
     ok: issues.length === 0,
     autoFixable: issues.length > 0 && issues.every((i) => i.fix.autoFixable),
+    autoFixActions: orderedAutoFixActions(issues),
     issues,
     summary: {
       projects: workspaces.length,

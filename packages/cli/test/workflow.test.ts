@@ -228,7 +228,7 @@ describe("check", () => {
     expect(r.json.autoFixable).toBe(true);
     expect(r.json.scope).toEqual({ mode: "full", base: null, fallbackReason: null });
     const human = await fx.cli("check");
-    expect(human.out).toContain("src/auth/login.ts:3\n  Missing error identifier\n  Fix: Run generate");
+    expect(human.out).toContain("src/auth/login.ts:3\n  Missing error identifier\n  Fix: Run `callsign generate`");
   });
 
   it("flags invalid identifiers, a missing registry, and a corrupt registry", async () => {
