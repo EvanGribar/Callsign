@@ -13,6 +13,16 @@ export { manifest, locateManifest, readManifest, ManifestFileError, type Manifes
 export { diff, formatMarkdown, formatWorkspaceMarkdown, formatText, DiffSourceError, CURRENT, type DiffResult, type DiffSource, type DiffEntry, type ChangedCode, type WorkspaceMarkdownEntry } from "./diff.js";
 export { recover, type RecoverResult, type RecoverOptions } from "./recover.js";
 export {
+  eject,
+  ejectWorkspace,
+  type EjectArtifact,
+  type EjectFileEdit,
+  type EjectOptions,
+  type EjectResult,
+  type ManualFollowUp,
+  type WorkspaceEjectResult,
+} from "./eject.js";
+export {
   formatSarif,
   SARIF_RULES,
   SARIF_RULE_IDS,

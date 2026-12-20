@@ -10,6 +10,7 @@ import { check, checkAndFix, type CheckFixPreview, type CheckResult } from "./ch
 import { formatGithub } from "./github.js";
 import { formatSarif } from "./sarif.js";
 import { generate, type GenerateResult } from "./generate.js";
+import { eject, ejectWorkspace, type EjectResult, type WorkspaceEjectResult } from "./eject.js";
 import { doctor, docsUrl, type DoctorCheck, type DoctorResult } from "./doctor.js";
 import { CURRENT, DiffSourceError, diff, formatMarkdown, formatText, formatWorkspaceMarkdown } from "./diff.js";
 import { ManifestError, ManifestFileError, manifest } from "./manifests.js";
@@ -1156,6 +1157,34 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     );
 
   program
+    .command("eject")
+    .description("Remove Callsign from this project: unwrap identify() calls, remove runtime imports, and clean up setup artifacts")
+    .option("--dry-run", "preview every edit, artifact deletion, and manual follow-up without modifying any files")
+    .option("--keep-artifacts", "keep callsign.config.json, .callsign/, CI workflow, and agent instructions")
+    .option("--remove-comments", "also remove callsign:failure and callsign-ignore comments across all catalog languages")
+    .option("--json", "machine-readable output")
+    .action(
+      guard("eject", async (opts: { dryRun?: boolean; keepArtifacts?: boolean; removeComments?: boolean; json?: boolean }) => {
+        const options = {
+          dryRun: opts.dryRun,
+          keepArtifacts: opts.keepArtifacts,
+          removeComments: opts.removeComments,
+        };
+        const ws = workspace();
+        if (ws) {
+          const r = await ejectWorkspace(root(), ws, options);
+          if (opts.json) emitJson(io, "eject", r.ok, r);
+          else printWorkspaceEject(io, r);
+          return r.ok ? EXIT.ok : EXIT.failed;
+        }
+        const r = await eject(loadConfig(root()), options);
+        if (opts.json) emitJson(io, "eject", r.ok, r);
+        else printEject(io, r);
+        return r.ok ? EXIT.ok : EXIT.failed;
+      }),
+    );
+
+  program
     .command("lsp")
     .description("Start the Language Server Protocol (LSP) server over stdio for editor diagnostics, quick fixes, hover, and definitions")
     .action(
@@ -1696,5 +1725,85 @@ function printReleaseInspect(io: Io, r: ReleaseInspectResult, runner: string): v
     const same = now.source.file === was.file && now.source.line === was.line;
     io.out(`  File:     ${loc(now.source)}${same ? " (unchanged)" : ""}`);
     io.out(`  Function: ${now.source.symbol ?? "(unknown)"}`);
+  }
+}
+
+function printEject(io: Io, r: EjectResult): void {
+  if (r.problems.length > 0) {
+    io.out("Callsign did not change anything because some files could not be analyzed:");
+    for (const p of r.problems) io.out(`  ${p.file}: ${p.message}`);
+    return;
+  }
+  if (r.dryRun) io.out("Dry run: no files were changed.\n");
+  const verb = r.dryRun ? "Would update" : "Updated";
+  for (const e of r.edits) {
+    const parts: string[] = [];
+    if (e.unwrapped) parts.push(`${e.unwrapped} unwrapped`);
+    if (e.importsRemoved) parts.push(`${e.importsRemoved} import${e.importsRemoved === 1 ? "" : "s"} removed`);
+    if (e.importsPruned) parts.push(`${e.importsPruned} import${e.importsPruned === 1 ? "" : "s"} pruned`);
+    if (e.commentsRemoved) parts.push(`${e.commentsRemoved} comment${e.commentsRemoved === 1 ? "" : "s"} removed`);
+    if (e.codesStripped) parts.push(`${e.codesStripped} code${e.codesStripped === 1 ? "" : "s"} stripped`);
+    io.out(`  ${verb} ${e.file} (${parts.join(", ")})`);
+  }
+  for (const a of r.artifacts) {
+    const action = a.action === "removed" ? (r.dryRun ? "Would remove" : "Removed") : r.dryRun ? "Would update" : "Updated";
+    io.out(`  ${action} ${a.path}`);
+  }
+  for (const s of r.skipped) io.out(`  Skipped ${s.file}: ${s.reason}`);
+  io.out(
+    `${r.filesChanged.length} file${r.filesChanged.length === 1 ? "" : "s"} ${r.dryRun ? "would be updated" : "updated"}, ` +
+      `${r.unwrapped} identify() call${r.unwrapped === 1 ? "" : "s"} ${r.dryRun ? "would be unwrapped" : "unwrapped"}, ` +
+      `${r.importsRemoved} import${r.importsRemoved === 1 ? "" : "s"} ${r.dryRun ? "would be removed" : "removed"}` +
+      (r.importsPruned ? `, ${r.importsPruned} pruned` : ""),
+  );
+  if (r.manualFollowUps.length > 0) {
+    io.out("\nManual follow-ups:");
+    for (const f of r.manualFollowUps) io.out(`  - ${f.message}`);
+  }
+  if (r.uninstallCommands.length > 0) {
+    io.out("\nUninstall Callsign packages when ready:");
+    for (const cmd of r.uninstallCommands) io.out(`  ${cmd}`);
+  }
+}
+
+function printWorkspaceEject(io: Io, r: WorkspaceEjectResult): void {
+  if (r.dryRun) io.out("Dry run: no files were changed.\n");
+  for (const [i, w] of r.workspaces.entries()) {
+    io.out(`${i === 0 ? "" : "\n"}── ${w.dir === "." ? "workspace root" : w.dir} (${w.namespace})`);
+    if (w.problems.length > 0) {
+      io.out("  Did not change anything because some files could not be analyzed:");
+      for (const p of w.problems) io.out(`    ${p.file}: ${p.message}`);
+      continue;
+    }
+    const verb = r.dryRun ? "Would update" : "Updated";
+    for (const e of w.edits) {
+      io.out(`  ${verb} ${fromRoot(w.dir, e.file)} (${e.unwrapped} unwrapped)`);
+    }
+    for (const a of w.artifacts) {
+      const action = a.action === "removed" ? (r.dryRun ? "Would remove" : "Removed") : r.dryRun ? "Would update" : "Updated";
+      io.out(`  ${action} ${fromRoot(w.dir, a.path)}`);
+    }
+    for (const s of w.skipped) io.out(`  Skipped ${fromRoot(w.dir, s.file)}: ${s.reason}`);
+  }
+  if (r.rootArtifacts.length > 0) {
+    io.out("\n── workspace root artifacts");
+    for (const a of r.rootArtifacts) {
+      const action = a.action === "removed" ? (r.dryRun ? "Would remove" : "Removed") : r.dryRun ? "Would update" : "Updated";
+      io.out(`  ${action} ${a.path}`);
+    }
+  }
+  io.out(
+    `\n${r.summary.projects} project${r.summary.projects === 1 ? "" : "s"}: ` +
+      `${r.summary.filesChanged} file${r.summary.filesChanged === 1 ? "" : "s"} ${r.dryRun ? "would be updated" : "updated"}, ` +
+      `${r.summary.unwrapped} identify() call${r.summary.unwrapped === 1 ? "" : "s"} ${r.dryRun ? "would be unwrapped" : "unwrapped"}, ` +
+      `${r.summary.artifactsRemoved} artifact${r.summary.artifactsRemoved === 1 ? "" : "s"} ${r.dryRun ? "would be removed" : "removed"}`,
+  );
+  if (r.manualFollowUps.length > 0) {
+    io.out("\nManual follow-ups:");
+    for (const f of r.manualFollowUps) io.out(`  - ${f.message}`);
+  }
+  if (r.uninstallCommands.length > 0) {
+    io.out("\nUninstall Callsign packages when ready:");
+    for (const cmd of r.uninstallCommands) io.out(`  ${cmd}`);
   }
 }
