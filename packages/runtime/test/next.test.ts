@@ -157,6 +157,78 @@ describe("withCallsign (route handlers)", () => {
     await expect(handler(request)).rejects.toBe(special);
   });
 
+  it("preserves integer 400-599 status or statusCode from thrown errors without leaking error.message", async () => {
+    const err404 = Object.assign(identify(new Error("secret db detail"), "APP-40400001"), { status: 404 });
+    const res404 = await withCallsign(async () => {
+      throw err404;
+    }, { onError: () => {} })(request);
+    expect(res404.status).toBe(404);
+    const body404 = await res404.json();
+    expect(body404).toMatchObject({
+      type: "about:blank",
+      title: "Not Found",
+      status: 404,
+      code: "APP-40400001",
+      instance: "/api/checkout",
+      incidentId: expect.stringMatching(INCIDENT),
+    });
+    expect(JSON.stringify(body404)).not.toContain("secret db detail");
+
+    const err422 = Object.assign(identify(new Error("internal validation secret"), "APP-42200001"), { statusCode: 422 });
+    const res422 = await withCallsign(async () => {
+      throw err422;
+    }, { onError: () => {} })(request);
+    expect(res422.status).toBe(422);
+    const body422 = await res422.json();
+    expect(body422).toMatchObject({
+      type: "about:blank",
+      title: "Unprocessable Content",
+      status: 422,
+      code: "APP-42200001",
+      instance: "/api/checkout",
+      incidentId: expect.stringMatching(INCIDENT),
+    });
+    expect(JSON.stringify(body422)).not.toContain("internal validation secret");
+
+    for (const badStatus of [200, 399, 600, 404.5, NaN]) {
+      const res = await withCallsign(async () => {
+        throw Object.assign(new Error("secret"), { status: badStatus });
+      }, { onError: () => {} })(request);
+      expect(res.status).toBe(500);
+    }
+  });
+
+  it("lets a custom problem callback override an inferred status code", async () => {
+    const err = Object.assign(identify(new Error("secret"), "APP-40400002"), { status: 404 });
+    const overrideRes = await withCallsign(
+      async () => {
+        throw err;
+      },
+      { onError: () => {}, problem: () => ({ status: 409, detail: "Conflict override" }) },
+    )(request);
+    expect(overrideRes.status).toBe(409);
+    expect(await overrideRes.json()).toMatchObject({
+      status: 409,
+      title: "Conflict",
+      detail: "Conflict override",
+      code: "APP-40400002",
+    });
+
+    const keepRes = await withCallsign(
+      async () => {
+        throw err;
+      },
+      { onError: () => {}, problem: () => ({ detail: "Resource not found" }) },
+    )(request);
+    expect(keepRes.status).toBe(404);
+    expect(await keepRes.json()).toMatchObject({
+      status: 404,
+      title: "Not Found",
+      detail: "Resource not found",
+      code: "APP-40400002",
+    });
+  });
+
   it("maps errors to statuses with the problem option and survives a throwing logger", async () => {
     class NotFound extends Error {}
     const handler = withCallsign(
@@ -317,13 +389,14 @@ describe("error boundary helpers", () => {
     expect(parseErrorDigest("APP-8F29C2A1")).toEqual({ code: "APP-8F29C2A1", incidentId: null });
   });
 
-  it("createOnRequestError logs code with digest and skips control errors", () => {
+  it("createOnRequestError logs code with incidentId and digest and skips control errors", () => {
     const log = vi.fn();
     const hook = createOnRequestError(log);
     const err = Object.assign(identify(new Error("x"), "APP-44444444"), { digest: "999" });
     hook(err, { path: "/checkout", method: "GET" }, { routeType: "render" });
     expect(log).toHaveBeenCalledWith({
       code: "APP-44444444",
+      incidentId: undefined,
       digest: "999",
       path: "/checkout",
       method: "GET",
@@ -332,6 +405,75 @@ describe("error boundary helpers", () => {
     });
     hook(Object.assign(new Error(), { digest: "NEXT_REDIRECT;x" }), undefined, undefined);
     expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  it("createOnRequestError extracts incidentId when digest matches own code or when no own code exists", () => {
+    const incident = "01M9HQN008CAYR3G26A1";
+    const log = vi.fn();
+    const hook = createOnRequestError(log);
+
+    const matching = Object.assign(identify(new Error("x"), "APP-44444444"), {
+      digest: `APP-44444444:${incident}`,
+    });
+    hook(matching, { path: "/orders/1", method: "GET" }, { routeType: "render" });
+    expect(log).toHaveBeenLastCalledWith({
+      code: "APP-44444444",
+      incidentId: incident,
+      digest: `APP-44444444:${incident}`,
+      path: "/orders/1",
+      method: "GET",
+      routeType: "render",
+      error: matching,
+    });
+
+    const noOwnCode = Object.assign(new Error("x"), { digest: `APP-44444444:${incident}` });
+    hook(noOwnCode, { path: "/orders/2", method: "POST" }, { routeType: "action" });
+    expect(log).toHaveBeenLastCalledWith({
+      code: undefined,
+      incidentId: incident,
+      digest: `APP-44444444:${incident}`,
+      path: "/orders/2",
+      method: "POST",
+      routeType: "action",
+      error: noOwnCode,
+    });
+
+    const mismatched = Object.assign(identify(new Error("x"), "APP-11111111"), {
+      digest: `APP-22222222:${incident}`,
+    });
+    hook(mismatched, { path: "/orders/3", method: "GET" }, { routeType: "render" });
+    expect(log).toHaveBeenLastCalledWith({
+      code: "APP-11111111",
+      incidentId: undefined,
+      digest: `APP-22222222:${incident}`,
+      path: "/orders/3",
+      method: "GET",
+      routeType: "render",
+      error: mismatched,
+    });
+  });
+
+  it("createOnRequestError default logger emits incident=<id> with error object and falls back to digest=<digest>", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const hook = createOnRequestError();
+      const incident = "01M9HQN008CAYR3G26A1";
+      const coded = Object.assign(identify(new Error("boom"), "APP-44444444"), {
+        digest: `APP-44444444:${incident}`,
+      });
+      hook(coded, { path: "/orders/9999", method: "GET" }, { routeType: "render" });
+      expect(spy).toHaveBeenLastCalledWith(`[callsign] APP-44444444 incident=${incident} GET /orders/9999`, coded);
+
+      const opaque = Object.assign(new Error("plain"), { digest: "4064711912" });
+      hook(opaque, { path: "/unknown", method: "POST" }, { routeType: "route" });
+      expect(spy).toHaveBeenLastCalledWith("[callsign] unregistered digest=4064711912 POST /unknown", opaque);
+
+      const noDigest = new Error("bare");
+      hook(noDigest, undefined, undefined);
+      expect(spy).toHaveBeenLastCalledWith("[callsign] unregistered digest=-", noDigest);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

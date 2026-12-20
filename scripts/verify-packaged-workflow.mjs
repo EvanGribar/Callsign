@@ -15,10 +15,9 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { basename, join, resolve } from "node:path";
 
-const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const repo = resolve(import.meta.dirname, "..");
 const releaseDir = resolve(process.argv[2] ?? join(repo, "release"));
 const version = JSON.parse(readFileSync(join(repo, "packages/cli/package.json"), "utf8")).version;
 const tarballs = [`callsign-runtime-${version}.tgz`, `callsign-cli-${version}.tgz`].map((f) => join(releaseDir, f));

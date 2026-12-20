@@ -3,7 +3,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { AGENTS_SNIPPET } from "./agents-snippet.js";
 import { resolveInside } from "./boundary.js";
 import { check, type CheckResult } from "./check.js";
-import { CONFIG_FILE, loadConfig } from "./config.js";
+import { CONFIG_FILE, ConfigError, loadConfig } from "./config.js";
 import { AGENTS_HEADING, checkAgents, checkCi, doctor, readPackageJson, upToRepoRoot } from "./doctor.js";
 import { generate, type GenerateResult } from "./generate.js";
 import { init, suggestNamespace, suggestProjectName, type InitResult } from "./project.js";
@@ -154,7 +154,7 @@ export async function setup(root: string, version: string, options: SetupOptions
     // The unproven-throw advice (init.advice) already has its own, more specific steps.
     ...report.checks.filter((c) => (c.status === "warn" || c.status === "fail") && c.fix && !(c.id === "ambiguous" && initResult.advice.nextSteps.length > 0)).map((c) => `${c.message}. ${c.fix!.instructions}`),
   ];
-  return { ok: checked.ok, namespace: initResult.namespace, packageManager: cli.packageManager, runner: cli.runner, steps, init: initResult, generate: gen, check: checked, nextSteps };
+  return { ok: checked.ok && steps.every((s) => s.status !== "failed"), namespace: initResult.namespace, packageManager: cli.packageManager, runner: cli.runner, steps, init: initResult, generate: gen, check: checked, nextSteps };
 }
 
 // ---------------------------------------------------------------- CI
@@ -174,7 +174,17 @@ function isGitHub(gitRoot: string): boolean {
   }
 }
 
+const SAFE_WORKFLOW_VERSION = /^[0-9A-Za-z][0-9A-Za-z._+-]*$/;
+const UNSAFE_WORKING_DIRECTORY = /[\r\n\x00-\x1f\x7f\u0085\u2028\u2029]/;
+
 export function workflowFor(version: string, workingDirectory: string): string {
+  if (!SAFE_WORKFLOW_VERSION.test(version)) {
+    throw new ConfigError(`Refusing to write GitHub Actions workflow: invalid Callsign version ${JSON.stringify(version)}`);
+  }
+  if (UNSAFE_WORKING_DIRECTORY.test(workingDirectory)) {
+    throw new ConfigError(`Refusing to write GitHub Actions workflow: working-directory contains control characters (${JSON.stringify(workingDirectory)})`);
+  }
+  const workingDirBlock = workingDirectory === "." ? "" : `\n        with:\n          working-directory: ${JSON.stringify(workingDirectory)}`;
   return `name: Callsign
 on:
   pull_request:
@@ -194,7 +204,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - uses: EvanGribar/Callsign@v${version}${workingDirectory === "." ? "" : `\n        with:\n          working-directory: ${workingDirectory}`}
+      - uses: EvanGribar/Callsign@v${version}${workingDirBlock}
 `;
 }
 
@@ -211,8 +221,15 @@ function setupCi(root: string, pkg: ReturnType<typeof readPackageJson>, version:
   // In a workspace, run one root Action so all configured packages (and cross-package namespace conflicts) are checked together.
   const ws = findWorkspace(root);
   const workingDirectory = ws ? toPosix(relative(gitRoot, ws.root)) || "." : toPosix(relative(gitRoot, root)) || ".";
+  let workflow: string;
+  try {
+    workflow = workflowFor(version, workingDirectory);
+  } catch (err) {
+    if (err instanceof ConfigError) return { id: "ci", status: "failed", message: err.message, files: [] };
+    throw err;
+  }
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, workflowFor(version, workingDirectory));
+  writeFileSync(file, workflow);
   return { id: "ci", status: "done", message: "Added a GitHub Actions workflow that runs callsign check on every pull request", files: [toPosix(relative(root, file))] };
 }
 

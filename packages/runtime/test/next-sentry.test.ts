@@ -41,6 +41,12 @@ async function capture(integrations: unknown[], errors: unknown[]): Promise<Sent
 /** The same throw site, called twice: two occurrences. */
 const occurrence = () => identify(new Error("Payment failed"), CODE) as Error & { digest: string };
 
+/** Simulates what Next.js sends across an RSC boundary in production: generic message + digest, no symbol. */
+const rscSerializedOccurrence = () => {
+  const serverError = occurrence();
+  return Object.assign(new Error("An error occurred in the Server Components render."), { digest: serverError.digest });
+};
+
 describe("the real Sentry SDK with identify from @callsign/runtime/next", () => {
   it("two occurrences get different digests but the same code tag and the same grouping inputs", async () => {
     const a = occurrence();
@@ -65,6 +71,36 @@ describe("the real Sentry SDK with identify from @callsign/runtime/next", () => 
     for (const [event, error] of [[ea!, a], [eb!, b]] as const) {
       expect(JSON.stringify(event)).not.toContain(error.digest.split(":")[1]!);
     }
+  });
+
+  it("recovers callsign.code and groupByCode fingerprints for RSC-serialized errors that carry only error.digest", async () => {
+    const a = rscSerializedOccurrence();
+    const b = rscSerializedOccurrence();
+    expect(a.digest).not.toBe(b.digest);
+
+    const [plainA, plainB] = await capture([sentryIntegration()], [a, b]);
+    expect(plainA!.tags).toMatchObject({ "callsign.code": CODE });
+    expect(plainB!.tags).toMatchObject({ "callsign.code": CODE });
+    expect(plainA!.fingerprint).toBeUndefined();
+    expect(plainB!.fingerprint).toBeUndefined();
+
+    const c = rscSerializedOccurrence();
+    const d = rscSerializedOccurrence();
+    const [groupedC, groupedD] = await capture([sentryIntegration({ groupByCode: true })], [c, d]);
+    expect(groupedC!.tags).toMatchObject({ "callsign.code": CODE });
+    expect(groupedD!.tags).toMatchObject({ "callsign.code": CODE });
+    expect(groupedC!.fingerprint).toEqual(["callsign", CODE]);
+    expect(groupedD!.fingerprint).toEqual(["callsign", CODE]);
+    for (const [event, error] of [[groupedC!, c], [groupedD!, d]] as const) {
+      expect(JSON.stringify(event)).not.toContain(error.digest.split(":")[1]!);
+    }
+  });
+
+  it("leaves RSC-serialized errors with non-Callsign digests untagged and ungrouped", async () => {
+    const nextHashError = Object.assign(new Error("An error occurred in the Server Components render."), { digest: "2492184921" });
+    const [event] = await capture([sentryIntegration({ groupByCode: true })], [nextHashError]);
+    expect(event!.tags?.["callsign.code"]).toBeUndefined();
+    expect(event!.fingerprint).toBeUndefined();
   });
 
   it("the digest is not in the event unless the app turns on extra error data, and then only as context data", async () => {
