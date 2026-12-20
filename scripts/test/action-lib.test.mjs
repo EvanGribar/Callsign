@@ -164,6 +164,30 @@ describe("ensureBase", () => {
     git(dir, "clone", "-q", "--depth=1", "--branch", "pr", "--no-tags", url, work);
     assert.equal(ensureBase(work, "nope"), false);
   });
+
+  it("fetches the base branch on a non-shallow single-branch checkout with an unpushed local commit on HEAD", () => {
+    const { dir, url } = remote();
+    const work = join(dir, "work");
+    git(dir, "clone", "-q", "--single-branch", "--branch", "pr", "--no-tags", url, work);
+    assert.equal(git(work, "rev-parse", "--is-shallow-repository"), "false");
+    writeFileSync(join(work, "local-ci.txt"), "local commit\n");
+    git(work, "add", ".");
+    git(work, "commit", "-q", "-m", "local CI commit");
+    assert.equal(ensureBase(work, "main"), true);
+    assert.ok(git(work, "merge-base", "origin/main", "HEAD"));
+  });
+
+  it("recovers the merge base on a shallow checkout with an unpushed local commit on HEAD", () => {
+    const { dir, url } = remote();
+    const work = join(dir, "work");
+    git(dir, "clone", "-q", "--depth=1", "--branch", "pr", "--no-tags", url, work);
+    assert.equal(git(work, "rev-parse", "--is-shallow-repository"), "true");
+    writeFileSync(join(work, "local-ci.txt"), "local commit\n");
+    git(work, "add", ".");
+    git(work, "commit", "-q", "-m", "local CI commit");
+    assert.equal(ensureBase(work, "main"), true);
+    assert.ok(git(work, "merge-base", "origin/main", "HEAD"));
+  });
 });
 
 describe("parseCheckJson and combineRawOutput", () => {
@@ -282,10 +306,22 @@ describe("failureGuidance", () => {
     assert.doesNotMatch(msg, /callsign generate/);
   });
 
-  it("handles non-JSON fallback text safely", () => {
-    assert.match(failureGuidance("Callsign check failed.\n\nRun `callsign generate` to fix all of these."), /callsign generate/);
+  it("handles non-JSON fallback text safely for bare and runner-prefixed hints", () => {
+    for (const cmd of [
+      "callsign generate",
+      "pnpm exec callsign generate",
+      "npx --no -- callsign generate",
+      "yarn callsign generate",
+      "bun run callsign generate",
+      "node .callsign/cli/callsign.js generate",
+    ]) {
+      assert.match(failureGuidance(`Callsign check failed.\n\nRun \`${cmd}\` to fix all of these.`), /Run `callsign generate` to fix what it can/, cmd);
+    }
     assert.match(failureGuidance("Callsign check failed.\n\nRun `callsign generate` here to fix all of these."), /callsign generate/);
     assert.match(failureGuidance("Callsign check failed.\n\nRun `callsign baseline --prune` to fix all of these."), /callsign baseline --prune/);
+    assert.match(failureGuidance("Callsign check failed.\n\nRun `pnpm exec callsign baseline --prune` to fix all of these."), /callsign baseline --prune/);
+    assert.match(failureGuidance("Callsign check failed.\n\nRun `pnpm exec callsign check --fix` to fix all of these."), /callsign check --fix/);
+    assert.match(failureGuidance("Callsign check failed.\n\nRun `pnpm exec callsign check --fix --base origin/main` to fix all of these."), /callsign check --fix/);
     const manual = failureGuidance("Callsign check failed.\n  registry-code-removed\n  Fix: restore the code");
     assert.match(manual, /by hand/);
     assert.doesNotMatch(manual, /Run `callsign generate`/);

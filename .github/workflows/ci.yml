@@ -277,6 +277,20 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # Each runtime library's own tests.
       - run: python runtimes/python/tests/test_callsign.py
+      - name: Python source build (setuptools 68 floor + default)
+        run: |
+          set -euo pipefail
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "$tmp_dir"' EXIT
+
+          python -m venv "$tmp_dir/venv-floor"
+          "$tmp_dir/venv-floor/bin/python" -m pip install "setuptools==68.2.2" wheel
+          "$tmp_dir/venv-floor/bin/python" -m pip install --no-build-isolation --no-deps runtimes/python
+          "$tmp_dir/venv-floor/bin/python" -c "import callsign"
+
+          python -m venv "$tmp_dir/venv-default"
+          "$tmp_dir/venv-default/bin/python" -m pip install --no-deps runtimes/python
+          "$tmp_dir/venv-default/bin/python" -c "import callsign"
       - run: go vet ./... && go test ./...
         working-directory: runtimes/go/callsign
       - run: mvn -B -q verify

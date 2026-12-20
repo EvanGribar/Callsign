@@ -131,9 +131,22 @@ export function stringifyProblem(problem: ProblemDetails): string {
   return JSON.stringify({ type: "about:blank", title: STATUS_TITLES[status] ?? "Error", status });
 }
 
+/**
+ * Structural header input accepted by `problemResponse`, avoiding DOM's global
+ * `HeadersInit` so pure-Node TypeScript builds without `lib: ["DOM"]` compile cleanly.
+ */
+export type ProblemHeadersInit =
+  | Record<string, string>
+  | ReadonlyArray<readonly [string, string]>
+  | Iterable<readonly [string, string]>;
+
 /** Create a `Response` with an `application/problem+json` body. */
-export function problemResponse(problem: ProblemDetails, init: { headers?: HeadersInit } = {}): Response {
-  const headers = new Headers(init.headers);
+export function problemResponse(problem: ProblemDetails, init: { headers?: ProblemHeadersInit } = {}): Response {
+  const headers = new Headers();
+  const h = init.headers;
+  if (h) {
+    for (const [name, value] of Symbol.iterator in h ? h : Object.entries(h)) headers.append(name, value);
+  }
   headers.set("content-type", PROBLEM_CONTENT_TYPE);
   headers.set("cache-control", "no-store");
   return new Response(stringifyProblem(problem), {
