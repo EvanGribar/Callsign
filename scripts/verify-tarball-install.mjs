@@ -16,7 +16,16 @@
 //     Serves the tarballs in <dir> (from `pnpm pack:release`) over local HTTP, so the same
 //     URL-based install can be tested before a release exists.
 import { spawn } from "node:child_process";
-import { cpSync, createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  createReadStream,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -103,7 +112,10 @@ try {
 function checkLockfile(pm) {
   if (pm === "npm") {
     const lock = JSON.parse(readFileSync(join(app, "package-lock.json"), "utf8"));
-    for (const [name, key] of [["@callsign/runtime", "runtime"], ["@callsign/cli", "cli"]]) {
+    for (const [name, key] of [
+      ["@callsign/runtime", "runtime"],
+      ["@callsign/cli", "cli"],
+    ]) {
       const entry = lock.packages[`node_modules/${name}`];
       if (!entry) fail(`package-lock.json has no entry for ${name}`);
       if (entry.resolved !== urls[key]) fail(`${name} resolved to ${entry.resolved}, expected ${urls[key]}`);
@@ -123,9 +135,12 @@ function checkLockfile(pm) {
       const entry = [];
       for (let i = at + 1; i < lock.length && lock[i].startsWith("    "); i++) entry.push(lock[i].trim());
       const resolution = entry.find((l) => l.startsWith("resolution:")) ?? "";
-      if (!/integrity: sha512-[A-Za-z0-9+/=]+/.test(resolution)) fail(`@callsign/${key} has no sha512 integrity in pnpm-lock.yaml`);
-      if (!resolution.includes(`tarball: ${urls[key]}`)) fail(`@callsign/${key} is not pinned to ${urls[key]} in pnpm-lock.yaml`);
-      if (!entry.includes(`version: ${version}`)) fail(`@callsign/${key} is not locked at ${version} in pnpm-lock.yaml`);
+      if (!/integrity: sha512-[A-Za-z0-9+/=]+/.test(resolution))
+        fail(`@callsign/${key} has no sha512 integrity in pnpm-lock.yaml`);
+      if (!resolution.includes(`tarball: ${urls[key]}`))
+        fail(`@callsign/${key} is not pinned to ${urls[key]} in pnpm-lock.yaml`);
+      if (!entry.includes(`version: ${version}`))
+        fail(`@callsign/${key} is not locked at ${version} in pnpm-lock.yaml`);
     }
   }
   log("   lockfile pins both tarball URLs with sha512 integrity");

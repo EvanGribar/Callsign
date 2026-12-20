@@ -93,15 +93,24 @@ export function collectBindings(program: Node, runtimeModule: string): Binding[]
   /** Bindings from a destructured `require(...)`, with the position of that `require` reference. */
   const fromRequire: { binding: Binding; requireAt: number }[] = [];
   const add = (id: Node, scope: Node, runtimeIdentify = false, from?: Import): Binding => {
-    const b: Binding = { name: id.name, scopeStart: scope.start, scopeEnd: scope.end, declStart: id.start, runtimeIdentify };
+    const b: Binding = {
+      name: id.name,
+      scopeStart: scope.start,
+      scopeEnd: scope.end,
+      declStart: id.start,
+      runtimeIdentify,
+    };
     if (from) b.import = from;
     bindings.push(b);
     return b;
   };
   const addParams = (fn: Node) => {
     const call = ancestors.at(-1);
-    const immediate = fn.type === "ArrowFunctionExpression" && call?.type === "CallExpression" &&
-      call.callee === fn && !(call.arguments as Node[]).some(arg => arg.type === "SpreadElement");
+    const immediate =
+      fn.type === "ArrowFunctionExpression" &&
+      call?.type === "CallExpression" &&
+      call.callee === fn &&
+      !(call.arguments as Node[]).some((arg) => arg.type === "SpreadElement");
     for (const [i, p] of (fn.params as Node[]).entries()) {
       for (const id of patternNames(p)) {
         const binding = add(id, fn);
@@ -132,7 +141,10 @@ export function collectBindings(program: Node, runtimeModule: string): Binding[]
       const required = requiredModule(value);
       if (required !== null && decl.id.type === "Identifier") {
         // `const errors = require("x")` reads x's exports like `import * as errors from "x"`.
-        fromRequire.push({ binding: add(decl.id, scope, false, { source: required, imported: "*" }), requireAt: value!.callee.start });
+        fromRequire.push({
+          binding: add(decl.id, scope, false, { source: required, imported: "*" }),
+          requireAt: value!.callee.start,
+        });
         continue;
       }
       const init = value?.type === "Identifier" ? value : null;
@@ -140,7 +152,8 @@ export function collectBindings(program: Node, runtimeModule: string): Binding[]
         for (const id of patternNames(decl.id)) add(id, scope);
         continue;
       }
-      const keyOf = (prop: Node) => (prop.computed ? null : prop.key?.type === "Identifier" ? prop.key.name : staticString(prop.key));
+      const keyOf = (prop: Node) =>
+        prop.computed ? null : prop.key?.type === "Identifier" ? prop.key.name : staticString(prop.key);
       if (init) {
         // `const { a, b: c } = obj` reads properties of obj.
         for (const prop of decl.id.properties as Node[]) {
@@ -158,7 +171,10 @@ export function collectBindings(program: Node, runtimeModule: string): Binding[]
           // `...rest` holds every other export of x, like a namespace import without the listed names.
           if (prop.argument.type === "Identifier" && !keys.includes(null)) {
             const omit = keys as string[];
-            fromRequire.push({ binding: add(prop.argument, scope, false, { source: required!, imported: "*", omit }), requireAt: value!.callee.start });
+            fromRequire.push({
+              binding: add(prop.argument, scope, false, { source: required!, imported: "*", omit }),
+              requireAt: value!.callee.start,
+            });
           } else {
             for (const id of patternNames(prop.argument)) add(id, scope);
           }
@@ -166,7 +182,10 @@ export function collectBindings(program: Node, runtimeModule: string): Binding[]
         }
         const key = keyOf(prop);
         if (prop.value.type === "Identifier" && key !== null) {
-          const binding = add(prop.value, scope, isRuntimeSource(required, runtimeModule) && key === "identify", { source: required!, imported: key });
+          const binding = add(prop.value, scope, isRuntimeSource(required, runtimeModule) && key === "identify", {
+            source: required!,
+            imported: key,
+          });
           fromRequire.push({ binding, requireAt: value!.callee.start });
         } else {
           for (const id of patternNames(prop.value)) add(id, scope);

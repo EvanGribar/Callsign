@@ -6,8 +6,12 @@ describe("template literal message patterns", () => {
   const pattern = (src: string) => scanSource("a.ts", src).sites.map((s) => [s.message, s.messagePattern]);
 
   it("keeps the fixed text and marks substitutions, without evaluating them", () => {
-    expect(pattern("function f(id: string) { throw new Error(`Order ${id} not found`); }")).toEqual([[null, "Order ${…} not found"]]);
-    expect(pattern("function f() { throw new Error(`a ${sideEffect()} b ${1 + 2} c`); }")).toEqual([[null, "a ${…} b ${…} c"]]);
+    expect(pattern("function f(id: string) { throw new Error(`Order ${id} not found`); }")).toEqual([
+      [null, "Order ${…} not found"],
+    ]);
+    expect(pattern("function f() { throw new Error(`a ${sideEffect()} b ${1 + 2} c`); }")).toEqual([
+      [null, "a ${…} b ${…} c"],
+    ]);
     expect(pattern("function f(a: string) { throw new TypeError(`${a}: bad`); }")).toEqual([[null, "${…}: bad"]]);
   });
 
@@ -19,9 +23,17 @@ describe("template literal message patterns", () => {
   });
 
   it("works for custom classes, Error() calls and identified sites", () => {
-    expect(pattern("class E extends Error {}\nfunction f(i: number) { throw new E(`Item ${i} missing`); }")).toEqual([[null, "Item ${…} missing"]]);
-    expect(pattern("function f(i: number) { throw Error(`Item ${i} missing`); }")).toEqual([[null, "Item ${…} missing"]]);
-    expect(pattern('import { identify } from "@callsign/runtime";\nfunction f(i: number) { throw identify(new Error(`Item ${i}`), "APP-8F29C2A1"); }')).toEqual([[null, "Item ${…}"]]);
+    expect(pattern("class E extends Error {}\nfunction f(i: number) { throw new E(`Item ${i} missing`); }")).toEqual([
+      [null, "Item ${…} missing"],
+    ]);
+    expect(pattern("function f(i: number) { throw Error(`Item ${i} missing`); }")).toEqual([
+      [null, "Item ${…} missing"],
+    ]);
+    expect(
+      pattern(
+        'import { identify } from "@callsign/runtime";\nfunction f(i: number) { throw identify(new Error(`Item ${i}`), "APP-8F29C2A1"); }',
+      ),
+    ).toEqual([[null, "Item ${…}"]]);
   });
 
   it("never changes the registry: message stays null and the registry has no pattern field", async () => {
@@ -44,7 +56,7 @@ describe("template literal message patterns", () => {
 });
 
 describe("generate --dry-run labels its codes provisional", () => {
-  const SRC = "export function a() { throw new Error(\"a\"); }\nexport function b() { throw new Error(\"b\"); }\n";
+  const SRC = 'export function a() { throw new Error("a"); }\nexport function b() { throw new Error("b"); }\n';
 
   it("marks the result, every assigned entry and the text output", async () => {
     const f = fixture({ "src/a.ts": SRC });

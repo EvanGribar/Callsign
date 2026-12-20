@@ -25,7 +25,8 @@ export function loadProjects(projects: WorkspaceProject[]): LoadedProject[] {
     try {
       return { ...p, loaded: loadConfig(p.root) };
     } catch (err) {
-      if (err instanceof ConfigError) throw new ConfigError(`${join(p.dir, CONFIG_FILE).replace(/\\/g, "/")}: ${err.message}`, err.details);
+      if (err instanceof ConfigError)
+        throw new ConfigError(`${join(p.dir, CONFIG_FILE).replace(/\\/g, "/")}: ${err.message}`, err.details);
       throw err;
     }
   });
@@ -64,17 +65,33 @@ export interface WorkspaceCheckResult {
   autoFixable: boolean;
   /** Every issue, with `file` relative to the workspace root and `workspace` naming its project. */
   issues: WorkspaceIssue[];
-  summary: { projects: number; filesAnalyzed: number; errorLocations: number; identified: number; ambiguous: number; throws: ThrowSummary };
+  summary: {
+    projects: number;
+    filesAnalyzed: number;
+    errorLocations: number;
+    identified: number;
+    ambiguous: number;
+    throws: ThrowSummary;
+  };
   workspaces: ({ dir: string; name: string | null; namespace: string } & CheckResult)[];
 }
 
 export async function checkWorkspace(projects: LoadedProject[], options: CheckOptions): Promise<WorkspaceCheckResult> {
   const workspaces: WorkspaceCheckResult["workspaces"] = [];
   // `--changed`: ask git once per repository, not once per package.
-  const changed = options.changed === undefined ? undefined : changedFilesFor(projects.map((p) => p.loaded.root), options.changed === true ? undefined : options.changed);
+  const changed =
+    options.changed === undefined
+      ? undefined
+      : changedFilesFor(
+          projects.map((p) => p.loaded.root),
+          options.changed === true ? undefined : options.changed,
+        );
   for (const p of projects) {
     const changedResult = changed?.get(p.loaded.root);
-    workspaces.push({ ...describeProject(p), ...(await check(p.loaded, changedResult === undefined ? options : { ...options, changedResult })) });
+    workspaces.push({
+      ...describeProject(p),
+      ...(await check(p.loaded, changedResult === undefined ? options : { ...options, changedResult })),
+    });
   }
   const issues: WorkspaceIssue[] = namespaceConflicts(projects).map((c) => ({
     type: "namespace-conflict",
@@ -89,9 +106,11 @@ export async function checkWorkspace(projects: LoadedProject[], options: CheckOp
     },
   }));
   for (const w of workspaces) {
-    for (const i of w.issues) issues.push({ ...i, workspace: w.dir, ...(i.file !== undefined ? { file: fromRoot(w.dir, i.file) } : {}) });
+    for (const i of w.issues)
+      issues.push({ ...i, workspace: w.dir, ...(i.file !== undefined ? { file: fromRoot(w.dir, i.file) } : {}) });
   }
-  const sum = (k: "filesAnalyzed" | "errorLocations" | "identified" | "ambiguous") => workspaces.reduce((n, w) => n + w.summary[k], 0);
+  const sum = (k: "filesAnalyzed" | "errorLocations" | "identified" | "ambiguous") =>
+    workspaces.reduce((n, w) => n + w.summary[k], 0);
   return {
     ok: issues.length === 0,
     autoFixable: issues.length > 0 && issues.every((i) => i.fix.autoFixable && i.fix.action === "generate"),
@@ -145,7 +164,12 @@ function refFor(workspaceRoot: string, p: LoadedProject, ref: string): { ref: st
  * as skipped instead of stopping the others. When no project can be compared the first error is thrown, so a
  * mistyped release still fails the command.
  */
-export function diffWorkspace(workspaceRoot: string, projects: LoadedProject[], from: string, to: string): WorkspaceDiffEntry[] {
+export function diffWorkspace(
+  workspaceRoot: string,
+  projects: LoadedProject[],
+  from: string,
+  to: string,
+): WorkspaceDiffEntry[] {
   const first: unknown[] = [];
   const entries = projects.map((p): WorkspaceDiffEntry => {
     try {
@@ -154,7 +178,10 @@ export function diffWorkspace(workspaceRoot: string, projects: LoadedProject[], 
         if (!side.fromRoot) continue;
         const namespace = readManifest(side.ref).namespace;
         if (namespace !== p.loaded.config.namespace) {
-          throw new DiffSourceError("diff-source-not-found", `${side.ref} is a manifest for namespace ${namespace}, not ${p.loaded.config.namespace}`);
+          throw new DiffSourceError(
+            "diff-source-not-found",
+            `${side.ref} is a manifest for namespace ${namespace}, not ${p.loaded.config.namespace}`,
+          );
         }
       }
       return { ...describeProject(p), ...diff(p.loaded, sides[0]!.ref, sides[1]!.ref) };

@@ -34,7 +34,8 @@ describe("factory return branches", () => {
 
   it("a factory that really calls itself is still recursive", async () => {
     const r = await scan({
-      "src/errors.ts": "export function make(n: number): Error {\n  if (n > 0) return make(n - 1);\n  return new Error('x');\n}\n",
+      "src/errors.ts":
+        "export function make(n: number): Error {\n  if (n > 0) return make(n - 1);\n  return new Error('x');\n}\n",
       "src/app.ts": 'import { make } from "./errors";\nexport function run() {\n  throw make(1);\n}\n',
     });
     expect(r.sites).toEqual([]);
@@ -44,7 +45,12 @@ describe("factory return branches", () => {
 
 describe("Object.* helpers", () => {
   const errors = "export const errors = { notFound: () => new Error('nf') };\n";
-  for (const call of ["Object.keys(errors)", "Object.entries(errors)", "Object.values(errors)", "Object.freeze(errors)"]) {
+  for (const call of [
+    "Object.keys(errors)",
+    "Object.entries(errors)",
+    "Object.values(errors)",
+    "Object.freeze(errors)",
+  ]) {
     it(`${call} does not make the object ambiguous`, async () => {
       const r = await scan({
         "src/errors.ts": errors,
@@ -55,7 +61,11 @@ describe("Object.* helpers", () => {
     });
   }
 
-  for (const call of ["Object.assign(errors, {})", "Object.defineProperty(errors, 'x', {})", "Object.setPrototypeOf(errors, null)"]) {
+  for (const call of [
+    "Object.assign(errors, {})",
+    "Object.defineProperty(errors, 'x', {})",
+    "Object.setPrototypeOf(errors, null)",
+  ]) {
     it(`${call} still marks the object as modified`, async () => {
       const r = await scan({
         "src/errors.ts": errors,
@@ -80,7 +90,8 @@ describe("export and declaration forms", () => {
 
   it("follows `export const { NotFound } = codes`", async () => {
     const r = await scan({
-      "src/errors.ts": "export class NotFound extends Error {}\nexport const codes = { NotFound };\nexport const { NotFound: Missing } = codes;\n",
+      "src/errors.ts":
+        "export class NotFound extends Error {}\nexport const codes = { NotFound };\nexport const { NotFound: Missing } = codes;\n",
       "src/app.ts": 'import { Missing } from "./errors";\nexport function run() {\n  throw new Missing("x");\n}\n',
     });
     expect(r.ambiguous).toEqual([]);
@@ -131,9 +142,16 @@ describe("export and declaration forms", () => {
 
 describe("ambient TypeScript declarations", () => {
   it("`declare const Error` and `declare class Error` do not shadow the built-in", () => {
-    for (const decl of ["declare const Error: ErrorConstructor;", "declare class Error {}", "declare global { const Error: ErrorConstructor; }"]) {
+    for (const decl of [
+      "declare const Error: ErrorConstructor;",
+      "declare class Error {}",
+      "declare global { const Error: ErrorConstructor; }",
+    ]) {
       const s = scanSource("a.ts", `${decl}\nthrow new Error("x");`);
-      expect(s.sites.map((x) => x.kind), decl).toEqual(["Error"]);
+      expect(
+        s.sites.map((x) => x.kind),
+        decl,
+      ).toEqual(["Error"]);
     }
   });
 
@@ -142,9 +160,15 @@ describe("ambient TypeScript declarations", () => {
   });
 
   it("reads through `as` and `satisfies` casts on require(), destructured objects and codes", () => {
-    const required = scanSource("a.ts", `const { identify } = require("@callsign/runtime") as any;\nthrow identify(new Error("x"), "APP-00000001");`);
+    const required = scanSource(
+      "a.ts",
+      `const { identify } = require("@callsign/runtime") as any;\nthrow identify(new Error("x"), "APP-00000001");`,
+    );
     expect(required.sites[0]?.code).toBe("APP-00000001");
-    const cast = scanSource("a.ts", `import { identify } from "@callsign/runtime";\nthrow identify(new Error("x"), "APP-00000002" as const);`);
+    const cast = scanSource(
+      "a.ts",
+      `import { identify } from "@callsign/runtime";\nthrow identify(new Error("x"), "APP-00000002" as const);`,
+    );
     expect(cast.sites[0]?.code).toBe("APP-00000002");
     // The rewrite range covers the literal only, so `as const` stays in place.
     const src = `import { identify } from "@callsign/runtime";\nthrow identify(new Error("x"), "APP-00000002" as const);`;
@@ -154,7 +178,8 @@ describe("ambient TypeScript declarations", () => {
   it("a destructured require with a cast still binds the import", async () => {
     const r = await scan({
       "src/errors.cjs": "exports.gone = function () { return new Error('gone'); };\n",
-      "src/app.ts": 'const errors = require("./errors.cjs") as any;\nexport function run() {\n  throw errors.gone();\n}\n',
+      "src/app.ts":
+        'const errors = require("./errors.cjs") as any;\nexport function run() {\n  throw errors.gone();\n}\n',
     });
     expect(r.ambiguous).toEqual([]);
     expect(r.sites).toEqual(["src/app.ts:3 Error"]);

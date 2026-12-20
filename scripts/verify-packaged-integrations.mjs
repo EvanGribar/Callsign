@@ -207,7 +207,10 @@ try {
   // ------------------------------------------------------------------ one app with every adapter
   const app = join(work, "app");
   mkdirSync(join(app, "src"), { recursive: true });
-  writeFileSync(join(app, "package.json"), JSON.stringify({ name: "adapters-app", version: "1.0.0", private: true, type: "module" }, null, 2));
+  writeFileSync(
+    join(app, "package.json"),
+    JSON.stringify({ name: "adapters-app", version: "1.0.0", private: true, type: "module" }, null, 2),
+  );
   for (const [file, text] of Object.entries(SOURCE)) writeFileSync(join(app, file), text);
   writeFileSync(join(app, "exercise.mjs"), EXERCISE);
 
@@ -216,7 +219,7 @@ try {
   sh(app, "npm", ["install", "--no-audit", "--no-fund", "--save-dev", tarballs[1]]);
   // Monitoring SDK dependencies the project would have, so doctor looks for their helpers.
   const pkg = JSON.parse(readFileSync(join(app, "package.json"), "utf8"));
-  pkg.dependencies = { ...pkg.dependencies, "@sentry/node": "*", "pino": "*", next: "*" };
+  pkg.dependencies = { ...pkg.dependencies, "@sentry/node": "*", pino: "*", next: "*" };
   writeFileSync(join(app, "package.json"), JSON.stringify(pkg, null, 2));
   const bin = join(app, "node_modules/@callsign/cli/dist/bin.js");
   const cs = (cwd, ...args) => {
@@ -231,13 +234,20 @@ try {
   eq(gen.json().assigned.length, 2, "two errors registered (the OrderError and the Error)");
   eq(cs(app, "check", "--json").code, 0, "check passes");
   const orderCode = gen.json().assigned.find((a) => a.symbol === "findOrder").code;
-  eq(cs(app, "inspect", orderCode, "--json").json().messagePattern, "Order ${…} not found", "inspect gives the template's pattern");
+  eq(
+    cs(app, "inspect", orderCode, "--json").json().messagePattern,
+    "Order ${…} not found",
+    "inspect gives the template's pattern",
+  );
 
-  step("every adapter returns the registered code (Express, Hono, Fastify, Next.js) and the observability helpers tag it");
+  step(
+    "every adapter returns the registered code (Express, Hono, Fastify, Next.js) and the observability helpers tag it",
+  );
   const run = spawnSync(process.execPath, ["exercise.mjs"], { cwd: app, encoding: "utf8" });
   if (run.status !== 0) fail(`adapter exercise failed:\n${run.stdout}\n${run.stderr}`);
   const results = JSON.parse(run.stdout.trim().split("\n").pop());
-  for (const k of ["express", "hono", "fastify", "next", "observability", "commonjs"]) eq(results[k], true, `${k} exercised`);
+  for (const k of ["express", "hono", "fastify", "next", "observability", "commonjs"])
+    eq(results[k], true, `${k} exercised`);
 
   step("doctor sees the adapters and helpers as wired");
   const doctor = cs(app, "doctor", "--json").json();
@@ -246,20 +256,33 @@ try {
   eq(byId.monitoring.status, "pass", `monitoring check passes (${byId.monitoring.message})`);
   for (const c of doctor.checks) {
     for (const text of [c.fix?.instructions ?? "", c.fix?.docs ?? ""]) {
-      if (/\bdocs\/[a-z-]+\.md/.test(text) && !text.startsWith("https://")) fail(`doctor fix for ${c.id} points at a repository path: ${text.slice(0, 120)}`);
+      if (/\bdocs\/[a-z-]+\.md/.test(text) && !text.startsWith("https://"))
+        fail(`doctor fix for ${c.id} points at a repository path: ${text.slice(0, 120)}`);
     }
   }
 
   // ------------------------------------------------------------------ a monorepo
   step("monorepo: independent namespaces, registries and manifests");
   const mono = join(work, "mono");
-  for (const [name, ns] of [["api", "API"], ["web", "WEB"]]) {
+  for (const [name, ns] of [
+    ["api", "API"],
+    ["web", "WEB"],
+  ]) {
     mkdirSync(join(mono, "packages", name, "src"), { recursive: true });
-    writeFileSync(join(mono, "packages", name, "package.json"), JSON.stringify({ name, version: "1.0.0", type: "module" }));
+    writeFileSync(
+      join(mono, "packages", name, "package.json"),
+      JSON.stringify({ name, version: "1.0.0", type: "module" }),
+    );
     writeFileSync(join(mono, "packages", name, "callsign.config.json"), JSON.stringify({ namespace: ns }));
-    writeFileSync(join(mono, "packages", name, "src/index.js"), `export function ${name}() {\n  throw new Error("${name} failed");\n}\n`);
+    writeFileSync(
+      join(mono, "packages", name, "src/index.js"),
+      `export function ${name}() {\n  throw new Error("${name} failed");\n}\n`,
+    );
   }
-  writeFileSync(join(mono, "package.json"), JSON.stringify({ name: "mono", private: true, type: "module", workspaces: ["packages/*"] }));
+  writeFileSync(
+    join(mono, "package.json"),
+    JSON.stringify({ name: "mono", private: true, type: "module", workspaces: ["packages/*"] }),
+  );
   sh(mono, "npm", ["install", "--no-audit", "--no-fund", "--save-dev", tarballs[1]]);
   const monoBin = join(mono, "node_modules/@callsign/cli/dist/bin.js");
   const ms = (...args) => {
@@ -267,40 +290,79 @@ try {
     return { code: r.status, out: r.stdout, err: r.stderr, json: () => JSON.parse(r.stdout) };
   };
   eq(ms("check", "--json").code, 1, "check at the root fails before generate");
-  const issueWorkspaces = ms("check", "--json").json().issues.map((i) => i.workspace).sort();
+  const issueWorkspaces = ms("check", "--json")
+    .json()
+    .issues.map((i) => i.workspace)
+    .sort();
   eq(issueWorkspaces.join(","), "packages/api,packages/web", "each issue names its workspace");
   eq(ms("generate", "--json").code, 0, "generate at the root fixes every package");
   eq(ms("check", "--json").code, 0, "check passes at the root");
-  const apiCode = Object.keys(JSON.parse(readFileSync(join(mono, "packages/api/.callsign/errors.json"), "utf8")).errors)[0];
-  const webCode = Object.keys(JSON.parse(readFileSync(join(mono, "packages/web/.callsign/errors.json"), "utf8")).errors)[0];
+  const apiCode = Object.keys(
+    JSON.parse(readFileSync(join(mono, "packages/api/.callsign/errors.json"), "utf8")).errors,
+  )[0];
+  const webCode = Object.keys(
+    JSON.parse(readFileSync(join(mono, "packages/web/.callsign/errors.json"), "utf8")).errors,
+  )[0];
   eq(apiCode.startsWith("API-") && webCode.startsWith("WEB-"), true, "each package has its own namespace");
-  eq(ms("inspect", webCode, "--json").json().workspace, "packages/web", "inspect at the root finds the project by namespace");
+  eq(
+    ms("inspect", webCode, "--json").json().workspace,
+    "packages/web",
+    "inspect at the root finds the project by namespace",
+  );
   eq(ms("inspect", apiCode, "--json").json().source.file, "src/index.js", "inspect resolves inside the project");
 
   // Break one package: the other is unaffected, and --cwd narrows to a single package.
-  writeFileSync(join(mono, "packages/web/src/index.js"), `export function web() {\n  throw new Error("web failed differently");\n}\n`);
+  writeFileSync(
+    join(mono, "packages/web/src/index.js"),
+    `export function web() {\n  throw new Error("web failed differently");\n}\n`,
+  );
   const broken = ms("check", "--json");
   eq(broken.code, 1, "check fails when one package is out of date");
-  eq(broken.json().issues.every((i) => i.workspace === "packages/web"), true, "only the changed package is named");
-  const apiOnly = spawnSync(process.execPath, [monoBin, "check", "--json", "--cwd", join(mono, "packages/api")], { cwd: mono, encoding: "utf8" });
+  eq(
+    broken.json().issues.every((i) => i.workspace === "packages/web"),
+    true,
+    "only the changed package is named",
+  );
+  const apiOnly = spawnSync(process.execPath, [monoBin, "check", "--json", "--cwd", join(mono, "packages/api")], {
+    cwd: mono,
+    encoding: "utf8",
+  });
   eq(apiOnly.status, 0, "--cwd on the untouched package passes");
   eq(ms("generate", "--json").code, 0, "generate repairs it");
-  const manifest = spawnSync(process.execPath, [monoBin, "manifest", "--release", "1.0.0", "--json", "--cwd", join(mono, "packages/api")], { cwd: mono, encoding: "utf8" });
+  const manifest = spawnSync(
+    process.execPath,
+    [monoBin, "manifest", "--release", "1.0.0", "--json", "--cwd", join(mono, "packages/api")],
+    { cwd: mono, encoding: "utf8" },
+  );
   eq(manifest.status, 0, "manifest runs in one package");
-  eq(Object.keys(JSON.parse(manifest.stdout).errors).every((c) => c.startsWith("API-")), true, "the manifest holds only that package's codes");
+  eq(
+    Object.keys(JSON.parse(manifest.stdout).errors).every((c) => c.startsWith("API-")),
+    true,
+    "the manifest holds only that package's codes",
+  );
 
   ok = true;
-  console.log(`[integrations] OK: packaged Callsign ${version} works with Express, Hono, Fastify, Next.js, the observability helpers and a monorepo.`);
+  console.log(
+    `[integrations] OK: packaged Callsign ${version} works with Express, Hono, Fastify, Next.js, the observability helpers and a monorepo.`,
+  );
 } finally {
   if (ok) rmSync(work, { recursive: true, force: true });
   else console.error(`[integrations] Work directory kept at ${work}`);
 }
 
 function sh(cwd, cmd, argv) {
-  execFileSync(cmd, argv, { cwd, stdio: ["ignore", "inherit", "inherit"], shell: process.platform === "win32" && cmd === "npm" });
+  execFileSync(cmd, argv, {
+    cwd,
+    stdio: ["ignore", "inherit", "inherit"],
+    shell: process.platform === "win32" && cmd === "npm",
+  });
 }
-function step(msg) { console.log(`[integrations] ${msg}`); }
+function step(msg) {
+  console.log(`[integrations] ${msg}`);
+}
 function eq(actual, expected, what) {
   if (actual !== expected) fail(`${what}: got ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`);
 }
-function fail(msg) { throw new Error(`[integrations] FAIL: ${msg}`); }
+function fail(msg) {
+  throw new Error(`[integrations] FAIL: ${msg}`);
+}

@@ -37,11 +37,22 @@ describe("lexer", () => {
   });
 
   it("knows Lua long brackets, PHP attributes, C# verbatim strings, Ruby =begin and Haskell primes", () => {
-    expect(lexed("lua", `--[==[ block ]==]\nlocal s = [[ -- not ]] -- line`).comments.map((c) => c.value)).toEqual([" block ", " line"]);
+    expect(lexed("lua", `--[==[ block ]==]\nlocal s = [[ -- not ]] -- line`).comments.map((c) => c.value)).toEqual([
+      " block ",
+      " line",
+    ]);
     expect(lexed("php", `<?php\n#[Attr]\nfunction f() {} # note`).comments.map((c) => c.value)).toEqual([" note"]);
-    expect(lexed("csharp", `var p = @"C:\\dir\\"" // still string"; // real`).comments.map((c) => c.value)).toEqual([" real"]);
-    expect(lexed("ruby", `=begin\nraise "no"\n=end\nx = 1 # c`).comments.map((c) => c.value)).toEqual(["\nraise \"no\"\n", " c"]);
-    expect(lexed("haskell", `f x' y' = x' -- c\n{- a {- b -} -}`).comments.map((c) => c.value)).toEqual([" c", " a {- b -} "]);
+    expect(lexed("csharp", `var p = @"C:\\dir\\"" // still string"; // real`).comments.map((c) => c.value)).toEqual([
+      " real",
+    ]);
+    expect(lexed("ruby", `=begin\nraise "no"\n=end\nx = 1 # c`).comments.map((c) => c.value)).toEqual([
+      '\nraise "no"\n',
+      " c",
+    ]);
+    expect(lexed("haskell", `f x' y' = x' -- c\n{- a {- b -} -}`).comments.map((c) => c.value)).toEqual([
+      " c",
+      " a {- b -} ",
+    ]);
   });
 
   it("never throws on unterminated input", () => {
@@ -62,18 +73,37 @@ describe("lexer", () => {
 
 describe("annotations in any language", () => {
   const SAMPLES: Record<string, [string, string, string]> = {
-    "src/sync.rs": ["rust", `impl Store {\n    pub fn sync(&self) -> Result<(), Error> {\n        // callsign:failure Store sync failed\n        Ok(())\n    }\n}\n`, "Store.sync"],
-    "db/sync.sql": ["sql", `CREATE FUNCTION f() AS $$\n-- callsign:failure Nightly sync could not lock the table\nSELECT 1;\n$$;\n`, ""],
+    "src/sync.rs": [
+      "rust",
+      `impl Store {\n    pub fn sync(&self) -> Result<(), Error> {\n        // callsign:failure Store sync failed\n        Ok(())\n    }\n}\n`,
+      "Store.sync",
+    ],
+    "db/sync.sql": [
+      "sql",
+      `CREATE FUNCTION f() AS $$\n-- callsign:failure Nightly sync could not lock the table\nSELECT 1;\n$$;\n`,
+      "",
+    ],
     "src/Sync.hs": ["haskell", `sync :: IO ()\nsync = do\n  {- callsign:failure Sync gave up -}\n  pure ()\n`, ""],
     "game/sync.lua": ["lua", `local function sync()\n  -- callsign:failure Save could not be written\nend\n`, ""],
-    "bin/deploy.sh": ["shell", `deploy() {\n  # callsign:failure Deploy could not reach the host\n  exit 1\n}\n`, "deploy"],
+    "bin/deploy.sh": [
+      "shell",
+      `deploy() {\n  # callsign:failure Deploy could not reach the host\n  exit 1\n}\n`,
+      "deploy",
+    ],
     "lib/sync.ex": ["elixir", `def sync do\n  # callsign:failure Sync failed\nend\n`, ""],
-    "Sources/Sync.swift": ["swift", `struct Store {\n  func sync() throws {\n    /* callsign:failure Sync failed */\n  }\n}\n`, "Store.sync"],
+    "Sources/Sync.swift": [
+      "swift",
+      `struct Store {\n  func sync() throws {\n    /* callsign:failure Sync failed */\n  }\n}\n`,
+      "Store.sync",
+    ],
     "src/sync.cpp": ["cpp", `void Store::sync() {\n  // callsign:failure Sync failed\n}\n`, "sync"],
   };
 
   it("registers callsign:failure marks written in each language's comments", async () => {
-    fx = fixture(Object.fromEntries(Object.entries(SAMPLES).map(([f, [, src]]) => [f, src])), config(["**/*.{rs,sql,hs,lua,sh,ex,swift,cpp}"]));
+    fx = fixture(
+      Object.fromEntries(Object.entries(SAMPLES).map(([f, [, src]]) => [f, src])),
+      config(["**/*.{rs,sql,hs,lua,sh,ex,swift,cpp}"]),
+    );
     const gen = await fx.cli("generate", "--json");
     expect(gen.code).toBe(0);
     expect(gen.json.assigned).toHaveLength(Object.keys(SAMPLES).length);
@@ -81,7 +111,12 @@ describe("annotations in any language", () => {
       const text = fx.read(file);
       const code = /callsign:failure (APP-[0-9A-F]{8})/.exec(text)?.[1];
       expect(code, `${lang}: ${text}`).toBeDefined();
-      expect(registry().errors[code!]).toMatchObject({ status: "active", type: "failure-site", file, kind: "annotation" });
+      expect(registry().errors[code!]).toMatchObject({
+        status: "active",
+        type: "failure-site",
+        file,
+        kind: "annotation",
+      });
       if (symbol) expect(registry().errors[code!].symbol).toBe(symbol);
     }
     expect((await fx.cli("check")).code).toBe(0);
@@ -91,7 +126,10 @@ describe("annotations in any language", () => {
   });
 
   it("ignores the marker inside a string, and retires a removed mark", async () => {
-    fx = fixture({ "src/a.rs": `fn f() {\n    let s = "// callsign:failure not a mark";\n    // callsign:failure Real one\n}\n` }, config(["**/*.rs"]));
+    fx = fixture(
+      { "src/a.rs": `fn f() {\n    let s = "// callsign:failure not a mark";\n    // callsign:failure Real one\n}\n` },
+      config(["**/*.rs"]),
+    );
     const gen = await fx.cli("generate", "--json");
     expect(gen.json.assigned).toHaveLength(1);
     expect(fx.read("src/a.rs")).toContain(`"// callsign:failure not a mark"`);
@@ -149,11 +187,26 @@ def charge(amount):
       [22, "NotFound", "charge", null, null],
     ]);
     expect(gen.json.ambiguous.map((a: any) => [a.line, a.expression])).toEqual([[26, "make_error(amount)"]]);
-    expect(gen.json.throwSummary).toMatchObject({ total: 7, unregistered: 3, ambiguous: 1, skipped: 3, skippedBy: { rethrow: 2, ignored: 1 } });
+    expect(gen.json.throwSummary).toMatchObject({
+      total: 7,
+      unregistered: 3,
+      ambiguous: 1,
+      skipped: 3,
+      skippedBy: { rethrow: 2, ignored: 1 },
+    });
     expect(blind(fx.read("app/orders.py"))).toBe(
-      ORDERS.replace("from app.errors import NotFound\n", "from app.errors import NotFound\nfrom callsign import identify\n")
-        .replace(`raise ValueError("order id is required")`, `raise identify(ValueError("order id is required"), "CODE")`)
-        .replace(`raise NotFound(f"Order {order_id} not found") from None`, `raise identify(NotFound(f"Order {order_id} not found"), "CODE") from None`)
+      ORDERS.replace(
+        "from app.errors import NotFound\n",
+        "from app.errors import NotFound\nfrom callsign import identify\n",
+      )
+        .replace(
+          `raise ValueError("order id is required")`,
+          `raise identify(ValueError("order id is required"), "CODE")`,
+        )
+        .replace(
+          `raise NotFound(f"Order {order_id} not found") from None`,
+          `raise identify(NotFound(f"Order {order_id} not found"), "CODE") from None`,
+        )
         .replace("        raise NotFound\n", `        raise identify(NotFound(), "CODE")\n`),
     );
     expect((await fx.cli("check")).code).toBe(0);
@@ -169,7 +222,10 @@ def charge(amount):
       expect.stringContaining("`HTTPError` is not a known exception class"),
       expect.stringContaining("`Error` is not a known exception class"),
     ]);
-    fx.write("callsign.config.json", JSON.stringify(config(["app/**/*.py"], { errorClasses: { python: ["HTTPError"] } })));
+    fx.write(
+      "callsign.config.json",
+      JSON.stringify(config(["app/**/*.py"], { errorClasses: { python: ["HTTPError"] } })),
+    );
     gen = await fx.cli("generate", "--json");
     expect(gen.json.assigned.map((s: any) => s.kind)).toEqual(["HTTPError"]);
   });
@@ -185,10 +241,18 @@ def charge(amount):
       config(["*.py"]),
     );
     await fx.cli("generate");
-    expect(blind(fx.read("a.py"))).toBe(`"""Docs."""\nfrom callsign import identify\n\ndef f():\n    raise identify(ValueError("a"), "CODE")\n`);
-    expect(blind(fx.read("b.py"))).toBe(`import callsign\n\ndef f():\n    raise callsign.identify(ValueError("b"), "CODE")\n`);
-    expect(blind(fx.read("c.py"))).toBe(`from callsign import identify as callsign_identify\ndef identify(x):\n    return x\n\ndef f():\n    raise callsign_identify(ValueError("c"), "CODE")\n`);
-    expect(blind(fx.read("d.py"))).toBe(`#!/usr/bin/env python\n# -*- coding: utf-8 -*-\nfrom callsign import identify\ndef f():\n    raise identify(ValueError("d"), "CODE")\n`);
+    expect(blind(fx.read("a.py"))).toBe(
+      `"""Docs."""\nfrom callsign import identify\n\ndef f():\n    raise identify(ValueError("a"), "CODE")\n`,
+    );
+    expect(blind(fx.read("b.py"))).toBe(
+      `import callsign\n\ndef f():\n    raise callsign.identify(ValueError("b"), "CODE")\n`,
+    );
+    expect(blind(fx.read("c.py"))).toBe(
+      `from callsign import identify as callsign_identify\ndef identify(x):\n    return x\n\ndef f():\n    raise callsign_identify(ValueError("c"), "CODE")\n`,
+    );
+    expect(blind(fx.read("d.py"))).toBe(
+      `#!/usr/bin/env python\n# -*- coding: utf-8 -*-\nfrom callsign import identify\ndef f():\n    raise identify(ValueError("d"), "CODE")\n`,
+    );
     expect((await fx.cli("check")).code).toBe(0);
   });
 
@@ -201,7 +265,11 @@ def charge(amount):
     await fx.cli("generate");
     expect(registry().errors[code]).toMatchObject({ status: "active", file: "app/b.py", symbol: "Svc.run" });
     const inspect = await fx.cli("inspect", code, "--json");
-    expect(inspect.json).toMatchObject({ code, source: { file: "app/b.py", line: 6, symbol: "Svc.run" }, sourceVerified: true });
+    expect(inspect.json).toMatchObject({
+      code,
+      source: { file: "app/b.py", line: 6, symbol: "Svc.run" },
+      sourceVerified: true,
+    });
     fx.write("app/c.py", moved);
     const check = await fx.cli("check", "--json");
     expect(check.json.issues.map((i: any) => i.type)).toContain("duplicate-identifier");
@@ -251,9 +319,13 @@ func Must(id int) {
       ["fmt.Errorf", "Store.Load", null, "order ${…}: ${…}"],
       ["fmt.Errorf", "Must", "plain 100% sure", null],
     ]);
-    expect(gen.json.ambiguous.map((a: any) => a.reason)).toEqual([expect.stringContaining("`NotFoundError` is a typed error")]);
+    expect(gen.json.ambiguous.map((a: any) => a.reason)).toEqual([
+      expect.stringContaining("`NotFoundError` is a typed error"),
+    ]);
     const out = blind(fx.read("orders/orders.go"));
-    expect(out).toContain(`import (\n\t"errors"\n\t"fmt"\n\n\t"github.com/EvanGribar/Callsign/runtimes/go/callsign"\n)`);
+    expect(out).toContain(
+      `import (\n\t"errors"\n\t"fmt"\n\n\t"github.com/EvanGribar/Callsign/runtimes/go/callsign"\n)`,
+    );
     expect(out).toContain(`var ErrClosed = errors.New("closed")`);
     expect(out).toContain(`return "", callsign.Identify(errors.New("id is required"), "CODE")`);
     expect(out).toContain(`panic("negative")`);
@@ -272,7 +344,9 @@ func Must(id int) {
     await fx.cli("generate");
     expect(blind(fx.read("a.go"))).toContain(`return cs.Identify(errors.New("a"), "CODE")`);
     expect(blind(fx.read("a.go")).match(/import/g)).toHaveLength(2);
-    expect(blind(fx.read("b.go"))).toBe(`package b\n\nimport "errors"\nimport "github.com/EvanGribar/Callsign/runtimes/go/callsign"\n\nfunc f() error { return callsign.Identify(errors.New("b"), "CODE") }\n`);
+    expect(blind(fx.read("b.go"))).toBe(
+      `package b\n\nimport "errors"\nimport "github.com/EvanGribar/Callsign/runtimes/go/callsign"\n\nfunc f() error { return callsign.Identify(errors.New("b"), "CODE") }\n`,
+    );
     expect(fx.read("c.go")).toBe(`package c\n\nfunc f() { panic(cockroach.New("c")) }\n`);
   });
 });
@@ -297,9 +371,14 @@ describe("Java, Kotlin, C# and PHP", () => {
   });
 
   it("Java: uses the fully qualified name when Callsign is already taken", async () => {
-    fx = fixture({ "A.java": `class A {\n  Callsign c;\n  void f() { throw new RuntimeException("x"); }\n}\n` }, config(["*.java"]));
+    fx = fixture(
+      { "A.java": `class A {\n  Callsign c;\n  void f() { throw new RuntimeException("x"); }\n}\n` },
+      config(["*.java"]),
+    );
     await fx.cli("generate");
-    expect(blind(fx.read("A.java"))).toBe(`class A {\n  Callsign c;\n  void f() { throw io.github.evangribar.callsign.Callsign.identify(new RuntimeException("x"), "CODE"); }\n}\n`);
+    expect(blind(fx.read("A.java"))).toBe(
+      `class A {\n  Callsign c;\n  void f() { throw io.github.evangribar.callsign.Callsign.identify(new RuntimeException("x"), "CODE"); }\n}\n`,
+    );
   });
 
   it("Kotlin: constructor calls of known exception classes, newline-ended throws", async () => {
@@ -331,7 +410,9 @@ describe("Java, Kotlin, C# and PHP", () => {
     const out = blind(fx.read("src/Orders.cs"));
     expect(out).toContain(`using System.Linq;\nusing CallsignRuntime;\n`);
     expect(out).toContain(`Id = id ?? throw Callsign.Identify(new ArgumentNullException(nameof(id)), "CODE");`);
-    expect(out).toContain(`throw Callsign.Identify(new OrderNotFoundException(@"C:\\orders\\" + id) { HelpLink = "x" }, "CODE");`);
+    expect(out).toContain(
+      `throw Callsign.Identify(new OrderNotFoundException(@"C:\\orders\\" + id) { HelpLink = "x" }, "CODE");`,
+    );
     expect(out).toContain(`catch (Exception) { throw; }`);
     expect((await fx.cli("check")).code).toBe(0);
   });
@@ -394,7 +475,11 @@ describe("one project, many languages", () => {
       ["web/api.ts", "web"],
       ["worker/main.go", "worker"],
     ]);
-    expect(Object.values(registry().errors).map((e: any) => e.file).sort()).toEqual(["svc/app.py", "web/api.ts", "worker/main.go"]);
+    expect(
+      Object.values(registry().errors)
+        .map((e: any) => e.file)
+        .sort(),
+    ).toEqual(["svc/app.py", "web/api.ts", "worker/main.go"]);
     const check = await fx.cli("check", "--json");
     expect(check.code).toBe(0);
     expect(check.json.summary.identified).toBe(3);
@@ -409,9 +494,18 @@ describe("one project, many languages", () => {
 
 describe("init", () => {
   it("covers a Python project with Python globs and Python test excludes", async () => {
-    fx = fixture({ "pyproject.toml": "[project]\nname='x'\n", "app/a.py": `def f():\n    raise ValueError("x")\n`, "tests/test_a.py": "" }, null);
+    fx = fixture(
+      {
+        "pyproject.toml": "[project]\nname='x'\n",
+        "app/a.py": `def f():\n    raise ValueError("x")\n`,
+        "tests/test_a.py": "",
+      },
+      null,
+    );
     const r = await fx.cli("init", "--json");
-    expect(r.json.languages).toEqual([expect.objectContaining({ id: "python", included: true, support: "native", files: 2 })]);
+    expect(r.json.languages).toEqual([
+      expect.objectContaining({ id: "python", included: true, support: "native", files: 2 }),
+    ]);
     const cfg = JSON.parse(fx.read("callsign.config.json"));
     expect(cfg.include).toEqual(["**/*.{py,pyw}"]);
     expect(cfg.exclude).toEqual(expect.arrayContaining(["**/tests/**", "**/test_*.py"]));
@@ -419,11 +513,22 @@ describe("init", () => {
   });
 
   it("keeps a JavaScript project's config as before, and leaves a stray Python script out", async () => {
-    fx = fixture({ "package.json": "{}", "src/a.ts": "export const a = 1;\n", "src/b.ts": "", "scripts/build.py": "print(1)\n" }, null);
+    fx = fixture(
+      { "package.json": "{}", "src/a.ts": "export const a = 1;\n", "src/b.ts": "", "scripts/build.py": "print(1)\n" },
+      null,
+    );
     const r = await fx.cli("init", "--json");
     const cfg = JSON.parse(fx.read("callsign.config.json"));
-    expect(cfg).toEqual({ namespace: "APP", include: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"], exclude: ["**/*.test.*", "**/*.spec.*"], registry: ".callsign/errors.json" });
-    expect(r.json.languages.find((l: any) => l.id === "python")).toMatchObject({ included: false, reason: expect.stringContaining("pyproject.toml") });
+    expect(cfg).toEqual({
+      namespace: "APP",
+      include: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+      exclude: ["**/*.test.*", "**/*.spec.*"],
+      registry: ".callsign/errors.json",
+    });
+    expect(r.json.languages.find((l: any) => l.id === "python")).toMatchObject({
+      included: false,
+      reason: expect.stringContaining("pyproject.toml"),
+    });
   });
 
   it("covers a Rust project with annotations", async () => {
@@ -479,7 +584,13 @@ describe("edge cases and cross-command integration", () => {
     );
     const code = (await fx.cli("generate", "--json")).json.assigned[0].code;
     const inspected = (await fx.cli("inspect", code, "--json")).json;
-    expect(inspected).toMatchObject({ code, kind: "OrderNotFound", message: null, messagePattern: "order ${…} missing", sourceVerified: true });
+    expect(inspected).toMatchObject({
+      code,
+      kind: "OrderNotFound",
+      message: null,
+      messagePattern: "order ${…} missing",
+      sourceVerified: true,
+    });
   });
 
   it("treats escaped Ruby #{x} as static text and only matches real Unicode letters as identifiers", async () => {
@@ -493,7 +604,10 @@ describe("edge cases and cross-command integration", () => {
   });
 
   it("lets doctor and setup pass on non-JavaScript projects instead of demanding @callsign/runtime", async () => {
-    fx = fixture({ "pyproject.toml": "[project]\nname='x'\n", "app/a.py": `def f():\n    raise ValueError("x")\n` }, null);
+    fx = fixture(
+      { "pyproject.toml": "[project]\nname='x'\n", "app/a.py": `def f():\n    raise ValueError("x")\n` },
+      null,
+    );
     const setupRes = await fx.cli("setup", "--json");
     expect(setupRes.code).toBe(0);
     expect(setupRes.json.ok).toBe(true);
@@ -521,7 +635,7 @@ describe("edge cases and cross-command integration", () => {
           "class MyErr(msg: String) : Exception(msg)",
           `@Suppress("UNUSED")`,
           "private class OtherErr(msg: String) : MyErr(msg)",
-          "fun fail() { throw OtherErr(\"bad\") }",
+          'fun fail() { throw OtherErr("bad") }',
         ].join("\n"),
         "Adversarial.kt": `class C : ${padding}\n\nclass Plain(msg: String) : Exception(msg)\n`,
       },
@@ -550,7 +664,12 @@ describe("Python and Go simplified setup and doctor", () => {
     );
     const py = await fx.cli("setup", "--json");
     expect(py.code).toBe(0);
-    expect(py.json).toMatchObject({ ok: true, namespace: "BILLINGAPI", packageManager: null, runner: "node .callsign/cli/callsign.js" });
+    expect(py.json).toMatchObject({
+      ok: true,
+      namespace: "BILLINGAPI",
+      packageManager: null,
+      runner: "node .callsign/cli/callsign.js",
+    });
     expect(fx.read("AGENTS.md")).toContain("node .callsign/cli/callsign.js inspect");
     const pyDoc = (await fx.cli("doctor", "--json")).json;
     const pyById = Object.fromEntries(pyDoc.checks.map((c: any) => [c.id, c]));
@@ -562,7 +681,8 @@ describe("Python and Go simplified setup and doctor", () => {
     fx.cleanup();
     fx = fixture(
       {
-        "go.mod": 'module github.com/acme/checkout-svc/v2\n\ngo 1.21\n\nrequire github.com/EvanGribar/Callsign/runtimes/go/callsign v0.6.0\n',
+        "go.mod":
+          "module github.com/acme/checkout-svc/v2\n\ngo 1.21\n\nrequire github.com/EvanGribar/Callsign/runtimes/go/callsign v0.6.0\n",
         "orders/orders.go": 'package orders\n\nimport "errors"\n\nfunc Load() error {\n\treturn errors.New("bad")\n}\n',
       },
       null,
@@ -610,9 +730,15 @@ describe("Python and Go simplified setup and doctor", () => {
     fx.cleanup();
     fx = fixture(
       {
-        "package.json": JSON.stringify({ name: "poly", dependencies: { "@callsign/runtime": "x" }, devDependencies: { "@callsign/cli": "x" } }),
+        "package.json": JSON.stringify({
+          name: "poly",
+          dependencies: { "@callsign/runtime": "x" },
+          devDependencies: { "@callsign/cli": "x" },
+        }),
         "node_modules/@callsign/cli/package.json": JSON.stringify({ version: (await import("../src/cli.js")).VERSION }),
-        "node_modules/@callsign/runtime/package.json": JSON.stringify({ version: (await import("../src/cli.js")).VERSION }),
+        "node_modules/@callsign/runtime/package.json": JSON.stringify({
+          version: (await import("../src/cli.js")).VERSION,
+        }),
         "web/a.ts": 'export function f() {\n  throw new Error("x");\n}\n',
         "svc/b.py": 'def g():\n    raise ValueError("y")\n',
       },

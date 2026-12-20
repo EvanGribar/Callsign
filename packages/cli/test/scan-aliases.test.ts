@@ -6,33 +6,56 @@ const outcomes = (src: string) => scanSource("a.ts", src).throws.map((t) => [t.o
 
 describe("rt.identify(...) through a namespace import or require of the runtime", () => {
   it("recognizes an identified call on a namespace import", () => {
-    const s = scanSource("a.ts", `import * as rt from "@callsign/runtime";\nfunction a() { throw rt.identify(new Error("x"), "APP-12345678"); }`);
+    const s = scanSource(
+      "a.ts",
+      `import * as rt from "@callsign/runtime";\nfunction a() { throw rt.identify(new Error("x"), "APP-12345678"); }`,
+    );
     expect(s.ambiguous).toEqual([]);
     expect(s.sites).toMatchObject([{ kind: "Error", message: "x", code: "APP-12345678" }]);
     expect(s.throws).toMatchObject([{ outcome: "registered", codes: ["APP-12345678"] }]);
   });
 
   it("recognizes the Next.js entry and a require() namespace", () => {
-    const next = scanSource("a.ts", `import * as rt from "@callsign/runtime/next";\nfunction a() { throw rt.identify(new Error("x"), "APP-12345678"); }`);
+    const next = scanSource(
+      "a.ts",
+      `import * as rt from "@callsign/runtime/next";\nfunction a() { throw rt.identify(new Error("x"), "APP-12345678"); }`,
+    );
     expect(next.ambiguous).toEqual([]);
     expect(next.sites[0]!.code).toBe("APP-12345678");
-    const cjs = scanSource("a.js", `const rt = require("@callsign/runtime");\nfunction a() { throw rt.identify(new Error("x"), "APP-12345678"); }`);
+    const cjs = scanSource(
+      "a.js",
+      `const rt = require("@callsign/runtime");\nfunction a() { throw rt.identify(new Error("x"), "APP-12345678"); }`,
+    );
     expect(cjs.ambiguous).toEqual([]);
     expect(cjs.sites[0]!.code).toBe("APP-12345678");
   });
 
   it("does not treat another module, a computed access, or a shadowing local as the runtime", () => {
     const codes = (src: string) => scanSource("a.ts", src).sites.map((s) => s.code);
-    expect(codes(`import * as rt from "some-other";\nfunction a() { throw rt.identify(new Error("x"), "APP-12345678"); }`)).not.toContain("APP-12345678");
-    expect(codes(`import * as rt from "@callsign/runtime";\nfunction a() { throw rt["identify"](new Error("x"), "APP-12345678"); }`)).not.toContain("APP-12345678");
-    expect(codes(`import * as rt from "@callsign/runtime";\nfunction a(rt: any) { throw rt.identify(new Error("x"), "APP-12345678"); }`)).not.toContain("APP-12345678");
+    expect(
+      codes(`import * as rt from "some-other";\nfunction a() { throw rt.identify(new Error("x"), "APP-12345678"); }`),
+    ).not.toContain("APP-12345678");
+    expect(
+      codes(
+        `import * as rt from "@callsign/runtime";\nfunction a() { throw rt["identify"](new Error("x"), "APP-12345678"); }`,
+      ),
+    ).not.toContain("APP-12345678");
+    expect(
+      codes(
+        `import * as rt from "@callsign/runtime";\nfunction a(rt: any) { throw rt.identify(new Error("x"), "APP-12345678"); }`,
+      ),
+    ).not.toContain("APP-12345678");
   });
 });
 
 describe("const alias chains and // callsign-ignore on held errors", () => {
   it("follows const aliases to the error they hold", () => {
-    expect(outcomes(`function a() { const a = new Error("x"); const b = a; throw b; }`)).toEqual([["unregistered", null]]);
-    expect(outcomes(`function a() { const a = new Error("x"); const b = a; const c = b; throw c; }`)).toEqual([["unregistered", null]]);
+    expect(outcomes(`function a() { const a = new Error("x"); const b = a; throw b; }`)).toEqual([
+      ["unregistered", null],
+    ]);
+    expect(outcomes(`function a() { const a = new Error("x"); const b = a; const c = b; throw c; }`)).toEqual([
+      ["unregistered", null],
+    ]);
     const s = scanSource("a.ts", `function a() { const a = new Error("x"); const b = a; throw b; }`);
     expect(s.sites).toMatchObject([{ kind: "Error", message: "x" }]);
   });
@@ -42,7 +65,10 @@ describe("const alias chains and // callsign-ignore on held errors", () => {
   });
 
   it("honors // callsign-ignore on the throw of a held const", () => {
-    const s = scanSource("a.ts", `function a() {\n  const err = new Error("x");\n  // callsign-ignore\n  throw err;\n}`);
+    const s = scanSource(
+      "a.ts",
+      `function a() {\n  const err = new Error("x");\n  // callsign-ignore\n  throw err;\n}`,
+    );
     expect(s.sites).toEqual([]);
     expect(s.throws.map((t) => [t.outcome, t.skipKind])).toEqual([["skipped", "ignored"]]);
   });
@@ -70,6 +96,11 @@ describe("inspect with an error class imported from another file", () => {
     const scanned = (await fx.cli("scan", "--json")).json.sites[0];
     expect(scanned.messagePattern).toBe("Order ${…} not found");
     const r = await fx.cli("inspect", code, "--json");
-    expect(r.json).toMatchObject({ code, kind: "OrderError", messagePattern: "Order ${…} not found", sourceVerified: true });
+    expect(r.json).toMatchObject({
+      code,
+      kind: "OrderError",
+      messagePattern: "Order ${…} not found",
+      sourceVerified: true,
+    });
   });
 });

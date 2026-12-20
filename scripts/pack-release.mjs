@@ -44,23 +44,28 @@ for (const p of packages) {
   }
 }
 try {
-for (const p of packages) {
-  execFileSync("pnpm", ["pack", "--pack-destination", out], {
-    cwd: join(repoRoot, "packages", p),
-    stdio: ["ignore", "ignore", "inherit"],
-    shell: process.platform === "win32",
-  });
-}
+  for (const p of packages) {
+    execFileSync("pnpm", ["pack", "--pack-destination", out], {
+      cwd: join(repoRoot, "packages", p),
+      stdio: ["ignore", "ignore", "inherit"],
+      shell: process.platform === "win32",
+    });
+  }
 } finally {
   for (const f of shrinkwraps) rmSync(f, { force: true });
 }
 
-const files = readdirSync(out).filter((f) => f.endsWith(".tgz")).sort();
+const files = readdirSync(out)
+  .filter((f) => f.endsWith(".tgz"))
+  .sort();
 const expected = packages.map((p) => `callsign-${p}-${version}.tgz`).sort();
 if (JSON.stringify(files) !== JSON.stringify(expected)) {
   throw new Error(`Expected ${expected.join(", ")}, got ${files.join(", ")}`);
 }
-const sha = (f) => createHash("sha256").update(readFileSync(join(out, f))).digest("hex");
+const sha = (f) =>
+  createHash("sha256")
+    .update(readFileSync(join(out, f)))
+    .digest("hex");
 
 // Python runtime wheel (pure Python, deterministic zip).
 const pyWheel = wheelFilename(version);

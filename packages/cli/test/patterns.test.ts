@@ -72,7 +72,9 @@ describe("supported patterns fixture", () => {
     fx = fixture(files);
     const { json } = await fx.cli("scan", "--json");
     const reasons = Object.fromEntries(json.ambiguous.map((a: any) => [`${a.file}:${a.line}`, a.reason]));
-    expect(reasons["src/classes.ts:14"]).toMatch(/"some-package", and `HttpError` is not a known error class of that package/);
+    expect(reasons["src/classes.ts:14"]).toMatch(
+      /"some-package", and `HttpError` is not a known error class of that package/,
+    );
     expect(reasons["src/classes.ts:15"]).toMatch(/`NotAnError` does not extend Error/);
     expect(reasons["src/factories.ts:15"]).toMatch(/does not return a new error from every `return`/);
     expect(reasons["src/factories.ts:18"]).toMatch(/properties of `patched` are assigned in this file/);

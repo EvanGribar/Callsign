@@ -38,7 +38,11 @@ export function closeAngle(mask: string, i: number): number {
 }
 
 export function skipSpaces(mask: string, i: number, newlines = false): number {
-  while (i < mask.length && (mask[i] === " " || mask[i] === "\t" || (newlines && (mask[i] === "\n" || mask[i] === "\r")))) i++;
+  while (
+    i < mask.length &&
+    (mask[i] === " " || mask[i] === "\t" || (newlines && (mask[i] === "\n" || mask[i] === "\r")))
+  )
+    i++;
   return i;
 }
 

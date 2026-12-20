@@ -41,7 +41,8 @@ describe("workflow checks", () => {
     assert.deepEqual(checkWorkflow("w.yml", ok), []);
   });
   it("requires persist-credentials: false on actions/checkout steps", () => {
-    const base = "name: x\non: push\npermissions:\n  contents: read\nconcurrency:\n  group: ci\n  cancel-in-progress: false\njobs:\n  j:\n    timeout-minutes: 10\n    steps:\n";
+    const base =
+      "name: x\non: push\npermissions:\n  contents: read\nconcurrency:\n  group: ci\n  cancel-in-progress: false\njobs:\n  j:\n    timeout-minutes: 10\n    steps:\n";
     const missingWith = `${base}      - uses: actions/checkout@${SHA}\n`;
     const missingKey = `${base}      - uses: actions/checkout@${SHA}\n        with:\n          fetch-depth: 0\n`;
     const explicitTrue = `${base}      - uses: actions/checkout@${SHA}\n        with:\n          persist-credentials: true\n`;
@@ -54,7 +55,8 @@ describe("workflow checks", () => {
     assert.deepEqual(checkWorkflow("w.yml", validMultiLine), []);
   });
   it("requires explicit concurrency and a timeout per runner job", () => {
-    const workflow = "permissions: {}\njobs:\n  a:\n    timeout-minutes: 5\n  b:\n    steps:\n      - timeout-minutes: 5\n  c:\n    uses: ./local.yml";
+    const workflow =
+      "permissions: {}\njobs:\n  a:\n    timeout-minutes: 5\n  b:\n    steps:\n      - timeout-minutes: 5\n  c:\n    uses: ./local.yml";
     const errors = checkWorkflow("w.yml", workflow).join("\n");
     assert.match(errors, /concurrency: group/);
     assert.match(errors, /concurrency: cancel-in-progress/);
@@ -62,24 +64,40 @@ describe("workflow checks", () => {
     assert.doesNotMatch(errors, /timeout-minutes for [ac]/);
   });
   it("rejects tag-pinned actions", () => {
-    assert.match(checkWorkflow("w.yml", "permissions: {}\njobs:\n  j:\n    steps:\n      - uses: actions/checkout@v4\n").join("\n"), /not pinned to a full commit SHA/);
+    assert.match(
+      checkWorkflow("w.yml", "permissions: {}\njobs:\n  j:\n    steps:\n      - uses: actions/checkout@v4\n").join(
+        "\n",
+      ),
+      /not pinned to a full commit SHA/,
+    );
   });
   it("rejects a workflow without permissions", () => {
     assert.match(checkWorkflow("w.yml", "on: push\n").join("\n"), /no top-level "permissions:"/);
   });
   it("rejects pull_request_target", () => {
-    assert.match(checkWorkflow("w.yml", "permissions: {}\non:\n  pull_request_target:\n").join("\n"), /pull_request_target/);
-    assert.match(checkWorkflow("w.yml", "permissions: {}\non: [pull_request_target]\n").join("\n"), /pull_request_target/);
+    assert.match(
+      checkWorkflow("w.yml", "permissions: {}\non:\n  pull_request_target:\n").join("\n"),
+      /pull_request_target/,
+    );
+    assert.match(
+      checkWorkflow("w.yml", "permissions: {}\non: [pull_request_target]\n").join("\n"),
+      /pull_request_target/,
+    );
   });
   it("rejects untrusted expressions in run scripts", () => {
     const inline = "permissions: {}\njobs:\n  j:\n    steps:\n      - run: echo ${{ github.head_ref }}\n";
-    const block = "permissions: {}\njobs:\n  j:\n    steps:\n      - run: |\n          echo hi\n          echo ${{ github.event.issue.title }}\n";
+    const block =
+      "permissions: {}\njobs:\n  j:\n    steps:\n      - run: |\n          echo hi\n          echo ${{ github.event.issue.title }}\n";
     assert.match(checkWorkflow("w.yml", inline).join("\n"), /untrusted expression/);
     assert.match(checkWorkflow("w.yml", block).join("\n"), /untrusted expression/);
   });
   it("requires github.ref_name when concurrency.group combines inputs.* with push tag and workflow_call triggers", () => {
-    const base = (group) => `permissions:\n  contents: read\non:\n  push:\n    tags: ["v*.*.*"]\n  workflow_call:\n    inputs:\n      tag:\n        required: true\n        type: string\nconcurrency:\n  group: ${group}\n  cancel-in-progress: false\njobs:\n  j:\n    timeout-minutes: 10\n    steps:\n      - run: echo ok\n`;
-    assert.match(checkWorkflow("release.yml", base("release-${{ inputs.tag || github.ref }}")).join("\n"), /github\.ref_name/);
+    const base = (group) =>
+      `permissions:\n  contents: read\non:\n  push:\n    tags: ["v*.*.*"]\n  workflow_call:\n    inputs:\n      tag:\n        required: true\n        type: string\nconcurrency:\n  group: ${group}\n  cancel-in-progress: false\njobs:\n  j:\n    timeout-minutes: 10\n    steps:\n      - run: echo ok\n`;
+    assert.match(
+      checkWorkflow("release.yml", base("release-${{ inputs.tag || github.ref }}")).join("\n"),
+      /github\.ref_name/,
+    );
     assert.deepEqual(checkWorkflow("release.yml", base("release-${{ inputs.tag || github.ref_name }}")), []);
   });
   it("passes on this repository's workflows", () => {
@@ -100,10 +118,18 @@ describe("SBOM", () => {
     const bom = buildSbom({ name: "@callsign/x", version: "1.2.3", license: "MIT" }, deps, hashes, "f".repeat(64));
     assert.equal(bom.bomFormat, "CycloneDX");
     assert.equal(bom.metadata.component.purl, "pkg:npm/%40callsign/x@1.2.3");
-    assert.deepEqual(bom.components.map((c) => c.purl), [purl("@scope/b", "2.0.0"), purl("a", "1.0.0")]);
+    assert.deepEqual(
+      bom.components.map((c) => c.purl),
+      [purl("@scope/b", "2.0.0"), purl("a", "1.0.0")],
+    );
     assert.equal(bom.components[0].hashes[0].alg, "SHA-512");
     assert.deepEqual(bom.dependencies.find((d) => d.ref === purl("a", "1.0.0")).dependsOn, [purl("@scope/b", "2.0.0")]);
-    assert.equal(JSON.stringify(bom), JSON.stringify(buildSbom({ name: "@callsign/x", version: "1.2.3", license: "MIT" }, deps, hashes, "f".repeat(64))));
+    assert.equal(
+      JSON.stringify(bom),
+      JSON.stringify(
+        buildSbom({ name: "@callsign/x", version: "1.2.3", license: "MIT" }, deps, hashes, "f".repeat(64)),
+      ),
+    );
   });
   it("has no components for a dependency-free package", () => {
     assert.deepEqual(buildSbom({ name: "r", version: "1.0.0" }, {}, hashes, "f".repeat(64)).components, []);
@@ -117,7 +143,15 @@ describe("npm-shrinkwrap.json", () => {
     assert.equal(buildShrinkwrap(pkg, {}, integrity), null);
   });
   it("locks every dependency to a version, URL and SHA-512", () => {
-    const deps = { a: { version: "1.0.0", resolved: "https://registry.npmjs.org/a/-/a-1.0.0.tgz", dependencies: { "@scope/b": { version: "2.0.0", resolved: "https://registry.npmjs.org/@scope/b/-/b-2.0.0.tgz" } } } };
+    const deps = {
+      a: {
+        version: "1.0.0",
+        resolved: "https://registry.npmjs.org/a/-/a-1.0.0.tgz",
+        dependencies: {
+          "@scope/b": { version: "2.0.0", resolved: "https://registry.npmjs.org/@scope/b/-/b-2.0.0.tgz" },
+        },
+      },
+    };
     const sw = buildShrinkwrap(pkg, deps, integrity);
     assert.equal(sw.lockfileVersion, 3);
     assert.equal(sw.packages["node_modules/a"].integrity, `sha512-${B64}`);
@@ -125,7 +159,9 @@ describe("npm-shrinkwrap.json", () => {
     assert.ok(sw.packages["node_modules/@scope/b"].resolved.startsWith("https://registry.npmjs.org/"));
   });
   it("nests a second version of a package instead of replacing the hoisted one", () => {
-    const l = lockfileIntegrity(`packages:\n\n  a@1.0.0:\n    resolution: {integrity: sha512-${B64}}\n\n  a@2.0.0:\n    resolution: {integrity: sha512-${B64}}\n\n  c@1.0.0:\n    resolution: {integrity: sha512-${B64}}\n`);
+    const l = lockfileIntegrity(
+      `packages:\n\n  a@1.0.0:\n    resolution: {integrity: sha512-${B64}}\n\n  a@2.0.0:\n    resolution: {integrity: sha512-${B64}}\n\n  c@1.0.0:\n    resolution: {integrity: sha512-${B64}}\n`,
+    );
     const deps = {
       a: { version: "1.0.0", resolved: "u/a1" },
       c: { version: "1.0.0", resolved: "u/c", dependencies: { a: { version: "2.0.0", resolved: "u/a2" } } },
@@ -135,14 +171,19 @@ describe("npm-shrinkwrap.json", () => {
     assert.equal(sw.packages["node_modules/c/node_modules/a"].version, "2.0.0");
   });
   it("refuses a dependency whose hash is not in the lockfile", () => {
-    assert.throws(() => buildShrinkwrap(pkg, { zzz: { version: "9.9.9", resolved: "u" } }, integrity), /no integrity hash for zzz@9.9.9/);
+    assert.throws(
+      () => buildShrinkwrap(pkg, { zzz: { version: "9.9.9", resolved: "u" } }, integrity),
+      /no integrity hash for zzz@9.9.9/,
+    );
   });
 });
 
 describe("python wheel", () => {
   it("builds a deterministic PEP 427 wheel matching the package version and valid RECORD hashes", () => {
     const repoRoot = resolve(import.meta.dirname, "../..");
-    const version = JSON.parse(readFileSync(new URL("../../packages/cli/package.json", import.meta.url), "utf8")).version;
+    const version = JSON.parse(
+      readFileSync(new URL("../../packages/cli/package.json", import.meta.url), "utf8"),
+    ).version;
     assert.equal(readPythonVersion(repoRoot), version);
     assert.equal(wheelFilename(version), `callsign_runtime-${version}-py3-none-any.whl`);
     const a = buildPythonWheel(repoRoot, version);

@@ -8,10 +8,14 @@ afterEach(() => fx?.cleanup());
 const RUNTIME = `import { identify } from "@callsign/runtime";\n`;
 
 function git(...args: string[]): string {
-  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], {
-    cwd: fx.root,
-    stdio: ["ignore", "pipe", "pipe"],
-  }).toString();
+  return execFileSync(
+    "git",
+    ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args],
+    {
+      cwd: fx.root,
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  ).toString();
 }
 
 function commitAll(message: string): void {
@@ -80,7 +84,10 @@ describe("check fix hints", () => {
   });
 
   it("points registry-out-of-date issues at the source, or at the last registered file for retired codes", async () => {
-    fx = fixture({ "src/a.ts": `export function a() {\n  throw new Error("a");\n}\n`, "src/b.ts": `export function b() {\n  throw new Error("b");\n}\n` });
+    fx = fixture({
+      "src/a.ts": `export function a() {\n  throw new Error("a");\n}\n`,
+      "src/b.ts": `export function b() {\n  throw new Error("b");\n}\n`,
+    });
     await fx.cli("generate");
     fx.remove("src/b.ts");
     fx.write("src/a.ts", "\n" + fx.read("src/a.ts").replace(`"a"`, `"a2"`));
@@ -136,7 +143,11 @@ describe("check --changed", () => {
     commitAll("feature");
 
     const r = await fx.cli("check", "--changed", "main", "--json");
-    expect(r.json.scope).toMatchObject({ mode: "changed", base: "main", changedFiles: ["src/feature.ts", "src/gone.ts"] });
+    expect(r.json.scope).toMatchObject({
+      mode: "changed",
+      base: "main",
+      changedFiles: ["src/feature.ts", "src/gone.ts"],
+    });
     expect(r.json.issues.map((i: any) => [i.type, i.file]).sort()).toEqual([
       ["missing-identifier", "src/feature.ts"],
       ["registry-out-of-date", "src/gone.ts"],
@@ -162,7 +173,10 @@ describe("check --changed", () => {
 
   it("falls back to a full check when the baseline file changed", async () => {
     gitRepo({ "src/old.ts": `export function old(x: any) {\n  throw x.makeError();\n}\n` });
-    fx.write("callsign.config.json", JSON.stringify({ namespace: "APP", include: ["src/**/*.ts"], enforcement: "baseline" }));
+    fx.write(
+      "callsign.config.json",
+      JSON.stringify({ namespace: "APP", include: ["src/**/*.ts"], enforcement: "baseline" }),
+    );
     await fx.cli("generate");
     await fx.cli("baseline");
     commitAll("baseline");
@@ -177,7 +191,10 @@ describe("check --changed", () => {
   it("falls back to a full check outside git or with an unknown base, and says so", async () => {
     fx = fixture({ "src/old.ts": OLD });
     let r = await fx.cli("check", "--changed", "--json");
-    expect(r.json.scope).toMatchObject({ mode: "full", fallbackReason: expect.stringContaining("not a git repository") });
+    expect(r.json.scope).toMatchObject({
+      mode: "full",
+      fallbackReason: expect.stringContaining("not a git repository"),
+    });
     expect(r.json.issues).toHaveLength(1);
     const human = await fx.cli("check", "--changed");
     expect(human.err).toContain("checking the whole project because not a git repository");
@@ -185,7 +202,11 @@ describe("check --changed", () => {
     fx.cleanup();
     gitRepo({ "src/old.ts": OLD });
     r = await fx.cli("check", "--changed", "no-such-branch", "--json");
-    expect(r.json.scope).toEqual({ mode: "full", base: "no-such-branch", fallbackReason: "git revision no-such-branch was not found" });
+    expect(r.json.scope).toEqual({
+      mode: "full",
+      base: "no-such-branch",
+      fallbackReason: "git revision no-such-branch was not found",
+    });
     expect(r.json.issues).toHaveLength(1);
 
     r = await fx.cli("check", "--changed=--output=x", "--json");
@@ -202,7 +223,10 @@ describe("check --changed", () => {
     fx.write("other/x.ts", "y\n");
     const { run } = await import("../src/cli.js");
     let out = "";
-    const code = await run(["--cwd", `${fx.root}/app`, "check", "--changed", "--json"], { out: (t) => (out += t), err: () => {} });
+    const code = await run(["--cwd", `${fx.root}/app`, "check", "--changed", "--json"], {
+      out: (t) => (out += t),
+      err: () => {},
+    });
     const json = JSON.parse(out);
     expect(code).toBe(1);
     expect(json.scope.changedFiles).toEqual(["src/new.ts"]);

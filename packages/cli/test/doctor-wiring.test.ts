@@ -23,14 +23,26 @@ describe("doctor: framework wiring is the adapter itself, not an import of the e
     let c = byId((await fx.cli("doctor", "--json")).json);
     expect(c.framework).toMatchObject({ status: "warn", message: "Next.js error responses do not carry the code" });
 
-    fx.write("src/route.ts", `import { withCallsign } from "@callsign/runtime/next";\nexport const POST = withCallsign(async () => new Response("ok"));\n`);
+    fx.write(
+      "src/route.ts",
+      `import { withCallsign } from "@callsign/runtime/next";\nexport const POST = withCallsign(async () => new Response("ok"));\n`,
+    );
     c = byId((await fx.cli("doctor", "--json")).json);
     expect(c.framework.status).toBe("pass");
   });
 
   it("accepts createOnRequestError as the other Next.js adapter", async () => {
-    fx = withDeps({ "src/a.ts": generated, "instrumentation.ts": `import { createOnRequestError } from "@callsign/runtime/next";\nexport const onRequestError = createOnRequestError();\n` }, { next: "x" });
-    fx.write("callsign.config.json", JSON.stringify({ namespace: "APP", include: ["src/**/*.ts", "instrumentation.ts"] }));
+    fx = withDeps(
+      {
+        "src/a.ts": generated,
+        "instrumentation.ts": `import { createOnRequestError } from "@callsign/runtime/next";\nexport const onRequestError = createOnRequestError();\n`,
+      },
+      { next: "x" },
+    );
+    fx.write(
+      "callsign.config.json",
+      JSON.stringify({ namespace: "APP", include: ["src/**/*.ts", "instrumentation.ts"] }),
+    );
     const c = byId((await fx.cli("doctor", "--json")).json);
     expect(c.framework.status).toBe("pass");
   });
@@ -56,13 +68,18 @@ describe("doctor: framework wiring is the adapter itself, not an import of the e
 
   it("does not count a comment as a monitoring helper either", async () => {
     fx = withDeps(
-      { "src/m.ts": `import { errorAttributes } from "@callsign/runtime/observability";\n// sentryIntegration() should be added to Sentry.init\nexport const a = errorAttributes;\n` },
+      {
+        "src/m.ts": `import { errorAttributes } from "@callsign/runtime/observability";\n// sentryIntegration() should be added to Sentry.init\nexport const a = errorAttributes;\n`,
+      },
       { "@sentry/node": "x", "posthog-node": "x" },
     );
     let c = byId((await fx.cli("doctor", "--json")).json);
     expect(c.monitoring).toMatchObject({ status: "warn", message: "Sentry is not sending callsign.code" });
 
-    fx.write("src/m2.ts", `import { sentryIntegration } from "@callsign/runtime/observability";\nexport const i = sentryIntegration();\n`);
+    fx.write(
+      "src/m2.ts",
+      `import { sentryIntegration } from "@callsign/runtime/observability";\nexport const i = sentryIntegration();\n`,
+    );
     c = byId((await fx.cli("doctor", "--json")).json);
     expect(c.monitoring.status).toBe("pass");
   });
@@ -114,7 +131,10 @@ describe("doctor: CI in a monorepo", () => {
     f.write(".git/HEAD", "ref: refs/heads/main\n");
     f.write("package.json", pkgJson("root", { private: true, scripts: rootScripts }));
     f.write("pnpm-workspace.yaml", "packages:\n  - 'packages/*'\n");
-    for (const [n, ns] of [["a", "AAA"], ["b", "BBB"]] as const) {
+    for (const [n, ns] of [
+      ["a", "AAA"],
+      ["b", "BBB"],
+    ] as const) {
       f.write(`packages/${n}/package.json`, pkgJson(n));
       f.write(`packages/${n}/callsign.config.json`, JSON.stringify({ namespace: ns, include: ["src/**/*.ts"] }));
       f.write(`packages/${n}/src/x.ts`, `export const x = 1;\n`);
@@ -122,7 +142,8 @@ describe("doctor: CI in a monorepo", () => {
     if (workflow !== null) f.write(".github/workflows/ci.yml", workflow);
     return f;
   }
-  const ciOf = async (f: Fixture, pkg: "a" | "b") => byId((await f.cli("--cwd", join(f.root, "packages", pkg), "doctor", "--json")).json).ci.status;
+  const ciOf = async (f: Fixture, pkg: "a" | "b") =>
+    byId((await f.cli("--cwd", join(f.root, "packages", pkg), "doctor", "--json")).json).ci.status;
 
   it("counts a check at the workspace root for every project in it", async () => {
     fx = repo("jobs:\n  t:\n    steps:\n      - run: npx --no -- callsign check\n");
@@ -135,7 +156,9 @@ describe("doctor: CI in a monorepo", () => {
   });
 
   it("counts only the project of a step's working-directory", async () => {
-    fx = repo("jobs:\n  t:\n    steps:\n      - name: check\n        working-directory: packages/b\n        run: npx --no -- callsign check\n");
+    fx = repo(
+      "jobs:\n  t:\n    steps:\n      - name: check\n        working-directory: packages/b\n        run: npx --no -- callsign check\n",
+    );
     expect([await ciOf(fx, "a"), await ciOf(fx, "b")]).toEqual(["warn", "pass"]);
   });
 
@@ -145,19 +168,26 @@ describe("doctor: CI in a monorepo", () => {
   });
 
   it("counts the GitHub Action only for its working-directory", async () => {
-    fx = repo("jobs:\n  t:\n    steps:\n      - uses: EvanGribar/Callsign@v0.5.0\n        with:\n          working-directory: packages/a\n");
+    fx = repo(
+      "jobs:\n  t:\n    steps:\n      - uses: EvanGribar/Callsign@v0.5.0\n        with:\n          working-directory: packages/a\n",
+    );
     expect([await ciOf(fx, "a"), await ciOf(fx, "b")]).toEqual(["pass", "warn"]);
   });
 
   it("follows a script of the workspace root's package.json", async () => {
     fx = repo("jobs:\n  t:\n    steps:\n      - run: pnpm run check:codes\n", { "check:codes": "callsign check" });
     expect([await ciOf(fx, "a"), await ciOf(fx, "b")]).toEqual(["pass", "pass"]);
-    fx.write("package.json", pkgJson("root", { private: true, scripts: { "check:codes": "callsign --cwd packages/b check" } }));
+    fx.write(
+      "package.json",
+      pkgJson("root", { private: true, scripts: { "check:codes": "callsign --cwd packages/b check" } }),
+    );
     expect([await ciOf(fx, "a"), await ciOf(fx, "b")]).toEqual(["warn", "pass"]);
   });
 
   it("does not count a root script that is only run from another package's directory", async () => {
-    fx = repo("jobs:\n  t:\n    steps:\n      - run: pnpm --filter a run check:codes\n", { "check:codes": "callsign check" });
+    fx = repo("jobs:\n  t:\n    steps:\n      - run: pnpm --filter a run check:codes\n", {
+      "check:codes": "callsign check",
+    });
     expect(await ciOf(fx, "b")).toBe("warn");
   });
 

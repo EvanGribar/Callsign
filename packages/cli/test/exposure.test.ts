@@ -16,11 +16,19 @@ const registry = {
     [OWN]: { status: "active", file: "a.ts", symbol: "f", kind: "annotation", message: "x" },
     [OTHER]: { status: "active", file: "a.ts", symbol: "g", kind: "annotation", message: "y" },
     [GONE]: { status: "retired", file: "a.ts", symbol: "h", kind: "annotation", message: "z" },
-    [PRED]: { status: "retired", type: "failure-site", file: "src/a.ts", symbol: "f", kind: "annotation", message: "w" },
+    [PRED]: {
+      status: "retired",
+      type: "failure-site",
+      file: "src/a.ts",
+      symbol: "f",
+      kind: "annotation",
+      message: "w",
+    },
   },
 } as never;
 
-const fn = (body: string, mark = `// callsign:failure ${OWN} Save failed`, head = "") => `${head}export function f(e: unknown) {\n  try { run(); } catch {\n    ${mark}\n${body}\n  }\n}\n`;
+const fn = (body: string, mark = `// callsign:failure ${OWN} Save failed`, head = "") =>
+  `${head}export function f(e: unknown) {\n  try { run(); } catch {\n    ${mark}\n${body}\n  }\n}\n`;
 const analyze = (source: string): ExposureFinding[] => analyzeSource("src/a.ts", source, registry, "APP").findings;
 const one = (source: string): ExposureFinding => {
   const f = analyze(source);
@@ -53,20 +61,36 @@ describe("exposure: what counts as shown", () => {
 describe("exposure: intent decides how a missing code is described, never whether it fails", () => {
   it("internal is fine, unspecified is info, user-facing is a warning", () => {
     const body = "    return null;";
-    expect(one(fn(body, `// callsign:failure[internal] ${OWN} Queue full`))).toMatchObject({ intent: "internal", status: "not-referenced", severity: "ok" });
+    expect(one(fn(body, `// callsign:failure[internal] ${OWN} Queue full`))).toMatchObject({
+      intent: "internal",
+      status: "not-referenced",
+      severity: "ok",
+    });
     expect(one(fn(body))).toMatchObject({ intent: "unspecified", severity: "info" });
-    expect(one(fn(body, `// callsign:failure[user-facing] ${OWN} Save failed`))).toMatchObject({ intent: "user-facing", severity: "warning" });
+    expect(one(fn(body, `// callsign:failure[user-facing] ${OWN} Save failed`))).toMatchObject({
+      intent: "user-facing",
+      severity: "warning",
+    });
   });
 
   it("an unknown bracket is not intent: it stays part of the label, but is reported, never silently ignored", () => {
-    const r = analyzeSource("src/a.ts", fn("    return null;", `// callsign:failure[internl] ${OWN} Save failed`), registry, "APP");
+    const r = analyzeSource(
+      "src/a.ts",
+      fn("    return null;", `// callsign:failure[internl] ${OWN} Save failed`),
+      registry,
+      "APP",
+    );
     expect(r.findings[0]!.intent).toBe("unspecified");
     expect(r.findings[0]!.severity).not.toBe("violation");
     expect(r.diagnostics).toHaveLength(1);
     expect(r.diagnostics[0]).toMatchObject({ type: "invalid-intent", line: 3 });
     expect(r.diagnostics[0]!.message).toContain("[internl]");
     // Valid intent, no bracket, and a bracket in the label after a space raise nothing.
-    for (const mark of [`// callsign:failure[internal] ${OWN} x`, `// callsign:failure ${OWN} x`, `// callsign:failure ${OWN} [see docs]`]) {
+    for (const mark of [
+      `// callsign:failure[internal] ${OWN} x`,
+      `// callsign:failure ${OWN} x`,
+      `// callsign:failure ${OWN} [see docs]`,
+    ]) {
       expect(analyzeSource("src/a.ts", fn("    return null;", mark), registry, "APP").diagnostics).toEqual([]);
     }
   });
@@ -97,24 +121,41 @@ describe("exposure: other codes are not mistakes by themselves", () => {
   it("a retired code is a violation only when the registry says it was this failure's own earlier code", () => {
     expect(one(fn(`    return show("${PRED}");`))).toMatchObject({ status: "stale-reference", severity: "violation" });
     // A legacy mapping that also shows the current code is not stale.
-    expect(one(fn(`    return show("${OWN}", { legacy: "${PRED}" });`))).toMatchObject({ status: "referenced", severity: "warning" });
+    expect(one(fn(`    return show("${OWN}", { legacy: "${PRED}" });`))).toMatchObject({
+      status: "referenced",
+      severity: "warning",
+    });
   });
 
   it("any other retired code may be a historical mapping, comparison or recovery path: a warning only", () => {
     expect(one(fn(`    return show("${GONE}");`))).toMatchObject({ status: "ambiguous", severity: "warning" });
-    expect(one(fn(`    if (e.code === "${GONE}") return recover();\n    return null;`))).toMatchObject({ status: "ambiguous", severity: "warning" });
+    expect(one(fn(`    if (e.code === "${GONE}") return recover();\n    return null;`))).toMatchObject({
+      status: "ambiguous",
+      severity: "warning",
+    });
   });
 });
 
 describe("exposure: symbols match the ones the scan records", () => {
   const retired = (symbol: string) =>
-    ({ schemaVersion: 1, namespace: "APP", errors: { [PRED]: { status: "retired", type: "failure-site", file: "src/a.ts", symbol, kind: "annotation", message: "w" } } }) as never;
-  const stale = (source: string, symbol: string) => analyzeSource("src/a.ts", source, retired(symbol), "APP").findings[0]!;
+    ({
+      schemaVersion: 1,
+      namespace: "APP",
+      errors: {
+        [PRED]: { status: "retired", type: "failure-site", file: "src/a.ts", symbol, kind: "annotation", message: "w" },
+      },
+    }) as never;
+  const stale = (source: string, symbol: string) =>
+    analyzeSource("src/a.ts", source, retired(symbol), "APP").findings[0]!;
   const mark = `// callsign:failure ${OWN} Save failed`;
 
   it("a class method is Class.method, so its retired code is a stale reference", () => {
     const src = `export class Cart {\n  addItem() {\n    ${mark}\n    return show("${PRED}");\n  }\n}\n`;
-    expect(stale(src, "Cart.addItem")).toMatchObject({ symbol: "Cart.addItem", status: "stale-reference", severity: "violation" });
+    expect(stale(src, "Cart.addItem")).toMatchObject({
+      symbol: "Cart.addItem",
+      status: "stale-reference",
+      severity: "violation",
+    });
   });
 
   it("an anonymous default export is default", () => {
@@ -134,7 +175,12 @@ describe("exposure: symbols match the ones the scan records", () => {
 
 describe("exposure: JSX text counts as shown", () => {
   it("a code written as JSX text is referenced", () => {
-    const f = analyzeSource("src/a.tsx", `export function F() {\n  try { run(); } catch {\n    // callsign:failure ${OWN} Save failed\n    return <p>Error (code ${OWN})</p>;\n  }\n}\n`, registry, "APP").findings[0]!;
+    const f = analyzeSource(
+      "src/a.tsx",
+      `export function F() {\n  try { run(); } catch {\n    // callsign:failure ${OWN} Save failed\n    return <p>Error (code ${OWN})</p>;\n  }\n}\n`,
+      registry,
+      "APP",
+    ).findings[0]!;
     expect(f.status).toBe("referenced");
     expect(f.references[0]).toMatchObject({ code: OWN, kind: "own", via: "literal" });
   });
@@ -170,9 +216,13 @@ describe("exposure: ambiguity is reported, never guessed", () => {
   });
 
   it("external, dynamic and shadowed codes are not resolved", () => {
-    expect(one(fn("    return show(IMPORTED_CODE);", undefined, `import { IMPORTED_CODE } from "./codes";\n`)).status).toBe("not-referenced");
+    expect(
+      one(fn("    return show(IMPORTED_CODE);", undefined, `import { IMPORTED_CODE } from "./codes";\n`)).status,
+    ).toBe("not-referenced");
     expect(one(fn(`    return show("APP-" + suffix);`)).status).toBe("not-referenced");
-    const shadow = one(fn("    return show(CODE);", undefined, `const CODE = "${OWN}";\n`).replace("(e: unknown)", "(CODE: string)"));
+    const shadow = one(
+      fn("    return show(CODE);", undefined, `const CODE = "${OWN}";\n`).replace("(e: unknown)", "(CODE: string)"),
+    );
     expect(shadow.status).toBe("not-referenced"); // CODE here is the parameter
   });
 
@@ -201,7 +251,8 @@ describe("exposure: ambiguity is reported, never guessed", () => {
 
 let fx: Fixture;
 afterEach(() => fx?.cleanup());
-const MARKED = (shown: string) => `export async function save() {\n  try {\n    await fetch("/x");\n  } catch (e) {\n    // callsign:failure[user-facing] Save failed\n    return ${shown};\n  }\n}\n`;
+const MARKED = (shown: string) =>
+  `export async function save() {\n  try {\n    await fetch("/x");\n  } catch (e) {\n    // callsign:failure[user-facing] Save failed\n    return ${shown};\n  }\n}\n`;
 
 describe("callsign exposure and check", () => {
   it("assigns the code after the intent and reports on it, report only", async () => {
@@ -215,7 +266,11 @@ describe("callsign exposure and check", () => {
     expect(r.code).toBe(0);
     expect(r.json).toMatchObject({ command: "exposure", ok: true, scope: "failure-annotations" });
     expect(r.json.summary).toMatchObject({ failureAnnotations: 1, violations: 0, warnings: 1 });
-    expect(r.json.findings[0]).toMatchObject({ status: "not-referenced", intent: "user-facing", visibility: "unverified" });
+    expect(r.json.findings[0]).toMatchObject({
+      status: "not-referenced",
+      intent: "user-facing",
+      visibility: "unverified",
+    });
     expect(r.out).not.toContain("proves");
   });
 
@@ -236,7 +291,10 @@ describe("callsign exposure and check", () => {
     expect(rep.json.findings[0]).toMatchObject({ code, status: "stale-reference", severity: "violation" });
     expect((await fx.cli("check")).code).toBe(0); // default: unchanged
 
-    fx.write("callsign.config.json", JSON.stringify({ namespace: "APP", include: ["src/**/*.ts"], exposure: "strict" }));
+    fx.write(
+      "callsign.config.json",
+      JSON.stringify({ namespace: "APP", include: ["src/**/*.ts"], exposure: "strict" }),
+    );
     const strict = await fx.cli("check", "--json");
     expect(strict.code).toBe(1);
     expect(strict.json.issues.map((i: any) => i.type)).toEqual(["stale-code-reference"]);
@@ -248,7 +306,10 @@ describe("callsign exposure and check", () => {
   });
 
   it("strict mode never fails on warnings, ambiguity or unknown codes", async () => {
-    fx = fixture({ "src/a.ts": MARKED('"Could not save (APP-12345678)"') }, { namespace: "APP", include: ["src/**/*.ts"], exposure: "strict" });
+    fx = fixture(
+      { "src/a.ts": MARKED('"Could not save (APP-12345678)"') },
+      { namespace: "APP", include: ["src/**/*.ts"], exposure: "strict" },
+    );
     await fx.cli("generate");
     expect((await fx.cli("check")).code).toBe(0);
     const r = await fx.cli("exposure", "--json");
@@ -304,14 +365,25 @@ describe("exposure: Next.js error pages", () => {
 
   it("reports whether an error page reads a code, as a note and never as a failure", async () => {
     fx = fixture(
-      { "app/error.tsx": READS, "app/orders/error.tsx": SILENT, "app/global-error.tsx": SILENT, "app/page.tsx": "export default function P() { return null; }\n", "src/a.ts": MARKED('"x"') },
+      {
+        "app/error.tsx": READS,
+        "app/orders/error.tsx": SILENT,
+        "app/global-error.tsx": SILENT,
+        "app/page.tsx": "export default function P() { return null; }\n",
+        "src/a.ts": MARKED('"x"'),
+      },
       { namespace: "APP", include: ["src/**/*.ts", "app/**/*.tsx"], exposure: "strict" },
     );
     await fx.cli("generate");
     const r = await fx.cli("exposure", "--json");
     expect(r.code).toBe(0);
     const by = Object.fromEntries(r.json.boundaries.map((b: any) => [b.file, b]));
-    expect(by["app/error.tsx"]).toMatchObject({ kind: "error", status: "reads-code", severity: "ok", visibility: "unverified" });
+    expect(by["app/error.tsx"]).toMatchObject({
+      kind: "error",
+      status: "reads-code",
+      severity: "ok",
+      visibility: "unverified",
+    });
     expect(by["app/orders/error.tsx"]).toMatchObject({ status: "does-not-read-code", severity: "info" });
     expect(by["app/global-error.tsx"]).toMatchObject({ kind: "global-error", status: "does-not-read-code" });
     expect(Object.keys(by)).toHaveLength(3);
@@ -345,7 +417,10 @@ describe("exposure: Next.js error pages", () => {
   });
 
   it("only looks at error pages under an app/ folder, and says reading is not showing", async () => {
-    fx = fixture({ "app/error.tsx": SILENT, "src/error.ts": SILENT, "lib/app-error.ts": SILENT }, { namespace: "APP", include: ["**/*.{ts,tsx}"] });
+    fx = fixture(
+      { "app/error.tsx": SILENT, "src/error.ts": SILENT, "lib/app-error.ts": SILENT },
+      { namespace: "APP", include: ["**/*.{ts,tsx}"] },
+    );
     const r = await fx.cli("exposure");
     expect(r.out).toContain("app/error.tsx");
     expect(r.out).not.toContain("src/error.ts");

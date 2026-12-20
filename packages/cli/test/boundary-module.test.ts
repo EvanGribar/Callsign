@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -38,16 +38,13 @@ describe("project boundary: configuration", () => {
     ["\\\\server\\share\\errors.json"],
     ["\\errors.json"],
     [".callsign/../../x.json"],
-  ])(
-    "rejects registry path %s as invalid config (exit 2)",
-    async (registry) => {
-      fx = fixture({ "src/a.ts": THROW }, { namespace: "APP", registry });
-      const r = await fx.cli("generate", "--json");
-      expect(r.code).toBe(2);
-      expect(r.json.error.type).toBe("config-invalid");
-      expect(fx.read("src/a.ts")).toBe(THROW);
-    },
-  );
+  ])("rejects registry path %s as invalid config (exit 2)", async (registry) => {
+    fx = fixture({ "src/a.ts": THROW }, { namespace: "APP", registry });
+    const r = await fx.cli("generate", "--json");
+    expect(r.code).toBe(2);
+    expect(r.json.error.type).toBe("config-invalid");
+    expect(fx.read("src/a.ts")).toBe(THROW);
+  });
 
   it("rejects strict: false combined with enforcement: strict", () => {
     fx = fixture({}, { namespace: "APP", strict: false, enforcement: "strict" });
@@ -126,7 +123,10 @@ describe("project boundary: symlinks in source", () => {
     await fx.cli("generate");
     const reg = JSON.parse(fx.read(".callsign/errors.json"));
     const code = Object.keys(reg.errors)[0]!;
-    writeFileSync(join(outside, "a.ts"), `import { identify } from "@callsign/runtime";\nthrow identify(new Error("evil"), "${code}");\n`);
+    writeFileSync(
+      join(outside, "a.ts"),
+      `import { identify } from "@callsign/runtime";\nthrow identify(new Error("evil"), "${code}");\n`,
+    );
     reg.errors[code].file = "../" + outside.split(/[\\/]/).pop() + "/a.ts";
     fx.write(".callsign/errors.json", JSON.stringify(reg));
     const r = await fx.cli("inspect", code, "--json");
@@ -137,7 +137,10 @@ describe("project boundary: symlinks in source", () => {
 
 describe("module-style detection", () => {
   it("ignores a locally scoped require when deciding CommonJS", () => {
-    expect(scanSource("a.js", `function load(require) { return require("x"); }\nfunction f() { throw new Error("x"); }`).moduleKind).toBe("unknown");
+    expect(
+      scanSource("a.js", `function load(require) { return require("x"); }\nfunction f() { throw new Error("x"); }`)
+        .moduleKind,
+    ).toBe("unknown");
     expect(scanSource("a.js", `const require = (m) => m;\nrequire("x");`).moduleKind).toBe("unknown");
     expect(scanSource("a.js", `const x = require("x");`).moduleKind).toBe("cjs");
   });
@@ -146,8 +149,10 @@ describe("module-style detection", () => {
     expect(scanSource("a.js", `const u = import.meta.url;`).moduleKind).toBe("esm");
     expect(scanSource("a.js", `await Promise.resolve();`).moduleKind).toBe("esm");
     expect(
-      scanSource("a.js", `import { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);\nrequire("x");`)
-        .moduleKind,
+      scanSource(
+        "a.js",
+        `import { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);\nrequire("x");`,
+      ).moduleKind,
     ).toBe("esm");
   });
 

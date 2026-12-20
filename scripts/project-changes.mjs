@@ -33,32 +33,89 @@ const CRITICAL_RULES = [
       f.startsWith("spec/schemas/") ||
       f.startsWith("compat/"),
   },
-  { id: "identity-generation", label: "Identity generation", match: (f) => f === "packages/cli/src/ids.ts" || f === "packages/cli/src/generate.ts" },
-  { id: "release-infra", label: "Release infrastructure", match: (f) => f === ".github/workflows/release.yml" || f === ".github/workflows/release-please.yml" || f === "scripts/pack-release.mjs" || f === "scripts/pinned-release.mjs" },
+  {
+    id: "identity-generation",
+    label: "Identity generation",
+    match: (f) => f === "packages/cli/src/ids.ts" || f === "packages/cli/src/generate.ts",
+  },
+  {
+    id: "release-infra",
+    label: "Release infrastructure",
+    match: (f) =>
+      f === ".github/workflows/release.yml" ||
+      f === ".github/workflows/release-please.yml" ||
+      f === "scripts/pack-release.mjs" ||
+      f === "scripts/pinned-release.mjs",
+  },
 ];
 
 const AREA_RULES = [
   { id: "cli", label: "CLI (`packages/cli`)", match: (f) => f.startsWith("packages/cli/") },
   { id: "runtime", label: "Runtime (`packages/runtime`)", match: (f) => f.startsWith("packages/runtime/") },
   { id: "runtimes", label: "Native runtimes (`runtimes/`)", match: (f) => f.startsWith("runtimes/") },
-  { id: "skills-plugins", label: "Skills & plugins", match: (f) => f.startsWith("skills/") || f.startsWith("plugins/") || f === "docs/agents.md" || f === "packages/cli/src/agents-snippet.ts" },
-  { id: "workflows-action", label: "Workflows & Action", match: (f) => f.startsWith(".github/") || f.startsWith("action/") || f === "action.yml" },
+  {
+    id: "skills-plugins",
+    label: "Skills & plugins",
+    match: (f) =>
+      f.startsWith("skills/") ||
+      f.startsWith("plugins/") ||
+      f === "docs/agents.md" ||
+      f === "packages/cli/src/agents-snippet.ts",
+  },
+  {
+    id: "workflows-action",
+    label: "Workflows & Action",
+    match: (f) => f.startsWith(".github/") || f.startsWith("action/") || f === "action.yml",
+  },
   { id: "spec-compat", label: "Spec & compatibility", match: (f) => f.startsWith("spec/") || f.startsWith("compat/") },
   { id: "benchmarks", label: "Benchmarks", match: (f) => f.startsWith("benchmark/") },
   { id: "scripts", label: "Scripts", match: (f) => f.startsWith("scripts/") },
-  { id: "docs", label: "Docs & agent instructions", match: (f) => f.startsWith("docs/") || f === "AGENTS.md" || f === "CLAUDE.md" || f === "README.md" || f === "RELEASING.md" || f === "SECURITY.md" },
+  {
+    id: "docs",
+    label: "Docs & agent instructions",
+    match: (f) =>
+      f.startsWith("docs/") ||
+      f === "AGENTS.md" ||
+      f === "CLAUDE.md" ||
+      f === "README.md" ||
+      f === "RELEASING.md" ||
+      f === "SECURITY.md",
+  },
 ];
 
 const SURFACE_SIGNALS = [
-  { label: "Package manifest or lockfile", match: (f) => f === "package.json" || f === "pnpm-lock.yaml" || /^packages\/[^/]+\/package\.json$/.test(f) },
-  { label: "JSON schema / conformance", match: (f) => f.startsWith("spec/schemas/") || f.startsWith("spec/conformance/") },
-  { label: "Agent docs / plugin sync surface", match: (f) => f.startsWith("skills/") || f.startsWith("plugins/") || f === "docs/agents.md" || f === "packages/cli/src/agents-snippet.ts" },
-  { label: "GitHub Actions / workflow security", match: (f) => f.startsWith(".github/workflows/") || f === "action.yml" },
+  {
+    label: "Package manifest or lockfile",
+    match: (f) => f === "package.json" || f === "pnpm-lock.yaml" || /^packages\/[^/]+\/package\.json$/.test(f),
+  },
+  {
+    label: "JSON schema / conformance",
+    match: (f) => f.startsWith("spec/schemas/") || f.startsWith("spec/conformance/"),
+  },
+  {
+    label: "Agent docs / plugin sync surface",
+    match: (f) =>
+      f.startsWith("skills/") ||
+      f.startsWith("plugins/") ||
+      f === "docs/agents.md" ||
+      f === "packages/cli/src/agents-snippet.ts",
+  },
+  {
+    label: "GitHub Actions / workflow security",
+    match: (f) => f.startsWith(".github/workflows/") || f === "action.yml",
+  },
   { label: "Public runtime exports", match: (f) => f.startsWith("packages/runtime/src/") },
   { label: "CLI command surface", match: (f) => f.startsWith("packages/cli/src/") },
 ];
 
-const LOW_ONLY_PREFIXES = ["docs/", ".github/ISSUE_TEMPLATE/", ".github/PULL_REQUEST_TEMPLATE.md", "AGENTS.md", "CLAUDE.md", "README.md"];
+const LOW_ONLY_PREFIXES = [
+  "docs/",
+  ".github/ISSUE_TEMPLATE/",
+  ".github/PULL_REQUEST_TEMPLATE.md",
+  "AGENTS.md",
+  "CLAUDE.md",
+  "README.md",
+];
 
 function normalizePath(p) {
   return p.trim().replaceAll("\\", "/").replace(/^\.\//, "");
@@ -66,7 +123,11 @@ function normalizePath(p) {
 
 function isLowRiskFile(f) {
   if (f === "docs/agents.md") return false; // synced with skill/CLI snippet
-  return LOW_ONLY_PREFIXES.some((prefix) => f === prefix || f.startsWith(prefix)) || f.endsWith(".test.ts") || f.endsWith(".test.mjs");
+  return (
+    LOW_ONLY_PREFIXES.some((prefix) => f === prefix || f.startsWith(prefix)) ||
+    f.endsWith(".test.ts") ||
+    f.endsWith(".test.mjs")
+  );
 }
 
 /**
@@ -97,12 +158,29 @@ export function projectChanges(rawFiles, options = {}) {
 
   const commands = new Set();
   if (files.length > 0) commands.add("pnpm verify");
-  if (files.some((f) => f.startsWith("packages/runtime/") || f.startsWith("packages/cli/src/registry.ts") || f.startsWith("packages/cli/src/generate.ts") || f.startsWith("packages/cli/src/check.ts") || f === "package.json")) {
+  if (
+    files.some(
+      (f) =>
+        f.startsWith("packages/runtime/") ||
+        f.startsWith("packages/cli/src/registry.ts") ||
+        f.startsWith("packages/cli/src/generate.ts") ||
+        f.startsWith("packages/cli/src/check.ts") ||
+        f === "package.json",
+    )
+  ) {
     commands.add("pnpm verify:full");
   }
   if (files.some((f) => f.startsWith("packages/runtime/"))) commands.add("pnpm bench:runtime:check");
   if (files.some((f) => f.startsWith("packages/cli/"))) commands.add("pnpm bench:maintenance:check");
-  if (files.some((f) => f.startsWith("skills/") || f.startsWith("plugins/") || f === "docs/agents.md" || f === "packages/cli/src/agents-snippet.ts")) {
+  if (
+    files.some(
+      (f) =>
+        f.startsWith("skills/") ||
+        f.startsWith("plugins/") ||
+        f === "docs/agents.md" ||
+        f === "packages/cli/src/agents-snippet.ts",
+    )
+  ) {
     commands.add("pnpm skills:check");
   }
   if (files.some((f) => f.startsWith(".github/workflows/") || f === "action.yml")) {
@@ -181,9 +259,15 @@ function parseArgs(argv) {
     else if (a === "--markdown") opts.json = false;
     else if (a === "--include-untracked") opts.includeUntracked = true;
     else if (a === "--base" && argv[i + 1]) opts.base = argv[++i];
-    else if (a === "--files" && argv[i + 1]) opts.files = argv[++i].split(",").map((s) => s.trim()).filter(Boolean);
+    else if (a === "--files" && argv[i + 1])
+      opts.files = argv[++i]
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
     else if (a === "-h" || a === "--help") {
-      console.log("Usage: node scripts/project-changes.mjs [--base <ref>] [--include-untracked] [--files a,b] [--json|--markdown]");
+      console.log(
+        "Usage: node scripts/project-changes.mjs [--base <ref>] [--include-untracked] [--files a,b] [--json|--markdown]",
+      );
       process.exit(0);
     } else {
       throw new Error(`Unknown argument: ${a}`);

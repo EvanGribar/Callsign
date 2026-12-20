@@ -66,13 +66,21 @@ describe("install-template pure helpers", () => {
     assert.ok(forms.includes("file:../x/callsign-cli-1.tgz"));
     assert.ok(forms.includes("../x/callsign-cli-1.tgz"));
     const lengths = forms.map((f) => f.length);
-    assert.deepEqual(lengths, [...lengths].sort((a, b) => b - a));
+    assert.deepEqual(
+      lengths,
+      [...lengths].sort((a, b) => b - a),
+    );
   });
 
   it("rewrites a Berry lockfile descriptor and its workspace entry to the URL", () => {
     const url = "https://example.test/callsign-runtime-1.tgz";
     const lock = `"@callsign/runtime@file:C:/tmp/x.tgz::locator=t%40workspace%3A.":\n  resolution: "@callsign/runtime@file:/C%3A/tmp/x.tgz#/C%3A/tmp/x.tgz::hash=036820&locator=t%40workspace%3A."\n  checksum: 10c0/abc123\n\n"t@workspace:.":\n  dependencies:\n    "@callsign/runtime": "file:C:/tmp/x.tgz"\n`;
-    const out = helpers.rewriteTextLockfile(lock, "yarn-berry", { name: "@callsign/runtime", url }, helpers.localSpecForms("C:\\tmp\\x.tgz", "../x.tgz"));
+    const out = helpers.rewriteTextLockfile(
+      lock,
+      "yarn-berry",
+      { name: "@callsign/runtime", url },
+      helpers.localSpecForms("C:\\tmp\\x.tgz", "../x.tgz"),
+    );
     assert.ok(out.includes(`"@callsign/runtime@${url}":`));
     assert.ok(out.includes(`resolution: "@callsign/runtime@${url}"`));
     assert.ok(out.includes(`"@callsign/runtime": "${url}"`));
@@ -83,11 +91,26 @@ describe("install-template pure helpers", () => {
   it("rewrites pnpm, Classic Yarn and Bun lockfile specs to the URL", () => {
     const url = "https://example.test/callsign-runtime-1.tgz";
     const forms = helpers.localSpecForms("C:\\tmp\\x.tgz", "../x.tgz");
-    const pnpm = helpers.rewriteTextLockfile("specifier: file:C:/tmp/x.tgz\nversion: file:../x.tgz\ntarball: file:../x.tgz\n", "pnpm", { name: "@callsign/runtime", url }, forms);
+    const pnpm = helpers.rewriteTextLockfile(
+      "specifier: file:C:/tmp/x.tgz\nversion: file:../x.tgz\ntarball: file:../x.tgz\n",
+      "pnpm",
+      { name: "@callsign/runtime", url },
+      forms,
+    );
     assert.ok(!pnpm.includes("file:") && pnpm.includes(`tarball: ${url}`));
-    const classic = helpers.rewriteTextLockfile(`resolved "file:C:/tmp/x.tgz#${sha1(Buffer.from("x"))}"\n`, "yarn-classic", { name: "@callsign/runtime", url }, forms);
+    const classic = helpers.rewriteTextLockfile(
+      `resolved "file:C:/tmp/x.tgz#${sha1(Buffer.from("x"))}"\n`,
+      "yarn-classic",
+      { name: "@callsign/runtime", url },
+      forms,
+    );
     assert.ok(classic.includes(`resolved "${url}#${sha1(Buffer.from("x"))}"`));
-    const bun = helpers.rewriteTextLockfile('"@callsign/runtime": "C:/tmp/x.tgz",\n"@callsign/runtime@C:/tmp/x.tgz"\n', "bun", { name: "@callsign/runtime", url }, forms);
+    const bun = helpers.rewriteTextLockfile(
+      '"@callsign/runtime": "C:/tmp/x.tgz",\n"@callsign/runtime@C:/tmp/x.tgz"\n',
+      "bun",
+      { name: "@callsign/runtime", url },
+      forms,
+    );
     assert.ok(!bun.includes("C:/tmp") && bun.includes(url));
   });
 
@@ -100,7 +123,10 @@ describe("install-template pure helpers", () => {
     };
     assert.deepEqual(helpers.npmLockSpecStrings(lock, "@callsign/runtime"), ["file:../x.tgz"]);
     assert.equal(helpers.npmLockIntegrity(lock, "@callsign/runtime"), "sha512-AAA");
-    assert.equal(helpers.packageJsonSpec({ devDependencies: { "@callsign/cli": "file:../y.tgz" } }, "@callsign/cli"), "file:../y.tgz");
+    assert.equal(
+      helpers.packageJsonSpec({ devDependencies: { "@callsign/cli": "file:../y.tgz" } }, "@callsign/cli"),
+      "file:../y.tgz",
+    );
   });
 });
 
@@ -137,7 +163,7 @@ describe("install-template end to end (fake release, local server)", () => {
       const file = decodeURIComponent(new URL(req.url, "http://x").pathname).split("/").pop();
       const n = (counts.get(file) ?? 0) + 1;
       counts.set(file, n);
-      const good = Object.values(tarballs).find((b, i) => (i === 0 ? file.includes("runtime") : file.includes("cli")));
+      const good = Object.values(tarballs).find((_b, i) => (i === 0 ? file.includes("runtime") : file.includes("cli")));
       if (!good) return res.writeHead(404).end();
       const body = tamperAfterFirst && n > 1 ? Buffer.alloc(10, 88) : good;
       res.writeHead(200, { "content-type": "application/octet-stream", "content-length": body.length });
@@ -148,7 +174,7 @@ describe("install-template end to end (fake release, local server)", () => {
 
   after(() => {
     server?.close();
-    dirs.forEach((d) => rmSync(d, { recursive: true, force: true }));
+    for (const d of dirs) rmSync(d, { recursive: true, force: true });
   });
 
   function renderInstaller() {
@@ -203,7 +229,14 @@ describe("install-template end to end (fake release, local server)", () => {
     const spacedTmp = tempDir("callsign spaced tmp-");
     const r = await spawnAsync(process.execPath, [installer, "--no-setup"], {
       cwd: project,
-      env: { ...process.env, TEMP: spacedTmp, TMP: spacedTmp, npm_config_audit: "false", npm_config_fund: "false", npm_config_update_notifier: "false" },
+      env: {
+        ...process.env,
+        TEMP: spacedTmp,
+        TMP: spacedTmp,
+        npm_config_audit: "false",
+        npm_config_fund: "false",
+        npm_config_update_notifier: "false",
+      },
     });
     tamperAfterFirst = false;
     assert.equal(r.status, 0, `installer failed (${pm}):\n${r.stdout}\n${r.stderr}`);
@@ -221,7 +254,10 @@ describe("install-template end to end (fake release, local server)", () => {
   it("npm: installs the verified tarballs and pins the URLs with their integrity", async () => {
     const { project, urls } = await runInstaller("npm");
     const lock = JSON.parse(readFileSync(join(project, "package-lock.json"), "utf8"));
-    for (const [name, key] of [["@callsign/runtime", "runtime"], ["@callsign/cli", "cli"]]) {
+    for (const [name, key] of [
+      ["@callsign/runtime", "runtime"],
+      ["@callsign/cli", "cli"],
+    ]) {
       const entry = lock.packages[`node_modules/${name}`];
       assert.equal(entry.resolved, urls[key], `${name} resolved`);
       assert.equal(entry.integrity, sha512(tarballs[key]), `${name} integrity`);
@@ -237,6 +273,12 @@ describe("install-template end to end (fake release, local server)", () => {
       assert.ok(lock.includes(`tarball: ${urls[key]}`), `pnpm-lock tarball for ${key}`);
       assert.ok(lock.includes(`integrity: ${sha512(tarballs[key])}`), `pnpm-lock integrity for ${key}`);
     }
-    assert.ok(!/(?<![\w])file:/.test(lock), `pnpm-lock has no file: spec left, got:\n${lock.split("\n").filter((l) => /(?<![\w])file:/.test(l)).join("\n")}`);
+    assert.ok(
+      !/(?<![\w])file:/.test(lock),
+      `pnpm-lock has no file: spec left, got:\n${lock
+        .split("\n")
+        .filter((l) => /(?<![\w])file:/.test(l))
+        .join("\n")}`,
+    );
   });
 });

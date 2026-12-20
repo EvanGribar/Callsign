@@ -55,7 +55,10 @@ export function buildForeignIndex(facts: ForeignFacts[], configured: Record<stri
   const declared = new Map<string, Map<string, ClassDeclaration[]>>();
   for (const f of facts) {
     let byName = declared.get(f.language);
-    if (!byName) declared.set(f.language, (byName = new Map()));
+    if (!byName) {
+      byName = new Map();
+      declared.set(f.language, byName);
+    }
     for (const d of f.declarations) byName.set(d.name, [...(byName.get(d.name) ?? []), d]);
   }
   const cache = new Map<string, boolean>();
@@ -93,8 +96,14 @@ export function scanForeign(file: string, source: string, lang: LanguageSpec, in
   const lx = lex(source, lang);
   const detector = lang.native ? DETECTORS[lang.native] : undefined;
   const own = index ?? buildForeignIndex([foreignFacts(source, lang)]);
-  const detection = detector?.detect({ file, lx, isErrorClass: (name, options) => own.isErrorClass(lang.id, name, options) }) ?? null;
-  const symbol: SymbolFinder = detection?.symbol ?? braceSymbols(lx.mask, { cls: /(?<![:.])\b(?:class|struct|impl|trait|interface|object|module|enum)\s+(?<name>\w+)/, fn: keywordFunction });
+  const detection =
+    detector?.detect({ file, lx, isErrorClass: (name, options) => own.isErrorClass(lang.id, name, options) }) ?? null;
+  const symbol: SymbolFinder =
+    detection?.symbol ??
+    braceSymbols(lx.mask, {
+      cls: /(?<![:.])\b(?:class|struct|impl|trait|interface|object|module|enum)\s+(?<name>\w+)/,
+      fn: keywordFunction,
+    });
 
   const ignoreLines = new Set<number>();
   for (const c of lx.comments) if (IGNORE_COMMENT.test(c.value)) ignoreLines.add(c.loc.end.line);
@@ -183,7 +192,13 @@ function collectSites(
     const pos = at(raise.start);
     const valueText = raise.values.map(([s, e]) => source.slice(s, e)).join(", ");
     const base = { ...pos, symbol: symbol(raise.start), expression: truncate(valueText) };
-    const skipped = (skipKind: SkipKind, reason: string): ThrowAccount => ({ ...base, outcome: "skipped", skipKind, reason, codes: [] });
+    const skipped = (skipKind: SkipKind, reason: string): ThrowAccount => ({
+      ...base,
+      outcome: "skipped",
+      skipKind,
+      reason,
+      codes: [],
+    });
     if (raise.bare) {
       throws.push(skipped("rethrow", "re-raises the error being handled"));
       continue;
@@ -220,16 +235,28 @@ function collectSites(
         sites.push(site);
         mine.push(site);
       } else if (c.type === "ambiguous") {
-        const a: AmbiguousSite = { ...at(c.start), symbol: symbol(c.start), expression: truncate(source.slice(c.start, c.end)), reason: c.reason };
+        const a: AmbiguousSite = {
+          ...at(c.start),
+          symbol: symbol(c.start),
+          expression: truncate(source.slice(c.start, c.end)),
+          reason: c.reason,
+        };
         ambiguous.push(a);
         myAmbiguous.push(a);
       } else firstSkip ??= c;
     }
-    if (myAmbiguous.length) throws.push({ ...base, outcome: "ambiguous", skipKind: null, reason: myAmbiguous[0]!.reason, codes: [] });
+    if (myAmbiguous.length)
+      throws.push({ ...base, outcome: "ambiguous", skipKind: null, reason: myAmbiguous[0]!.reason, codes: [] });
     else if (mine.length) {
       const codes = mine.map((s) => s.code).filter((c): c is string => c !== null);
       const registered = codes.length === mine.length;
-      throws.push({ ...base, outcome: registered ? "registered" : "unregistered", skipKind: null, reason: null, codes: registered ? codes : [] });
+      throws.push({
+        ...base,
+        outcome: registered ? "registered" : "unregistered",
+        skipKind: null,
+        reason: null,
+        codes: registered ? codes : [],
+      });
     } else if (firstSkip?.type === "skip") throws.push(skipped(firstSkip.skipKind, firstSkip.reason));
   }
 }

@@ -22,11 +22,15 @@ const commit = (msg: string) => {
 };
 const throwing = (code: string, message: string, fn: string) =>
   `import { identify } from "@callsign/runtime";\nexport function ${fn}() {\n  throw identify(new Error("${message}"), "${code}");\n}\n`;
-const errors = () => JSON.parse(fx.read(REGISTRY)).errors as Record<string, { status: string; file: string; message: string | null }>;
+const errors = () =>
+  JSON.parse(fx.read(REGISTRY)).errors as Record<string, { status: string; file: string; message: string | null }>;
 
 /** main: alpha and beta registered; beta is then retired in a later commit; gamma added after. */
 async function lifecycle() {
-  fx = fixture({ "src/a.ts": throwing("APP-0000000A", "alpha", "alpha"), "src/b.ts": throwing("APP-0000000B", "beta", "beta") });
+  fx = fixture({
+    "src/a.ts": throwing("APP-0000000A", "alpha", "alpha"),
+    "src/b.ts": throwing("APP-0000000B", "beta", "beta"),
+  });
   await fx.cli("generate");
   git("init", "-q", "-b", "main");
   commit("v1");
@@ -101,7 +105,10 @@ describe("callsign recover", () => {
   });
 
   it("works without git, from release manifests", async () => {
-    fx = fixture({ "src/a.ts": throwing("APP-0000000A", "alpha", "alpha"), "src/b.ts": throwing("APP-0000000B", "beta", "beta") });
+    fx = fixture({
+      "src/a.ts": throwing("APP-0000000A", "alpha", "alpha"),
+      "src/b.ts": throwing("APP-0000000B", "beta", "beta"),
+    });
     await fx.cli("generate");
     await fx.cli("manifest", "--release", "1.0.0", "--out", "callsign-manifest-1.0.0.json");
     fx.remove("src/b.ts");
@@ -126,10 +133,23 @@ describe("callsign recover", () => {
   it("skips bad revisions and other namespaces instead of failing or using them", async () => {
     await lifecycle();
     fx.remove(REGISTRY);
-    fx.write("callsign-manifest-9.json", JSON.stringify({ schemaVersion: 1, namespace: "XYZ", release: "9", commit: null, errors: { "XYZ-00000001": { file: "x.ts", line: 1, symbol: null, kind: null, message: null } } }));
+    fx.write(
+      "callsign-manifest-9.json",
+      JSON.stringify({
+        schemaVersion: 1,
+        namespace: "XYZ",
+        release: "9",
+        commit: null,
+        errors: { "XYZ-00000001": { file: "x.ts", line: 1, symbol: null, kind: null, message: null } },
+      }),
+    );
     const r = await fx.cli("recover", "--from", "no-such-branch", "--from", "--upload-pack=evil", "--json");
     expect(r.code).toBe(0);
-    expect(r.json.skipped.map((s: any) => s.source).sort()).toEqual(["--upload-pack=evil", "callsign-manifest-9.json", "no-such-branch"]);
+    expect(r.json.skipped.map((s: any) => s.source).sort()).toEqual([
+      "--upload-pack=evil",
+      "callsign-manifest-9.json",
+      "no-such-branch",
+    ]);
     expect(Object.keys(errors())).toEqual(["APP-0000000A", "APP-0000000B", "APP-0000000C"]);
   });
 
@@ -149,6 +169,8 @@ describe("callsign recover", () => {
     fx.remove(REGISTRY);
     await fx.cli("recover");
     expect(fx.read("src/new.ts")).not.toContain("identify");
-    expect((await fx.cli("check", "--json")).json.issues).toEqual([expect.objectContaining({ type: "missing-identifier" })]);
+    expect((await fx.cli("check", "--json")).json.issues).toEqual([
+      expect.objectContaining({ type: "missing-identifier" }),
+    ]);
   });
 });

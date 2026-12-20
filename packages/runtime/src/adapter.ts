@@ -66,7 +66,10 @@ export function handleError<Req>(
     // A failing mapper falls back to the default response.
     custom = undefined;
   }
-  return toProblemDetails(error, mergeProblemOptions({ status: errorStatus(error), instance }, custom, info.incidentId));
+  return toProblemDetails(
+    error,
+    mergeProblemOptions({ status: errorStatus(error), instance }, custom, info.incidentId),
+  );
 }
 
 /**

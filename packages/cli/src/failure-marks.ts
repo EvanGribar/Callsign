@@ -23,7 +23,8 @@ export type FailureIntent = "user-facing" | "internal" | "unspecified";
 // `callsign:failure[internal] CODE label`. Only the two exact words are intent. Any other bracket
 // stuck to the marker (`callsign:failure[internl]`) is kept out of the label, counts as
 // `unspecified`, and is reported by `callsign exposure` as an invalid intent.
-const MARK = /^(\s*\*?\s*)callsign:failure(?:\[([^\]\n]*)\]|\b)(?:[ \t]+([A-Z][A-Z0-9]{1,9}-[0-9A-F]{8})\b)?[ \t]*(.*)$/;
+const MARK =
+  /^(\s*\*?\s*)callsign:failure(?:\[([^\]\n]*)\]|\b)(?:[ \t]+([A-Z][A-Z0-9]{1,9}-[0-9A-F]{8})\b)?[ \t]*(.*)$/;
 const MAX_LABEL = 120;
 
 export interface FailureMark {
@@ -68,7 +69,10 @@ export function collectMarks(comments: Node[], source: string): FailureMark[] {
       codeStart = source.indexOf(m[3], markerEnd);
       codeEnd = codeStart + m[3].length;
     }
-    let label = (m[4] ?? "").replace(/\*\/\s*$/, "").replace(/\s+/g, " ").trim();
+    let label = (m[4] ?? "")
+      .replace(/\*\/\s*$/, "")
+      .replace(/\s+/g, " ")
+      .trim();
     if (label.length > MAX_LABEL) label = `${label.slice(0, MAX_LABEL - 3)}...`;
     out.push({
       start: c.start,
@@ -100,7 +104,14 @@ export function ancestorsAt(root: Node, pos: number): Node[] {
       const value = node[key];
       const list = Array.isArray(value) ? value : [value];
       for (const child of list) {
-        if (child && typeof child === "object" && typeof child.type === "string" && child.start <= pos && pos < child.end) next = child as Node;
+        if (
+          child &&
+          typeof child === "object" &&
+          typeof child.type === "string" &&
+          child.start <= pos &&
+          pos < child.end
+        )
+          next = child as Node;
       }
     }
     node = next;

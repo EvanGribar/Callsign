@@ -13,7 +13,18 @@ import { CURRENT, DiffSourceError, diff, formatMarkdown, formatText, formatWorks
 import { ManifestError, ManifestFileError, manifest } from "./manifests.js";
 import { context, eventCode, EventFileError, parseEvent, readEventFile, type ContextResult } from "./context.js";
 import type { LanguageUse } from "./languages/detect.js";
-import { init, inspect, type InitAdvice, inspectRelease, list, scanSummary, type InspectResult, type ListEntry, type ReleaseInspectResult, type ScanSummary } from "./project.js";
+import {
+  init,
+  inspect,
+  type InitAdvice,
+  inspectRelease,
+  list,
+  scanSummary,
+  type InspectResult,
+  type ListEntry,
+  type ReleaseInspectResult,
+  type ScanSummary,
+} from "./project.js";
 import { describeThrowSummary, notableSkips } from "./throws.js";
 import { RegistryError, loadRegistry, registryPath } from "./registry.js";
 import { setup, type SetupResult } from "./setup.js";
@@ -23,11 +34,22 @@ import { scanFailures, type FailureReport } from "./failures.js";
 import { applyPlan, DEFAULT_PLAN, planAnnotations, readPlan, writePlan } from "./annotate.js";
 import { existsSync } from "node:fs";
 import { describeSite as describe, stripControls } from "./util.js";
-import { checkWorkspace, describeProject, diffWorkspace, fromRoot, loadProjects, WorkspaceRootError, type LoadedProject, type WorkspaceCheckResult } from "./workspace-run.js";
+import {
+  checkWorkspace,
+  describeProject,
+  diffWorkspace,
+  fromRoot,
+  loadProjects,
+  WorkspaceRootError,
+  type LoadedProject,
+  type WorkspaceCheckResult,
+} from "./workspace-run.js";
 import { clearWorkspaceCache, listProjects } from "./workspaces.js";
 
 /** The CLI version, from its package.json (release-please bumps it there). */
-export const VERSION: string = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
+export const VERSION: string = (
+  JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }
+).version;
 
 /** Exit codes are part of the public contract. */
 export const EXIT = { ok: 0, failed: 1, error: 2 } as const;
@@ -127,7 +149,9 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           emitJson(io, "init", r.summary.problems.length === 0, { ...r, summary });
         } else {
           io.out("Callsign\n");
-          io.out(r.configCreated ? `Created ${r.configPath} (namespace ${r.namespace})` : `Using existing ${r.configPath}`);
+          io.out(
+            r.configCreated ? `Created ${r.configPath} (namespace ${r.namespace})` : `Using existing ${r.configPath}`,
+          );
           printLanguages(io, r.languages);
           printSummary(io, r.summary);
           printAdvice(io, r.advice);
@@ -139,28 +163,47 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
   program
     .command("setup")
-    .description("Set up Callsign in one step: config, identifiers, a CI check and agent instructions, then list what is left")
+    .description(
+      "Set up Callsign in one step: config, identifiers, a CI check and agent instructions, then list what is left",
+    )
     .option("--namespace <ns>", "identifier namespace, e.g. APP (default: made from the package name)")
     .option("--ci <mode>", "auto (GitHub Actions workflow for a GitHub repository) or none", "auto")
     .option("--no-agents", "do not touch AGENTS.md or CLAUDE.md")
     .option("--single-project", "at a workspace root, treat the whole repository as one project")
     .option("--json", "machine-readable output")
     .action(
-      guard("setup", async (opts: { namespace?: string; ci: string; agents: boolean; singleProject?: boolean; json?: boolean }) => {
-        if (opts.ci !== "auto" && opts.ci !== "none") throw new ConfigError('--ci must be "auto" or "none"');
-        const r = await setup(root(), VERSION, { namespace: opts.namespace, ci: opts.ci, agents: opts.agents, singleProject: opts.singleProject });
-        if (opts.json) emitJson(io, "setup", r.ok, r);
-        else printSetup(io, r);
-        return r.ok ? EXIT.ok : EXIT.failed;
-      }),
+      guard(
+        "setup",
+        async (opts: { namespace?: string; ci: string; agents: boolean; singleProject?: boolean; json?: boolean }) => {
+          if (opts.ci !== "auto" && opts.ci !== "none") throw new ConfigError('--ci must be "auto" or "none"');
+          const r = await setup(root(), VERSION, {
+            namespace: opts.namespace,
+            ci: opts.ci,
+            agents: opts.agents,
+            singleProject: opts.singleProject,
+          });
+          if (opts.json) emitJson(io, "setup", r.ok, r);
+          else printSetup(io, r);
+          return r.ok ? EXIT.ok : EXIT.failed;
+        },
+      ),
     );
 
   program
     .command("scan")
     .description("Report supported error locations without modifying anything")
-    .option("--failures", "also report failure candidates: catch blocks, failed HTTP requests and 5xx responses that carry on after a failure (report only)")
-    .option("--secondary", "with --failures, also list lower-priority candidates (failures that are surfaced or rethrown rather than swallowed)")
-    .option("--expected", "with --failures, also list expected outcomes (normal control flow that only looks like a failure)")
+    .option(
+      "--failures",
+      "also report failure candidates: catch blocks, failed HTTP requests and 5xx responses that carry on after a failure (report only)",
+    )
+    .option(
+      "--secondary",
+      "with --failures, also list lower-priority candidates (failures that are surfaced or rethrown rather than swallowed)",
+    )
+    .option(
+      "--expected",
+      "with --failures, also list expected outcomes (normal control flow that only looks like a failure)",
+    )
     .option("--json", "machine-readable output")
     .action(
       guard("scan", async (opts: { json?: boolean; failures?: boolean; expected?: boolean; secondary?: boolean }) => {
@@ -180,7 +223,10 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
               const s = results[i]!;
               heading(p, i === 0);
               printSummary(io, s);
-              for (const site of s.sites) io.out(`  ${site.code ?? "(none)".padEnd(12)}  ${describe({ ...site, file: fromRoot(p.dir, site.file) })}`);
+              for (const site of s.sites)
+                io.out(
+                  `  ${site.code ?? "(none)".padEnd(12)}  ${describe({ ...site, file: fromRoot(p.dir, site.file) })}`,
+                );
               printAmbiguous(io, s.ambiguous);
               printSkipped(io, s);
               if (s.failures) printFailures(io, s.failures, !!opts.expected, !!opts.secondary, p.dir);
@@ -205,44 +251,84 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
   program
     .command("annotate")
-    .description("Mark reviewed failure candidates with // callsign:failure comments: --plan writes a review file, --apply adds the accepted ones")
+    .description(
+      "Mark reviewed failure candidates with // callsign:failure comments: --plan writes a review file, --apply adds the accepted ones",
+    )
     .option("--plan", "write a review file of failure candidates (changes no source)")
-    .option("--apply", "add a comment for each entry marked \"accept\" in the review file (a dry run unless --write)")
+    .option("--apply", 'add a comment for each entry marked "accept" in the review file (a dry run unless --write)')
     .option("--write", "with --apply, actually edit the files")
     .option("--file <path>", "the review file", DEFAULT_PLAN)
     .option("--json", "machine-readable output")
     .action(
-      guard("annotate", async (opts: { plan?: boolean; apply?: boolean; write?: boolean; file: string; json?: boolean }) => {
-        if (!!opts.plan === !!opts.apply) throw new ConfigError("use exactly one of --plan or --apply");
-        if (opts.write && !opts.apply) throw new ConfigError("--write needs --apply");
-        if (listProjects(root())) {
-          throw new WorkspaceRootError("annotate works on one project at a time; run it inside one package of the workspace", [`callsign --cwd <package dir> annotate ${opts.plan ? "--plan" : "--apply"}`]);
-        }
-        const loaded = loadConfig(root());
-        if (opts.plan) {
-          const abs = resolveInside(loaded.root, opts.file, "--file");
-          const existing = existsSync(abs) ? readPlan(abs) : null;
-          const r = await planAnnotations(loaded, existing);
-          writePlan(loaded, opts.file, r.plan);
-          const counts = { entries: r.plan.entries.length, pending: r.plan.entries.filter((e) => e.decision === "pending").length, accepted: r.plan.entries.filter((e) => e.decision === "accept").length, rejected: r.plan.entries.filter((e) => e.decision === "reject").length };
-          if (opts.json) emitJson(io, "annotate", true, { mode: "plan", file: opts.file, ...counts, skippedExperimental: r.skippedExperimental, skippedUnsupported: r.skippedUnsupported, alreadyMarked: r.alreadyMarked });
+      guard(
+        "annotate",
+        async (opts: { plan?: boolean; apply?: boolean; write?: boolean; file: string; json?: boolean }) => {
+          if (!!opts.plan === !!opts.apply) throw new ConfigError("use exactly one of --plan or --apply");
+          if (opts.write && !opts.apply) throw new ConfigError("--write needs --apply");
+          if (listProjects(root())) {
+            throw new WorkspaceRootError(
+              "annotate works on one project at a time; run it inside one package of the workspace",
+              [`callsign --cwd <package dir> annotate ${opts.plan ? "--plan" : "--apply"}`],
+            );
+          }
+          const loaded = loadConfig(root());
+          if (opts.plan) {
+            const abs = resolveInside(loaded.root, opts.file, "--file");
+            const existing = existsSync(abs) ? readPlan(abs) : null;
+            const r = await planAnnotations(loaded, existing);
+            writePlan(loaded, opts.file, r.plan);
+            const counts = {
+              entries: r.plan.entries.length,
+              pending: r.plan.entries.filter((e) => e.decision === "pending").length,
+              accepted: r.plan.entries.filter((e) => e.decision === "accept").length,
+              rejected: r.plan.entries.filter((e) => e.decision === "reject").length,
+            };
+            if (opts.json)
+              emitJson(io, "annotate", true, {
+                mode: "plan",
+                file: opts.file,
+                ...counts,
+                skippedExperimental: r.skippedExperimental,
+                skippedUnsupported: r.skippedUnsupported,
+                alreadyMarked: r.alreadyMarked,
+              });
+            else {
+              io.out(
+                `Wrote ${opts.file}: ${counts.entries} entries (${counts.pending} to review, ${counts.accepted} accepted, ${counts.rejected} rejected). No source changed.`,
+              );
+              io.out(
+                'Review each entry: set "decision" to "accept" or "reject" (and edit "label"), then run `callsign annotate --apply`.',
+              );
+            }
+            return EXIT.ok;
+          }
+          const r = applyPlan(loaded, readPlan(resolveInside(loaded.root, opts.file, "--file")), !!opts.write);
+          const skipped = r.outcomes.filter((o) => o.status === "skipped").length;
+          if (opts.json)
+            emitJson(io, "annotate", true, {
+              mode: "apply",
+              write: !!opts.write,
+              pending: r.pending,
+              rejected: r.rejected,
+              outcomes: r.outcomes,
+            });
           else {
-            io.out(`Wrote ${opts.file}: ${counts.entries} entries (${counts.pending} to review, ${counts.accepted} accepted, ${counts.rejected} rejected). No source changed.`);
-            io.out('Review each entry: set "decision" to "accept" or "reject" (and edit "label"), then run `callsign annotate --apply`.');
+            for (const o of r.outcomes)
+              io.out(
+                `  ${o.status === "skipped" ? `skipped (${o.reason})` : o.status}  ${o.file}:${o.line}  ${o.label}`,
+              );
+            io.out(
+              `${opts.write ? "Annotated" : "Would annotate"} ${r.outcomes.length - skipped}, skipped ${skipped}, ${r.pending} still pending.`,
+            );
+            if (!opts.write && r.outcomes.length - skipped > 0)
+              io.out(
+                "Dry run: nothing was written. Add --write to apply, then run `callsign generate` to assign codes.",
+              );
+            if (opts.write && r.written) io.out("Run `callsign generate` to assign codes to the new marks.");
           }
           return EXIT.ok;
-        }
-        const r = applyPlan(loaded, readPlan(resolveInside(loaded.root, opts.file, "--file")), !!opts.write);
-        const skipped = r.outcomes.filter((o) => o.status === "skipped").length;
-        if (opts.json) emitJson(io, "annotate", true, { mode: "apply", write: !!opts.write, pending: r.pending, rejected: r.rejected, outcomes: r.outcomes });
-        else {
-          for (const o of r.outcomes) io.out(`  ${o.status === "skipped" ? `skipped (${o.reason})` : o.status}  ${o.file}:${o.line}  ${o.label}`);
-          io.out(`${opts.write ? "Annotated" : "Would annotate"} ${r.outcomes.length - skipped}, skipped ${skipped}, ${r.pending} still pending.`);
-          if (!opts.write && r.outcomes.length - skipped > 0) io.out("Dry run: nothing was written. Add --write to apply, then run `callsign generate` to assign codes.");
-          if (opts.write && r.written) io.out("Run `callsign generate` to assign codes to the new marks.");
-        }
-        return EXIT.ok;
-      }),
+        },
+      ),
     );
 
   program
@@ -253,58 +339,103 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .option("--fix-reused", "give errors that carry a retired code of a different error a new identifier")
     .option("--json", "machine-readable output")
     .action(
-      guard("generate", async (opts: { dryRun?: boolean; fixDuplicates?: boolean; fixReused?: boolean; json?: boolean }) => {
-        const generated = (r: GenerateResult) =>
-          r.problems.length === 0 && r.duplicates.length === 0 && r.skipped.length === 0 && r.invalid.length === 0 && r.reused.length === 0;
-        const ws = workspace();
-        if (ws) {
-          const results = await inOrder(ws, async (p) => {
-            const r = await generate(p.loaded, { dryRun: opts.dryRun, fixDuplicates: opts.fixDuplicates, fixReused: opts.fixReused });
-            return { ...describeProject(p), ok: generated(r), ...r };
-          });
-          const ok = results.every((r) => r.ok);
-          if (opts.json) emitJson(io, "generate", ok, { workspaces: results });
-          else
-            ws.forEach((p, i) => {
-              heading(p, i === 0);
-              printGenerate(io, results[i]!);
+      guard(
+        "generate",
+        async (opts: { dryRun?: boolean; fixDuplicates?: boolean; fixReused?: boolean; json?: boolean }) => {
+          const generated = (r: GenerateResult) =>
+            r.problems.length === 0 &&
+            r.duplicates.length === 0 &&
+            r.skipped.length === 0 &&
+            r.invalid.length === 0 &&
+            r.reused.length === 0;
+          const ws = workspace();
+          if (ws) {
+            const results = await inOrder(ws, async (p) => {
+              const r = await generate(p.loaded, {
+                dryRun: opts.dryRun,
+                fixDuplicates: opts.fixDuplicates,
+                fixReused: opts.fixReused,
+              });
+              return { ...describeProject(p), ok: generated(r), ...r };
             });
+            const ok = results.every((r) => r.ok);
+            if (opts.json) emitJson(io, "generate", ok, { workspaces: results });
+            else
+              ws.forEach((p, i) => {
+                heading(p, i === 0);
+                printGenerate(io, results[i]!);
+              });
+            return ok ? EXIT.ok : EXIT.failed;
+          }
+          const r = await generate(loadConfig(root()), {
+            dryRun: opts.dryRun,
+            fixDuplicates: opts.fixDuplicates,
+            fixReused: opts.fixReused,
+          });
+          const ok = generated(r);
+          if (opts.json) emitJson(io, "generate", ok, r);
+          else printGenerate(io, r);
           return ok ? EXIT.ok : EXIT.failed;
-        }
-        const r = await generate(loadConfig(root()), { dryRun: opts.dryRun, fixDuplicates: opts.fixDuplicates, fixReused: opts.fixReused });
-        const ok = generated(r);
-        if (opts.json) emitJson(io, "generate", ok, r);
-        else printGenerate(io, r);
-        return ok ? EXIT.ok : EXIT.failed;
-      }),
+        },
+      ),
     );
 
   program
     .command("check")
     .description("Validate identifiers and registry (never modifies files); exits 1 on failure")
     .option("--changed [base]", "only report issues in files changed since a git revision (default: HEAD)")
-    .option("--base <ref>", "also compare the registry history with a git revision (the merge base with HEAD): fail if codes were removed, retired records rewritten or identifiers replaced")
+    .option(
+      "--base <ref>",
+      "also compare the registry history with a git revision (the merge base with HEAD): fail if codes were removed, retired records rewritten or identifiers replaced",
+    )
     .option("--allow-identifier-changes", "with --base: accept a deliberate replacement of an error's code")
-    .option("--strict", "also fail on every ambiguous location (errors Callsign cannot prove), like \"enforcement\": \"strict\"")
-    .option("--baseline", "also fail on ambiguous locations not recorded by `callsign baseline`, like \"enforcement\": \"baseline\"")
+    .option(
+      "--strict",
+      'also fail on every ambiguous location (errors Callsign cannot prove), like "enforcement": "strict"',
+    )
+    .option(
+      "--baseline",
+      'also fail on ambiguous locations not recorded by `callsign baseline`, like "enforcement": "baseline"',
+    )
     .option("--json", "machine-readable output")
     .action(
-      guard("check", async (opts: { changed?: string | true; base?: string; allowIdentifierChanges?: boolean; strict?: boolean; baseline?: boolean; json?: boolean }) => {
-        if (opts.allowIdentifierChanges && opts.base === undefined) throw new ConfigError("--allow-identifier-changes needs --base");
-        if (opts.strict && opts.baseline) throw new ConfigError("--strict and --baseline cannot be used together");
-        const enforcement = opts.strict ? "strict" : opts.baseline ? "baseline" : undefined;
-        const ws = workspace();
-        if (ws) {
-          const r = await checkWorkspace(ws, { changed: opts.changed, enforcement, base: opts.base, allowIdentifierChanges: opts.allowIdentifierChanges });
+      guard(
+        "check",
+        async (opts: {
+          changed?: string | true;
+          base?: string;
+          allowIdentifierChanges?: boolean;
+          strict?: boolean;
+          baseline?: boolean;
+          json?: boolean;
+        }) => {
+          if (opts.allowIdentifierChanges && opts.base === undefined)
+            throw new ConfigError("--allow-identifier-changes needs --base");
+          if (opts.strict && opts.baseline) throw new ConfigError("--strict and --baseline cannot be used together");
+          const enforcement = opts.strict ? "strict" : opts.baseline ? "baseline" : undefined;
+          const ws = workspace();
+          if (ws) {
+            const r = await checkWorkspace(ws, {
+              changed: opts.changed,
+              enforcement,
+              base: opts.base,
+              allowIdentifierChanges: opts.allowIdentifierChanges,
+            });
+            if (opts.json) emitJson(io, "check", r.ok, r);
+            else printWorkspaceCheck(io, r);
+            return r.ok ? EXIT.ok : EXIT.failed;
+          }
+          const r = await check(loadConfig(root()), {
+            changed: opts.changed,
+            enforcement,
+            base: opts.base,
+            allowIdentifierChanges: opts.allowIdentifierChanges,
+          });
           if (opts.json) emitJson(io, "check", r.ok, r);
-          else printWorkspaceCheck(io, r);
+          else printCheck(io, r);
           return r.ok ? EXIT.ok : EXIT.failed;
-        }
-        const r = await check(loadConfig(root()), { changed: opts.changed, enforcement, base: opts.base, allowIdentifierChanges: opts.allowIdentifierChanges });
-        if (opts.json) emitJson(io, "check", r.ok, r);
-        else printCheck(io, r);
-        return r.ok ? EXIT.ok : EXIT.failed;
-      }),
+        },
+      ),
     );
 
   program
@@ -317,7 +448,10 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       guard("baseline", async (opts: { prune?: boolean; dryRun?: boolean; json?: boolean }) => {
         const ws = workspace();
         if (ws) {
-          const results = await inOrder(ws, async (p) => ({ ...describeProject(p), ...(await updateBaseline(p.loaded, { prune: opts.prune, dryRun: opts.dryRun })) }));
+          const results = await inOrder(ws, async (p) => ({
+            ...describeProject(p),
+            ...(await updateBaseline(p.loaded, { prune: opts.prune, dryRun: opts.dryRun })),
+          }));
           if (opts.json) emitJson(io, "baseline", true, { workspaces: results });
           else
             ws.forEach((p, i) => {
@@ -336,32 +470,46 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
   program
     .command("recover")
     .description("Rebuild the registry from git history and release manifests without losing a code")
-    .option("--from <ref>", "a git revision whose registry is authoritative for the codes it holds (repeatable)", (v: string, prev: string[]) => [...prev, v], [] as string[])
+    .option(
+      "--from <ref>",
+      "a git revision whose registry is authoritative for the codes it holds (repeatable)",
+      (v: string, prev: string[]) => [...prev, v],
+      [] as string[],
+    )
     .option("--history", "also read the registry at every commit that changed it")
-    .option("--max-commits <n>", "with --history: how many commits to read (default 500)", (v: string) => Number.parseInt(v, 10))
+    .option("--max-commits <n>", "with --history: how many commits to read (default 500)", (v: string) =>
+      Number.parseInt(v, 10),
+    )
     .option("--dry-run", "show what would be recovered without writing anything")
     .option("--json", "machine-readable output")
     .action(
-      guard("recover", async (opts: { from: string[]; history?: boolean; maxCommits?: number; dryRun?: boolean; json?: boolean }) => {
-        if (opts.maxCommits !== undefined && !(opts.maxCommits >= 1)) throw new ConfigError("--max-commits must be a positive number");
-        const options = { from: opts.from, history: opts.history, maxCommits: opts.maxCommits, dryRun: opts.dryRun };
-        const ws = workspace();
-        if (ws) {
-          const results = await inOrder(ws, async (p) => ({ ...describeProject(p), ...(await recover(p.loaded, options)) }));
-          const ok = results.every((r) => r.problems.length === 0);
-          if (opts.json) emitJson(io, "recover", ok, { workspaces: results });
-          else
-            ws.forEach((p, i) => {
-              heading(p, i === 0);
-              printRecover(io, results[i]!);
-            });
-          return ok ? EXIT.ok : EXIT.failed;
-        }
-        const r = await recover(loadConfig(root()), options);
-        if (opts.json) emitJson(io, "recover", r.problems.length === 0, r);
-        else printRecover(io, r);
-        return r.problems.length === 0 ? EXIT.ok : EXIT.failed;
-      }),
+      guard(
+        "recover",
+        async (opts: { from: string[]; history?: boolean; maxCommits?: number; dryRun?: boolean; json?: boolean }) => {
+          if (opts.maxCommits !== undefined && !(opts.maxCommits >= 1))
+            throw new ConfigError("--max-commits must be a positive number");
+          const options = { from: opts.from, history: opts.history, maxCommits: opts.maxCommits, dryRun: opts.dryRun };
+          const ws = workspace();
+          if (ws) {
+            const results = await inOrder(ws, async (p) => ({
+              ...describeProject(p),
+              ...(await recover(p.loaded, options)),
+            }));
+            const ok = results.every((r) => r.problems.length === 0);
+            if (opts.json) emitJson(io, "recover", ok, { workspaces: results });
+            else
+              ws.forEach((p, i) => {
+                heading(p, i === 0);
+                printRecover(io, results[i]!);
+              });
+            return ok ? EXIT.ok : EXIT.failed;
+          }
+          const r = await recover(loadConfig(root()), options);
+          if (opts.json) emitJson(io, "recover", r.problems.length === 0, r);
+          else printRecover(io, r);
+          return r.problems.length === 0 ? EXIT.ok : EXIT.failed;
+        },
+      ),
     );
 
   program
@@ -385,7 +533,10 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           return EXIT.failed;
         };
         if (!isValidCode(code)) {
-          return fail("invalid-identifier", `${rawCode} is not a valid identifier (expected ${loaded.config.namespace}-XXXXXXXX)`);
+          return fail(
+            "invalid-identifier",
+            `${rawCode} is not a valid identifier (expected ${loaded.config.namespace}-XXXXXXXX)`,
+          );
         }
         if (ws && !owner) {
           const known = ws.map((p) => `${p.loaded.config.namespace} (${p.dir})`).join(", ");
@@ -393,7 +544,10 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         }
         if (opts.manifest !== undefined) {
           const { result: rr, manifest: m } = await inspectRelease(loaded, code, opts.manifest);
-          if (!rr) return fail("not-in-manifest", `${code} is not in the manifest for release ${m.release} (${m.path})`, { manifest: m });
+          if (!rr)
+            return fail("not-in-manifest", `${code} is not in the manifest for release ${m.release} (${m.path})`, {
+              manifest: m,
+            });
           if (opts.json) emitJson(io, "inspect", true, { ...project, ...rr });
           else printReleaseInspect(io, rr);
           return EXIT.ok;
@@ -411,13 +565,18 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
   program
     .command("exposure")
-    .description("Report whether failure annotations (// callsign:failure) have their code written in their function (report only)")
+    .description(
+      "Report whether failure annotations (// callsign:failure) have their code written in their function (report only)",
+    )
     .option("--json", "machine-readable output")
     .action(
       guard("exposure", async (opts: { json?: boolean }) => {
         const ws = workspace();
         if (ws) {
-          const results = await inOrder(ws, async (p) => ({ ...describeProject(p), ...(await exposureReport(p.loaded)) }));
+          const results = await inOrder(ws, async (p) => ({
+            ...describeProject(p),
+            ...(await exposureReport(p.loaded)),
+          }));
           if (opts.json) emitJson(io, "exposure", true, { workspaces: results });
           else
             ws.forEach((p, i) => {
@@ -435,39 +594,68 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
   program
     .command("context")
-    .description("Everything needed to debug one code: location, source, history, release and (optionally) a Sentry event")
+    .description(
+      "Everything needed to debug one code: location, source, history, release and (optionally) a Sentry event",
+    )
     .argument("[code]", "error identifier, e.g. APP-8F29C2A1 (read from the event when omitted)")
     .option("--event <file>", "a Sentry event as JSON (`-` reads stdin): supplies the code and release")
     .option("--release <file|release>", "the release the failure came from, if not in the event")
     .option("--lines <n>", "lines of source on each side of the location", "8")
     .option("--json", "machine-readable output")
     .action(
-      guard("context", async (rawCode: string | undefined, opts: { event?: string; release?: string; lines: string; json?: boolean }) => {
-        const radius = Number(opts.lines);
-        if (!Number.isInteger(radius) || radius < 0 || radius > 200) throw new ConfigError("--lines must be a whole number from 0 to 200");
-        const event = opts.event === undefined ? undefined : parseEvent(readEventFile(opts.event === "-" ? 0 : resolvePath(root(), opts.event)));
-        const fail = (type: string, message: string) => {
-          if (opts.json) emitJson(io, "context", false, { error: { type, message } });
-          else io.err(message);
-          return EXIT.failed;
-        };
-        // An empty identifier argument is a bad argument, not a missing code: do not blame the event for it.
-        if (rawCode !== undefined && rawCode.trim() === "") return fail("invalid-identifier", "The identifier argument is empty (expected a code such as APP-8F29C2A1)");
-        const code = (rawCode ?? (event ? eventCode(event) : null) ?? "").trim().toUpperCase();
-        if (code === "") {
-          return fail("no-code", event ? "The event has no callsign.code tag, so it did not come from a registered error. Read its stack trace instead." : "Give a code or an --event file.");
-        }
-        const ws = workspace();
-        const owner = ws ? ownerOf(ws, code) : undefined;
-        const loaded = owner?.loaded ?? loadConfig(root());
-        if (!isValidCode(code)) return fail("invalid-identifier", `${code} is not a valid identifier (expected ${loaded.config.namespace}-XXXXXXXX)`);
-        if (ws && !owner) return fail("not-found", `No project in this workspace uses the namespace of ${code}`);
-        const r = await context(loaded, code, { release: opts.release, event, radius });
-        if (!r) return fail("not-found", `${code} is not in the registry${owner ? ` of ${owner.dir}` : ""}. It may belong to another project (check the namespace prefix) or was never registered.`);
-        if (opts.json) emitJson(io, "context", true, { ...(owner ? { workspace: owner.dir } : {}), ...r });
-        else printContext(io, r);
-        return EXIT.ok;
-      }),
+      guard(
+        "context",
+        async (
+          rawCode: string | undefined,
+          opts: { event?: string; release?: string; lines: string; json?: boolean },
+        ) => {
+          const radius = Number(opts.lines);
+          if (!Number.isInteger(radius) || radius < 0 || radius > 200)
+            throw new ConfigError("--lines must be a whole number from 0 to 200");
+          const event =
+            opts.event === undefined
+              ? undefined
+              : parseEvent(readEventFile(opts.event === "-" ? 0 : resolvePath(root(), opts.event)));
+          const fail = (type: string, message: string) => {
+            if (opts.json) emitJson(io, "context", false, { error: { type, message } });
+            else io.err(message);
+            return EXIT.failed;
+          };
+          // An empty identifier argument is a bad argument, not a missing code: do not blame the event for it.
+          if (rawCode !== undefined && rawCode.trim() === "")
+            return fail(
+              "invalid-identifier",
+              "The identifier argument is empty (expected a code such as APP-8F29C2A1)",
+            );
+          const code = (rawCode ?? (event ? eventCode(event) : null) ?? "").trim().toUpperCase();
+          if (code === "") {
+            return fail(
+              "no-code",
+              event
+                ? "The event has no callsign.code tag, so it did not come from a registered error. Read its stack trace instead."
+                : "Give a code or an --event file.",
+            );
+          }
+          const ws = workspace();
+          const owner = ws ? ownerOf(ws, code) : undefined;
+          const loaded = owner?.loaded ?? loadConfig(root());
+          if (!isValidCode(code))
+            return fail(
+              "invalid-identifier",
+              `${code} is not a valid identifier (expected ${loaded.config.namespace}-XXXXXXXX)`,
+            );
+          if (ws && !owner) return fail("not-found", `No project in this workspace uses the namespace of ${code}`);
+          const r = await context(loaded, code, { release: opts.release, event, radius });
+          if (!r)
+            return fail(
+              "not-found",
+              `${code} is not in the registry${owner ? ` of ${owner.dir}` : ""}. It may belong to another project (check the namespace prefix) or was never registered.`,
+            );
+          if (opts.json) emitJson(io, "context", true, { ...(owner ? { workspace: owner.dir } : {}), ...r });
+          else printContext(io, r);
+          return EXIT.ok;
+        },
+      ),
     );
 
   program
@@ -486,7 +674,8 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         // In a workspace, `file` stays relative to its project and `workspace` names the project.
         const entries: (ListEntry & { workspace?: string })[] = ws
           ? ws.flatMap((p) => {
-              const prefix = filter.file === undefined ? undefined : filter.file.replace(/\\/g, "/").replace(/^\.\//, "");
+              const prefix =
+                filter.file === undefined ? undefined : filter.file.replace(/\\/g, "/").replace(/^\.\//, "");
               return list(p.loaded, { status: filter.status })
                 .filter((e) => prefix === undefined || fromRoot(p.dir, e.file).startsWith(prefix))
                 .map((e) => ({ ...e, workspace: p.dir }));
@@ -514,19 +703,25 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         if (listProjects(root())) {
           throw new WorkspaceRootError(
             "manifest describes one project's release; run it in the package being released",
-            [`callsign --cwd <package dir> manifest --release ${opts.release} --out callsign-manifest-${opts.release}.json`],
+            [
+              `callsign --cwd <package dir> manifest --release ${opts.release} --out callsign-manifest-${opts.release}.json`,
+            ],
           );
         }
-        let m;
+        let m: Awaited<ReturnType<typeof manifest>>;
         try {
           m = await manifest(loadConfig(root()), opts.release);
         } catch (err) {
           if (!(err instanceof ManifestError)) throw err;
           if (opts.json) {
-            emitJson(io, "manifest", false, { error: { type: "registry-inconsistent", message: err.message }, issues: err.issues });
+            emitJson(io, "manifest", false, {
+              error: { type: "registry-inconsistent", message: err.message },
+              issues: err.issues,
+            });
           } else {
             io.err(err.message);
-            for (const i of err.issues) io.err(`  ${i.file ? `${i.file}${i.line ? `:${i.line}` : ""}: ` : ""}${i.message}`);
+            for (const i of err.issues)
+              io.err(`  ${i.file ? `${i.file}${i.line ? `:${i.line}` : ""}: ` : ""}${i.message}`);
           }
           return EXIT.failed;
         }
@@ -546,8 +741,10 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
   program
     .command("diff")
-    .description("Show error identifiers added, retired, relocated or modified between two releases, git revisions or the working tree")
-    .argument("<from>", "release manifest (file or version), git revision, or \"current\"")
+    .description(
+      "Show error identifiers added, retired, relocated or modified between two releases, git revisions or the working tree",
+    )
+    .argument("<from>", 'release manifest (file or version), git revision, or "current"')
     .argument("[to]", "same choices as <from>", CURRENT)
     .option("--markdown", "GitHub-flavored Markdown, e.g. for a pull request comment")
     .option("--json", "machine-readable output")
@@ -575,14 +772,20 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
   program
     .command("doctor")
-    .description("Check the whole Callsign setup (packages, config, registry, CI, agent instructions, monitoring, framework adapters) and say how to fix each problem")
+    .description(
+      "Check the whole Callsign setup (packages, config, registry, CI, agent instructions, monitoring, framework adapters) and say how to fix each problem",
+    )
     .option("--fix", "apply the safe, automatic fixes (generate, baseline --prune), then check again")
     .option("--json", "machine-readable output")
     .action(
       guard("doctor", async (opts: { fix?: boolean; json?: boolean }) => {
         const projects = listProjects(root());
         if (projects) {
-          const results = await inOrder(projects, async (p) => ({ dir: p.dir, name: p.name, ...(await doctor(p.root, VERSION, { fix: opts.fix })) }));
+          const results = await inOrder(projects, async (p) => ({
+            dir: p.dir,
+            name: p.name,
+            ...(await doctor(p.root, VERSION, { fix: opts.fix })),
+          }));
           const ok = results.every((r) => r.ok);
           if (opts.json) emitJson(io, "doctor", ok, { version: VERSION, workspaces: results });
           else
@@ -606,7 +809,9 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       // A usage error (missing argument, unknown option) under --json is still exit 2, with the JSON envelope.
       if (jsonRequested && err.exitCode !== 0 && err.code !== "commander.version") {
         const command = argv.find((a) => program.commands.some((c) => c.name() === a)) ?? "callsign";
-        emitJson(io, command, false, { error: { type: "usage", message: err.message.replace(/^error: /, ""), details: [] } });
+        emitJson(io, command, false, {
+          error: { type: "usage", message: err.message.replace(/^error: /, ""), details: [] },
+        });
         return EXIT.error;
       }
       return err.code === "commander.helpDisplayed" || err.code === "commander.version" || err.exitCode === 0
@@ -627,7 +832,8 @@ function printSummary(io: Io, s: ScanSummary): void {
   if (s.invalidIdentifiers) io.out(`  ${s.invalidIdentifiers} invalid identifiers`);
   if (s.duplicates) io.out(`  ${s.duplicates} duplicated identifiers`);
   if (s.ambiguous.length) io.out(`  ${s.ambiguous.length} ambiguous locations not transformed (see below)`);
-  for (const line of describeThrowSummary(s.throwSummary, { registered: "registered", unregistered: "need a code" })) io.out(`  ${line}`);
+  for (const line of describeThrowSummary(s.throwSummary, { registered: "registered", unregistered: "need a code" }))
+    io.out(`  ${line}`);
   for (const p of s.problems) io.out(`  ! ${p.file}: ${p.message}`);
 }
 
@@ -641,7 +847,11 @@ function printSetup(io: Io, r: SetupResult): void {
     return;
   }
   if (r.check) {
-    io.out(r.check.ok ? `\n✓ callsign check passes (${r.check.summary.identified} error locations identified).` : "\n✗ callsign check fails; run `callsign check` for details.");
+    io.out(
+      r.check.ok
+        ? `\n✓ callsign check passes (${r.check.summary.identified} error locations identified).`
+        : "\n✗ callsign check fails; run `callsign check` for details.",
+    );
   }
   printAdvice(io, r.init.advice);
   if (r.nextSteps.length) {
@@ -649,7 +859,9 @@ function printSetup(io: Io, r: SetupResult): void {
     for (const [i, step] of r.nextSteps.entries()) io.out(`  ${i + 1}. ${step.replace(/\n[\s\S]*$/, "")}`);
     io.out("Run `callsign doctor` for the full list.");
   }
-  io.out("\nReview the changes with git diff, then commit callsign.config.json, .callsign/errors.json and the source changes together.");
+  io.out(
+    "\nReview the changes with git diff, then commit callsign.config.json, .callsign/errors.json and the source changes together.",
+  );
 }
 
 function printLanguages(io: Io, languages: LanguageUse[]): void {
@@ -657,15 +869,20 @@ function printLanguages(io: Io, languages: LanguageUse[]): void {
   io.out("\nLanguages:");
   for (const l of languages) {
     const support = l.support === "native" ? "errors get codes" : "callsign:failure marks";
-    io.out(`  ${l.included ? "✓" : "-"} ${l.name}: ${l.files} file${l.files === 1 ? "" : "s"}, ${support}${l.included ? "" : ` (not covered: ${l.reason})`}`);
+    io.out(
+      `  ${l.included ? "✓" : "-"} ${l.name}: ${l.files} file${l.files === 1 ? "" : "s"}, ${support}${l.included ? "" : ` (not covered: ${l.reason})`}`,
+    );
   }
 }
 
 function printAdvice(io: Io, a: InitAdvice): void {
   if (a.unprovenThrows === 0) return;
-  io.out(`\n${a.unprovenThrows} unproven throw${a.unprovenThrows === 1 ? "" : "s"}: Callsign cannot tell whether these create an error, so it leaves them alone.`);
+  io.out(
+    `\n${a.unprovenThrows} unproven throw${a.unprovenThrows === 1 ? "" : "s"}: Callsign cannot tell whether these create an error, so it leaves them alone.`,
+  );
   for (const e of a.examples) io.out(`  ${e.file}:${e.line}  ${e.expression}`);
-  if (a.unprovenThrows > a.examples.length) io.out(`  ... and ${a.unprovenThrows - a.examples.length} more (callsign scan --json lists them all)`);
+  if (a.unprovenThrows > a.examples.length)
+    io.out(`  ... and ${a.unprovenThrows - a.examples.length} more (callsign scan --json lists them all)`);
   if (a.recommended !== a.enforcement) {
     io.out(`\nRecommended enforcement: ${a.recommended}. ${a.reason}`);
     for (const [i, step] of a.nextSteps.entries()) io.out(`  ${i + 1}. ${step}`);
@@ -685,13 +902,21 @@ function printCheck(io: Io, r: CheckResult): void {
         })`
       : "";
   if (r.ok) {
-    io.out(`Callsign check passed${scopeNote}. ${r.summary.identified} identified error locations in ${r.summary.filesAnalyzed} files.`);
+    io.out(
+      `Callsign check passed${scopeNote}. ${r.summary.identified} identified error locations in ${r.summary.filesAnalyzed} files.`,
+    );
     for (const line of describeThrowSummary(r.summary.throws)) io.out(line);
     if (r.enforcement === "default" && r.summary.ambiguous) {
-      io.out(`${r.summary.ambiguous} ambiguous locations were not checked (see \`callsign scan\`; use --strict or --baseline to fail on them).`);
+      io.out(
+        `${r.summary.ambiguous} ambiguous locations were not checked (see \`callsign scan\`; use --strict or --baseline to fail on them).`,
+      );
     }
-    if (r.baseline?.covered) io.out(`${r.baseline.covered} ambiguous locations allowed by the baseline (${r.baseline.file}).`);
-    if (r.integrity?.compared) io.out(`Registry history compared with ${r.integrity.base} (${r.integrity.commit?.slice(0, 12)}): nothing lost or rewritten.`);
+    if (r.baseline?.covered)
+      io.out(`${r.baseline.covered} ambiguous locations allowed by the baseline (${r.baseline.file}).`);
+    if (r.integrity?.compared)
+      io.out(
+        `Registry history compared with ${r.integrity.base} (${r.integrity.commit?.slice(0, 12)}): nothing lost or rewritten.`,
+      );
     return;
   }
   io.out(`Callsign check failed${scopeNote}.\n`);
@@ -700,10 +925,16 @@ function printCheck(io: Io, r: CheckResult): void {
     io.out(`  Fix: ${i.fix.instructions}`);
   }
   if (r.autoFixable) io.out("\nRun `callsign generate` to fix all of these.");
-  else if (r.issues.every((i) => i.type === "baseline-stale")) io.out("\nRun `callsign baseline --prune` to fix all of these.");
-  if (r.issues.some((i) => i.type === "retired-code-reused")) io.out("Retired codes: run `callsign generate --fix-reused --dry-run` to see which errors would get new identifiers.");
+  else if (r.issues.every((i) => i.type === "baseline-stale"))
+    io.out("\nRun `callsign baseline --prune` to fix all of these.");
+  if (r.issues.some((i) => i.type === "retired-code-reused"))
+    io.out(
+      "Retired codes: run `callsign generate --fix-reused --dry-run` to see which errors would get new identifiers.",
+    );
   if (r.issues.some((i) => i.type === "duplicate-identifier")) {
-    io.out("Duplicate identifiers: run `callsign generate --fix-duplicates --dry-run` to see which copies can get new identifiers.");
+    io.out(
+      "Duplicate identifiers: run `callsign generate --fix-duplicates --dry-run` to see which copies can get new identifiers.",
+    );
   }
 }
 
@@ -714,7 +945,11 @@ function printCheck(io: Io, r: CheckResult): void {
 function ownerOf(projects: LoadedProject[], code: string): LoadedProject | undefined {
   const sharing = projects.filter((p) => code.startsWith(`${p.loaded.config.namespace}-`));
   if (sharing.length < 2) return sharing[0];
-  return sharing.find((p) => loadRegistry(registryPath(p.loaded.root, p.loaded.config.registry))?.errors[code] !== undefined) ?? sharing[0];
+  return (
+    sharing.find(
+      (p) => loadRegistry(registryPath(p.loaded.root, p.loaded.config.registry))?.errors[code] !== undefined,
+    ) ?? sharing[0]
+  );
 }
 
 /** Run `fn` on each item, one after another (projects can share files, so never in parallel). */
@@ -737,10 +972,16 @@ function printWorkspaceCheck(io: Io, r: WorkspaceCheckResult): void {
     : "";
   const projects = `${r.summary.projects} projects`;
   if (r.ok) {
-    io.out(`Callsign check passed (${projects})${scopeNote}. ${r.summary.identified} identified error locations in ${r.summary.filesAnalyzed} files.`);
-    for (const w of r.workspaces) io.out(`  ${w.dir === "." ? "workspace root" : w.dir} (${w.namespace}): ${w.summary.identified} identified`);
+    io.out(
+      `Callsign check passed (${projects})${scopeNote}. ${r.summary.identified} identified error locations in ${r.summary.filesAnalyzed} files.`,
+    );
+    for (const w of r.workspaces)
+      io.out(`  ${w.dir === "." ? "workspace root" : w.dir} (${w.namespace}): ${w.summary.identified} identified`);
     const compared = r.workspaces.flatMap((w) => (w.integrity?.compared ? [w.integrity] : []));
-    if (compared.length) io.out(`Registry history compared with ${compared[0]!.base} (${compared[0]!.commit?.slice(0, 12)}) in ${compared.length} of ${projects}: nothing lost or rewritten.`);
+    if (compared.length)
+      io.out(
+        `Registry history compared with ${compared[0]!.base} (${compared[0]!.commit?.slice(0, 12)}) in ${compared.length} of ${projects}: nothing lost or rewritten.`,
+      );
     return;
   }
   io.out(`Callsign check failed (${projects})${scopeNote}.\n`);
@@ -749,10 +990,16 @@ function printWorkspaceCheck(io: Io, r: WorkspaceCheckResult): void {
     io.out(`  Fix: ${i.fix.instructions}`);
   }
   if (r.autoFixable) io.out("\nRun `callsign generate` here to fix all of these.");
-  else if (r.issues.every((i) => i.type === "baseline-stale")) io.out("\nRun `callsign baseline --prune` here to fix all of these.");
-  if (r.issues.some((i) => i.type === "retired-code-reused")) io.out("Retired codes: run `callsign generate --fix-reused --dry-run` here to see which errors would get new identifiers.");
+  else if (r.issues.every((i) => i.type === "baseline-stale"))
+    io.out("\nRun `callsign baseline --prune` here to fix all of these.");
+  if (r.issues.some((i) => i.type === "retired-code-reused"))
+    io.out(
+      "Retired codes: run `callsign generate --fix-reused --dry-run` here to see which errors would get new identifiers.",
+    );
   if (r.issues.some((i) => i.type === "duplicate-identifier")) {
-    io.out("Duplicate identifiers: run `callsign generate --fix-duplicates --dry-run` here to see which copies can get new identifiers.");
+    io.out(
+      "Duplicate identifiers: run `callsign generate --fix-duplicates --dry-run` here to see which copies can get new identifiers.",
+    );
   }
 }
 
@@ -774,7 +1021,8 @@ function printDoctor(io: Io, r: DoctorResult): void {
   const parts = [`${passed} checks passed`, `${warnings} warnings`];
   if (failed) parts.push(`${failed} failed`);
   io.out(`\n${parts.join(" · ")}`);
-  if (r.checks.some((c) => c.fix?.autoFixable && c.status !== "pass")) io.out("Run `callsign doctor --fix` to apply the automatic fixes.");
+  if (r.checks.some((c) => c.fix?.autoFixable && c.status !== "pass"))
+    io.out("Run `callsign doctor --fix` to apply the automatic fixes.");
 }
 
 function printRecover(io: Io, r: RecoverResult): void {
@@ -787,8 +1035,14 @@ function printRecover(io: Io, r: RecoverResult): void {
   for (const s of r.sources) io.out(`  read ${s.codes} codes from ${s.kind === "history" ? "commit " : ""}${s.ref}`);
   for (const s of r.skipped) io.out(`  skipped ${s.source}: ${s.reason}`);
   for (const c of r.recovered) io.out(`  + ${c.code}  ${c.status}  (from ${c.from})`);
-  io.out(`${r.recovered.length} codes ${r.dryRun ? "would be recovered" : "recovered"}; the registry has ${r.registry.total} codes`);
-  io.out(r.registry.changed ? `Registry ${r.dryRun ? "would be written" : "written"} (${r.registry.path}). Review it with git diff, then commit.` : `Registry already complete (${r.registry.path}).`);
+  io.out(
+    `${r.recovered.length} codes ${r.dryRun ? "would be recovered" : "recovered"}; the registry has ${r.registry.total} codes`,
+  );
+  io.out(
+    r.registry.changed
+      ? `Registry ${r.dryRun ? "would be written" : "written"} (${r.registry.path}). Review it with git diff, then commit.`
+      : `Registry already complete (${r.registry.path}).`,
+  );
   for (const step of r.nextSteps) io.out(`  Next: ${step}`);
 }
 
@@ -796,8 +1050,13 @@ function printBaseline(io: Io, r: BaselineResult): void {
   const entry = (e: BaselineEntry) => `  ${e.file}${e.symbol ? ` (${e.symbol})` : ""}: ${e.expression}`;
   if (r.dryRun) io.out("Dry run: no files were changed.\n");
   if (r.added.length) io.out(`Added ${r.added.length} locations:\n${r.added.map(entry).join("\n")}`);
-  if (r.removed.length) io.out(`Removed ${r.removed.length} locations that are gone:\n${r.removed.map(entry).join("\n")}`);
-  io.out(r.changed ? `${r.dryRun ? "Would write" : "Wrote"} ${r.file} (${r.entries} locations). Commit it.` : `${r.file} is up to date (${r.entries} locations).`);
+  if (r.removed.length)
+    io.out(`Removed ${r.removed.length} locations that are gone:\n${r.removed.map(entry).join("\n")}`);
+  io.out(
+    r.changed
+      ? `${r.dryRun ? "Would write" : "Wrote"} ${r.file} (${r.entries} locations). Commit it.`
+      : `${r.file} is up to date (${r.entries} locations).`,
+  );
 }
 
 function printInspect(io: Io, r: InspectResult): void {
@@ -807,7 +1066,8 @@ function printInspect(io: Io, r: InspectResult): void {
   io.out(`Function: ${r.source.symbol ?? "(unknown)"}`);
   io.out(`Type:     ${r.kind ?? "(unknown)"}`);
   if (r.message !== null) io.out(`Message:  ${r.message}`);
-  else if (r.messagePattern !== null) io.out(`Message:  ${r.messagePattern}  (template: each ${"${…}"} varies at run time)`);
+  else if (r.messagePattern !== null)
+    io.out(`Message:  ${r.messagePattern}  (template: each ${"${…}"} varies at run time)`);
   if (r.status === "active" && !r.sourceVerified) {
     io.out("\nWarning: registered as active but not found in source. Run `callsign check`.");
   }
@@ -823,12 +1083,19 @@ function printGenerate(io: Io, r: GenerateResult): void {
   for (const a of r.assigned) io.out(`  + ${a.code}${a.provisional ? " (provisional)" : ""}  ${describe(a)}`);
   io.out(`${r.assigned.length} error identifiers ${r.dryRun ? "would be generated" : "generated"}`);
   io.out(`${r.preserved} existing identifiers preserved`);
-  for (const line of describeThrowSummary(r.throwSummary, { registered: "already had a code", unregistered: r.dryRun ? "would get one" : "got one" })) io.out(line);
-  if (r.recoded.length) io.out(`${r.recoded.length} duplicated copies ${r.dryRun ? "would get" : "given"} new identifiers`);
+  for (const line of describeThrowSummary(r.throwSummary, {
+    registered: "already had a code",
+    unregistered: r.dryRun ? "would get one" : "got one",
+  }))
+    io.out(line);
+  if (r.recoded.length)
+    io.out(`${r.recoded.length} duplicated copies ${r.dryRun ? "would get" : "given"} new identifiers`);
   const retired = r.registry.changes.filter((c) => c.change === "retired").length;
   if (retired) io.out(`${retired} identifiers ${r.dryRun ? "would be retired" : "retired"}`);
   if (r.registry.resolvedConflict) {
-    io.out(`Merge conflict in ${r.registry.path} ${r.dryRun ? "would be resolved" : "resolved"} (kept the codes from both sides)`);
+    io.out(
+      `Merge conflict in ${r.registry.path} ${r.dryRun ? "would be resolved" : "resolved"} (kept the codes from both sides)`,
+    );
   }
   io.out(
     r.registry.changed
@@ -840,16 +1107,23 @@ function printGenerate(io: Io, r: GenerateResult): void {
   printAmbiguous(io, r.ambiguous);
   for (const s of r.invalid) io.out(`Invalid identifier ${s.code} at ${describe(s)}: fix by hand`);
   for (const c of r.recodedReused) {
-    io.out(`  ~ ${c.code}${c.provisional ? " (provisional)" : ""}  ${describe(c)} (carried the retired code ${c.from}, ${r.dryRun ? "would get" : "given"} a new identifier)`);
+    io.out(
+      `  ~ ${c.code}${c.provisional ? " (provisional)" : ""}  ${describe(c)} (carried the retired code ${c.from}, ${r.dryRun ? "would get" : "given"} a new identifier)`,
+    );
   }
   for (const s of r.reused) {
-    io.out(`Retired code ${s.code} is used at ${describe(s)} for a different error. Run \`callsign generate --fix-reused\` to give it a new identifier.${s.reason ? ` Could not rewrite it: ${s.reason}` : ""}`);
+    io.out(
+      `Retired code ${s.code} is used at ${describe(s)} for a different error. Run \`callsign generate --fix-reused\` to give it a new identifier.${s.reason ? ` Could not rewrite it: ${s.reason}` : ""}`,
+    );
   }
   for (const c of r.recoded) {
-    io.out(`  ~ ${c.code}${c.provisional ? " (provisional)" : ""}  ${describe(c)} (copy of ${c.from}, ${r.dryRun ? "would get" : "given"} a new identifier)`);
+    io.out(
+      `  ~ ${c.code}${c.provisional ? " (provisional)" : ""}  ${describe(c)} (copy of ${c.from}, ${r.dryRun ? "would get" : "given"} a new identifier)`,
+    );
   }
   printDuplicates(io, r);
-  if (r.duplicates.length === 0 && r.skipped.length === 0 && r.invalid.length === 0 && r.reused.length === 0) io.out("No duplicate identifiers detected");
+  if (r.duplicates.length === 0 && r.skipped.length === 0 && r.invalid.length === 0 && r.reused.length === 0)
+    io.out("No duplicate identifiers detected");
 }
 
 function printDuplicates(io: Io, r: GenerateResult): void {
@@ -876,13 +1150,23 @@ function printSkipped(io: Io, s: ScanSummary): void {
   for (const t of skips) io.out(`  ${t.file}:${t.line}:${t.column}  throw ${t.expression}\n      ${t.reason}`);
 }
 
-function printFailures(io: Io, report: FailureReport, showExpected: boolean, showSecondary: boolean, dir?: string): void {
+function printFailures(
+  io: Io,
+  report: FailureReport,
+  showExpected: boolean,
+  showSecondary: boolean,
+  dir?: string,
+): void {
   const { summary } = report;
   io.out(`\nFailure candidates (report only; nothing was changed and check is unaffected):`);
-  io.out(`  ${summary.failureCandidates - summary.secondaryCandidates} candidates${summary.secondaryCandidates > 0 ? ` (+${summary.secondaryCandidates} lower priority)` : ""}, ${summary.expectedOutcomes} expected outcomes, ${summary.handledCatches} of ${summary.catchBlocks} catch blocks handle the failure`);
+  io.out(
+    `  ${summary.failureCandidates - summary.secondaryCandidates} candidates${summary.secondaryCandidates > 0 ? ` (+${summary.secondaryCandidates} lower priority)` : ""}, ${summary.expectedOutcomes} expected outcomes, ${summary.handledCatches} of ${summary.catchBlocks} catch blocks handle the failure`,
+  );
   const show = (s: FailureReport["sites"][number]) => {
     const file = dir === undefined ? s.file : fromRoot(dir, s.file);
-    io.out(`  ${file}:${s.line}:${s.column}  ${s.pattern}${s.pattern === "failed-http-request" ? " (experimental)" : ""} / ${s.handling}  [${s.confidence}]${s.symbol ? `  in ${s.symbol}` : ""}`);
+    io.out(
+      `  ${file}:${s.line}:${s.column}  ${s.pattern}${s.pattern === "failed-http-request" ? " (experimental)" : ""} / ${s.handling}  [${s.confidence}]${s.symbol ? `  in ${s.symbol}` : ""}`,
+    );
     for (const r of s.reasons) io.out(`      ${r}`);
     if (s.evidence.length > 0) io.out(`      evidence: ${s.evidence.join(", ")}`);
   };
@@ -890,11 +1174,13 @@ function printFailures(io: Io, report: FailureReport, showExpected: boolean, sho
   if (showSecondary) {
     io.out(`\nLower priority (surfaced or rethrown, not swallowed):`);
     for (const s of report.sites) if (s.classification === "failure-candidate" && s.priority === "secondary") show(s);
-  } else if (summary.secondaryCandidates > 0) io.out(`  (${summary.secondaryCandidates} lower-priority candidates not listed; add --secondary to see them)`);
+  } else if (summary.secondaryCandidates > 0)
+    io.out(`  (${summary.secondaryCandidates} lower-priority candidates not listed; add --secondary to see them)`);
   if (showExpected) {
     io.out(`\nExpected outcomes (no code needed):`);
     for (const s of report.sites) if (s.classification === "expected-outcome") show(s);
-  } else if (summary.expectedOutcomes > 0) io.out(`  (${summary.expectedOutcomes} expected outcomes not listed; add --expected to see them)`);
+  } else if (summary.expectedOutcomes > 0)
+    io.out(`  (${summary.expectedOutcomes} expected outcomes not listed; add --expected to see them)`);
 }
 
 function printAmbiguous(io: Io, ambiguous: AmbiguousSite[]): void {
@@ -905,24 +1191,38 @@ function printAmbiguous(io: Io, ambiguous: AmbiguousSite[]): void {
 
 function printExposure(io: Io, r: ExposureReport): void {
   const n = r.summary;
-  io.out(`Failure annotations: ${n.failureAnnotations} (scope: failure annotations only, not every Callsign-managed error)`);
+  io.out(
+    `Failure annotations: ${n.failureAnnotations} (scope: failure annotations only, not every Callsign-managed error)`,
+  );
   const printBoundaries = (): void => {
     if (r.boundaries.length === 0) return;
-    io.out(`\nNext.js error pages: ${r.boundaries.length} (does the page read a Callsign code? Reading is not showing: visibility stays unverified)`);
-    for (const b of r.boundaries) io.out(`  ${b.severity === "ok" ? "OK  " : "NOTE"}  ${b.file}  ${b.status === "reads-code" ? "reads a code" : b.status === "unclear" ? "unclear" : "does not read a code"}${b.severity === "ok" ? "" : `\n      ${b.reason}`}`);
+    io.out(
+      `\nNext.js error pages: ${r.boundaries.length} (does the page read a Callsign code? Reading is not showing: visibility stays unverified)`,
+    );
+    for (const b of r.boundaries)
+      io.out(
+        `  ${b.severity === "ok" ? "OK  " : "NOTE"}  ${b.file}  ${b.status === "reads-code" ? "reads a code" : b.status === "unclear" ? "unclear" : "does not read a code"}${b.severity === "ok" ? "" : `\n      ${b.reason}`}`,
+      );
   };
   if (n.failureAnnotations === 0) {
     io.out("Nothing to check. Mark a failure with `// callsign:failure[user-facing] <label>` to track it.");
     printBoundaries();
     return;
   }
-  io.out(`  code written in its function: ${n.byStatus.referenced}   not found there: ${n.byStatus["not-referenced"]}   unclear: ${n.byStatus.ambiguous}   stale: ${n.byStatus["stale-reference"]}   no code yet: ${n.byStatus.unassigned}`);
-  io.out("This checks the source only. Callsign cannot prove that a person sees a code: visibility is unverified for every entry.");
+  io.out(
+    `  code written in its function: ${n.byStatus.referenced}   not found there: ${n.byStatus["not-referenced"]}   unclear: ${n.byStatus.ambiguous}   stale: ${n.byStatus["stale-reference"]}   no code yet: ${n.byStatus.unassigned}`,
+  );
+  io.out(
+    "This checks the source only. Callsign cannot prove that a person sees a code: visibility is unverified for every entry.",
+  );
   for (const f of r.findings) {
     if (f.severity === "ok") continue;
-    io.out(`\n  ${f.severity.toUpperCase()}  ${f.file}:${f.line}${f.symbol ? ` (${f.symbol})` : ""}  ${f.code ?? "(no code)"}  [${f.intent}]`);
+    io.out(
+      `\n  ${f.severity.toUpperCase()}  ${f.file}:${f.line}${f.symbol ? ` (${f.symbol})` : ""}  ${f.code ?? "(no code)"}  [${f.intent}]`,
+    );
     io.out(`      ${f.reason}`);
-    for (const ref of f.references.filter((x) => x.kind !== "own")) io.out(`      mentions ${ref.code} (${ref.kind.replace("-", " ")}) on line ${ref.line}`);
+    for (const ref of f.references.filter((x) => x.kind !== "own"))
+      io.out(`      mentions ${ref.code} (${ref.kind.replace("-", " ")}) on line ${ref.line}`);
   }
   printBoundaries();
   for (const d of r.diagnostics) io.out(`\n  NOTE  ${d.file}:${d.line}  ${d.message}`);
@@ -935,17 +1235,24 @@ function printContext(io: Io, r: ContextResult): void {
   if (r.type === "failure-site") io.out("Kind:     explicit failure mark");
   if (r.event) {
     const e = r.event;
-    io.out(`\nSentry event${e.eventId ? ` ${e.eventId}` : ""}: release ${e.release ?? "(none)"}, environment ${e.environment ?? "(none)"}`);
+    io.out(
+      `\nSentry event${e.eventId ? ` ${e.eventId}` : ""}: release ${e.release ?? "(none)"}, environment ${e.environment ?? "(none)"}`,
+    );
     if (e.exception) io.out(`  ${e.exception.type ?? "Error"}: ${e.exception.value ?? ""}`);
-    for (const f of e.frames) io.out(`  at ${f.function ?? "(anonymous)"} (${f.file ?? "?"}${f.line === null ? "" : `:${f.line}`})${f.inApp === false ? " [library]" : ""}`);
+    for (const f of e.frames)
+      io.out(
+        `  at ${f.function ?? "(anonymous)"} (${f.file ?? "?"}${f.line === null ? "" : `:${f.line}`})${f.inApp === false ? " [library]" : ""}`,
+      );
   }
   if (r.release.status === "matched" && r.release.released && r.release.manifest) {
     io.out(`\nIn release ${r.release.manifest.release}: ${r.release.released.file}:${r.release.released.line}`);
-    if (r.release.manifest.commit) io.out(`  Source: git show ${r.release.manifest.commit.slice(0, 12)}:${r.release.released.file}`);
+    if (r.release.manifest.commit)
+      io.out(`  Source: git show ${r.release.manifest.commit.slice(0, 12)}:${r.release.released.file}`);
   }
   if (r.excerpt) {
     io.out(`\nSource now (${r.excerpt.file}):`);
-    for (const l of r.excerpt.lines) io.out(`${l.line === r.inspect.source.line ? ">" : " "} ${String(l.line).padStart(4)}  ${l.text}`);
+    for (const l of r.excerpt.lines)
+      io.out(`${l.line === r.inspect.source.line ? ">" : " "} ${String(l.line).padStart(4)}  ${l.text}`);
   }
   if (r.history.length > 0) {
     io.out("\nRecent commits touching the file:");

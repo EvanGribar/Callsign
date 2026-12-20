@@ -18,7 +18,9 @@ describe("failure sites: catch blocks", () => {
   });
 
   it("a default value around an outgoing request is a failure candidate", () => {
-    const s = only(`async function save() { try { await api.post("/x", {}); return true; } catch (e) { return false; } }`);
+    const s = only(
+      `async function save() { try { await api.post("/x", {}); return true; } catch (e) { return false; } }`,
+    );
     expect(brief(s)).toEqual(["catch-block", "default-value", "failure-candidate", "network"]);
     expect(s.guarded).toBe("api.post");
     expect(s.symbol).toBe("save");
@@ -46,14 +48,18 @@ describe("failure sites: catch blocks", () => {
   });
 
   it("a function-level 'use server' counts, and an object with an error counts as a message", () => {
-    const s = only(`async function f() { "use server"; try { await db.save(1); } catch (e) { return { error: "Could not save" }; } }`);
+    const s = only(
+      `async function f() { "use server"; try { await db.save(1); } catch (e) { return { error: "Could not save" }; } }`,
+    );
     expect(s.classification).toBe("failure-candidate");
     expect(s.confidence).toBe("medium");
     expect(s.evidence).toContain("returns-message");
   });
 
   it("returning a string is not enough on its own: outside a server action nothing changes", () => {
-    const s = only(`export async function addItem(id: string) { try { await addToCart(id); } catch (e) { return "Error adding item to cart"; } }`);
+    const s = only(
+      `export async function addItem(id: string) { try { await addToCart(id); } catch (e) { return "Error adding item to cart"; } }`,
+    );
     expect(s.evidence).not.toContain("returns-message");
     expect(s.classification).toBe("expected-outcome"); // unknown call, default value: the old rule
   });
@@ -64,11 +70,15 @@ describe("failure sites: catch blocks", () => {
   });
 
   it("a validation-sounding call lowers the priority but is not assumed to be expected", () => {
-    const s = only(`async function f(input: unknown) { "use server"; try { schema.parse(input); } catch (e) { return "Please enter a valid email"; } }`);
+    const s = only(
+      `async function f(input: unknown) { "use server"; try { schema.parse(input); } catch (e) { return "Please enter a valid email"; } }`,
+    );
     expect(s.classification).toBe("failure-candidate");
     expect(s.priority).toBe("secondary");
     expect(s.reasons.join(" ")).toContain("may be input validation");
-    const probe = only(`async function f(raw: string) { "use server"; try { return JSON.parse(raw); } catch (e) { return "Not valid JSON"; } }`);
+    const probe = only(
+      `async function f(raw: string) { "use server"; try { return JSON.parse(raw); } catch (e) { return "Not valid JSON"; } }`,
+    );
     expect(probe.classification).toBe("expected-outcome");
   });
 
@@ -143,12 +153,16 @@ export async function save() { try { await prisma.thing.update({}); } catch { re
   });
 
   it("treats a predicate that answers false as expected", () => {
-    const s = only(`async function isReachable(url: string) { try { await fetch(url); return true; } catch { return false; } }`);
+    const s = only(
+      `async function isReachable(url: string) { try { await fetch(url); return true; } catch { return false; } }`,
+    );
     expect(s.classification).toBe("expected-outcome");
   });
 
   it("treats a failed cleanup as expected", () => {
-    const s = only(`async function f(p: string) { try { await fs.promises.unlink(p); } catch (e) { logger.warn("x", e); } }`);
+    const s = only(
+      `async function f(p: string) { try { await fs.promises.unlink(p); } catch (e) { logger.warn("x", e); } }`,
+    );
     expect(s.classification).toBe("expected-outcome");
     expect(s.reasons.join(" ")).toContain("cleanup");
   });
@@ -191,13 +205,15 @@ export async function save() { try { await prisma.thing.update({}); } catch { re
     expect(r.sites).toEqual([]);
     expect(r.counts.ignored).toBe(1);
     // without the directive the same code is reported
-    expect(scan(`async function f() {
+    expect(
+      scan(`async function f() {
       try {
         await fetch("/x");
       } catch (e) {
         console.error(e);
       }
-    }`).sites).toHaveLength(1);
+    }`).sites,
+    ).toHaveLength(1);
   });
 });
 
@@ -207,13 +223,17 @@ describe("failure sites: 5xx responses from NextResponse", () => {
       const s = only(`export async function GET() { return new ${ctor}("boom", { status: 500 }); }`, "src/route.ts");
       expect(s.pattern).toBe("server-5xx-response");
     }
-    expect(scan(`export async function GET() { return new NextResponse("ok", { status: 200 }); }`, "src/route.ts").sites).toEqual([]);
+    expect(
+      scan(`export async function GET() { return new NextResponse("ok", { status: 200 }); }`, "src/route.ts").sites,
+    ).toEqual([]);
   });
 });
 
 describe("failure sites: failed HTTP requests", () => {
   it("reports a not-ok response answered with a default", () => {
-    const s = only(`async function f() { const res = await fetch("/x"); if (!res.ok) return null; return res.json(); }`);
+    const s = only(
+      `async function f() { const res = await fetch("/x"); if (!res.ok) return null; return res.json(); }`,
+    );
     expect(brief(s)).toEqual(["failed-http-request", "not-ok-branch", "failure-candidate", "network"]);
   });
 
@@ -270,7 +290,10 @@ describe("failure sites: server 5xx responses", () => {
   });
 
   it("does not report 4xx responses", () => {
-    expect(scan(`app.get("/a", (req, res) => { res.status(404).json({}); res.status(422).json({}); res.sendStatus(401); });`).sites).toEqual([]);
+    expect(
+      scan(`app.get("/a", (req, res) => { res.status(404).json({}); res.status(422).json({}); res.sendStatus(401); });`)
+        .sites,
+    ).toEqual([]);
   });
 
   it("says what failed when the response is in a catch block", () => {
@@ -287,7 +310,10 @@ describe("failure sites: server 5xx responses", () => {
     expect(handler.classification).toBe("expected-outcome");
     const honoHandler = only(`app.onError((err, c) => c.json({ error: "x" }, 500));`);
     expect(honoHandler.classification).toBe("expected-outcome");
-    const health = only(`export async function GET() { try { await db.ping(); return Response.json({ ok: true }); } catch { return Response.json({ ok: false }, { status: 503 }); } }`, "src/app/api/health/route.ts");
+    const health = only(
+      `export async function GET() { try { await db.ping(); return Response.json({ ok: true }); } catch { return Response.json({ ok: false }, { status: 503 }); } }`,
+      "src/app/api/health/route.ts",
+    );
     expect(health.classification).toBe("expected-outcome");
   });
 });

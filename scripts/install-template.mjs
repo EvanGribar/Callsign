@@ -35,14 +35,23 @@ const FILES = {
   python: { name: "__PYTHON_WHEEL__", sha256: "__PYTHON_WHEEL_SHA__" },
 };
 const GO_MODULE = "github.com/EvanGribar/Callsign/runtimes/go/callsign";
-const PROJECT_FILES = ["package.json", "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"];
+const PROJECT_FILES = [
+  "package.json",
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "pnpm-lock.yaml",
+  "yarn.lock",
+  "bun.lock",
+  "bun.lockb",
+];
 
 const fail = (msg) => {
   console.error(`callsign-install: ${msg}`);
   process.exit(1);
 };
 const [major, minor] = process.versions.node.split(".").map(Number);
-if (major < 22 || (major === 22 && minor < 12)) fail(`Node.js 22.12 or newer is required (this is ${process.versions.node}).`);
+if (major < 22 || (major === 22 && minor < 12))
+  fail(`Node.js 22.12 or newer is required (this is ${process.versions.node}).`);
 
 const args = process.argv.slice(2);
 const noSetup = args.includes("--no-setup");
@@ -50,7 +59,9 @@ const noRuntime = args.includes("--no-runtime");
 const vendorPython = args.includes("--vendor-python");
 const setupArgs = args.filter((a) => a !== "--no-setup" && a !== "--no-runtime" && a !== "--vendor-python");
 if (setupArgs.some((a) => a === "-h" || a === "--help")) {
-  console.log("Usage: node callsign-install.mjs [--namespace APP] [--ci none] [--no-agents] [--no-setup] [--no-runtime] [--vendor-python]");
+  console.log(
+    "Usage: node callsign-install.mjs [--namespace APP] [--ci none] [--no-agents] [--no-setup] [--no-runtime] [--vendor-python]",
+  );
   process.exit(0);
 }
 
@@ -101,13 +112,22 @@ try {
       // URL or path); the workspace-root flag is pnpm's -w or Classic Yarn's -W (Berry has
       // none and rejects -W).
       const plans = {
-        npm: [["install", runtimeFile], ["install", "--save-dev", cliFile]],
-        pnpm: [["add", ...wsFlag, runtimeFile], ["add", "-D", ...wsFlag, cliFile]],
+        npm: [
+          ["install", runtimeFile],
+          ["install", "--save-dev", cliFile],
+        ],
+        pnpm: [
+          ["add", ...wsFlag, runtimeFile],
+          ["add", "-D", ...wsFlag, cliFile],
+        ],
         yarn: [
           ["add", ...wsFlag, `@callsign/runtime@file:${toPosix(runtimeFile)}`],
           ["add", "-D", ...wsFlag, `@callsign/cli@file:${toPosix(cliFile)}`],
         ],
-        bun: [["add", runtimeFile], ["add", "-d", cliFile]],
+        bun: [
+          ["add", runtimeFile],
+          ["add", "-d", cliFile],
+        ],
       };
       for (const a of plans[pm]) run(pm, a);
       // Point package.json and the lockfile back at the release URLs, keeping the integrity
@@ -118,7 +138,9 @@ try {
       ]);
     } catch (e) {
       restoreProjectFiles(project, snapshot);
-      fail(`installing @callsign/runtime/@callsign/cli failed; your package.json and lockfiles were restored unchanged. (${e.message})`);
+      fail(
+        `installing @callsign/runtime/@callsign/cli failed; your package.json and lockfiles were restored unchanged. (${e.message})`,
+      );
     }
   } else {
     installLocalCli(project, urls.cli, downloaded.cli);
@@ -136,7 +158,9 @@ try {
 // 4. Set up.
 const runnerCmd = hasJs ? "callsign" : "node .callsign/cli/callsign.js";
 if (noSetup) {
-  console.log(`Installed. Next: run \`${runnerCmd} setup\` (see https://github.com/EvanGribar/Callsign/blob/v${VERSION}/docs/cli.md).`);
+  console.log(
+    `Installed. Next: run \`${runnerCmd} setup\` (see https://github.com/EvanGribar/Callsign/blob/v${VERSION}/docs/cli.md).`,
+  );
   process.exit(0);
 }
 const bin = findCli(project);
@@ -147,7 +171,10 @@ process.exit(r.status ?? 1);
 function run(cmd, argv, cwd = project) {
   // On Windows these go through a shell, which joins arguments unquoted; the local tarball
   // paths can contain spaces, so quote anything the shell would split or reinterpret.
-  const quoted = process.platform === "win32" ? argv.map((a) => (/[\s"&^|<>%]/.test(a) ? `"${a.replaceAll('"', '\\"')}"` : a)) : argv;
+  const quoted =
+    process.platform === "win32"
+      ? argv.map((a) => (/[\s"&^|<>%]/.test(a) ? `"${a.replaceAll('"', '\\"')}"` : a))
+      : argv;
   const r = spawnSync(cmd, quoted, { cwd, stdio: "inherit", shell: process.platform === "win32" });
   if (r.status !== 0) throw new Error(`\`${cmd} ${argv[0]}\` failed (exit ${r.status}).`);
 }
@@ -160,9 +187,16 @@ function installLocalCli(dir, cliUrl, cliFile) {
   // unverified download, then the recorded spec is rewritten to the release URL.
   writeFileSync(
     join(cliDir, "package.json"),
-    JSON.stringify({ name: "callsign-cli-local", private: true, type: "module", dependencies: { "@callsign/cli": cliFile.path } }, null, 2) + "\n",
+    JSON.stringify(
+      { name: "callsign-cli-local", private: true, type: "module", dependencies: { "@callsign/cli": cliFile.path } },
+      null,
+      2,
+    ) + "\n",
   );
-  writeFileSync(join(cliDir, "callsign.js"), '#!/usr/bin/env node\nimport "./node_modules/@callsign/cli/dist/bin.js";\n');
+  writeFileSync(
+    join(cliDir, "callsign.js"),
+    '#!/usr/bin/env node\nimport "./node_modules/@callsign/cli/dist/bin.js";\n',
+  );
   try {
     run("npm", ["install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], cliDir);
     rewriteRecordedSpecs(cliDir, "npm", [{ name: "@callsign/cli", url: cliUrl, localPath: cliFile.path, ...cliFile }]);
@@ -222,7 +256,11 @@ function npmLockSpecStrings(lock, name) {
     }
   }
   for (const [key, entry] of Object.entries(lock?.packages ?? {})) {
-    if ((key === `node_modules/${name}` || key.endsWith(`/node_modules/${name}`)) && typeof entry?.resolved === "string") specs.push(entry.resolved);
+    if (
+      (key === `node_modules/${name}` || key.endsWith(`/node_modules/${name}`)) &&
+      typeof entry?.resolved === "string"
+    )
+      specs.push(entry.resolved);
   }
   const legacy = lock?.dependencies?.[name];
   if (typeof legacy?.version === "string" && /^https?:|^file:/.test(legacy.version)) specs.push(legacy.version);
@@ -244,7 +282,8 @@ function rewriteTextLockfile(text, kind, item, forms) {
     out = out.replace(new RegExp(`"${escapeRegExp(item.name)}@file:[^"]*"`, "g"), `"${item.name}@${item.url}"`);
   }
   if (kind === "npm") {
-    for (const spec of item.specs ?? []) out = replaceAllText(out, escapeJsonStringContent(spec), escapeJsonStringContent(item.url));
+    for (const spec of item.specs ?? [])
+      out = replaceAllText(out, escapeJsonStringContent(spec), escapeJsonStringContent(item.url));
     return out;
   }
   for (const form of forms) out = replaceAllText(out, form, item.url);
@@ -296,10 +335,13 @@ function workspaceRootFlag(dir, pm) {
 
 function rewriteRecordedSpecs(dir, pm, items) {
   const berry = pm === "yarn" && isBerryYarn(dir);
-  const kind = pm === "npm" ? "npm" : pm === "pnpm" ? "pnpm" : pm === "bun" ? "bun" : berry ? "yarn-berry" : "yarn-classic";
-  let lockName = { npm: "package-lock.json", pnpm: "pnpm-lock.yaml", yarn: "yarn.lock", bun: "bun.lock" }[pm];
+  const kind =
+    pm === "npm" ? "npm" : pm === "pnpm" ? "pnpm" : pm === "bun" ? "bun" : berry ? "yarn-berry" : "yarn-classic";
+  const lockName = { npm: "package-lock.json", pnpm: "pnpm-lock.yaml", yarn: "yarn.lock", bun: "bun.lock" }[pm];
   if (pm === "bun" && !existsSync(join(dir, "bun.lock")) && existsSync(join(dir, "bun.lockb"))) {
-    throw new Error("bun.lockb is a binary lockfile and cannot be rewritten to the release URL safely; run `bun install` once to migrate it to bun.lock, then re-run the installer");
+    throw new Error(
+      "bun.lockb is a binary lockfile and cannot be rewritten to the release URL safely; run `bun install` once to migrate it to bun.lock, then re-run the installer",
+    );
   }
   const pkgPath = join(dir, "package.json");
   const lockPath = join(dir, lockName);
@@ -316,9 +358,14 @@ function rewriteRecordedSpecs(dir, pm, items) {
       item.specs = npmLockSpecStrings(lock, item.name);
       const integrity = npmLockIntegrity(lock, item.name);
       if (!integrity) throw new Error(`package-lock.json: no integrity recorded for ${item.name}`);
-      if (integrity !== item.sha512) throw new Error(`package-lock.json integrity for ${item.name} does not match the verified tarball`);
+      if (integrity !== item.sha512)
+        throw new Error(`package-lock.json integrity for ${item.name} does not match the verified tarball`);
     }
-    if (kind === "yarn-berry") checksums.set(item.name, findYarnBerryChecksum(lockText, `"${item.name}@file:`) ?? findYarnBerryChecksum(lockText, `"${item.name}@`));
+    if (kind === "yarn-berry")
+      checksums.set(
+        item.name,
+        findYarnBerryChecksum(lockText, `"${item.name}@file:`) ?? findYarnBerryChecksum(lockText, `"${item.name}@`),
+      );
   }
   for (const item of items) {
     const forms = localSpecForms(item.localPath, relative(dir, item.localPath));
@@ -328,15 +375,19 @@ function rewriteRecordedSpecs(dir, pm, items) {
   // Verify before writing anything back: URL recorded, no local path left, integrity unchanged.
   const newPkg = JSON.parse(pkgText);
   for (const item of items) {
-    if (packageJsonSpec(newPkg, item.name) !== item.url) throw new Error(`package.json: ${item.name} was not rewritten to its release URL`);
+    if (packageJsonSpec(newPkg, item.name) !== item.url)
+      throw new Error(`package.json: ${item.name} was not rewritten to its release URL`);
     if (!lockText.includes(item.url)) throw new Error(`${lockName}: ${item.name} was not rewritten to its release URL`);
     for (const form of item.forms) {
-      if (lockText.includes(form)) throw new Error(`${lockName}: local tarball path for ${item.name} remains after rewriting (${form})`);
+      if (lockText.includes(form))
+        throw new Error(`${lockName}: local tarball path for ${item.name} remains after rewriting (${form})`);
     }
     if (kind === "yarn-berry") {
-      if (new RegExp(`"${escapeRegExp(item.name)}@file:`).test(lockText)) throw new Error(`${lockName}: a file: descriptor for ${item.name} remains after rewriting`);
+      if (new RegExp(`"${escapeRegExp(item.name)}@file:`).test(lockText))
+        throw new Error(`${lockName}: a file: descriptor for ${item.name} remains after rewriting`);
       const after = findYarnBerryChecksum(lockText, `"${item.name}@${item.url}"`);
-      if (!after || after !== checksums.get(item.name)) throw new Error(`${lockName}: checksum for ${item.name} changed while rewriting`);
+      if (!after || after !== checksums.get(item.name))
+        throw new Error(`${lockName}: checksum for ${item.name} changed while rewriting`);
     } else if (kind === "pnpm" && !lockText.includes(`integrity: ${item.sha512}`)) {
       throw new Error(`${lockName}: no integrity for ${item.name} matching the verified tarball`);
     } else if (kind === "bun" && !lockText.includes(item.sha512)) {
@@ -348,8 +399,10 @@ function rewriteRecordedSpecs(dir, pm, items) {
   if (kind === "npm") {
     const newLock = JSON.parse(lockText);
     for (const item of items) {
-      if (npmLockIntegrity(newLock, item.name) !== item.sha512) throw new Error(`package-lock.json integrity for ${item.name} changed while rewriting`);
-      if (npmLockSpecStrings(newLock, item.name).some((s) => s !== item.url)) throw new Error(`package-lock.json: a spec for ${item.name} does not point at its release URL`);
+      if (npmLockIntegrity(newLock, item.name) !== item.sha512)
+        throw new Error(`package-lock.json integrity for ${item.name} changed while rewriting`);
+      if (npmLockSpecStrings(newLock, item.name).some((s) => s !== item.url))
+        throw new Error(`package-lock.json: a spec for ${item.name} does not point at its release URL`);
     }
   }
   writeFileSync(pkgPath, pkgText);
@@ -357,13 +410,28 @@ function rewriteRecordedSpecs(dir, pm, items) {
 }
 
 function detectPython(dir) {
-  const markers = ["pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "Pipfile", "uv.lock", "poetry.lock", "pdm.lock"];
+  const markers = [
+    "pyproject.toml",
+    "setup.py",
+    "setup.cfg",
+    "requirements.txt",
+    "Pipfile",
+    "uv.lock",
+    "poetry.lock",
+    "pdm.lock",
+  ];
   if (markers.some((m) => existsSync(join(dir, m)))) return true;
   try {
     const entries = readdirSync(dir, { withFileTypes: true });
-    if (entries.some((e) => e.isFile() && (/^requirements.*\.txt$/i.test(e.name) || /\.pyw?$/i.test(e.name)))) return true;
+    if (entries.some((e) => e.isFile() && (/^requirements.*\.txt$/i.test(e.name) || /\.pyw?$/i.test(e.name))))
+      return true;
     for (const e of entries) {
-      if (!e.isDirectory() || e.name.startsWith(".") || /^(node_modules|venv|__pycache__|dist|build|target|vendor)$/.test(e.name)) continue;
+      if (
+        !e.isDirectory() ||
+        e.name.startsWith(".") ||
+        /^(node_modules|venv|__pycache__|dist|build|target|vendor)$/.test(e.name)
+      )
+        continue;
       if (readdirSync(join(dir, e.name)).some((f) => /\.pyw?$/i.test(f))) return true;
     }
   } catch {}
@@ -403,7 +471,9 @@ function installPythonRuntime(dir, wheelPath, wheelUrl, vendor) {
     return;
   }
   if (!wheelPath) {
-    console.log(`Python runtime: add to dependencies:\n  pip install "callsign-runtime @ git+https://github.com/EvanGribar/Callsign.git@v${VERSION}#subdirectory=runtimes/python"`);
+    console.log(
+      `Python runtime: add to dependencies:\n  pip install "callsign-runtime @ git+https://github.com/EvanGribar/Callsign.git@v${VERSION}#subdirectory=runtimes/python"`,
+    );
     return;
   }
   const venvPy = findVenvPython(dir);
@@ -416,7 +486,10 @@ function installPythonRuntime(dir, wheelPath, wheelUrl, vendor) {
     }
   }
   if (venvPy) {
-    if (spawnSync(venvPy, ["-m", "pip", "install", "--no-deps", "--quiet", wheelPath], { cwd: dir, stdio: "inherit" }).status === 0) {
+    if (
+      spawnSync(venvPy, ["-m", "pip", "install", "--no-deps", "--quiet", wheelPath], { cwd: dir, stdio: "inherit" })
+        .status === 0
+    ) {
       console.log(`Installed callsign-runtime ${VERSION} into ${venvPy}.`);
       return;
     }
@@ -443,7 +516,11 @@ function installGoRuntime(dir) {
   if (spawnSync(goBin, ["version"], { stdio: "ignore" }).status === 0) {
     const replaceDir = process.env.CALLSIGN_GO_REPLACE;
     if (replaceDir) {
-      const r = spawnSync(goBin, ["mod", "edit", `-require=${GO_MODULE}@v0.0.0`, `-replace=${GO_MODULE}=${replaceDir}`], { cwd: dir, stdio: "inherit" });
+      const r = spawnSync(
+        goBin,
+        ["mod", "edit", `-require=${GO_MODULE}@v0.0.0`, `-replace=${GO_MODULE}=${replaceDir}`],
+        { cwd: dir, stdio: "inherit" },
+      );
       if (r.status === 0) {
         console.log(`Wired Go runtime in go.mod (${replaceDir}).`);
         return;
@@ -494,10 +571,20 @@ function lockfileDirs(dir) {
 }
 
 function detectPackageManager(dir) {
-  const order = [["pnpm-lock.yaml", "pnpm"], ["yarn.lock", "yarn"], ["bun.lock", "bun"], ["bun.lockb", "bun"], ["package-lock.json", "npm"]];
+  const order = [
+    ["pnpm-lock.yaml", "pnpm"],
+    ["yarn.lock", "yarn"],
+    ["bun.lock", "bun"],
+    ["bun.lockb", "bun"],
+    ["package-lock.json", "npm"],
+  ];
   for (const d of lockfileDirs(dir)) for (const [file, name] of order) if (existsSync(join(d, file))) return name;
   const declared = (() => {
-    try { return JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).packageManager?.split("@")[0]; } catch { return undefined; }
+    try {
+      return JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).packageManager?.split("@")[0];
+    } catch {
+      return undefined;
+    }
   })();
   return ["pnpm", "yarn", "bun", "npm"].includes(declared) ? declared : "npm";
 }

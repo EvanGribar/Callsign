@@ -103,7 +103,11 @@ export function readEventFile(path: string | number): string {
   } catch (err) {
     if (err instanceof EventFileError) throw err;
     const code = (err as NodeJS.ErrnoException).code;
-    throw new EventFileError(code === "ENOENT" ? `The event file ${label} does not exist` : `The event file ${label} could not be read: ${(err as Error).message}`);
+    throw new EventFileError(
+      code === "ENOENT"
+        ? `The event file ${label} does not exist`
+        : `The event file ${label} could not be read: ${(err as Error).message}`,
+    );
   }
 }
 
@@ -182,7 +186,9 @@ function readExcerpt(loaded: LoadedConfig, file: string, line: number | null, ra
 
 function recentHistory(loaded: LoadedConfig, file: string, count: number): ContextResult["history"] {
   try {
-    const rel = relative(loaded.root, resolveInside(loaded.root, file, "registry entry file")).split(sep).join("/");
+    const rel = relative(loaded.root, resolveInside(loaded.root, file, "registry entry file"))
+      .split(sep)
+      .join("/");
     const out = git(loaded.root, ["log", `-n${count}`, "--format=%h%x09%aI%x09%s", "--", rel]);
     return out
       .split("\n")
@@ -196,8 +202,15 @@ function recentHistory(loaded: LoadedConfig, file: string, count: number): Conte
   }
 }
 
-function releasedExcerpt(loaded: LoadedConfig, commit: string | null, file: string, line: number, radius: number): ContextResult["release"]["releasedExcerpt"] {
-  if (commit === null || !/^[0-9a-f]{7,64}$/i.test(commit) || isAbsolute(file) || file.split("/").includes("..")) return null;
+function releasedExcerpt(
+  loaded: LoadedConfig,
+  commit: string | null,
+  file: string,
+  line: number,
+  radius: number,
+): ContextResult["release"]["releasedExcerpt"] {
+  if (commit === null || !/^[0-9a-f]{7,64}$/i.test(commit) || isAbsolute(file) || file.split("/").includes(".."))
+    return null;
   try {
     // Without `./`, git resolves the project-relative manifest path from the repository root.
     const text = git(loaded.root, ["show", `${commit}:./${file}`]);
@@ -219,7 +232,11 @@ export interface ContextOptions {
 }
 
 /** Null when the code is not in the registry. Throws ManifestFileError for a manifest that exists but is invalid. */
-export async function context(loaded: LoadedConfig, code: string, options: ContextOptions = {}): Promise<ContextResult | null> {
+export async function context(
+  loaded: LoadedConfig,
+  code: string,
+  options: ContextOptions = {},
+): Promise<ContextResult | null> {
   const found = await inspect(loaded, code);
   if (!found) return null;
   const radius = options.radius ?? 8;
@@ -229,33 +246,60 @@ export async function context(loaded: LoadedConfig, code: string, options: Conte
   const reported = options.release ?? event?.release ?? null;
   const notes: string[] = [];
 
-  const release: ContextResult["release"] = { reported, status: "not-reported", manifest: null, released: null, releasedExcerpt: null };
+  const release: ContextResult["release"] = {
+    reported,
+    status: "not-reported",
+    manifest: null,
+    released: null,
+    releasedExcerpt: null,
+  };
   if (reported !== null) {
     try {
-      const { result, manifest } = await inspectRelease(loaded, code, reported, { versionOnly: options.release === undefined });
+      const { result, manifest } = await inspectRelease(loaded, code, reported, {
+        versionOnly: options.release === undefined,
+      });
       release.manifest = manifest;
       if (!result) {
         release.status = "not-in-manifest";
-        notes.push(`${code} is not in the manifest for release ${manifest.release}: it was added after that release, or the report came from a different build.`);
+        notes.push(
+          `${code} is not in the manifest for release ${manifest.release}: it was added after that release, or the report came from a different build.`,
+        );
       } else {
         release.status = "matched";
         release.released = result.released;
-        release.releasedExcerpt = releasedExcerpt(loaded, manifest.commit, result.released.file, result.released.line, radius);
+        release.releasedExcerpt = releasedExcerpt(
+          loaded,
+          manifest.commit,
+          result.released.file,
+          result.released.line,
+          radius,
+        );
         if (result.released.file !== found.source.file || result.released.symbol !== found.source.symbol) {
-          notes.push(`Since release ${manifest.release} this code moved from ${result.released.file}${result.released.symbol ? ` (${result.released.symbol})` : ""} to ${found.source.file}${found.source.symbol ? ` (${found.source.symbol})` : ""}. The reported failure ran the older code.`);
+          notes.push(
+            `Since release ${manifest.release} this code moved from ${result.released.file}${result.released.symbol ? ` (${result.released.symbol})` : ""} to ${found.source.file}${found.source.symbol ? ` (${found.source.symbol})` : ""}. The reported failure ran the older code.`,
+          );
         }
       }
     } catch (err) {
       // A manifest that is missing only means "unknown"; one that is unreadable is reported as an error.
       if (!(err instanceof ManifestFileError) || err.type !== "manifest-not-found") throw err;
       release.status = "no-manifest";
-      notes.push(`No release manifest was found for "${reported}", so the location may differ from the one that failed. Use \`git log\` on the file, or write manifests at release time (\`callsign manifest\`).`);
+      notes.push(
+        `No release manifest was found for "${reported}", so the location may differ from the one that failed. Use \`git log\` on the file, or write manifests at release time (\`callsign manifest\`).`,
+      );
     }
   }
 
-  if (found.status === "retired") notes.push(`${code} is retired: the code was removed or replaced. Check the history before assuming it still runs.`);
-  else if (!found.sourceVerified) notes.push("The registry lists this code as active, but it was not found in source. Run `callsign check`.");
-  if (type === "failure-site") notes.push("This is an explicit failure mark, not a thrown error: the report points at the place that handles or reports the failure, not at where it started.");
+  if (found.status === "retired")
+    notes.push(
+      `${code} is retired: the code was removed or replaced. Check the history before assuming it still runs.`,
+    );
+  else if (!found.sourceVerified)
+    notes.push("The registry lists this code as active, but it was not found in source. Run `callsign check`.");
+  if (type === "failure-site")
+    notes.push(
+      "This is an explicit failure mark, not a thrown error: the report points at the place that handles or reports the failure, not at where it started.",
+    );
   if (options.event && eventCode(options.event) !== null && eventCode(options.event) !== code) {
     notes.push(`The event carries ${eventCode(options.event)}, not ${code}.`);
   }
@@ -264,7 +308,12 @@ export async function context(loaded: LoadedConfig, code: string, options: Conte
     code,
     type,
     inspect: found,
-    excerpt: found.status === "active" ? ((l) => (l ? { file: found.source.file, lines: l } : null))(readExcerpt(loaded, found.source.file, found.source.line, radius)) : null,
+    excerpt:
+      found.status === "active"
+        ? ((l) => (l ? { file: found.source.file, lines: l } : null))(
+            readExcerpt(loaded, found.source.file, found.source.line, radius),
+          )
+        : null,
     history: recentHistory(loaded, found.source.file, 5),
     release,
     event,

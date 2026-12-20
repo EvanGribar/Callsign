@@ -5,7 +5,15 @@ import { BaselineError, baselinePath, compareBaseline, readBaseline } from "./ba
 import { CONFIG_FILE, type Enforcement, type LoadedConfig } from "./config.js";
 import { fixHint, type FixHint } from "./hints.js";
 import { compareWithBase, findReuses, readBaseRegistry, retiredHistory } from "./integrity.js";
-import { emptyRegistry, findDuplicates, readRegistry, reconcile, registryPath, type Registry, type RegistryChange } from "./registry.js";
+import {
+  emptyRegistry,
+  findDuplicates,
+  readRegistry,
+  reconcile,
+  registryPath,
+  type Registry,
+  type RegistryChange,
+} from "./registry.js";
 import { scanProject, type AmbiguousSite, type ErrorSite, type ScanResult } from "./scan.js";
 import { splitSites } from "./sites.js";
 import { compareSites, normalizeRelPosix } from "./util.js";
@@ -70,7 +78,13 @@ export interface CheckResult {
   /** True when every issue can be fixed by running `callsign generate` alone. */
   autoFixable: boolean;
   issues: CheckIssue[];
-  summary: { filesAnalyzed: number; errorLocations: number; identified: number; ambiguous: number; throws: ThrowSummary };
+  summary: {
+    filesAnalyzed: number;
+    errorLocations: number;
+    identified: number;
+    ambiguous: number;
+    throws: ThrowSummary;
+  };
   scope: CheckScope;
   /** How ambiguous locations were treated: `default` (not reported), `strict` (all reported) or `baseline` (new ones reported). */
   enforcement: Enforcement;
@@ -127,7 +141,12 @@ export async function check(loaded: LoadedConfig, options: CheckOptions = {}): P
 export async function checkProject(
   loaded: LoadedConfig,
   options: CheckOptions = {},
-): Promise<{ result: CheckResult; scan: ScanResult; registry: Registry | null; exposure?: Awaited<ReturnType<typeof exposureReport>> }> {
+): Promise<{
+  result: CheckResult;
+  scan: ScanResult;
+  registry: Registry | null;
+  exposure?: Awaited<ReturnType<typeof exposureReport>>;
+}> {
   const { namespace } = loaded.config;
   const scan = await scanProject(loaded);
   const sites = splitSites(scan, namespace);
@@ -144,8 +163,18 @@ export async function checkProject(
   if (exposure) {
     for (const f of exposure.findings) {
       if (f.severity !== "violation") continue;
-      const stale = f.references.filter((r) => r.kind === "retired").map((r) => r.code).join(", ");
-      issues.push({ type: "stale-code-reference", file: f.file, line: f.line, code: f.code ?? undefined, symbol: f.symbol, message: `This failure's function shows its older, retired code ${stale} and not its current code ${f.code}` });
+      const stale = f.references
+        .filter((r) => r.kind === "retired")
+        .map((r) => r.code)
+        .join(", ");
+      issues.push({
+        type: "stale-code-reference",
+        file: f.file,
+        line: f.line,
+        code: f.code ?? undefined,
+        symbol: f.symbol,
+        message: `This failure's function shows its older, retired code ${stale} and not its current code ${f.code}`,
+      });
     }
   }
 
@@ -156,7 +185,10 @@ export async function checkProject(
       ? { reported: issues, scope: FULL }
       : limitToChanged(loaded, issues, options.changed, registryFile, baselineFile, options.changedResult);
 
-  const withFixes = reported.map((i) => ({ ...i, fix: fixHint(i, { registryFile, baselineFile, base: options.base }) }));
+  const withFixes = reported.map((i) => ({
+    ...i,
+    fix: fixHint(i, { registryFile, baselineFile, base: options.base }),
+  }));
   const result: CheckResult = {
     ok: withFixes.length === 0,
     autoFixable: withFixes.length > 0 && withFixes.every((i) => i.fix.autoFixable && i.fix.action === "generate"),
@@ -178,7 +210,11 @@ export async function checkProject(
 }
 
 /** Ambiguous locations reported under `strict` (all of them) or `baseline` (those not in the baseline). */
-function enforce(loaded: LoadedConfig, scan: ScanResult, enforcement: Enforcement): { issues: Issue[]; baseline: CheckResult["baseline"] } {
+function enforce(
+  loaded: LoadedConfig,
+  scan: ScanResult,
+  enforcement: Enforcement,
+): { issues: Issue[]; baseline: CheckResult["baseline"] } {
   const unresolved = (a: AmbiguousSite): Issue => ({
     type: "unresolved-error",
     file: a.file,
@@ -191,15 +227,23 @@ function enforce(loaded: LoadedConfig, scan: ScanResult, enforcement: Enforcemen
   if (enforcement === "strict") return { issues: scan.ambiguous.map(unresolved), baseline: null };
 
   const file = loaded.config.baseline;
-  let recorded;
+  let recorded: ReturnType<typeof readBaseline>;
   try {
     recorded = readBaseline(baselinePath(loaded));
   } catch (err) {
     if (!(err instanceof BaselineError)) throw err;
-    return { issues: [{ type: "baseline-invalid", file, message: [err.message, ...err.details].join("; ") }], baseline: null };
+    return {
+      issues: [{ type: "baseline-invalid", file, message: [err.message, ...err.details].join("; ") }],
+      baseline: null,
+    };
   }
   if (!recorded) {
-    return { issues: [{ type: "baseline-missing", file, message: "Baseline enforcement is on, but the baseline file does not exist" }], baseline: null };
+    return {
+      issues: [
+        { type: "baseline-missing", file, message: "Baseline enforcement is on, but the baseline file does not exist" },
+      ],
+      baseline: null,
+    };
   }
   const { covered, uncovered, stale } = compareBaseline(scan.ambiguous, recorded);
   const issues = uncovered.map(unresolved);
@@ -217,15 +261,32 @@ function enforce(loaded: LoadedConfig, scan: ScanResult, enforcement: Enforcemen
   }
   return {
     issues,
-    baseline: { file, entries: recorded.entries.length, covered: covered.length, stale: scan.problems.length === 0 ? stale.length : 0 },
+    baseline: {
+      file,
+      entries: recorded.entries.length,
+      covered: covered.length,
+      stale: scan.problems.length === 0 ? stale.length : 0,
+    },
   };
 }
 
 /** Parse errors, and sites that are unidentified, invalid or duplicated. */
-function sourceIssues(scan: ScanResult, { valid, invalid, missing }: ReturnType<typeof splitSites>, namespace: string): Issue[] {
+function sourceIssues(
+  scan: ScanResult,
+  { valid, invalid, missing }: ReturnType<typeof splitSites>,
+  namespace: string,
+): Issue[] {
   const issues: Issue[] = scan.problems.map((p) => ({ type: "parse-error", file: p.file, message: p.message }));
   for (const s of missing) {
-    issues.push({ type: "missing-identifier", file: s.file, line: s.line, message: s.type === "failure-site" ? "Missing failure identifier: run generate to write it into the `callsign:failure` comment" : "Missing error identifier" });
+    issues.push({
+      type: "missing-identifier",
+      file: s.file,
+      line: s.line,
+      message:
+        s.type === "failure-site"
+          ? "Missing failure identifier: run generate to write it into the `callsign:failure` comment"
+          : "Missing error identifier",
+    });
   }
   for (const s of invalid) {
     issues.push({
@@ -238,21 +299,32 @@ function sourceIssues(scan: ScanResult, { valid, invalid, missing }: ReturnType<
   }
   for (const d of findDuplicates(valid)) {
     for (const s of d.sites) {
-      issues.push({ type: "duplicate-identifier", file: s.file, line: s.line, code: d.code, message: `Duplicate identifier: ${d.code}` });
+      issues.push({
+        type: "duplicate-identifier",
+        file: s.file,
+        line: s.line,
+        code: d.code,
+        message: `Duplicate identifier: ${d.code}`,
+      });
     }
   }
   return issues;
 }
 
 /** Problems with the registry file itself, and codes where it disagrees with the source. */
-function registryIssues(loaded: LoadedConfig, scan: ScanResult, valid: ErrorSite[]): { issues: Issue[]; registry: Registry | null } {
+function registryIssues(
+  loaded: LoadedConfig,
+  scan: ScanResult,
+  valid: ErrorSite[],
+): { issues: Issue[]; registry: Registry | null } {
   const { namespace, registry: file } = loaded.config;
   const issues: Issue[] = [];
   let previous: Registry | null;
   try {
     const read = readRegistry(registryPath(loaded.root, file));
     previous = read.registry;
-    if (read.conflicted) issues.push({ type: "registry-conflict", file, message: "Registry has git merge conflict markers" });
+    if (read.conflicted)
+      issues.push({ type: "registry-conflict", file, message: "Registry has git merge conflict markers" });
   } catch (err) {
     const details = (err as { details?: string[] }).details ?? [];
     issues.push({ type: "registry-invalid", file, message: [(err as Error).message, ...details].join("; ") });
@@ -303,14 +375,30 @@ function integrityIssuesFor(
   if (options.base !== undefined) {
     const read = readBaseRegistry(loaded, options.base);
     if (!read.ok) {
-      issues.push({ type: "integrity-base-unavailable", file, message: `Registry history was not compared with ${read.base}: ${read.reason}` });
+      issues.push({
+        type: "integrity-base-unavailable",
+        file,
+        message: `Registry history was not compared with ${read.base}: ${read.reason}`,
+      });
       integrity = { base: read.base, commit: null, compared: false };
     } else {
       integrity = { base: read.base, commit: read.commit, compared: true };
       baseRegistry = read.registry;
       if (baseRegistry) {
-        for (const f of compareWithBase(baseRegistry, registry, valid, scan.problems.length === 0, loaded.config.namespace, options.allowIdentifierChanges ?? false)) {
-          issues.push({ type: f.type, ...(f.site ? { file: f.site.file, line: f.site.line, symbol: f.site.symbol } : { file }), ...(f.code ? { code: f.code } : {}), message: f.message });
+        for (const f of compareWithBase(
+          baseRegistry,
+          registry,
+          valid,
+          scan.problems.length === 0,
+          loaded.config.namespace,
+          options.allowIdentifierChanges ?? false,
+        )) {
+          issues.push({
+            type: f.type,
+            ...(f.site ? { file: f.site.file, line: f.site.line, symbol: f.site.symbol } : { file }),
+            ...(f.code ? { code: f.code } : {}),
+            message: f.message,
+          });
         }
       }
     }
@@ -337,7 +425,8 @@ function limitToChanged(
   known?: ChangedFiles,
 ): { reported: Issue[]; scope: CheckScope } {
   const changed = known ?? changedFiles(loaded.root, changedOption === true ? undefined : changedOption);
-  if (!changed.ok) return { reported: issues, scope: { mode: "full", base: changed.base, fallbackReason: changed.reason } };
+  if (!changed.ok)
+    return { reported: issues, scope: { mode: "full", base: changed.base, fallbackReason: changed.reason } };
   if (changed.files.includes(CONFIG_FILE)) {
     // Changing include/exclude or the namespace can affect any file.
     return { reported: issues, scope: { mode: "full", base: changed.base, fallbackReason: `${CONFIG_FILE} changed` } };
@@ -357,6 +446,11 @@ function limitToChanged(
   );
   return {
     reported,
-    scope: { mode: "changed", base: changed.base, changedFiles: changed.files, hiddenIssues: issues.length - reported.length },
+    scope: {
+      mode: "changed",
+      base: changed.base,
+      changedFiles: changed.files,
+      hiddenIssues: issues.length - reported.length,
+    },
   };
 }

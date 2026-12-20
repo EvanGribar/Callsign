@@ -8,7 +8,18 @@
  */
 import type { Lexed } from "../lexer.js";
 import { indentSymbols } from "../symbols.js";
-import { closeOf, identifiersIn, lastSegment, lineStartOf, readName, skipSpaces, splitTop, standsAlone, trim, valueEnd } from "../text.js";
+import {
+  closeOf,
+  identifiersIn,
+  lastSegment,
+  lineStartOf,
+  readName,
+  skipSpaces,
+  splitTop,
+  standsAlone,
+  trim,
+  valueEnd,
+} from "../text.js";
 import {
   callShape,
   eolOf,
@@ -30,16 +41,68 @@ import {
 export const PYTHON_RUNTIME = "callsign";
 
 const BUILTINS = new Set([
-  "BaseException", "Exception", "ArithmeticError", "AssertionError", "AttributeError", "BlockingIOError", "BrokenPipeError",
-  "BufferError", "ChildProcessError", "ConnectionAbortedError", "ConnectionError", "ConnectionRefusedError",
-  "ConnectionResetError", "EOFError", "EnvironmentError", "FileExistsError", "FileNotFoundError", "FloatingPointError",
-  "GeneratorExit", "IOError", "ImportError", "IndentationError", "IndexError", "InterruptedError", "IsADirectoryError",
-  "KeyError", "KeyboardInterrupt", "LookupError", "MemoryError", "ModuleNotFoundError", "NameError", "NotADirectoryError",
-  "NotImplementedError", "OSError", "OverflowError", "PermissionError", "ProcessLookupError", "RecursionError",
-  "ReferenceError", "RuntimeError", "StopAsyncIteration", "StopIteration", "SyntaxError", "SystemError", "SystemExit",
-  "TabError", "TimeoutError", "TypeError", "UnboundLocalError", "UnicodeDecodeError", "UnicodeEncodeError", "UnicodeError",
-  "UnicodeTranslateError", "ValueError", "ZeroDivisionError", "ExceptionGroup", "BaseExceptionGroup", "PythonFinalizationError",
-  "Warning", "UserWarning", "DeprecationWarning", "RuntimeWarning",
+  "BaseException",
+  "Exception",
+  "ArithmeticError",
+  "AssertionError",
+  "AttributeError",
+  "BlockingIOError",
+  "BrokenPipeError",
+  "BufferError",
+  "ChildProcessError",
+  "ConnectionAbortedError",
+  "ConnectionError",
+  "ConnectionRefusedError",
+  "ConnectionResetError",
+  "EOFError",
+  "EnvironmentError",
+  "FileExistsError",
+  "FileNotFoundError",
+  "FloatingPointError",
+  "GeneratorExit",
+  "IOError",
+  "ImportError",
+  "IndentationError",
+  "IndexError",
+  "InterruptedError",
+  "IsADirectoryError",
+  "KeyError",
+  "KeyboardInterrupt",
+  "LookupError",
+  "MemoryError",
+  "ModuleNotFoundError",
+  "NameError",
+  "NotADirectoryError",
+  "NotImplementedError",
+  "OSError",
+  "OverflowError",
+  "PermissionError",
+  "ProcessLookupError",
+  "RecursionError",
+  "ReferenceError",
+  "RuntimeError",
+  "StopAsyncIteration",
+  "StopIteration",
+  "SyntaxError",
+  "SystemError",
+  "SystemExit",
+  "TabError",
+  "TimeoutError",
+  "TypeError",
+  "UnboundLocalError",
+  "UnicodeDecodeError",
+  "UnicodeEncodeError",
+  "UnicodeError",
+  "UnicodeTranslateError",
+  "ValueError",
+  "ZeroDivisionError",
+  "ExceptionGroup",
+  "BaseExceptionGroup",
+  "PythonFinalizationError",
+  "Warning",
+  "UserWarning",
+  "DeprecationWarning",
+  "RuntimeWarning",
 ]);
 
 /** Names this file imports (`from m import A, B as C`, `import m as n`): they are not the built-ins. */
@@ -156,8 +219,16 @@ function detect({ lx, isErrorClass: isErrorClass_ }: DetectInput): FileDetection
     if (call) {
       const kind = lastSegment(call.name);
       if (isErrorClass(call.name)) {
-        const first = call.args.find(([a, b]) => !/^\w+\s*=[^=]/.test(mask.slice(a, b)) && !mask.slice(a, b).startsWith("*"));
-        return { type: "site", start: s, end: e, kind, ...messageOf(lx, call.args[0] === first ? first : undefined, SYNTAX, pattern) };
+        const first = call.args.find(
+          ([a, b]) => !/^\w+\s*=[^=]/.test(mask.slice(a, b)) && !mask.slice(a, b).startsWith("*"),
+        );
+        return {
+          type: "site",
+          start: s,
+          end: e,
+          kind,
+          ...messageOf(lx, call.args[0] === first ? first : undefined, SYNTAX, pattern),
+        };
       }
       return {
         type: "ambiguous",
@@ -170,7 +241,16 @@ function detect({ lx, isErrorClass: isErrorClass_ }: DetectInput): FileDetection
     }
     const name = readName(mask, s, SEPS);
     if (name && name.end === e) {
-      if (isErrorClass(name.name)) return { type: "site", start: s, end: e, kind: lastSegment(name.name), message: null, messagePattern: null, wrapText: `${source.slice(s, e)}()` };
+      if (isErrorClass(name.name))
+        return {
+          type: "site",
+          start: s,
+          end: e,
+          kind: lastSegment(name.name),
+          message: null,
+          messagePattern: null,
+          wrapText: `${source.slice(s, e)}()`,
+        };
       return skip("rethrow", RETHROW);
     }
     if (literalAt(lx, s, e)) return skip("primitive", "a string cannot be raised; raise an exception instead");
@@ -192,11 +272,17 @@ function detect({ lx, isErrorClass: isErrorClass_ }: DetectInput): FileDetection
 
   const used = identifiersIn(mask);
   const alreadyImported = imports.callees.length > 0;
-  const local = imports.callees.find((c) => !c.includes(".")) ?? imports.callees[0] ?? (used.has("identify") ? (used.has("callsign_identify") ? "_callsign_identify" : "callsign_identify") : "identify");
+  const local =
+    imports.callees.find((c) => !c.includes(".")) ??
+    imports.callees[0] ??
+    (used.has("identify") ? (used.has("callsign_identify") ? "_callsign_identify" : "callsign_identify") : "identify");
   const eol = eolOf(source);
   const importEdit = alreadyImported
     ? null
-    : { at: importPoint(lx), text: `from ${PYTHON_RUNTIME} import identify${local === "identify" ? "" : ` as ${local}`}${eol}` };
+    : {
+        at: importPoint(lx),
+        text: `from ${PYTHON_RUNTIME} import identify${local === "identify" ? "" : ` as ${local}`}${eol}`,
+      };
 
   return {
     raises,

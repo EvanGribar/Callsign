@@ -86,7 +86,13 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
   const pushComment = (start: number, bodyStart: number, bodyEnd: number, end: number) => {
     const s = position(start);
     const e = position(end);
-    comments.push({ start, end, bodyStart, value: source.slice(bodyStart, bodyEnd), loc: { start: { line: s.line, column: s.column - 1 }, end: { line: e.line, column: e.column - 1 } } });
+    comments.push({
+      start,
+      end,
+      bodyStart,
+      value: source.slice(bodyStart, bodyEnd),
+      loc: { start: { line: s.line, column: s.column - 1 }, end: { line: e.line, column: e.column - 1 } },
+    });
     blank(start, end);
   };
 
@@ -99,7 +105,16 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
   };
 
   /** Try to read a string literal at `i`. Returns its end, or -1. */
-  const readString = (i: number): { end: number; rule: StringRule; prefix: string; contentStart: number; contentEnd: number; open: string } | null => {
+  const readString = (
+    i: number,
+  ): {
+    end: number;
+    rule: StringRule;
+    prefix: string;
+    contentStart: number;
+    contentEnd: number;
+    open: string;
+  } | null => {
     if (i > 0 && IDENT.test(source[i - 1]!)) {
       // A quote right after an identifier character starts a string only for prefixed literals,
       // which are tried from the prefix itself; `it's` in code is not a string start.
@@ -123,7 +138,14 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
           const contentStart = at + level + 2;
           const c = source.indexOf(close, contentStart);
           const contentEnd = c < 0 ? source.length : c;
-          return { end: c < 0 ? source.length : c + close.length, rule, prefix, contentStart, contentEnd, open: source.slice(at, contentStart) };
+          return {
+            end: c < 0 ? source.length : c + close.length,
+            rule,
+            prefix,
+            contentStart,
+            contentEnd,
+            open: source.slice(at, contentStart),
+          };
         }
         if (rule.rawHashes) {
           if (!prefix.includes("r")) continue;
@@ -134,7 +156,14 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
           const contentStart = k + 1;
           const c = source.indexOf(close, contentStart);
           const contentEnd = c < 0 ? source.length : c;
-          return { end: c < 0 ? source.length : c + close.length, rule, prefix, contentStart, contentEnd, open: source.slice(at, contentStart) };
+          return {
+            end: c < 0 ? source.length : c + close.length,
+            rule,
+            prefix,
+            contentStart,
+            contentEnd,
+            open: source.slice(at, contentStart),
+          };
         }
         if (!source.startsWith(rule.open, at)) continue;
         const close = rule.close ?? rule.open;
@@ -166,7 +195,8 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
             }
             return { end: k + close.length, rule, prefix, contentStart, contentEnd: k, open: rule.open };
           }
-          if (ch === "\n" && !rule.multiline) return { end: k, rule, prefix, contentStart, contentEnd: k, open: rule.open };
+          if (ch === "\n" && !rule.multiline)
+            return { end: k, rule, prefix, contentStart, contentEnd: k, open: rule.open };
           k++;
         }
         return { end: source.length, rule, prefix, contentStart, contentEnd: source.length, open: rule.open };
@@ -242,7 +272,14 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
     // Strings.
     const str = readString(i);
     if (str) {
-      strings.push({ start: i, end: str.end, contentStart: str.contentStart, contentEnd: str.contentEnd, prefix: str.prefix, open: str.open });
+      strings.push({
+        start: i,
+        end: str.end,
+        contentStart: str.contentStart,
+        contentEnd: str.contentEnd,
+        prefix: str.prefix,
+        open: str.open,
+      });
       mask.push('"');
       blank(i + 1, str.end - 1);
       if (str.end - i > 1) mask.push('"');
@@ -275,11 +312,18 @@ export interface LiteralSyntax {
  */
 export function literalValue(str: LexString, source: string, syntax: LiteralSyntax): string | null {
   const raw = source.slice(str.contentStart, str.contentEnd);
-  if (syntax.interpolatingPrefix && (syntax.interpolatingPrefix.test(str.prefix) || (str.open.includes("$") && syntax.interpolatingPrefix.test("$")))) {
+  if (
+    syntax.interpolatingPrefix &&
+    (syntax.interpolatingPrefix.test(str.prefix) || (str.open.includes("$") && syntax.interpolatingPrefix.test("$")))
+  ) {
     return null;
   }
   const unescapedForInterp = syntax.singleQuoteRaw?.includes(str.open) ? raw : raw.replace(/\\[\s\S]/g, "");
-  if (syntax.interpolation && (!syntax.interpolatingOpen || syntax.interpolatingOpen.includes(str.open)) && syntax.interpolation.test(unescapedForInterp)) {
+  if (
+    syntax.interpolation &&
+    (!syntax.interpolatingOpen || syntax.interpolatingOpen.includes(str.open)) &&
+    syntax.interpolation.test(unescapedForInterp)
+  ) {
     return null;
   }
   if (syntax.singleQuoteRaw?.includes(str.open)) return raw.replace(/\\([\\'])/g, "$1");

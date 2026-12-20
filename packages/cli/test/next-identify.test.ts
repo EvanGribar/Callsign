@@ -62,7 +62,10 @@ describe("identify from @callsign/runtime/next", () => {
   });
 
   it("the same holds for require() of the Next.js entry", async () => {
-    fx = fixture({ "package.json": JSON.stringify({ dependencies: {} }), "src/a.cjs": `function load(id) {\n  if (!id) throw new Error("Missing id");\n}\nmodule.exports = { load };\n` });
+    fx = fixture({
+      "package.json": JSON.stringify({ dependencies: {} }),
+      "src/a.cjs": `function load(id) {\n  if (!id) throw new Error("Missing id");\n}\nmodule.exports = { load };\n`,
+    });
     await fx.cli("generate");
     const text = fx.read("src/a.cjs");
     fx.write("src/a.cjs", text.replace('require("@callsign/runtime")', 'require("@callsign/runtime/next")'));

@@ -83,7 +83,12 @@ describe("generate --fix-duplicates", () => {
   it("reports ambiguity instead of guessing when copies are indistinguishable", async () => {
     const code = await setup();
     // Same file, same function, same error: the registry cannot tell them apart.
-    const twice = fx.read("src/pay.ts").replace("return amount;", `if (amount > 1e6) throw identify(new Error("Payment failed"), "${code}");\n  return amount;`);
+    const twice = fx
+      .read("src/pay.ts")
+      .replace(
+        "return amount;",
+        `if (amount > 1e6) throw identify(new Error("Payment failed"), "${code}");\n  return amount;`,
+      );
     fx.write("src/pay.ts", twice);
     const r = await fx.cli("generate", "--fix-duplicates", "--json");
     expect(r.code).toBe(1);
@@ -144,8 +149,17 @@ describe("inspect --manifest", () => {
     const r = await fx.cli("inspect", code.toLowerCase(), "--manifest", "1.0.0", "--json");
     expect(r.code).toBe(0);
     expect(r.json.manifest).toMatchObject({ path: "callsign-manifest-1.0.0.json", release: "1.0.0" });
-    expect(r.json.released).toEqual({ file: "src/pay.ts", line: 4, symbol: "pay", kind: "Error", message: "Payment failed" });
-    expect(r.json.current).toMatchObject({ status: "active", source: { file: "src/billing.ts", line: 7, symbol: "charge" } });
+    expect(r.json.released).toEqual({
+      file: "src/pay.ts",
+      line: 4,
+      symbol: "pay",
+      kind: "Error",
+      message: "Payment failed",
+    });
+    expect(r.json.current).toMatchObject({
+      status: "active",
+      source: { file: "src/billing.ts", line: 7, symbol: "charge" },
+    });
 
     const human = await fx.cli("inspect", code, "--manifest", "v1.0.0");
     expect(human.code).toBe(0);

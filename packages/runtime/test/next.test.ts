@@ -288,7 +288,13 @@ describe("error boundary helpers", () => {
   it("exposeErrorCode never reads or replaces an existing digest accessor", () => {
     let reads = 0;
     const err = identify(new Error("x"), "APP-8F29C2A1");
-    Object.defineProperty(err, "digest", { get: () => (reads++, undefined), configurable: true });
+    Object.defineProperty(err, "digest", {
+      get: () => {
+        reads++;
+        return undefined;
+      },
+      configurable: true,
+    });
     isNextControlError(err); // the one read control-error detection needs
     const before = reads;
     exposeErrorCode(err);
@@ -367,7 +373,18 @@ describe("adapter robustness against unusual thrown values", () => {
     });
     const selfCause: Error & { cause?: unknown } = new Error("x");
     selfCause.cause = selfCause;
-    for (const value of [revoked(), hostile, throwingCause, selfCause, undefined, null, 42, "NEXT_REDIRECT", Symbol("x"), () => {}]) {
+    for (const value of [
+      revoked(),
+      hostile,
+      throwingCause,
+      selfCause,
+      undefined,
+      null,
+      42,
+      "NEXT_REDIRECT",
+      Symbol("x"),
+      () => {},
+    ]) {
       expect(() => isNextControlError(value)).not.toThrow();
       expect(isNextControlError(value)).toBe(false);
     }

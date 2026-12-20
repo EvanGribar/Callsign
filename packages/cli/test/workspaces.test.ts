@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { clearWorkspaceCache, entryCandidates, parsePnpmWorkspace, readWorkspace, splitSpecifier } from "../src/workspaces.js";
+import {
+  clearWorkspaceCache,
+  entryCandidates,
+  parsePnpmWorkspace,
+  readWorkspace,
+  splitSpecifier,
+} from "../src/workspaces.js";
 import { fixture, type Fixture } from "./helpers.js";
 
 const config = (namespace: string) => JSON.stringify({ namespace, include: ["src/**/*.ts"] });
@@ -11,32 +17,35 @@ function monorepo(): Fixture {
     {
       "package.json": pkg("acme", { private: true }),
       "pnpm-workspace.yaml": "packages:\n  - 'apps/*'\n  - \"packages/*\" # shared code\n",
-      "packages/errors/package.json": pkg("@acme/errors", { exports: { ".": { types: "./dist/index.d.ts", default: "./dist/index.js" }, "./http": "./dist/http.js" } }),
+      "packages/errors/package.json": pkg("@acme/errors", {
+        exports: { ".": { types: "./dist/index.d.ts", default: "./dist/index.js" }, "./http": "./dist/http.js" },
+      }),
       "packages/errors/callsign.config.json": config("ERR"),
       "packages/errors/src/index.ts": [
         "export class NotFoundError extends Error {}",
         "export function notFound(what: string) { return new NotFoundError(`${what} not found`); }",
-        "export function assertId(id: string) { if (!id) throw new Error(\"missing id\"); }",
-        "export * from \"./http\";",
+        'export function assertId(id: string) { if (!id) throw new Error("missing id"); }',
+        'export * from "./http";',
       ].join("\n"),
-      "packages/errors/src/http.ts": "export class HttpError extends Error {}\nexport const errors = { Gone: class Gone extends HttpError {} };\n",
+      "packages/errors/src/http.ts":
+        "export class HttpError extends Error {}\nexport const errors = { Gone: class Gone extends HttpError {} };\n",
       "packages/shared/package.json": pkg("@acme/shared", { main: "src/index.ts" }),
       "packages/shared/src/index.ts": "export class SharedError extends Error {}\nexport class NotAnError {}\n",
       "apps/web/package.json": pkg("web"),
       "apps/web/callsign.config.json": config("WEB"),
       "apps/web/src/page.ts": [
-        "import { NotFoundError, notFound, errors } from \"@acme/errors\";",
-        "import { HttpError } from \"@acme/errors/http\";",
-        "export function a() { throw new NotFoundError(\"page\"); }",
-        "export function b() { throw notFound(\"user\"); }",
-        "export function c() { throw new HttpError(\"http\"); }",
-        "export function d() { throw new errors.Gone(\"gone\"); }",
+        'import { NotFoundError, notFound, errors } from "@acme/errors";',
+        'import { HttpError } from "@acme/errors/http";',
+        'export function a() { throw new NotFoundError("page"); }',
+        'export function b() { throw notFound("user"); }',
+        'export function c() { throw new HttpError("http"); }',
+        'export function d() { throw new errors.Gone("gone"); }',
       ].join("\n"),
       "apps/api/package.json": pkg("api"),
       "apps/api/callsign.config.json": config("API"),
       "apps/api/src/server.ts": [
-        "import { SharedError, NotAnError } from \"@acme/shared\";",
-        "export function a() { throw new SharedError(\"shared\"); }",
+        'import { SharedError, NotAnError } from "@acme/shared";',
+        'export function a() { throw new SharedError("shared"); }',
         "export function b() { throw new NotAnError(); }",
       ].join("\n"),
     },
@@ -58,7 +67,12 @@ describe("workspaces", () => {
       ["packages/errors", "ERR", 1],
     ]);
     // Imports of workspace packages are followed into their source (dist/ maps back to src/).
-    expect(g.json.workspaces[1].assigned.map((a: any) => a.kind)).toEqual(["NotFoundError", "NotFoundError", "HttpError", "Gone"]);
+    expect(g.json.workspaces[1].assigned.map((a: any) => a.kind)).toEqual([
+      "NotFoundError",
+      "NotFoundError",
+      "HttpError",
+      "Gone",
+    ]);
     expect(g.json.workspaces[0].ambiguous.map((a: any) => a.reason)).toEqual([
       expect.stringContaining('in "@acme/shared" (packages/shared), class `NotAnError` does not extend Error'),
     ]);
@@ -76,7 +90,9 @@ describe("workspaces", () => {
     const failed = await f.cli("check", "--json");
     expect(failed.code).toBe(1);
     expect(failed.json.autoFixable).toBe(true);
-    expect(failed.json.issues).toEqual([expect.objectContaining({ type: "missing-identifier", workspace: "apps/web", file: "apps/web/src/new.ts" })]);
+    expect(failed.json.issues).toEqual([
+      expect.objectContaining({ type: "missing-identifier", workspace: "apps/web", file: "apps/web/src/new.ts" }),
+    ]);
     const text = await f.cli("check");
     expect(text.out).toContain("apps/web/src/new.ts:1");
   });
@@ -110,7 +126,10 @@ describe("workspaces", () => {
     await f.cli("generate");
     const c = await f.cli("check", "--json");
     expect(c.code).toBe(1);
-    expect(c.json.issues[0]).toMatchObject({ type: "namespace-conflict", fix: { action: "choose-namespace", autoFixable: false } });
+    expect(c.json.issues[0]).toMatchObject({
+      type: "namespace-conflict",
+      fix: { action: "choose-namespace", autoFixable: false },
+    });
     const d = await f.cli("--cwd", `${f.root}/apps/web`, "doctor", "--json");
     expect(d.json.checks.find((x: any) => x.id === "workspace")).toMatchObject({ status: "fail" });
   });
@@ -128,7 +147,10 @@ describe("workspaces", () => {
   it("follows imports of a nested project's package from the root project that excludes it", async () => {
     f = monorepo();
     f.write("callsign.config.json", JSON.stringify({ namespace: "ROOT", include: ["**/*.ts"] }));
-    f.write("scripts/use.ts", 'import { NotFoundError } from "@acme/errors";\nexport function x() { throw new NotFoundError("s"); }\n');
+    f.write(
+      "scripts/use.ts",
+      'import { NotFoundError } from "@acme/errors";\nexport function x() { throw new NotFoundError("s"); }\n',
+    );
     const g = await f.cli("generate", "--json");
     const root = g.json.workspaces.find((w: any) => w.dir === ".");
     expect(root.ambiguous).toEqual([]);
@@ -137,9 +159,17 @@ describe("workspaces", () => {
   });
 
   it("keeps workspace globs after comments and in multiline flow lists", () => {
-    expect(parsePnpmWorkspace("packages:\n  - apps/*\n# a comment\n  - 'packages/*'\n\n  # indented\n  - tools/*\ncatalog:\n  - x\n")).toEqual(["apps/*", "packages/*", "tools/*"]);
+    expect(
+      parsePnpmWorkspace(
+        "packages:\n  - apps/*\n# a comment\n  - 'packages/*'\n\n  # indented\n  - tools/*\ncatalog:\n  - x\n",
+      ),
+    ).toEqual(["apps/*", "packages/*", "tools/*"]);
     expect(parsePnpmWorkspace("packages:\n- apps/*\n- packages/*\nother: 1\n")).toEqual(["apps/*", "packages/*"]);
-    expect(parsePnpmWorkspace("packages: [\n  apps/*, # web\n  # skipped\n  \"packages/*\",\n  '!**/test/**'\n]\ncatalog: []\n")).toEqual(["apps/*", "packages/*", "!**/test/**"]);
+    expect(
+      parsePnpmWorkspace(
+        "packages: [\n  apps/*, # web\n  # skipped\n  \"packages/*\",\n  '!**/test/**'\n]\ncatalog: []\n",
+      ),
+    ).toEqual(["apps/*", "packages/*", "!**/test/**"]);
     expect(parsePnpmWorkspace("packages: # globs\n  - apps/*\n")).toEqual(["apps/*"]);
   });
 
@@ -201,15 +231,29 @@ describe("workspaces", () => {
     const g = await f.cli("generate", "--json");
     expect(g.json.workspaces.map((w: any) => w.dir)).toEqual(["apps/web", "packages/errors"]);
     const d = await f.cli("--cwd", `${f.root}/apps/web`, "doctor", "--json");
-    expect(d.json.checks.find((x: any) => x.id === "workspace")).toMatchObject({ status: "pass", message: expect.stringContaining("package.json") });
+    expect(d.json.checks.find((x: any) => x.id === "workspace")).toMatchObject({
+      status: "pass",
+      message: expect.stringContaining("package.json"),
+    });
   });
 
   it("parses workspace files and package entry points", () => {
-    expect(parsePnpmWorkspace("packages:\n  - apps/*\n  - '!**/test/**'\ncatalog:\n  - x\n")).toEqual(["apps/*", "!**/test/**"]);
-    expect(parsePnpmWorkspace("packages: [apps/*, \"packages/*\"]\n")).toEqual(["apps/*", "packages/*"]);
+    expect(parsePnpmWorkspace("packages:\n  - apps/*\n  - '!**/test/**'\ncatalog:\n  - x\n")).toEqual([
+      "apps/*",
+      "!**/test/**",
+    ]);
+    expect(parsePnpmWorkspace('packages: [apps/*, "packages/*"]\n')).toEqual(["apps/*", "packages/*"]);
     expect(splitSpecifier("@acme/errors/http")).toEqual({ name: "@acme/errors", subpath: "./http" });
     expect(splitSpecifier("./x")).toBeNull();
-    expect(entryCandidates({ exports: { "./*": { import: "./dist/*.js" } } }, "./http")).toEqual(["dist/http.js", "src/http"]);
-    expect(entryCandidates({ main: "lib/index.js", types: "lib/index.d.ts" }, ".")).toEqual(["lib/index.js", "src/index", "lib/index", "index"]);
+    expect(entryCandidates({ exports: { "./*": { import: "./dist/*.js" } } }, "./http")).toEqual([
+      "dist/http.js",
+      "src/http",
+    ]);
+    expect(entryCandidates({ main: "lib/index.js", types: "lib/index.d.ts" }, ".")).toEqual([
+      "lib/index.js",
+      "src/index",
+      "lib/index",
+      "index",
+    ]);
   });
 });

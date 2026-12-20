@@ -24,7 +24,10 @@ const types = (json: any) => json.issues.map((i: any) => i.type);
 
 /** A repo on `main` with two registered errors, then a branch `work` off it. */
 async function repo() {
-  fx = fixture({ "src/a.ts": throwing("APP-00000001", "a", "alpha"), "src/b.ts": throwing("APP-00000002", "b", "beta") });
+  fx = fixture({
+    "src/a.ts": throwing("APP-00000001", "a", "alpha"),
+    "src/b.ts": throwing("APP-00000002", "b", "beta"),
+  });
   await fx.cli("generate");
   git(fx.root, "init", "-q", "-b", "main");
   commit("base");
@@ -58,7 +61,15 @@ describe("check --base: registry history", () => {
     const r = await fx.cli("check", "--base", "main", "--json");
     expect(r.code).toBe(1);
     expect(r.json.issues).toEqual([
-      expect.objectContaining({ type: "registry-code-removed", code: "APP-00000002", fix: expect.objectContaining({ action: "restore-registry-history", command: "callsign recover --from main --json", autoFixable: true }) }),
+      expect.objectContaining({
+        type: "registry-code-removed",
+        code: "APP-00000002",
+        fix: expect.objectContaining({
+          action: "restore-registry-history",
+          command: "callsign recover --from main --json",
+          autoFixable: true,
+        }),
+      }),
     ]);
   });
 
@@ -72,7 +83,8 @@ describe("check --base: registry history", () => {
 
   it("lists at most 20 removed codes, then sums up the rest", async () => {
     const files: Record<string, string> = {};
-    for (let i = 0; i < 30; i++) files[`src/f${i}.ts`] = throwing(`APP-${(i + 1).toString(16).padStart(8, "0").toUpperCase()}`, `m${i}`, `fn${i}`);
+    for (let i = 0; i < 30; i++)
+      files[`src/f${i}.ts`] = throwing(`APP-${(i + 1).toString(16).padStart(8, "0").toUpperCase()}`, `m${i}`, `fn${i}`);
     fx = fixture(files);
     await fx.cli("generate");
     git(fx.root, "init", "-q", "-b", "main");
@@ -80,7 +92,9 @@ describe("check --base: registry history", () => {
     git(fx.root, "checkout", "-qb", "work");
     for (let i = 0; i < 30; i++) fx.remove(`src/f${i}.ts`);
     fx.remove(REGISTRY);
-    const removed = (await fx.cli("check", "--base", "main", "--json")).json.issues.filter((i: any) => i.type === "registry-code-removed");
+    const removed = (await fx.cli("check", "--base", "main", "--json")).json.issues.filter(
+      (i: any) => i.type === "registry-code-removed",
+    );
     expect(removed).toHaveLength(21);
     expect(removed[20].message).toContain("10 more");
   });
@@ -154,7 +168,10 @@ describe("check --base: registry history", () => {
     const r = await fx.cli("check", "--base", "no-such-branch", "--json");
     expect(r.code).toBe(1);
     expect(r.json.issues).toEqual([
-      expect.objectContaining({ type: "integrity-base-unavailable", fix: expect.objectContaining({ action: "fetch-base-history" }) }),
+      expect.objectContaining({
+        type: "integrity-base-unavailable",
+        fix: expect.objectContaining({ action: "fetch-base-history" }),
+      }),
     ]);
     expect(r.json.integrity).toEqual({ base: "no-such-branch", commit: null, compared: false });
   });
@@ -191,7 +208,10 @@ describe("retired codes are never reused", () => {
         type: "retired-code-reused",
         code: "APP-00000002",
         file: "src/other.ts",
-        fix: expect.objectContaining({ action: "replace-reused-identifier", command: "callsign generate --fix-reused --json" }),
+        fix: expect.objectContaining({
+          action: "replace-reused-identifier",
+          command: "callsign generate --fix-reused --json",
+        }),
       }),
     ]);
   });
@@ -229,7 +249,10 @@ describe("retired codes are never reused", () => {
     const r = await fx.cli("check", "--json");
     expect(types(r.json)).toEqual(["registry-out-of-date"]); // reactivated: generate brings the registry in step
     expect((await fx.cli("generate", "--json")).code).toBe(0);
-    expect(JSON.parse(fx.read(REGISTRY)).errors["APP-00000002"]).toMatchObject({ status: "active", file: "src/renamed.ts" });
+    expect(JSON.parse(fx.read(REGISTRY)).errors["APP-00000002"]).toMatchObject({
+      status: "active",
+      file: "src/renamed.ts",
+    });
     expect((await fx.cli("check", "--json")).json.ok).toBe(true);
   });
 
@@ -240,7 +263,13 @@ describe("retired codes are never reused", () => {
     git(fx.root, "checkout", "-qb", "sneaky");
     fx.write("src/other.ts", throwing("APP-00000002", "something else entirely", "unrelated"));
     const registry = JSON.parse(fx.read(REGISTRY));
-    registry.errors["APP-00000002"] = { status: "active", file: "src/other.ts", symbol: "unrelated", kind: "Error", message: "something else entirely" };
+    registry.errors["APP-00000002"] = {
+      status: "active",
+      file: "src/other.ts",
+      symbol: "unrelated",
+      kind: "Error",
+      message: "something else entirely",
+    };
     fx.write(REGISTRY, JSON.stringify(registry));
     expect(types((await fx.cli("check", "--json")).json)).toEqual([]); // alone, the registry looks consistent
     const r = await fx.cli("check", "--base", "main", "--json");
@@ -254,7 +283,13 @@ describe("retired codes are never reused", () => {
     git(fx.root, "checkout", "-qb", "sneaky");
     fx.write("src/other.ts", throwing("APP-00000002", "something else entirely", "unrelated"));
     const registry = JSON.parse(fx.read(REGISTRY));
-    registry.errors["APP-00000002"] = { status: "retired", file: "src/other.ts", symbol: "unrelated", kind: "Error", message: "something else entirely" };
+    registry.errors["APP-00000002"] = {
+      status: "retired",
+      file: "src/other.ts",
+      symbol: "unrelated",
+      kind: "Error",
+      message: "something else entirely",
+    };
     fx.write(REGISTRY, JSON.stringify(registry));
     const r = await fx.cli("check", "--base", "main", "--json");
     expect(types(r.json)).toEqual(expect.arrayContaining(["registry-history-modified", "retired-code-reused"]));

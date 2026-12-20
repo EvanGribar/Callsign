@@ -23,7 +23,8 @@ it("follows static optional members and proven arrow defaults only", () => {
 it("marks fresh returns once across files without wrapping the returned input", async () => {
   const fx = fixture({
     "src/a.ts": 'export function normalize(err) { if (err instanceof Error) return err; return new Error("fresh"); }',
-    "src/z.ts": 'import { normalize } from "./a"; export function run(e) { if (e) throw normalize(e); throw normalize(e); }',
+    "src/z.ts":
+      'import { normalize } from "./a"; export function run(e) { if (e) throw normalize(e); throw normalize(e); }',
   });
   try {
     const first = await fx.cli("generate", "--json");
@@ -39,19 +40,26 @@ it("marks fresh returns once across files without wrapping the returned input", 
 
 it("leaves unknown constructors and mutable helper bindings alone", () => {
   const helper = "function normalize(err) { if (err) return err; return new Error(); }";
-  for (const s of [helper.replace("new Error", "new Unknown") + "throw normalize(err);",
-    helper + "normalize = other; throw normalize(err);", helper + "consume(normalize(err));"]) {
+  for (const s of [
+    helper.replace("new Error", "new Unknown") + "throw normalize(err);",
+    helper + "normalize = other; throw normalize(err);",
+    helper + "consume(normalize(err));",
+  ]) {
     expect(scanSource("x.ts", s).sites).toEqual([]);
   }
 });
 
 it("uses an explicit Commander class allowlist without trusting unrelated exports", async () => {
-  const fx = fixture({
-    "src/a.ts": 'import { InvalidArgumentError as BadArg, Other } from "commander"; if (bad) throw new BadArg(); throw new Other();',
-  }, { namespace: "APP", include: ["src/**/*.ts"], packageErrors: { commander: { classes: ["InvalidArgumentError"] } } });
+  const fx = fixture(
+    {
+      "src/a.ts":
+        'import { InvalidArgumentError as BadArg, Other } from "commander"; if (bad) throw new BadArg(); throw new Other();',
+    },
+    { namespace: "APP", include: ["src/**/*.ts"], packageErrors: { commander: { classes: ["InvalidArgumentError"] } } },
+  );
   try {
     const { json } = await fx.cli("scan", "--json");
-    expect(json.sites.map((s: {kind: string}) => s.kind)).toEqual(["InvalidArgumentError"]);
+    expect(json.sites.map((s: { kind: string }) => s.kind)).toEqual(["InvalidArgumentError"]);
     expect(json.ambiguous).toHaveLength(1);
   } finally {
     fx.cleanup();

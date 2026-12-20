@@ -103,15 +103,28 @@ export interface FailureReport {
 
 // ---------------------------------------------------------------- vocabulary
 
-const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression", "ObjectMethod", "ClassMethod", "ClassPrivateMethod"]);
-const NON_SHIPPED = /(^|\/)(__tests__|__mocks__|tests?|e2e|cypress|fixtures|stories)\/|\.(test|spec|stories|d)\.[cm]?[jt]sx?$|\.d\.[cm]?ts$/;
+const FUNCTIONS = new Set([
+  "FunctionDeclaration",
+  "FunctionExpression",
+  "ArrowFunctionExpression",
+  "ObjectMethod",
+  "ClassMethod",
+  "ClassPrivateMethod",
+]);
+const NON_SHIPPED =
+  /(^|\/)(__tests__|__mocks__|tests?|e2e|cypress|fixtures|stories)\/|\.(test|spec|stories|d)\.[cm]?[jt]sx?$|\.d\.[cm]?ts$/;
 /** Prose that says a function returns nothing (or a default) when it cannot load: documented, intentional. */
-const DOCUMENTED_NULL = /\b(?:returns?|resolves? (?:to|with)|yields?)\s+(?:null|undefined|an empty|a default)\b|\bnull\b[^.\n]{0,50}\b(?:if|when)\b[^.\n]{0,40}(?:can'?t|cannot|fail|unavailable|unable|error|load)|\bcan be (?:missing|null|undefined)\b/i;
-const INTENT = /\b(best[- ]effort|fall(?:s|ing)?[- ]?back|graceful(?:ly)?|non-?critical|not critical|cosmetic|(?:just |safe to )?ignore[sd]?|swallow|no-?op|nothing to do|can be null|optional|expected|handled (?:below|elsewhere|by|in)|doesn't matter|does not matter)\b/i;
+const DOCUMENTED_NULL =
+  /\b(?:returns?|resolves? (?:to|with)|yields?)\s+(?:null|undefined|an empty|a default)\b|\bnull\b[^.\n]{0,50}\b(?:if|when)\b[^.\n]{0,40}(?:can'?t|cannot|fail|unavailable|unable|error|load)|\bcan be (?:missing|null|undefined)\b/i;
+const INTENT =
+  /\b(best[- ]effort|fall(?:s|ing)?[- ]?back|graceful(?:ly)?|non-?critical|not critical|cosmetic|(?:just |safe to )?ignore[sd]?|swallow|no-?op|nothing to do|can be null|optional|expected|handled (?:below|elsewhere|by|in)|doesn't matter|does not matter)\b/i;
 
-const LOG = /^(?:console|logger|log|Logger|pino|winston|this\.logger|this\.log|[A-Za-z_]+\.logger|[A-Za-z_]+Logger)(?:\.|$)/;
-const TRACKER = /(?:^|\.)(?:captureException|captureMessage|reportError|notifyError)$|^(?:Sentry|Bugsnag|Rollbar|Honeybadger|rollbar|bugsnag|honeybadger)\./;
-const USER_MESSAGE = /^(?:toast(?:\.(?:error|warning|warn))?|Toast\.error|message\.error|notify\.error|showError(?:Toast)?|enqueueSnackbar|notifications\.show|alert|window\.alert|set[A-Za-z]*Error[A-Za-z]*)$/;
+const LOG =
+  /^(?:console|logger|log|Logger|pino|winston|this\.logger|this\.log|[A-Za-z_]+\.logger|[A-Za-z_]+Logger)(?:\.|$)/;
+const TRACKER =
+  /(?:^|\.)(?:captureException|captureMessage|reportError|notifyError)$|^(?:Sentry|Bugsnag|Rollbar|Honeybadger|rollbar|bugsnag|honeybadger)\./;
+const USER_MESSAGE =
+  /^(?:toast(?:\.(?:error|warning|warn))?|Toast\.error|message\.error|notify\.error|showError(?:Toast)?|enqueueSnackbar|notifications\.show|alert|window\.alert|set[A-Za-z]*Error[A-Za-z]*)$/;
 
 /** Calls whose failure is the normal "no" answer: parsing, feature detection, storage, user cancellation. */
 const PROBE = [
@@ -133,20 +146,46 @@ const PROBE = [
 ];
 
 /** Small helpers that cannot fail in a way that matters; ignored when deciding what a try block guards. */
-const TRIVIAL = /(?:^|\.)(?:toString|trim|split|join|slice|map|filter|reduce|includes|startsWith|endsWith|push|pop|replace|replaceAll|toLowerCase|toUpperCase|indexOf|keys|values|entries|freeze|isArray|min|max|floor|ceil|round|abs|parseInt|parseFloat|Number|String|Boolean|Symbol|forEach|some|every|concat|flat|flatMap|sort|reverse|padStart|padEnd|repeat|substring|substr|charAt|isNaN|isFinite|isInteger)$/;
+const TRIVIAL =
+  /(?:^|\.)(?:toString|trim|split|join|slice|map|filter|reduce|includes|startsWith|endsWith|push|pop|replace|replaceAll|toLowerCase|toUpperCase|indexOf|keys|values|entries|freeze|isArray|min|max|floor|ceil|round|abs|parseInt|parseFloat|Number|String|Boolean|Symbol|forEach|some|every|concat|flat|flatMap|sort|reverse|padStart|padEnd|repeat|substring|substr|charAt|isNaN|isFinite|isInteger)$/;
 
 const DEPENDENCIES: [FailureDependency, RegExp][] = [
   ["payment", /(?:^|\.)(?:stripe|paypal|braintree|paddle|lemonsqueezy|plaid)(?:\.|$)/i],
-  ["database", /(?:^|\.)(?:prisma|db|database|knex|sequelize|mongoose|mongo|pg|pool|drizzle|supabase|firestore|typeorm|entityManager|sql|dataSource|[a-z]*(?:repository|repo|Model))(?:\.|$)|(?:^|\.)\$(?:queryRaw|executeRaw|transaction)\b|\.(?:findOne|findAll|findById|findByPk|findUnique|findFirst|findMany|createMany|updateMany|upsert|destroy|insertInto|aggregate)$/i],
+  [
+    "database",
+    /(?:^|\.)(?:prisma|db|database|knex|sequelize|mongoose|mongo|pg|pool|drizzle|supabase|firestore|typeorm|entityManager|sql|dataSource|[a-z]*(?:repository|repo|Model))(?:\.|$)|(?:^|\.)\$(?:queryRaw|executeRaw|transaction)\b|\.(?:findOne|findAll|findById|findByPk|findUnique|findFirst|findMany|createMany|updateMany|upsert|destroy|insertInto|aggregate)$/i,
+  ],
   ["cache", /(?:^|\.)(?:redis|ioredis|memcached|cache|kv|ephemeralClient|defaultClient)(?:\.|$)/i],
   ["queue", /(?:^|\.)(?:queue|bull|bullmq|sqs|sns|pubsub|kafka|amqp|inngest|qstash|jobs?|scheduler|workflow)(?:\.|$)/i],
   ["storage", /(?:^|\.)(?:s3|bucket|blob|gcs|r2|fileStorage)(?:\.|$)/i],
-  ["messaging", /(?:^|\.)(?:mailer|transporter|sendgrid|resend|twilio|postmark|slack|webhooks?|sendEmail|sendMail|sendSms|apprise|notifier)(?:\.|$)/i],
-  ["network", /^(?:fetch|axios|got|ky|superagent|request|undici|fetchJson|safeFetch|http|https)(?:\.|$)|(?:^|\.)(?:fetch|axios|openai|anthropic|api|apiClient|client\.request)(?:\.|$)|^new (?:WebSocket|XMLHttpRequest|EventSource)$/i],
-  ["filesystem", /^(?:fs|fse|fsp|fsPromises|promises|rimraf|mkdirp|readFile|writeFile|readdir|mkdir|unlink|rename|copyFile)(?:\.|$)/],
-  ["process", /^(?:exec|execFile|execFileSync|execSync|spawn|spawnSync|fork|execa|child_process)(?:\.|$)|(?:^|\.)(?:execa|spawn)$/],
+  [
+    "messaging",
+    /(?:^|\.)(?:mailer|transporter|sendgrid|resend|twilio|postmark|slack|webhooks?|sendEmail|sendMail|sendSms|apprise|notifier)(?:\.|$)/i,
+  ],
+  [
+    "network",
+    /^(?:fetch|axios|got|ky|superagent|request|undici|fetchJson|safeFetch|http|https)(?:\.|$)|(?:^|\.)(?:fetch|axios|openai|anthropic|api|apiClient|client\.request)(?:\.|$)|^new (?:WebSocket|XMLHttpRequest|EventSource)$/i,
+  ],
+  [
+    "filesystem",
+    /^(?:fs|fse|fsp|fsPromises|promises|rimraf|mkdirp|readFile|writeFile|readdir|mkdir|unlink|rename|copyFile)(?:\.|$)/,
+  ],
+  [
+    "process",
+    /^(?:exec|execFile|execFileSync|execSync|spawn|spawnSync|fork|execa|child_process)(?:\.|$)|(?:^|\.)(?:execa|spawn)$/,
+  ],
 ];
-const DEPENDENCY_ORDER: FailureDependency[] = ["payment", "database", "network", "queue", "messaging", "storage", "process", "cache", "filesystem"];
+const DEPENDENCY_ORDER: FailureDependency[] = [
+  "payment",
+  "database",
+  "network",
+  "queue",
+  "messaging",
+  "storage",
+  "process",
+  "cache",
+  "filesystem",
+];
 
 // ---------------------------------------------------------------- helpers
 
@@ -225,7 +264,8 @@ function callsIn(root: Node | Node[] | null | undefined, src: string): Call[] {
   visit(
     root,
     (n) => {
-      if (n.type === "CallExpression" || n.type === "OptionalCallExpression") out.push({ chain: chainOf(n.callee, src), node: n });
+      if (n.type === "CallExpression" || n.type === "OptionalCallExpression")
+        out.push({ chain: chainOf(n.callee, src), node: n });
       else if (n.type === "NewExpression") out.push({ chain: `new ${chainOf(n.callee, src)}`, node: n });
       else if (n.type === "TaggedTemplateExpression") out.push({ chain: chainOf(n.tag, src), node: n });
       else if (n.type === "ImportExpression") out.push({ chain: "import", node: n });
@@ -236,12 +276,14 @@ function callsIn(root: Node | Node[] | null | undefined, src: string): Call[] {
 }
 
 /** Cleanup calls: failing to release or remove something rarely matters to the caller. */
-const CLEANUP = /(?:^|\.)(?:unlink|unlinkSync|rm|rmSync|rmdir|rmdirSync|removeFile|removeDir|close|destroy|dispose|disconnect|kill|quit|cleanup|cleanUp|release|abort|cancel)$/;
+const CLEANUP =
+  /(?:^|\.)(?:unlink|unlinkSync|rm|rmSync|rmdir|rmdirSync|removeFile|removeDir|close|destroy|dispose|disconnect|kill|quit|cleanup|cleanUp|release|abort|cancel)$/;
 
 /** Reads: when one fails and the code carries on with a default, the data was usually optional. */
 /** Calls that often check input. The name alone does not make a failure expected, so this only lowers the priority. */
 const VALIDATION = /(?:^|\.)(?:safeParse\w*|parse\w*|validate\w*|verify\w*|assert\w*|check\w*|coerce|decode|cast)$/i;
-const READ = /(?:^|\.)(?:get|mget|hget|read\w*|fetch\w*|load\w*|find\w*|list\w*|count|exists|has|query|select|lookup|resolve\w*|peek|ping|xrange|lrange|stat\w*|head)$/;
+const READ =
+  /(?:^|\.)(?:get|mget|hget|read\w*|fetch\w*|load\w*|find\w*|list\w*|count|exists|has|query|select|lookup|resolve\w*|peek|ping|xrange|lrange|stat\w*|head)$/;
 
 const isProbe = (chain: string): boolean => PROBE.some((re) => re.test(chain));
 const isLog = (chain: string): boolean => LOG.test(chain);
@@ -281,7 +323,8 @@ function guardOf(root: Node | Node[] | null | undefined, src: string): Guard {
     if (isLog(name)) continue;
     const dep = dependencyOf(name);
     if (dep) {
-      if (!best || DEPENDENCY_ORDER.indexOf(dep) < DEPENDENCY_ORDER.indexOf(best.kind)) best = { kind: dep, chain: name };
+      if (!best || DEPENDENCY_ORDER.indexOf(dep) < DEPENDENCY_ORDER.indexOf(best.kind))
+        best = { kind: dep, chain: name };
     } else {
       others++;
       firstOther ??= name;
@@ -292,9 +335,13 @@ function guardOf(root: Node | Node[] | null | undefined, src: string): Guard {
   if (others > 0) return { dependency: "unknown", guarded: cut(firstOther), probes, others };
   if (probes > 0) return { dependency: "probe", guarded: cut(firstProbe), probes, others };
   let awaited = false;
-  visit(root, (n) => {
-    if (n.type === "AwaitExpression") awaited = true;
-  }, true);
+  visit(
+    root,
+    (n) => {
+      if (n.type === "AwaitExpression") awaited = true;
+    },
+    true,
+  );
   return { dependency: awaited ? "unknown" : "none", guarded: null, probes, others };
 }
 
@@ -323,7 +370,17 @@ function returnedMessage(arg: Node | null | undefined): string | null {
   return null;
 }
 
-function blockHandling(stmts: Node[], src: string): { handling: Handling; logs: boolean; userMessage: boolean; wraps: boolean; reports: boolean; returnsMessage: string | null } {
+function blockHandling(
+  stmts: Node[],
+  src: string,
+): {
+  handling: Handling;
+  logs: boolean;
+  userMessage: boolean;
+  wraps: boolean;
+  reports: boolean;
+  returnsMessage: string | null;
+} {
   let returnsMessage: string | null = null;
   let logs = false;
   let userMessage = false;
@@ -354,8 +411,11 @@ function blockHandling(stmts: Node[], src: string): { handling: Handling; logs: 
       s.type === "BreakStatement" ||
       s.type === "EmptyStatement" ||
       (s.type === "ExpressionStatement" &&
-        (((s.expression.type === "CallExpression" || s.expression.type === "OptionalCallExpression") && isLog(chainOf(s.expression.callee, src))) ||
-          (s.expression.type === "AssignmentExpression" && s.expression.left.type === "Identifier" && isLiteralDefault(s.expression.right))));
+        (((s.expression.type === "CallExpression" || s.expression.type === "OptionalCallExpression") &&
+          isLog(chainOf(s.expression.callee, src))) ||
+          (s.expression.type === "AssignmentExpression" &&
+            s.expression.left.type === "Identifier" &&
+            isLiteralDefault(s.expression.right))));
     if (!ok) onlyLogsAndDefaults = false;
   }
   if (!onlyLogsAndDefaults) return { handling: "handled", logs, userMessage, wraps, reports: false, returnsMessage };
@@ -372,7 +432,12 @@ function statusValue(node: Node | undefined): number | null {
   if (!node) return null;
   const n = unwrapTs(node);
   if (n.type === "NumericLiteral") return n.value;
-  if ((n.type === "MemberExpression" || n.type === "OptionalMemberExpression") && !n.computed && STATUS_NAMES.test(n.property?.name ?? "")) return 500;
+  if (
+    (n.type === "MemberExpression" || n.type === "OptionalMemberExpression") &&
+    !n.computed &&
+    STATUS_NAMES.test(n.property?.name ?? "")
+  )
+    return 500;
   return null;
 }
 
@@ -385,8 +450,10 @@ function serverStatus(n: Node, src: string): number | null {
     if (c.type !== "MemberExpression" && c.type !== "OptionalMemberExpression") return null;
     const name = c.property?.name as string | undefined;
     const chain = chainOf(c, src);
-    if ((name === "status" || name === "code" || name === "sendStatus") && is5xx(statusValue(n.arguments[0]))) return statusValue(n.arguments[0]);
-    if (name === "throw" && /^(?:ctx|context)\./.test(chain) && is5xx(statusValue(n.arguments[0]))) return statusValue(n.arguments[0]);
+    if ((name === "status" || name === "code" || name === "sendStatus") && is5xx(statusValue(n.arguments[0])))
+      return statusValue(n.arguments[0]);
+    if (name === "throw" && /^(?:ctx|context)\./.test(chain) && is5xx(statusValue(n.arguments[0])))
+      return statusValue(n.arguments[0]);
     if (name && /^(?:json|text|body|send|html|newResponse|redirect)$/.test(name) && n.arguments[1]) {
       const second = unwrapTs(n.arguments[1]);
       const direct = statusValue(second);
@@ -402,7 +469,11 @@ function serverStatus(n: Node, src: string): number | null {
     const init = unwrapTs(n.arguments[1]);
     if (init.type === "ObjectExpression") return responseInitStatus(init);
   }
-  if (n.type === "AssignmentExpression" && n.left.type === "MemberExpression" && /^(?:status|statusCode)$/.test(n.left.property?.name ?? "")) {
+  if (
+    n.type === "AssignmentExpression" &&
+    n.left.type === "MemberExpression" &&
+    /^(?:status|statusCode)$/.test(n.left.property?.name ?? "")
+  ) {
     const v = statusValue(n.right);
     if (is5xx(v)) return v;
   }
@@ -411,7 +482,11 @@ function serverStatus(n: Node, src: string): number | null {
 
 function responseInitStatus(obj: Node): number | null {
   for (const p of obj.properties as Node[]) {
-    if ((p.type === "ObjectProperty" || p.type === "Property") && !p.computed && (p.key?.name === "status" || p.key?.value === "status")) {
+    if (
+      (p.type === "ObjectProperty" || p.type === "Property") &&
+      !p.computed &&
+      (p.key?.name === "status" || p.key?.value === "status")
+    ) {
       const v = statusValue(p.value);
       if (is5xx(v)) return v;
     }
@@ -429,8 +504,21 @@ interface Comment {
   endLine: number;
 }
 
-export function scanFailureSource(file: string, source: string): { sites: FailureSite[]; counts: Omit<FailureSummary, "filesAnalyzed" | "failureCandidates" | "secondaryCandidates" | "expectedOutcomes" | "byPattern" | "byConfidence"> } {
-  const ast = parse(source, { sourceType: "unambiguous", plugins: pluginsFor(file), errorRecovery: true }) as unknown as {
+export function scanFailureSource(
+  file: string,
+  source: string,
+): {
+  sites: FailureSite[];
+  counts: Omit<
+    FailureSummary,
+    "filesAnalyzed" | "failureCandidates" | "secondaryCandidates" | "expectedOutcomes" | "byPattern" | "byConfidence"
+  >;
+} {
+  const ast = parse(source, {
+    sourceType: "unambiguous",
+    plugins: pluginsFor(file),
+    errorRecovery: true,
+  }) as unknown as {
     program: Node;
     errors?: { reasonCode?: string }[];
     comments?: { value: string; start: number; end: number; loc: { start: { line: number }; end: { line: number } } }[];
@@ -445,11 +533,22 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
   const ignoreLines = new Set<number>();
   const mergedIgnore = new Set<Comment>();
   for (const c of ast.comments ?? []) {
-    const next: Comment = { value: c.value, start: c.start, end: c.end, startLine: c.loc.start.line, endLine: c.loc.end.line };
+    const next: Comment = {
+      value: c.value,
+      start: c.start,
+      end: c.end,
+      startLine: c.loc.start.line,
+      endLine: c.loc.end.line,
+    };
     const ignores = /^\s*\*?\s*callsign-ignore\b/.test(c.value);
     if (ignores) ignoreLines.add(next.endLine);
     const prev = comments[comments.length - 1];
-    if (prev && next.startLine === prev.endLine + 1 && source.slice(prev.start, prev.start + 2) === "//" && source.slice(next.start, next.start + 2) === "//") {
+    if (
+      prev &&
+      next.startLine === prev.endLine + 1 &&
+      source.slice(prev.start, prev.start + 2) === "//" &&
+      source.slice(next.start, next.start + 2) === "//"
+    ) {
       prev.value += `\n${next.value}`;
       prev.end = next.end;
       prev.endLine = next.endLine;
@@ -471,7 +570,7 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
 
   /** Author comments that document intent, near a site: inside `range`, or just above `above` or the enclosing function. */
   const firstCode = (ast.program as Node).body.find((n: Node) => n.type !== "ImportDeclaration");
-  const intentComments = comments.filter(c => INTENT.test(c.value) || DOCUMENTED_NULL.test(c.value));
+  const intentComments = comments.filter((c) => INTENT.test(c.value) || DOCUMENTED_NULL.test(c.value));
   const intentNear = (range: Node, above: Node, fn: Node | undefined, symbol: string | null): string | null => {
     const lines = [above.loc.start.line, fn?.loc.start.line].filter((l): l is number => typeof l === "number");
     const base = symbol ? symbol.split(".").pop()! : null;
@@ -481,7 +580,12 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
       const adjacent = lines.some((l) => c.endLine >= l - 2 && c.endLine < l);
       // A comment at the top of the file counts only when it names this function: it is documentation
       // of what the function does on failure, not a blanket exemption for the module.
-      const header = !!firstCode && c.end <= firstCode.start && !!mentions && mentions.test(c.value) && DOCUMENTED_NULL.test(c.value);
+      const header =
+        !!firstCode &&
+        c.end <= firstCode.start &&
+        !!mentions &&
+        mentions.test(c.value) &&
+        DOCUMENTED_NULL.test(c.value);
       if (inside || adjacent || header) return c.value.trim().replace(/\s+/g, " ").slice(0, 80);
     }
     return null;
@@ -489,11 +593,17 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
 
   /** A server action: marked `"use server"` itself or by its file. The caller of one renders what it returns. */
   const fileUseServer = ((ast.program.directives ?? []) as Node[]).some((d) => d.value?.value === "use server");
-  const serverAction = (fn: Node | undefined): boolean => fileUseServer || (!!fn && ((fn.body?.directives ?? []) as Node[]).some((d) => d.value?.value === "use server"));
+  const serverAction = (fn: Node | undefined): boolean =>
+    fileUseServer || (!!fn && ((fn.body?.directives ?? []) as Node[]).some((d) => d.value?.value === "use server"));
 
   const enclosingFn = (ancestors: Node[]): Node | undefined => [...ancestors].reverse().find(isFunctionNode);
 
-  const add = (node: Node, ancestors: Node[], s: Omit<FailureSite, "file" | "line" | "column" | "symbol">, above?: Node): void => {
+  const add = (
+    node: Node,
+    ancestors: Node[],
+    s: Omit<FailureSite, "file" | "line" | "column" | "symbol">,
+    above?: Node,
+  ): void => {
     if (seen.has(node.start)) return;
     seen.add(node.start);
     const line = node.loc.start.line;
@@ -501,24 +611,45 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
       counts.ignored++;
       return;
     }
-    const site: FailureSite = { file, line, column: node.loc.start.column + 1, symbol: enclosingSymbol(ancestors), ...s };
+    const site: FailureSite = {
+      file,
+      line,
+      column: node.loc.start.column + 1,
+      symbol: enclosingSymbol(ancestors),
+      ...s,
+    };
     sites.push(site);
     startOf.set(site, { start: node.start, fn: enclosingFn(ancestors) });
   };
 
   /** Predicate-style functions (`isX`, `hasX`, `supportsX`) answer a question; false is an answer. */
-  const predicateName = (symbol: string | null) => !!symbol && /(?:^|\.)(?:is|has|can|should|supports?|try|detect|probe|check|safe|maybe)[A-Z_]/.test(symbol);
+  const predicateName = (symbol: string | null) =>
+    !!symbol && /(?:^|\.)(?:is|has|can|should|supports?|try|detect|probe|check|safe|maybe)[A-Z_]/.test(symbol);
 
-  const classifyCatch = (handlerBody: Node[], guardRoot: Node | Node[] | null, siteNode: Node, rangeNode: Node, aboveNode: Node, ancestors: Node[]): void => {
+  const classifyCatch = (
+    handlerBody: Node[],
+    guardRoot: Node | Node[] | null,
+    siteNode: Node,
+    rangeNode: Node,
+    aboveNode: Node,
+    ancestors: Node[],
+  ): void => {
     counts.catchBlocks++;
-    const addCatch = (s: Omit<FailureSite, "file" | "line" | "column" | "symbol">): void => add(siteNode, ancestors, s, aboveNode);
+    const addCatch = (s: Omit<FailureSite, "file" | "line" | "column" | "symbol">): void =>
+      add(siteNode, ancestors, s, aboveNode);
     const h = blockHandling(handlerBody, source);
     const guard = guardOf(guardRoot, source);
     // A handler that returns a message is only evidence, not proof, that a person sees the failure. It is
     // promoted to a reportable failure when something corroborates it: a server action ("use server"),
     // whose return value the caller renders. A validation-looking call does not make it expected (the name
     // proves nothing), but it lowers the priority, because the message may be the answer to bad input.
-    if (h.returnsMessage && h.handling !== "rethrows" && guard.dependency !== "probe" && guard.dependency !== "none" && serverAction(enclosingFn(ancestors))) {
+    if (
+      h.returnsMessage &&
+      h.handling !== "rethrows" &&
+      guard.dependency !== "probe" &&
+      guard.dependency !== "none" &&
+      serverAction(enclosingFn(ancestors))
+    ) {
       const validation = !!guard.guarded && VALIDATION.test(guard.guarded);
       const symbol = enclosingSymbol(ancestors);
       const intent = intentNear(rangeNode, aboveNode, enclosingFn(ancestors), symbol);
@@ -536,7 +667,9 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
           ? ["the author documents this as intentional"]
           : [
               `returns the message "${quoted}" from a server action around ${guard.guarded ?? "a call"}: the caller probably shows it to a person (not verified)`,
-              ...(validation ? [`${guard.guarded} may be input validation; if so this message is an expected outcome, not a failure`] : []),
+              ...(validation
+                ? [`${guard.guarded} may be input validation; if so this message is an expected outcome, not a failure`]
+                : []),
             ],
         evidence: intent ? ["author-comment"] : h.logs ? ["returns-message", "logs-error"] : ["returns-message"],
       });
@@ -549,7 +682,11 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
       const surfaced = h.wraps || h.reports || h.userMessage;
       const recognized = guard.dependency !== "probe" && guard.dependency !== "none" && guard.dependency !== "unknown";
       if (surfaced && recognized) {
-        const how = h.wraps ? "wraps the failure and throws" : h.reports ? "reports the failure to an error tracker" : "shows the user an error";
+        const how = h.wraps
+          ? "wraps the failure and throws"
+          : h.reports
+            ? "reports the failure to an error tracker"
+            : "shows the user an error";
         addCatch({
           pattern: "catch-block",
           handling: "surfaced",
@@ -573,12 +710,19 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
     let classification: FailureClassification = "failure-candidate";
     let confidence: FailureConfidence = "low";
     let priority: FailurePriority = "primary";
-    const handlingText = h.handling === "empty" ? "ignores the failure" : h.handling === "default-value" ? "continues with a default value" : "only logs the failure";
+    const handlingText =
+      h.handling === "empty"
+        ? "ignores the failure"
+        : h.handling === "default-value"
+          ? "continues with a default value"
+          : "only logs the failure";
 
     if (guard.dependency === "probe") {
       classification = "expected-outcome";
       confidence = guard.probes === 1 ? "high" : "medium";
-      reasons.push(`guards ${guard.guarded ?? "a parse or feature check"} (an input or capability probe); failing is the normal "no" answer`);
+      reasons.push(
+        `guards ${guard.guarded ?? "a parse or feature check"} (an input or capability probe); failing is the normal "no" answer`,
+      );
     } else if (guard.dependency === "none") {
       classification = "expected-outcome";
       confidence = "medium";
@@ -590,11 +734,18 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
       } else {
         classification = "expected-outcome";
         confidence = "low";
-        reasons.push(`${handlingText} around ${guard.guarded ?? "a call"}, which is not a recognized external dependency (often a local parse or computation)`);
+        reasons.push(
+          `${handlingText} around ${guard.guarded ?? "a call"}, which is not a recognized external dependency (often a local parse or computation)`,
+        );
       }
     } else {
       reasons.push(`${handlingText} around ${guard.guarded} (${guard.dependency})`);
-      confidence = guard.dependency === "filesystem" || guard.dependency === "cache" ? "medium" : h.handling === "log-only" ? "medium" : "high";
+      confidence =
+        guard.dependency === "filesystem" || guard.dependency === "cache"
+          ? "medium"
+          : h.handling === "log-only"
+            ? "medium"
+            : "high";
       if (h.handling === "log-only") reasons.push("already visible in logs");
     }
     if (classification === "failure-candidate" && intent) {
@@ -603,7 +754,12 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
       reasons.push("the author documents this as intentional");
       evidence.push("author-comment");
     }
-    if (classification === "failure-candidate" && guard.guarded && READ.test(guard.guarded) && (h.handling === "default-value" || h.handling === "empty")) {
+    if (
+      classification === "failure-candidate" &&
+      guard.guarded &&
+      READ.test(guard.guarded) &&
+      (h.handling === "default-value" || h.handling === "empty")
+    ) {
       classification = "expected-outcome";
       confidence = "low";
       reasons.push("a failed read answered with a default: the data is usually optional");
@@ -619,10 +775,21 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
       reasons.push(`${symbol} is a predicate: returning a default is its answer`);
     }
     if (classification === "expected-outcome") priority = "secondary";
-    addCatch({ pattern: "catch-block", handling: h.handling, classification, priority, confidence, dependency: guard.dependency, guarded: guard.guarded, reasons, evidence });
+    addCatch({
+      pattern: "catch-block",
+      handling: h.handling,
+      classification,
+      priority,
+      confidence,
+      dependency: guard.dependency,
+      guarded: guard.guarded,
+      reasons,
+      evidence,
+    });
     const added = sites[sites.length - 1];
     const guardNode = Array.isArray(guardRoot) ? null : guardRoot;
-    if (added && startOf.has(added) && guardNode && guardNode.type === "BlockStatement") tryBlocks.push({ site: added, start: guardNode.start, end: guardNode.end, fn });
+    if (added && startOf.has(added) && guardNode && guardNode.type === "BlockStatement")
+      tryBlocks.push({ site: added, start: guardNode.start, end: guardNode.end, fn });
   };
 
   /** Failure branch of an ok-check; null when `test` is not one. */
@@ -630,10 +797,16 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
     const t = unwrapTs(test);
     const okOf = (m: Node): string | null => {
       const n = unwrapTs(m);
-      if ((n.type === "MemberExpression" || n.type === "OptionalMemberExpression") && !n.computed && n.property?.name === "ok") return chainOf(n.object, source);
+      if (
+        (n.type === "MemberExpression" || n.type === "OptionalMemberExpression") &&
+        !n.computed &&
+        n.property?.name === "ok"
+      )
+        return chainOf(n.object, source);
       return null;
     };
-    const httpLike = (subject: string | null): string | null => (subject && /(?:^|\.)(?:res|resp|response|r|\w*Res|\w*Response|\w*Resp)$/i.test(subject) ? subject : null);
+    const httpLike = (subject: string | null): string | null =>
+      subject && /(?:^|\.)(?:res|resp|response|r|\w*Res|\w*Response|\w*Resp)$/i.test(subject) ? subject : null;
     if (t.type === "UnaryExpression" && t.operator === "!") {
       const s = httpLike(okOf(t.argument));
       if (s) return { subject: s, failureWhen: true };
@@ -652,9 +825,13 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
 
   const hasServerResponse = (root: Node | Node[]): boolean => {
     let found = false;
-    visit(root, (n) => {
-      if (serverStatus(n, source) !== null) found = true;
-    }, true);
+    visit(
+      root,
+      (n) => {
+        if (serverStatus(n, source) !== null) found = true;
+      },
+      true,
+    );
     return found;
   };
 
@@ -664,7 +841,7 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
     let returnsFailureObject = false;
     let returnsOther = false;
     let falls = true;
-        visit(stmts, (n) => {
+    visit(stmts, (n) => {
       if (n.type === "ThrowStatement") throws = true;
       if (n.type === "ReturnStatement") {
         falls = false;
@@ -681,7 +858,10 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
       return;
     }
     if (hasServerResponse(stmts)) return; // the 5xx response is the failure site
-    const bh = blockHandling(stmts.filter((s) => s.type !== "ReturnStatement" || isLiteralDefault(s.argument)), source);
+    const bh = blockHandling(
+      stmts.filter((s) => s.type !== "ReturnStatement" || isLiteralDefault(s.argument)),
+      source,
+    );
     // The failure is surfaced to the user or the caller: it is handled, not swallowed. (UI states and
     // failure results are context for later work, not failure sites on their own.)
     if (bh.userMessage || returnsFailureObject || returnsOther) return;
@@ -726,7 +906,17 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
     }
     // Experimental: not-ok candidates were not real failures in 0 of 3 hold-out samples, so they never rank above low.
     if (classification === "failure-candidate") confidence = "low";
-    add(siteNode, ancestors, { pattern: "failed-http-request", handling, classification, priority: classification === "failure-candidate" ? "primary" : "secondary", confidence, dependency: "network", guarded: subject, reasons, evidence });
+    add(siteNode, ancestors, {
+      pattern: "failed-http-request",
+      handling,
+      classification,
+      priority: classification === "failure-candidate" ? "primary" : "secondary",
+      confidence,
+      dependency: "network",
+      guarded: subject,
+      reasons,
+      evidence,
+    });
   };
 
   const failureObject = (o: Node): boolean => {
@@ -737,7 +927,12 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
     const err = get("error");
     if (err && !err.shorthand && unwrapTs(err.value).type !== "NullLiteral") return true;
     const status = get("status");
-    if (status && unwrapTs(status.value).type === "StringLiteral" && /^(?:error|failed|failure)$/i.test(unwrapTs(status.value).value)) return true;
+    if (
+      status &&
+      unwrapTs(status.value).type === "StringLiteral" &&
+      /^(?:error|failed|failure)$/i.test(unwrapTs(status.value).value)
+    )
+      return true;
     return false;
   };
 
@@ -751,12 +946,30 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
       }
       if (isFunctionNode(n)) {
         const params = (n.params as Node[]).map((p) => (p.type === "Identifier" ? p.name : ""));
-        if (params.length >= 3 && /^(?:err|error|e)$/.test(params[0]!) && /^(?:req|request)$/.test(params[1]!)) return true;
-        if (params.length >= 2 && /^(?:err|error)$/.test(params[0]!) && /^(?:c|ctx|context|reply|res)$/.test(params[1]!)) return true;
+        if (params.length >= 3 && /^(?:err|error|e)$/.test(params[0]!) && /^(?:req|request)$/.test(params[1]!))
+          return true;
+        if (
+          params.length >= 2 &&
+          /^(?:err|error)$/.test(params[0]!) &&
+          /^(?:c|ctx|context|reply|res)$/.test(params[1]!)
+        )
+          return true;
         const parent = ancestors[i - 1];
-        if (parent && (parent.type === "CallExpression" || parent.type === "OptionalCallExpression") && /(?:^|\.)(?:onError|setErrorHandler|errorHandler|setNotFoundHandler)$/.test(chainOf(parent.callee, source))) return true;
-        const name = n.id?.name ?? (parent?.type === "VariableDeclarator" ? parent.id?.name : parent?.type === "ClassMethod" ? parent.key?.name : n.key?.name);
-        if (/^(?:errorHandler|onError|handleError|handleException|exceptionHandler|catch)$/i.test(name ?? "")) return true;
+        if (
+          parent &&
+          (parent.type === "CallExpression" || parent.type === "OptionalCallExpression") &&
+          /(?:^|\.)(?:onError|setErrorHandler|errorHandler|setNotFoundHandler)$/.test(chainOf(parent.callee, source))
+        )
+          return true;
+        const name =
+          n.id?.name ??
+          (parent?.type === "VariableDeclarator"
+            ? parent.id?.name
+            : parent?.type === "ClassMethod"
+              ? parent.key?.name
+              : n.key?.name);
+        if (/^(?:errorHandler|onError|handleError|handleException|exceptionHandler|catch)$/i.test(name ?? ""))
+          return true;
       }
     }
     return false;
@@ -781,18 +994,26 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
         if (bh.logs) evidence.push("logs-error");
         let logsInside = false;
         visit(a.body, (n) => {
-          if ((n.type === "CallExpression" || n.type === "OptionalCallExpression") && isLog(chainOf(n.callee, source))) logsInside = true;
+          if ((n.type === "CallExpression" || n.type === "OptionalCallExpression") && isLog(chainOf(n.callee, source)))
+            logsInside = true;
         });
         if (logsInside && !evidence.includes("logs-error")) evidence.push("logs-error");
         break;
       }
     }
-    if (guard && guard.dependency !== "none" && guard.dependency !== "probe") reasons.push(`after a failure around ${guard.guarded} (${guard.dependency})`);
+    if (guard && guard.dependency !== "none" && guard.dependency !== "probe")
+      reasons.push(`after a failure around ${guard.guarded} (${guard.dependency})`);
     if (isErrorHandler(ancestors)) {
       classification = "expected-outcome";
       confidence = "medium";
-      reasons.push("a central error handler responding to an error that was raised elsewhere; that raise site is where the identity belongs");
-    } else if (/(?:health|readiness|liveness)/i.test(file) || /(?:health|readiness|liveness)/i.test(symbol ?? "") || (fn && /health|readiness|liveness/i.test(source.slice(fn.start, fn.end)))) {
+      reasons.push(
+        "a central error handler responding to an error that was raised elsewhere; that raise site is where the identity belongs",
+      );
+    } else if (
+      /(?:health|readiness|liveness)/i.test(file) ||
+      /(?:health|readiness|liveness)/i.test(symbol ?? "") ||
+      (fn && /health|readiness|liveness/i.test(source.slice(fn.start, fn.end)))
+    ) {
       classification = "expected-outcome";
       confidence = "medium";
       reasons.push("a health or readiness endpoint reporting unhealthy by design");
@@ -816,13 +1037,20 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
       case "TryStatement":
         if (n.handler) {
           const body = n.handler.body as Node;
-          classifyCatch(body.body as Node[], n.block as Node, n.handler as Node, n.handler as Node, n, [...ancestors, n]);
+          classifyCatch(body.body as Node[], n.block as Node, n.handler as Node, n.handler as Node, n, [
+            ...ancestors,
+            n,
+          ]);
         }
         break;
       case "CallExpression":
       case "OptionalCallExpression": {
         const c = n.callee as Node;
-        if ((c.type === "MemberExpression" || c.type === "OptionalMemberExpression") && c.property?.name === "catch" && n.arguments.length >= 1) {
+        if (
+          (c.type === "MemberExpression" || c.type === "OptionalMemberExpression") &&
+          c.property?.name === "catch" &&
+          n.arguments.length >= 1
+        ) {
           const arg = unwrapTs(n.arguments[0] as Node);
           let stmts: Node[] | null = null;
           if (isFunctionNode(arg)) {
@@ -830,14 +1058,51 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
               arg.body.type === "BlockStatement"
                 ? (arg.body.body as Node[])
                 : isLiteralDefault(arg.body)
-                  ? [{ type: "ReturnStatement", argument: arg.body, start: arg.body.start, end: arg.body.end, loc: arg.body.loc } as Node]
-                  : (arg.body.type === "CallExpression" || arg.body.type === "OptionalCallExpression") && isLog(chainOf(arg.body.callee, source))
-                    ? [{ type: "ExpressionStatement", expression: arg.body, start: arg.body.start, end: arg.body.end, loc: arg.body.loc } as Node]
+                  ? [
+                      {
+                        type: "ReturnStatement",
+                        argument: arg.body,
+                        start: arg.body.start,
+                        end: arg.body.end,
+                        loc: arg.body.loc,
+                      } as Node,
+                    ]
+                  : (arg.body.type === "CallExpression" || arg.body.type === "OptionalCallExpression") &&
+                      isLog(chainOf(arg.body.callee, source))
+                    ? [
+                        {
+                          type: "ExpressionStatement",
+                          expression: arg.body,
+                          start: arg.body.start,
+                          end: arg.body.end,
+                          loc: arg.body.loc,
+                        } as Node,
+                      ]
                     : [arg.body as Node];
           } else {
             const ref = chainOf(arg, source);
-            if (/^(?:noop|ignore|_?noop|nop)$/i.test(ref) || (arg.type === "Identifier" && /^(?:noop|ignore)/i.test(ref))) stmts = [];
-            else if (isLog(ref)) stmts = [{ type: "ExpressionStatement", expression: { type: "CallExpression", callee: arg, arguments: [], start: arg.start, end: arg.end, loc: arg.loc }, start: arg.start, end: arg.end, loc: arg.loc } as Node];
+            if (
+              /^(?:noop|ignore|_?noop|nop)$/i.test(ref) ||
+              (arg.type === "Identifier" && /^(?:noop|ignore)/i.test(ref))
+            )
+              stmts = [];
+            else if (isLog(ref))
+              stmts = [
+                {
+                  type: "ExpressionStatement",
+                  expression: {
+                    type: "CallExpression",
+                    callee: arg,
+                    arguments: [],
+                    start: arg.start,
+                    end: arg.end,
+                    loc: arg.loc,
+                  },
+                  start: arg.start,
+                  end: arg.end,
+                  loc: arg.loc,
+                } as Node,
+              ];
           }
           if (stmts) classifyCatch(stmts, c.object as Node, n, n, n, [...ancestors, n]);
           else {
@@ -870,7 +1135,10 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
               confidence: intent ? "medium" : "low",
               dependency: "network",
               guarded: ok.subject,
-              reasons: [`${ok.subject} not ok yields a default value instead of an error`, ...(intent ? ["the author documents this fallback as intentional"] : [])],
+              reasons: [
+                `${ok.subject} not ok yields a default value instead of an error`,
+                ...(intent ? ["the author documents this fallback as intentional"] : []),
+              ],
               evidence: intent ? ["author-comment"] : [],
             });
           }

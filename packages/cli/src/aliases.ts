@@ -132,7 +132,8 @@ function match(pattern: string, source: string): { score: number; star: string }
   if (star < 0) return pattern === source ? { score: Infinity, star: "" } : null;
   const prefix = pattern.slice(0, star);
   const suffix = pattern.slice(star + 1);
-  if (source.length < prefix.length + suffix.length || !source.startsWith(prefix) || !source.endsWith(suffix)) return null;
+  if (source.length < prefix.length + suffix.length || !source.startsWith(prefix) || !source.endsWith(suffix))
+    return null;
   return { score: prefix.length, star: source.slice(prefix.length, source.length - suffix.length) };
 }
 
@@ -143,7 +144,16 @@ function resolveWith(aliases: Aliases, source: string): { candidates: string[]; 
     if (m && (!best || m.score > best.score)) best = { ...m, targets };
   }
   if (best) {
-    const candidates = best.targets.map((t) => inside(posix.join(aliases.pathsBase, t.replaceAll("*", () => best!.star)))).filter((t): t is string => t !== null);
+    const candidates = best.targets
+      .map((t) =>
+        inside(
+          posix.join(
+            aliases.pathsBase,
+            t.replaceAll("*", () => best!.star),
+          ),
+        ),
+      )
+      .filter((t): t is string => t !== null);
     return { candidates, viaPaths: true };
   }
   if (aliases.baseUrl !== null) {

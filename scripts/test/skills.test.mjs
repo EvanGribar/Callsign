@@ -6,7 +6,10 @@ import { describe, it } from "node:test";
 const root = resolve(import.meta.dirname, "../..");
 const read = (p) => readFileSync(join(root, p), "utf8");
 const flat = (s) => s.replace(/\s+/g, " ");
-const skillMd = { callsign: flat(read("skills/callsign/SKILL.md")), setup: flat(read("skills/callsign-setup/SKILL.md")) };
+const skillMd = {
+  callsign: flat(read("skills/callsign/SKILL.md")),
+  setup: flat(read("skills/callsign-setup/SKILL.md")),
+};
 
 describe("skills: progressive disclosure keeps every safety guardrail in SKILL.md itself", () => {
   const must = {
@@ -54,7 +57,8 @@ describe("skills: bundled reference files", () => {
     it(`${skill}: every reference file is linked from SKILL.md`, () => {
       const dir = join(root, "skills", skill);
       const body = read(`skills/${skill}/SKILL.md`);
-      for (const f of readdirSync(join(dir, "references"))) assert.ok(body.includes(`references/${f}`), `${skill}/SKILL.md does not mention references/${f}`);
+      for (const f of readdirSync(join(dir, "references")))
+        assert.ok(body.includes(`references/${f}`), `${skill}/SKILL.md does not mention references/${f}`);
     });
   }
 

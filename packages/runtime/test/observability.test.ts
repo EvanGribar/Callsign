@@ -17,7 +17,9 @@ const registered = () => identify(new Error("card declined"), "APP-8F29C2A1");
 describe("errorAttributes", () => {
   it("returns the code for registered errors, following cause", () => {
     expect(errorAttributes(registered())).toEqual({ "callsign.code": "APP-8F29C2A1" });
-    expect(errorAttributes(new Error("wrapped", { cause: registered() }))).toEqual({ [CODE_ATTRIBUTE]: "APP-8F29C2A1" });
+    expect(errorAttributes(new Error("wrapped", { cause: registered() }))).toEqual({
+      [CODE_ATTRIBUTE]: "APP-8F29C2A1",
+    });
   });
 
   it("returns {} for anything else", () => {
@@ -38,7 +40,10 @@ describe("sentryIntegration", () => {
     expect(integration.processEvent({}, { originalException: new Error("x") })).toEqual({});
     expect(integration.processEvent({}, undefined)).toEqual({});
     expect(
-      integration.processEvent({ tags: { "callsign.code": "MINE" }, fingerprint: ["x"] }, { originalException: registered() }),
+      integration.processEvent(
+        { tags: { "callsign.code": "MINE" }, fingerprint: ["x"] },
+        { originalException: registered() },
+      ),
     ).toEqual({ tags: { "callsign.code": "MINE" }, fingerprint: ["x"] });
   });
 
@@ -84,7 +89,13 @@ describe("recordSpanError", () => {
   });
 
   it("never throws when the span does", () => {
-    const span = { setAttribute() { throw new Error("ended"); }, recordException() {}, setStatus() {} };
+    const span = {
+      setAttribute() {
+        throw new Error("ended");
+      },
+      recordException() {},
+      setStatus() {},
+    };
     expect(recordSpanError(span, registered())).toBe("APP-8F29C2A1");
   });
 });
@@ -98,7 +109,10 @@ describe("pinoLogFormatter (with real pino)", () => {
         done();
       },
     });
-    const logger = pino({ formatters: { log: pinoLogFormatter(options) }, ...(options?.errorKey ? { errorKey: options.errorKey } : {}) }, stream);
+    const logger = pino(
+      { formatters: { log: pinoLogFormatter(options) }, ...(options?.errorKey ? { errorKey: options.errorKey } : {}) },
+      stream,
+    );
     log(logger);
     return lines;
   }
@@ -110,7 +124,11 @@ describe("pinoLogFormatter (with real pino)", () => {
       logger.info("hello");
       logger.error(new Error("x"));
     });
-    expect(direct).toMatchObject({ "callsign.code": "APP-8F29C2A1", msg: "checkout failed", err: { message: "card declined" } });
+    expect(direct).toMatchObject({
+      "callsign.code": "APP-8F29C2A1",
+      msg: "checkout failed",
+      err: { message: "card declined" },
+    });
     expect(wrapped).toMatchObject({ "callsign.code": "APP-8F29C2A1", orderId: 7 });
     expect(plain).not.toHaveProperty("callsign.code");
     expect(unregistered).not.toHaveProperty("callsign.code");
@@ -132,18 +150,33 @@ describe("captureFailure", () => {
     const s = fakeSentry();
     const err = new Error("stripe down");
     expect(captureFailure(s, "APP-1A2B3C4D", err)).toBe("APP-1A2B3C4D");
-    expect(s.calls).toEqual([{ exception: err, hint: { captureContext: { tags: { "callsign.code": "APP-1A2B3C4D", "callsign.type": "failure-site" } } } }]);
+    expect(s.calls).toEqual([
+      {
+        exception: err,
+        hint: { captureContext: { tags: { "callsign.code": "APP-1A2B3C4D", "callsign.type": "failure-site" } } },
+      },
+    ]);
   });
 
   it("creates an error when none is given, and can group and set a level", () => {
     const s = fakeSentry();
     captureFailure(s, "APP-1A2B3C4D", undefined, { groupByCode: true, level: "warning" });
     expect((s.calls[0]!.exception as Error).message).toBe("Failure site APP-1A2B3C4D");
-    expect(s.calls[0]!.hint).toMatchObject({ captureContext: { fingerprint: ["callsign", "APP-1A2B3C4D"], level: "warning" } });
+    expect(s.calls[0]!.hint).toMatchObject({
+      captureContext: { fingerprint: ["callsign", "APP-1A2B3C4D"], level: "warning" },
+    });
   });
 
   it("keeps the failure site's code when the error already has one, through sentryIntegration", () => {
-    const s = { event: undefined as any, captureException(e: unknown, hint: any) { this.event = sentryIntegration({ groupByCode: true }).processEvent({ tags: hint.captureContext.tags, fingerprint: hint.captureContext.fingerprint }, { originalException: e }); } };
+    const s = {
+      event: undefined as any,
+      captureException(e: unknown, hint: any) {
+        this.event = sentryIntegration({ groupByCode: true }).processEvent(
+          { tags: hint.captureContext.tags, fingerprint: hint.captureContext.fingerprint },
+          { originalException: e },
+        );
+      },
+    };
     captureFailure(s, "APP-1A2B3C4D", registered());
     expect(s.event.tags["callsign.code"]).toBe("APP-1A2B3C4D");
     expect(s.event.fingerprint).toEqual(["callsign", "APP-1A2B3C4D"]);
@@ -151,7 +184,10 @@ describe("captureFailure", () => {
 
   it("does not tag an event whose callsign.code tag is empty or not a string while still grouping by code (sentryIntegration)", () => {
     for (const bad of ["", null, 42]) {
-      const event = sentryIntegration({ groupByCode: true }).processEvent({ tags: { [CODE_ATTRIBUTE]: bad } }, { originalException: registered() });
+      const event = sentryIntegration({ groupByCode: true }).processEvent(
+        { tags: { [CODE_ATTRIBUTE]: bad } },
+        { originalException: registered() },
+      );
       expect(event.tags?.[CODE_ATTRIBUTE]).toBe("APP-8F29C2A1");
       expect(event.fingerprint).toEqual(["callsign", "APP-8F29C2A1"]);
     }
@@ -162,6 +198,15 @@ describe("captureFailure", () => {
     expect(captureFailure(s, "nope", new Error("x"))).toBeUndefined();
     expect(captureFailure(s, undefined as never)).toBeUndefined();
     expect(s.calls).toHaveLength(0);
-    expect(captureFailure({ captureException: () => { throw new Error("sdk"); } }, "APP-1A2B3C4D")).toBeUndefined();
+    expect(
+      captureFailure(
+        {
+          captureException: () => {
+            throw new Error("sdk");
+          },
+        },
+        "APP-1A2B3C4D",
+      ),
+    ).toBeUndefined();
   });
 });

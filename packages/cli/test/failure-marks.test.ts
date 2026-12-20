@@ -10,7 +10,11 @@ afterEach(() => fx?.cleanup());
 const REGISTRY = ".callsign/errors.json";
 const registry = () => JSON.parse(fx.read(REGISTRY));
 const git = (...args: string[]) =>
-  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: fx.root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], {
+    cwd: fx.root,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
 
 const SYNC = `export async function sync() {
   try {
@@ -54,11 +58,15 @@ describe("explicit failure annotations", () => {
   it("works without a label and in block comments, and adds no runtime code or import", async () => {
     fx = fixture({ "src/a.ts": `export function f() {\n  /* callsign:failure */\n  return 1;\n}\n` });
     await fx.cli("generate");
-    expect(fx.read("src/a.ts")).toMatch(/^export function f\(\) \{\n {2}\/\* callsign:failure APP-[0-9A-F]{8} \*\/\n {2}return 1;\n\}\n$/);
+    expect(fx.read("src/a.ts")).toMatch(
+      /^export function f\(\) \{\n {2}\/\* callsign:failure APP-[0-9A-F]{8} \*\/\n {2}return 1;\n\}\n$/,
+    );
   });
 
   it("ignores prose that merely mentions the marker", async () => {
-    fx = fixture({ "src/a.ts": `// see callsign:failure in the docs\n/** Use callsign:failure to mark a site */\nexport const x = 1;\n` });
+    fx = fixture({
+      "src/a.ts": `// see callsign:failure in the docs\n/** Use callsign:failure to mark a site */\nexport const x = 1;\n`,
+    });
     const r = await fx.cli("generate", "--json");
     expect(r.json.assigned).toEqual([]);
     expect(fx.read("src/a.ts")).not.toMatch(/APP-/);
@@ -137,7 +145,11 @@ describe("explicit failure annotations", () => {
     await fx.cli("generate");
     const code = CODE_ANY.exec(fx.read("src/a.ts"))![1]!;
     fx.write("src/a.ts", fx.read("src/a.ts").replace("APP-00000000", code));
-    fx.write("src/b.ts", fx.read("src/a.ts").replace("function save(", "function save2(") + `// "${code}" in a comment elsewhere is left alone\n`);
+    fx.write(
+      "src/b.ts",
+      fx.read("src/a.ts").replace("function save(", "function save2(") +
+        `// "${code}" in a comment elsewhere is left alone\n`,
+    );
     const fixed = await fx.cli("generate", "--fix-duplicates");
     expect(fixed.code).toBe(0);
     const b = fx.read("src/b.ts");
@@ -150,18 +162,27 @@ describe("explicit failure annotations", () => {
   });
 
   describe("shown codes in a copied failure", () => {
-    const body = (inner: string) => `export async function save() {\n  try {\n    await fetch("/x");\n  } catch (e) {\n    // callsign:failure Save failed\n${inner}\n  }\n}\n`;
+    const body = (inner: string) =>
+      `export async function save() {\n  try {\n    await fetch("/x");\n  } catch (e) {\n    // callsign:failure Save failed\n${inner}\n  }\n}\n`;
     const setup = async (original: string, copy: string) => {
       fx = fixture({ "src/a.ts": body(original.replace("CODE", "APP-00000000")) });
       await fx.cli("generate");
       const code = CODE_ANY.exec(fx.read("src/a.ts"))![1]!;
       fx.write("src/a.ts", fx.read("src/a.ts").replaceAll("APP-00000000", code));
-      fx.write("src/b.ts", body(copy.replaceAll("CODE", code)).replace("callsign:failure Save failed", `callsign:failure ${code} Save failed`).replace("function save(", "function save2("));
+      fx.write(
+        "src/b.ts",
+        body(copy.replaceAll("CODE", code))
+          .replace("callsign:failure Save failed", `callsign:failure ${code} Save failed`)
+          .replace("function save(", "function save2("),
+      );
       return code;
     };
 
     it("leaves other strings, substrings and other functions alone", async () => {
-      const code = await setup('    return show("x", "CODE", e);', '    log("see CODE-extra and X-CODE");\n    return show("x", "CODE", e);\n  }\n}\nexport function other() {\n  return "CODE";\n  if (true) {');
+      const code = await setup(
+        '    return show("x", "CODE", e);',
+        '    log("see CODE-extra and X-CODE");\n    return show("x", "CODE", e);\n  }\n}\nexport function other() {\n  return "CODE";\n  if (true) {',
+      );
       const fixed = await fx.cli("generate", "--fix-duplicates");
       expect(fixed.code, JSON.stringify(fixed)).toBe(0);
       const b = fx.read("src/b.ts");
@@ -173,7 +194,8 @@ describe("explicit failure annotations", () => {
     });
 
     it("refuses when the function holds two failure marks, and says so", async () => {
-      const two = (code: string) => `    // callsign:failure Other thing\n    log("${code}");\n    return show("x", "${code}", e);`;
+      const two = (code: string) =>
+        `    // callsign:failure Other thing\n    log("${code}");\n    return show("x", "${code}", e);`;
       const code = await setup('    return show("x", "CODE", e);', two("CODE"));
       const fixed = await fx.cli("generate", "--fix-duplicates", "--json");
       const b = fx.read("src/b.ts");
@@ -182,12 +204,19 @@ describe("explicit failure annotations", () => {
     });
 
     it("updates a code written as JSX text", async () => {
-      const jsx = (mark: string, code: string) => `export function Save() {\n  try {\n    run();\n  } catch (e) {\n    ${mark}\n    return <p>Error (code ${code})</p>;\n  }\n}\n`;
-      fx = fixture({ "src/a.tsx": jsx("// callsign:failure Save failed", "APP-00000000") }, { namespace: "APP", include: ["src/**/*.tsx"] });
+      const jsx = (mark: string, code: string) =>
+        `export function Save() {\n  try {\n    run();\n  } catch (e) {\n    ${mark}\n    return <p>Error (code ${code})</p>;\n  }\n}\n`;
+      fx = fixture(
+        { "src/a.tsx": jsx("// callsign:failure Save failed", "APP-00000000") },
+        { namespace: "APP", include: ["src/**/*.tsx"] },
+      );
       await fx.cli("generate");
       const code = CODE_ANY.exec(fx.read("src/a.tsx"))![1]!;
       fx.write("src/a.tsx", fx.read("src/a.tsx").replaceAll("APP-00000000", code));
-      fx.write("src/b.tsx", jsx(`// callsign:failure ${code} Save failed`, code).replace("function Save(", "function Save2("));
+      fx.write(
+        "src/b.tsx",
+        jsx(`// callsign:failure ${code} Save failed`, code).replace("function Save(", "function Save2("),
+      );
       const fixed = await fx.cli("generate", "--fix-duplicates", "--json");
       expect(fixed.code, JSON.stringify(fixed)).toBe(0);
       const bSrc = fx.read("src/b.tsx");
@@ -198,7 +227,10 @@ describe("explicit failure annotations", () => {
     });
 
     it("refuses a code inside a nested function", async () => {
-      const code = await setup('    return show("x", "CODE", e);', '    const render = () => show("x", "CODE", e);\n    return render();');
+      const code = await setup(
+        '    return show("x", "CODE", e);',
+        '    const render = () => show("x", "CODE", e);\n    return render();',
+      );
       const fixed = await fx.cli("generate", "--fix-duplicates", "--json");
       expect(fx.read("src/b.ts")).toContain(`show("x", "${code}", e)`);
       expect(JSON.stringify(fixed.json.skipped)).toContain("nested function");
@@ -251,7 +283,9 @@ describe("explicit failure annotations", () => {
     for (const e of Object.values<any>(downgraded.errors)) delete e.type;
     fx.write(REGISTRY, JSON.stringify(downgraded, null, 2) + "\n");
     const r = await fx.cli("check", "--base", "main", "--json");
-    expect(r.json.issues.some((i: any) => i.type === "registry-history-modified" && /schemaVersion/.test(i.message))).toBe(true);
+    expect(
+      r.json.issues.some((i: any) => i.type === "registry-history-modified" && /schemaVersion/.test(i.message)),
+    ).toBe(true);
   });
 
   it("refuses a version 1 registry that holds a failure site", async () => {
@@ -297,10 +331,46 @@ describe("version rules for failure sites", () => {
     const { readFileSync } = await import("node:fs");
     const Ajv = (await import("ajv/dist/2020.js")).default;
     for (const [name, doc] of [
-      ["registry", { schemaVersion: 1, namespace: "APP", errors: { "APP-0000000A": { status: "active", type: "failure-site", file: "a.ts", symbol: null, kind: "annotation", message: null } } }],
-      ["manifest", { schemaVersion: 1, namespace: "APP", release: "1", commit: null, errors: { "APP-0000000A": { type: "failure-site", file: "a.ts", line: 1, symbol: null, kind: "annotation", message: null } } }],
+      [
+        "registry",
+        {
+          schemaVersion: 1,
+          namespace: "APP",
+          errors: {
+            "APP-0000000A": {
+              status: "active",
+              type: "failure-site",
+              file: "a.ts",
+              symbol: null,
+              kind: "annotation",
+              message: null,
+            },
+          },
+        },
+      ],
+      [
+        "manifest",
+        {
+          schemaVersion: 1,
+          namespace: "APP",
+          release: "1",
+          commit: null,
+          errors: {
+            "APP-0000000A": {
+              type: "failure-site",
+              file: "a.ts",
+              line: 1,
+              symbol: null,
+              kind: "annotation",
+              message: null,
+            },
+          },
+        },
+      ],
     ] as const) {
-      const schema = JSON.parse(readFileSync(new URL(`../../../spec/schemas/${name}.schema.json`, import.meta.url), "utf8"));
+      const schema = JSON.parse(
+        readFileSync(new URL(`../../../spec/schemas/${name}.schema.json`, import.meta.url), "utf8"),
+      );
       const validate = new Ajv({ strict: false }).compile(schema);
       expect(validate(doc), name).toBe(false);
       expect(validate({ ...doc, schemaVersion: 2 }), name).toBe(true);

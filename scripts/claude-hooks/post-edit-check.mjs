@@ -28,11 +28,7 @@ if (!filePath || typeof filePath !== "string") process.exit(0);
 const rel = relative(root, resolve(root, filePath)).replace(/\\/g, "/");
 const checks = [];
 
-if (
-  rel === "docs/agents.md" ||
-  rel === "packages/cli/src/agents-snippet.ts" ||
-  rel.startsWith("skills/")
-) {
+if (rel === "docs/agents.md" || rel === "packages/cli/src/agents-snippet.ts" || rel.startsWith("skills/")) {
   checks.push(["scripts/check-agent-docs.mjs"]);
 }
 

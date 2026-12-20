@@ -60,7 +60,10 @@ describe(".gitignore-aware discovery", () => {
   });
 
   it("does not read ignore files above a project that is not in a repository", async () => {
-    fx = fixture({ ".gitignore": "src/\n", "app/callsign.config.json": JSON.stringify(ALL), "app/src/a.ts": THROW }, null);
+    fx = fixture(
+      { ".gitignore": "src/\n", "app/callsign.config.json": JSON.stringify(ALL), "app/src/a.ts": THROW },
+      null,
+    );
     expect(await discoverFiles(loadConfig(join(fx.root, "app")))).toEqual(["src/a.ts"]);
   });
 

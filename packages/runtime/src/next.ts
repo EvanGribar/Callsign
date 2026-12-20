@@ -133,9 +133,7 @@ export function withCallsign<Args extends unknown[]>(
       } catch {
         instance = undefined;
       }
-      return problemResponse(
-        toProblemDetails(error, mergeProblemOptions({ instance }, custom, info.incidentId)),
-      );
+      return problemResponse(toProblemDetails(error, mergeProblemOptions({ instance }, custom, info.incidentId)));
     }
   };
 }
@@ -255,7 +253,12 @@ function attachDigest(error: unknown): void {
     const code = getErrorCode(error);
     // Only a canonical Callsign code goes into a digest the user may see; anything else gets none.
     if (code === undefined || !CANONICAL_CODE.test(code)) return;
-    Object.defineProperty(error, "digest", { value: `${code}:${createIncidentId()}`, writable: true, enumerable: true, configurable: true });
+    Object.defineProperty(error, "digest", {
+      value: `${code}:${createIncidentId()}`,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
   } catch {
     // Frozen, sealed, a throwing Proxy trap: leave the error as it is.
   }

@@ -14,7 +14,8 @@ interface Frame {
   name: string | null;
 }
 
-const CONTROL = /^(?:if|else|for|foreach|while|do|switch|case|catch|try|finally|using|lock|fixed|synchronized|when|return|throw|new|get|set|init|add|remove|unchecked|checked|unsafe|static|match|loop|select|defer|go)\b/;
+const CONTROL =
+  /^(?:if|else|for|foreach|while|do|switch|case|catch|try|finally|using|lock|fixed|synchronized|when|return|throw|new|get|set|init|add|remove|unchecked|checked|unsafe|static|match|loop|select|defer|go)\b/;
 
 export interface BraceRules {
   /** Matches a class-like header; group `name` is its name. */
@@ -69,7 +70,10 @@ export function braceSymbols(mask: string, rules: BraceRules): SymbolFinder {
     for (let i = around.length - 1; i >= 0; i--) {
       const f = around[i]!;
       if (f.kind !== "function" || !f.name) continue;
-      const cls = around.slice(0, i).reverse().find((c) => c.kind === "class" && c.name);
+      const cls = around
+        .slice(0, i)
+        .reverse()
+        .find((c) => c.kind === "class" && c.name);
       return cls && !f.name.includes(".") ? `${cls.name}.${f.name}` : f.name;
     }
     return null;
@@ -83,7 +87,14 @@ function hasTopLevelEquals(text: string): boolean {
     const ch = text[k]!;
     if (ch === "(") depth++;
     else if (ch === ")") depth--;
-    else if (depth === 0 && ch === "=" && text[k + 1] !== "=" && text[k + 1] !== ">" && !/[=!<>]/.test(text[k - 1] ?? "")) return true;
+    else if (
+      depth === 0 &&
+      ch === "=" &&
+      text[k + 1] !== "=" &&
+      text[k + 1] !== ">" &&
+      !/[=!<>]/.test(text[k - 1] ?? "")
+    )
+      return true;
   }
   return false;
 }
@@ -142,4 +153,3 @@ export function indentSymbols(text: string, def: RegExp, cls: RegExp): SymbolFin
     return classes.length && !fn.name.includes(".") ? `${classes[classes.length - 1]}.${fn.name}` : fn.name;
   };
 }
-

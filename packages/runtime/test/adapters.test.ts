@@ -104,12 +104,16 @@ describe("express", () => {
     app.use(
       expressHandler({
         onError: () => {},
-        problem: (error, info) => (info.code ? { detail: "Payment could not be completed." } : {}),
+        problem: (_error, info) => (info.code ? { detail: "Payment could not be completed." } : {}),
       }),
     );
     const s = await serve(app);
     try {
-      const bad = await fetch((await s.fetch("/")).url, { method: "POST", headers: { "content-type": "application/json" }, body: "{" });
+      const bad = await fetch((await s.fetch("/")).url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{",
+      });
       await expectProblem(bad, 400);
       const body = await expectProblem(await s.fetch("/teapot"), 418, CODE);
       expect(body.detail).toBe("Payment could not be completed.");
@@ -186,13 +190,20 @@ describe("fastify", () => {
     });
     app.post("/typed", { schema: { body: { type: "object", required: ["amount"] } } }, async () => "ok");
     const res = await app.inject({ method: "GET", url: "/pay?token=abc" });
-    const body = await expectProblem(new Response(res.body, { status: res.statusCode, headers: res.headers as HeadersInit }), 500, CODE);
+    const body = await expectProblem(
+      new Response(res.body, { status: res.statusCode, headers: res.headers as HeadersInit }),
+      500,
+      CODE,
+    );
     expect(body.instance).toBe("/pay");
     const logged = JSON.parse(lines[0]!);
     expect(logged).toMatchObject({ level: 50, "callsign.code": CODE, incidentId: body.incidentId });
 
     const invalid = await app.inject({ method: "POST", url: "/typed", payload: {} });
-    await expectProblem(new Response(invalid.body, { status: invalid.statusCode, headers: invalid.headers as HeadersInit }), 400);
+    await expectProblem(
+      new Response(invalid.body, { status: invalid.statusCode, headers: invalid.headers as HeadersInit }),
+      400,
+    );
     await app.close();
   });
 });

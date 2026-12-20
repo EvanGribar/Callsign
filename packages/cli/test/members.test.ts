@@ -19,7 +19,8 @@ describe("member expressions", () => {
     const r = await scan({
       "src/problems.ts":
         "export function notShippable(region: string): Error {\n  return new Error(`Cannot ship to ${region}`);\n}\n\nexport const problems = { notShippable };\n",
-      "src/shipping.ts": 'import { problems } from "./problems";\nexport function quote(r: string) {\n  throw problems.notShippable(r);\n}\n',
+      "src/shipping.ts":
+        'import { problems } from "./problems";\nexport function quote(r: string) {\n  throw problems.notShippable(r);\n}\n',
     });
     expect(r.ambiguous).toEqual([]);
     expect(r.sites).toEqual(["src/shipping.ts:3 Error"]);

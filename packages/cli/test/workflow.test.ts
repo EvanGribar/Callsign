@@ -48,7 +48,10 @@ export function g() { throw new Error("after"); }
     const out = fx.read("src/checkout.ts");
     const [code] = codesIn(out);
     expect(out).toBe(
-      CHECKOUT.replace(`import { db } from "./db";`, `import { db } from "./db";\nimport { identify } from "@callsign/runtime";`).replace(
+      CHECKOUT.replace(
+        `import { db } from "./db";`,
+        `import { db } from "./db";\nimport { identify } from "@callsign/runtime";`,
+      ).replace(
         `throw new Error("Payment processing failed");`,
         `throw identify(new Error("Payment processing failed"), "${code}");`,
       ),
@@ -74,10 +77,20 @@ export function g() { throw new Error("after"); }
   it("keeps a comment that ends the last import's line on that line", async () => {
     // Found by the real-world compatibility benchmark (Hono's src/jsx/dom/render.ts).
     const src = `import { db } from "./db" // dom-specific\nexport const f = () => {\n  throw new Error("x");\n};\n`;
-    fx = fixture({ "src/a.ts": src, "src/b.js": `"use strict"; /* a */ // keep\nfunction g() {\n  throw new Error("y");\n}\n`, "src/db.ts": "export const db = 1;\n" });
+    fx = fixture({
+      "src/a.ts": src,
+      "src/b.js": `"use strict"; /* a */ // keep\nfunction g() {\n  throw new Error("y");\n}\n`,
+      "src/db.ts": "export const db = 1;\n",
+    });
     expect((await fx.cli("generate", "--json")).code).toBe(0);
-    expect(fx.read("src/a.ts").split("\n").slice(0, 2)).toEqual([`import { db } from "./db" // dom-specific`, `import { identify } from "@callsign/runtime";`]);
-    expect(fx.read("src/b.js").split("\n").slice(0, 2)).toEqual([`"use strict"; /* a */ // keep`, `const { identify } = require("@callsign/runtime");`]);
+    expect(fx.read("src/a.ts").split("\n").slice(0, 2)).toEqual([
+      `import { db } from "./db" // dom-specific`,
+      `import { identify } from "@callsign/runtime";`,
+    ]);
+    expect(fx.read("src/b.js").split("\n").slice(0, 2)).toEqual([
+      `"use strict"; /* a */ // keep`,
+      `const { identify } = require("@callsign/runtime");`,
+    ]);
   });
 
   it("--dry-run reports changes without writing anything", async () => {
@@ -146,7 +159,11 @@ describe("identifier stability", () => {
     fx.move("src/payments/checkout.ts", "src/billing/pay.ts");
     fx.write(
       "src/billing/pay.ts",
-      "// moved\n\n\n" + fx.read("src/billing/pay.ts").replace("Payment processing failed", "Card declined").replace("./db", "../payments/db"),
+      "// moved\n\n\n" +
+        fx
+          .read("src/billing/pay.ts")
+          .replace("Payment processing failed", "Card declined")
+          .replace("./db", "../payments/db"),
     );
 
     const before = await fx.cli("check", "--json");
@@ -236,7 +253,10 @@ describe("check", () => {
       "src/a.ts": `import { identify } from "@callsign/runtime";\nthrow identify(new Error("a"), "OTHER-12345678");\nthrow identify(new Error("b"), "APP-12345678");\n`,
     });
     let r = await fx.cli("check", "--json");
-    expect(r.json.issues.map((i: { type: string }) => i.type).sort()).toEqual(["invalid-identifier", "registry-missing"]);
+    expect(r.json.issues.map((i: { type: string }) => i.type).sort()).toEqual([
+      "invalid-identifier",
+      "registry-missing",
+    ]);
 
     fx.write(".callsign/errors.json", "{ nope");
     r = await fx.cli("check", "--json");

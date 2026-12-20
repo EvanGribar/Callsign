@@ -10,8 +10,26 @@ import { resolveDuplicate, type DuplicateResolution } from "./duplicates.js";
 import type { ErrorIndex } from "./errors.js";
 import { findReuses, retiredHistory } from "./integrity.js";
 import { mintCode, randomHex, type IdSource } from "./ids.js";
-import { findDuplicates, readRegistry, reconcile, RegistryError, registryPath, serializeRegistry, writeRegistry, type RegistryChange } from "./registry.js";
-import { pluginsFor, scanProject, scanSource, type AmbiguousSite, type ErrorSite, type FileScan, type ScanProblem, type ScanResult } from "./scan.js";
+import {
+  findDuplicates,
+  readRegistry,
+  reconcile,
+  RegistryError,
+  registryPath,
+  serializeRegistry,
+  writeRegistry,
+  type RegistryChange,
+} from "./registry.js";
+import {
+  pluginsFor,
+  scanProject,
+  scanSource,
+  type AmbiguousSite,
+  type ErrorSite,
+  type FileScan,
+  type ScanProblem,
+  type ScanResult,
+} from "./scan.js";
 import { splitSites, viewSite, type SiteView } from "./sites.js";
 import { groupBy } from "./util.js";
 import { languageOf } from "./languages/catalog.js";
@@ -174,15 +192,35 @@ function planWraps(fs: FileScan): WrapPlan {
   if (fs.language !== undefined) {
     // Another language: its detector decided how to wrap and import (see languages/native).
     if (!fs.instrument) {
-      const reason = "Callsign reads only annotations in this language; mark the failure with a callsign:failure comment";
-      return { local: null, needsImport: false, wrappable: [], marks, skipped: pending.map((s) => ({ file: s.file, line: s.line, reason })) };
+      const reason =
+        "Callsign reads only annotations in this language; mark the failure with a callsign:failure comment";
+      return {
+        local: null,
+        needsImport: false,
+        wrappable: [],
+        marks,
+        skipped: pending.map((s) => ({ file: s.file, line: s.line, reason })),
+      };
     }
-    return { local: "identify", needsImport: fs.instrument.importEdit !== null, wrappable: pending, marks, skipped: [] };
+    return {
+      local: "identify",
+      needsImport: fs.instrument.importEdit !== null,
+      wrappable: pending,
+      marks,
+      skipped: [],
+    };
   }
-  const local = fs.identifyLocal ?? ["identify", "callsignIdentify", "__callsignIdentify"].find((n) => fs.isNameFree(n)) ?? null;
+  const local =
+    fs.identifyLocal ?? ["identify", "callsignIdentify", "__callsignIdentify"].find((n) => fs.isNameFree(n)) ?? null;
   if (!local) {
     const reason = "No unused name is available for identify() in this file";
-    return { local, needsImport: false, wrappable: [], marks, skipped: pending.map((s) => ({ file: s.file, line: s.line, reason })) };
+    return {
+      local,
+      needsImport: false,
+      wrappable: [],
+      marks,
+      skipped: pending.map((s) => ({ file: s.file, line: s.line, reason })),
+    };
   }
   // Sites where the file's identify binding is shadowed by a local declaration
   // cannot be wrapped safely; report them instead.
@@ -204,7 +242,8 @@ function splitCopies(fs: FileScan, copies: ErrorSite[]): { recodable: ErrorSite[
   for (const site of copies) {
     const raw = site.codeStart !== null && site.codeEnd !== null ? fs.source.slice(site.codeStart, site.codeEnd) : "";
     if (site.type === "failure-site" && raw === site.code) recodable.push(site);
-    else if (site.type === "failure-site") failed.set(site, "The identifier in the comment could not be located; change it by hand");
+    else if (site.type === "failure-site")
+      failed.set(site, "The identifier in the comment could not be located; change it by hand");
     else if (raw.length === site.code!.length + 2 && raw.slice(1, -1) === site.code) recodable.push(site);
     else failed.set(site, "The code is not written as a plain string literal; change it by hand");
   }
@@ -219,8 +258,14 @@ interface Rewrite {
   recoded: { from: ErrorSite; to: ErrorSite }[];
 }
 
-
-const FUNCTION_NODES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression", "ObjectMethod", "ClassMethod", "ClassPrivateMethod"]);
+const FUNCTION_NODES = new Set([
+  "FunctionDeclaration",
+  "FunctionExpression",
+  "ArrowFunctionExpression",
+  "ObjectMethod",
+  "ClassMethod",
+  "ClassPrivateMethod",
+]);
 
 /**
  * Where the code of a failure mark is shown to the user: the exact code written inside a string or
@@ -233,11 +278,16 @@ const FUNCTION_NODES = new Set(["FunctionDeclaration", "FunctionExpression", "Ar
  * never end up half-updated: several marks in one function, or the code appearing inside a nested
  * function. The reason is returned so `generate` can report it.
  */
-function shownCodeRanges(file: string, source: string, markStart: number, code: string): { ranges: { start: number; end: number }[]; refused: string | null } {
+function shownCodeRanges(
+  file: string,
+  source: string,
+  markStart: number,
+  code: string,
+): { ranges: { start: number; end: number }[]; refused: string | null } {
   const none = { ranges: [], refused: null };
   // Other languages: the mark's code is rewritten, any copy of it shown in a message is not.
   if (languageOf(file)) return none;
-  let ast;
+  let ast: ReturnType<typeof parse>;
   try {
     ast = parse(source, { sourceType: "unambiguous", plugins: pluginsFor(file), errorRecovery: true });
   } catch {
@@ -246,13 +296,18 @@ function shownCodeRanges(file: string, source: string, markStart: number, code: 
   const path = ancestorsAt(ast.program as never, markStart) as { type: string; start: number; end: number }[];
   const fn = [...path].reverse().find((n) => FUNCTION_NODES.has(n.type));
   if (!fn) return none;
-  const marks = collectMarks((ast.comments ?? []) as never, source).filter((m) => m.start >= fn.start && m.end <= fn.end);
+  const marks = collectMarks((ast.comments ?? []) as never, source).filter(
+    (m) => m.start >= fn.start && m.end <= fn.end,
+  );
   const re = new RegExp(`(?<![A-Za-z0-9-])${code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9-])`, "g");
   const ranges: { start: number; end: number }[] = [];
   let nested = false;
   const walk = (n: unknown, inNested: boolean): void => {
     if (!n || typeof n !== "object") return;
-    if (Array.isArray(n)) return n.forEach((c) => walk(c, inNested));
+    if (Array.isArray(n)) {
+      for (const c of n) walk(c, inNested);
+      return;
+    }
     const node = n as { type?: string; start?: number; end?: number; [k: string]: unknown };
     if (node.type === "StringLiteral" || node.type === "TemplateElement" || node.type === "JSXText") {
       const text = source.slice(node.start!, node.end!);
@@ -270,7 +325,11 @@ function shownCodeRanges(file: string, source: string, markStart: number, code: 
   };
   walk(fn, false);
   if (ranges.length === 0 && !nested) return none;
-  if (marks.length > 1) return { ranges: [], refused: `the function holds ${marks.length} failure marks, so it is unclear which one the code belongs to` };
+  if (marks.length > 1)
+    return {
+      ranges: [],
+      refused: `the function holds ${marks.length} failure marks, so it is unclear which one the code belongs to`,
+    };
   if (nested) return { ranges: [], refused: "the code also appears inside a nested function, which is not rewritten" };
   return { ranges, refused: null };
 }
@@ -280,13 +339,28 @@ function shownCodeRanges(file: string, source: string, markStart: number, code: 
  * `recodable` copies (keeping their quotes), and add the import if needed.
  * Edits are applied from the end of the file backwards so offsets stay valid.
  */
-function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () => string, root: string, caches: PackageCaches): Rewrite {
+function rewrite(
+  fs: FileScan,
+  plan: WrapPlan,
+  recodable: ErrorSite[],
+  mint: () => string,
+  root: string,
+  caches: PackageCaches,
+): Rewrite {
   /**
    * `rank` orders edits that start at the same offset (lower runs first; the edits run from the end
    * of the file backwards, so a later edit lands in front of an earlier one): replacements, then
    * wrap openers, marks, wrap closers, the import.
    */
-  type Edit = { start: number; end: number; rank: number; site: ErrorSite; text: (code: string) => string; shown?: boolean; track?: boolean };
+  type Edit = {
+    start: number;
+    end: number;
+    rank: number;
+    site: ErrorSite;
+    text: (code: string) => string;
+    shown?: boolean;
+    track?: boolean;
+  };
   const notes: Rewrite["notes"] = [];
   // For JS/TS, a wrap is two zero-width insertions around the site so nested edits inside the
   // site are kept. Other languages rewrite through their own instrument (which may change the form,
@@ -314,7 +388,14 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
       const valueEnd = site.end - (comment.startsWith("/*") ? 2 : 0);
       const next = fs.source[insertAt];
       const stuck = insertAt < valueEnd && next !== undefined && !/\s/.test(next);
-      return { start: insertAt, end: insertAt, rank: 2, site, text: (code: string) => ` ${code}${stuck ? " " : ""}`, track: true };
+      return {
+        start: insertAt,
+        end: insertAt,
+        rank: 2,
+        site,
+        text: (code: string) => ` ${code}${stuck ? " " : ""}`,
+        track: true,
+      };
     }),
     ...recodable.map((site) => ({
       start: site.codeStart!,
@@ -341,7 +422,11 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
   if (plan.needsImport && fs.instrument?.importEdit) {
     edits.push({ start: fs.instrument.importEdit.at, statement: fs.instrument.importEdit.text });
   } else if (plan.needsImport) {
-    const stmt = importStatement(moduleStyle(root, fs, caches), plan.local!, runtimeModuleFor(root, fs.file, caches.runtimeModules));
+    const stmt = importStatement(
+      moduleStyle(root, fs, caches),
+      plan.local!,
+      runtimeModuleFor(root, fs.file, caches.runtimeModules),
+    );
     edits.push({ start: fs.importInsertAt, statement: fs.importInsertPrefix + stmt + fs.importInsertSuffix });
   }
   // Backwards by offset. At one offset: replacements first, openers (inner before outer, so the outer
@@ -380,9 +465,18 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
 }
 
 /** Safety net: the rewritten file must still parse and contain exactly the codes we expect. Throws otherwise. */
-function verifyRewrite(fs: FileScan, out: Rewrite, recodable: ErrorSite[], index: ErrorIndex, foreignIndex: ForeignIndex): void {
+function verifyRewrite(
+  fs: FileScan,
+  out: Rewrite,
+  recodable: ErrorSite[],
+  index: ErrorIndex,
+  foreignIndex: ForeignIndex,
+): void {
   const after = scanSource(fs.file, out.text, index, foreignIndex);
-  const codesAfter = after.sites.filter((s) => s.code !== null).map((s) => s.code!).sort();
+  const codesAfter = after.sites
+    .filter((s) => s.code !== null)
+    .map((s) => s.code!)
+    .sort();
   const expected = [
     ...fs.sites.filter((s) => s.code !== null && !recodable.includes(s)).map((s) => s.code!),
     ...out.assigned.map((s) => s.code!),
@@ -400,18 +494,21 @@ export async function generate(loaded: LoadedConfig, options: GenerateOptions = 
 }
 
 /** Internal to doctor. A snapshot is valid for one diagnosis, never across writes. */
-export async function generateFromScan(loaded: LoadedConfig, options: GenerateOptions, snapshot?: ScanResult): Promise<GenerateResult> {
+export async function generateFromScan(
+  loaded: LoadedConfig,
+  options: GenerateOptions,
+  snapshot?: ScanResult,
+): Promise<GenerateResult> {
   const dryRun = options.dryRun ?? false;
   const { namespace } = loaded.config;
   const regPath = registryPath(loaded.root, loaded.config.registry);
   const { registry: previous, conflicted } = readRegistry(regPath);
   if (previous && previous.namespace !== namespace) {
-    throw new RegistryError(
-      `Registry namespace ${previous.namespace} does not match config namespace ${namespace}`,
-      [`Restore the intended namespace in ${loaded.config.registry} or callsign.config.json, then run generate`],
-    );
+    throw new RegistryError(`Registry namespace ${previous.namespace} does not match config namespace ${namespace}`, [
+      `Restore the intended namespace in ${loaded.config.registry} or callsign.config.json, then run generate`,
+    ]);
   }
-  const scan = snapshot ?? await scanProject(loaded);
+  const scan = snapshot ?? (await scanProject(loaded));
 
   const result: GenerateResult = {
     dryRun,
@@ -471,7 +568,12 @@ export async function generateFromScan(loaded: LoadedConfig, options: GenerateOp
     if (plan.wrappable.length === 0 && plan.marks.length === 0 && recodable.length === 0) continue;
 
     const out = rewrite(fs, plan, recodable, mint, loaded.root, caches);
-    for (const n of out.notes) result.skipped.push({ file: n.site.file, line: n.site.line, reason: `Shown code not updated, check the message by hand: ${n.reason}` });
+    for (const n of out.notes)
+      result.skipped.push({
+        file: n.site.file,
+        line: n.site.line,
+        reason: `Shown code not updated, check the message by hand: ${n.reason}`,
+      });
     const undo = (reason: string) => {
       for (const s of [...plan.wrappable, ...plan.marks]) result.skipped.push({ file: s.file, line: s.line, reason });
       for (const s of recodable) failedCopies.set(s, reason);
@@ -513,7 +615,11 @@ export async function generateFromScan(loaded: LoadedConfig, options: GenerateOp
     const view = result.reused.find((r) => siteKey(r) === siteKey(site));
     if (view) view.reason = reason;
   }
-  const { registry, changes } = reconcile(namespace, [...valid.filter((s) => !recodedOld.has(s)), ...newSites], previous);
+  const { registry, changes } = reconcile(
+    namespace,
+    [...valid.filter((s) => !recodedOld.has(s)), ...newSites],
+    previous,
+  );
   result.registry.changes = changes;
   const current = existsSync(regPath) ? readFileSync(regPath, "utf8") : null;
   result.registry.changed = current !== serializeRegistry(registry);

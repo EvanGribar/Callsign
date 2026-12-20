@@ -1,14 +1,31 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, describe, it } from "node:test";
-import { runNode, createWorkDir, formatCodeBlock, isSupportedNodeVersion, resolveProjectDir } from "../../action/run.mjs";
+import {
+  runNode,
+  createWorkDir,
+  formatCodeBlock,
+  isSupportedNodeVersion,
+  resolveProjectDir,
+} from "../../action/run.mjs";
 
 const repo = resolve(import.meta.dirname, "../..");
 const dirs = [];
-after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+after(() => {
+  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+});
 
 /** A copy of the action with a chosen pin, a fake tarball folder and an empty workspace. */
 function sandbox(pinLine) {
@@ -27,7 +44,13 @@ function sandbox(pinLine) {
 const run = (root, extra = {}) =>
   spawnSync(process.execPath, [join(root, "action/run.mjs")], {
     encoding: "utf8",
-    env: { ...process.env, GITHUB_WORKSPACE: join(root, "work"), RUNNER_TEMP: join(root, "tmp"), CALLSIGN_ACTION_TARBALL_DIR: join(root, "tarballs"), ...extra },
+    env: {
+      ...process.env,
+      GITHUB_WORKSPACE: join(root, "work"),
+      RUNNER_TEMP: join(root, "tmp"),
+      CALLSIGN_ACTION_TARBALL_DIR: join(root, "tarballs"),
+      ...extra,
+    },
   });
 const pin = (sha) => `| cli | https://example.com/v1.0.0/callsign-cli-1.0.0.tgz | \`${sha}\` |\n`;
 

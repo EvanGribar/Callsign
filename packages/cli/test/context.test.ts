@@ -7,7 +7,12 @@ import { fixture, type Fixture } from "./helpers.js";
 const SRC = `export function pay() {\n  throw new Error("card declined");\n}\n`;
 
 function git(root: string, ...args: string[]): string {
-  return execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd: root, stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+  return execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...args], {
+    cwd: root,
+    stdio: ["ignore", "pipe", "ignore"],
+  })
+    .toString()
+    .trim();
 }
 
 describe("callsign context", () => {
@@ -28,7 +33,13 @@ describe("callsign context", () => {
     git(fx.root, "commit", "-qm", "add pay");
     const r = await fx.cli("context", code, "--json");
     expect(r.code).toBe(0);
-    expect(r.json).toMatchObject({ command: "context", ok: true, code, type: "error", release: { status: "not-reported" } });
+    expect(r.json).toMatchObject({
+      command: "context",
+      ok: true,
+      code,
+      type: "error",
+      release: { status: "not-reported" },
+    });
     expect(r.json.inspect.source).toMatchObject({ file: "src/pay.ts", symbol: "pay" });
     expect(r.json.excerpt.lines.some((l: { text: string }) => l.text.includes("card declined"))).toBe(true);
     expect(r.json.history[0].subject).toBe("add pay");
@@ -42,11 +53,29 @@ describe("callsign context", () => {
     const m = await fx.cli("manifest", "--release", "1.0.0", "--out", "callsign-manifest-1.0.0.json");
     expect(m.code).toBe(0);
     fx.write("src/pay.ts", `// moved\n${fx.read("src/pay.ts")}`);
-    for (const tags of [{ "callsign.code": code }, [["callsign.code", code]], [{ key: "callsign.code", value: code }]]) {
-      writeFileSync(join(fx.root, "event.json"), JSON.stringify({
-        event_id: "abc", release: "1.0.0", environment: "prod", tags,
-        exception: { values: [{ type: "Error", value: "card declined", stacktrace: { frames: [{ filename: "src/pay.ts", function: "pay", lineno: 2, in_app: true }] } }] },
-      }));
+    for (const tags of [
+      { "callsign.code": code },
+      [["callsign.code", code]],
+      [{ key: "callsign.code", value: code }],
+    ]) {
+      writeFileSync(
+        join(fx.root, "event.json"),
+        JSON.stringify({
+          event_id: "abc",
+          release: "1.0.0",
+          environment: "prod",
+          tags,
+          exception: {
+            values: [
+              {
+                type: "Error",
+                value: "card declined",
+                stacktrace: { frames: [{ filename: "src/pay.ts", function: "pay", lineno: 2, in_app: true }] },
+              },
+            ],
+          },
+        }),
+      );
       const r = await fx.cli("context", "--event", "event.json", "--json");
       expect(r.code).toBe(0);
       expect(r.json.code).toBe(code);
@@ -57,7 +86,9 @@ describe("callsign context", () => {
       expect(r.json.release.released.line).toBe(released.line);
       const at = (lines: { line: number; text: string }[], n: number) => lines.find((l) => l.line === n)?.text;
       expect(at(r.json.release.releasedExcerpt.lines, released.line)).toContain("card declined");
-      expect(r.json.release.releasedExcerpt.lines.some((l: { text: string }) => l.text.includes("// moved"))).toBe(false);
+      expect(r.json.release.releasedExcerpt.lines.some((l: { text: string }) => l.text.includes("// moved"))).toBe(
+        false,
+      );
       expect(at(r.json.excerpt.lines, r.json.inspect.source.line)).toContain("card declined");
       expect(r.json.inspect.source.line).toBe(released.line + 1);
       expect(r.json.excerpt.lines.some((l: { text: string }) => l.text.includes("// moved"))).toBe(true);
@@ -69,11 +100,14 @@ describe("callsign context", () => {
   it("reads the released excerpt relative to the configured project", async () => {
     const file = "src/pay.ts";
     const nested = `apps/billing/${file}`;
-    fx = fixture({
-      [file]: SRC.replace("card declined", "root decoy"),
-      [nested]: SRC,
-      "apps/billing/callsign.config.json": JSON.stringify({ namespace: "BILL" }),
-    }, null);
+    fx = fixture(
+      {
+        [file]: SRC.replace("card declined", "root decoy"),
+        [nested]: SRC,
+        "apps/billing/callsign.config.json": JSON.stringify({ namespace: "BILL" }),
+      },
+      null,
+    );
     const cli = (...args: string[]) => fx.cli("--cwd", join(fx.root, "apps/billing"), ...args);
     const generated = await cli("generate", "--json");
     expect(generated.code).toBe(0);
@@ -138,7 +172,9 @@ describe("callsign context", () => {
   });
 
   it("marks explicit failure sites", async () => {
-    fx = fixture({ "src/sync.ts": `export function sync() {\n  try { fetch("x"); } catch {\n    // callsign:failure Sync failed\n  }\n}\n` });
+    fx = fixture({
+      "src/sync.ts": `export function sync() {\n  try { fetch("x"); } catch {\n    // callsign:failure Sync failed\n  }\n}\n`,
+    });
     await fx.cli("generate");
     const code = Object.keys(JSON.parse(fx.read(".callsign/errors.json")).errors)[0]!;
     const r = await fx.cli("context", code, "--json");

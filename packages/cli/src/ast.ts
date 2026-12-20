@@ -9,7 +9,7 @@ export type Node = {
   end: number;
   loc: { start: { line: number; column: number } };
   // Babel nodes have many shapes; fields are read structurally after checking `type`.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // biome-ignore lint/suspicious/noExplicitAny: Babel AST nodes have dynamic shapes accessed structurally after checking type
 } & Record<string, any>;
 
 function isNode(value: unknown): value is Node {
@@ -102,10 +102,15 @@ export function staticString(node: Node | null | undefined): string | null {
  * is exact and deterministic. Null for anything else, or when there is no fixed text at all.
  */
 export function messagePattern(node: Node | null | undefined): string | null {
-  if (!node || node.type !== "TemplateLiteral" || node.expressions.length === 0) return null;
+  if (node?.type !== "TemplateLiteral" || node.expressions.length === 0) return null;
   const quasis = node.quasis as Node[];
   if (quasis.every((q) => q.value?.cooked === "")) return null;
-  const text = quasis.map((q, i) => `${(q.value?.cooked as string | null | undefined) ?? (q.value?.raw as string)}${i < node.expressions.length ? "${…}" : ""}`).join("");
+  const text = quasis
+    .map(
+      (q, i) =>
+        `${(q.value?.cooked as string | null | undefined) ?? (q.value?.raw as string)}${i < node.expressions.length ? "${…}" : ""}`,
+    )
+    .join("");
   return text.length > 200 ? `${text.slice(0, 197)}...` : text;
 }
 
@@ -137,7 +142,8 @@ export function patternNames(pattern: Node | null | undefined, out: Node[] = [])
       out.push(p);
       break;
     case "ObjectPattern":
-      for (const prop of p.properties as Node[]) patternNames(prop.type === "RestElement" ? prop.argument : prop.value, out);
+      for (const prop of p.properties as Node[])
+        patternNames(prop.type === "RestElement" ? prop.argument : prop.value, out);
       break;
     case "ArrayPattern":
       for (const el of p.elements as (Node | null)[]) patternNames(el, out);

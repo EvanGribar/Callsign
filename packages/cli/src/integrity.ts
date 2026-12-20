@@ -50,8 +50,7 @@ export function retiredHistory(...registries: (Registry | null)[]): Map<string, 
 // ---------------------------------------------------------------- the base registry
 
 export type BaseRegistry =
-  | { ok: true; base: string; commit: string; registry: Registry | null }
-  | { ok: false; base: string; reason: string };
+  { ok: true; base: string; commit: string; registry: Registry | null } | { ok: false; base: string; reason: string };
 
 /**
  * The registry as committed at the point where HEAD branched off `base`
@@ -70,12 +69,20 @@ export function readBaseRegistry(loaded: LoadedConfig, base: string): BaseRegist
   try {
     commit = git(root, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`]).trim();
   } catch {
-    return { ok: false, base, reason: `git revision ${base} was not found (in CI, fetch the base branch with full history: actions/checkout with fetch-depth: 0)` };
+    return {
+      ok: false,
+      base,
+      reason: `git revision ${base} was not found (in CI, fetch the base branch with full history: actions/checkout with fetch-depth: 0)`,
+    };
   }
   try {
     commit = git(root, ["merge-base", commit, "HEAD"]).trim();
   } catch {
-    return { ok: false, base, reason: `${base} has no common ancestor with HEAD (a shallow clone? use fetch-depth: 0)` };
+    return {
+      ok: false,
+      base,
+      reason: `${base} has no common ancestor with HEAD (a shallow clone? use fetch-depth: 0)`,
+    };
   }
   const path = normalizeRelPosix(loaded.config.registry);
   let text: string;
@@ -88,7 +95,11 @@ export function readBaseRegistry(loaded: LoadedConfig, base: string): BaseRegist
   try {
     return { ok: true, base, commit, registry: parseRegistryText(text).registry };
   } catch (err) {
-    return { ok: false, base, reason: `the registry at ${base} (${path}) could not be read: ${(err as Error).message}` };
+    return {
+      ok: false,
+      base,
+      reason: `the registry at ${base} (${path}) could not be read: ${(err as Error).message}`,
+    };
   }
 }
 
@@ -148,7 +159,9 @@ export function compareWithBase(
   }
 
   const now = current?.errors ?? {};
-  const removed = Object.keys(base.errors).filter((c) => !(c in now)).sort();
+  const removed = Object.keys(base.errors)
+    .filter((c) => !(c in now))
+    .sort();
   findings.push(
     ...capped(
       removed,
@@ -157,18 +170,28 @@ export function compareWithBase(
         code,
         message: `${code} is in the registry at the base (${base.errors[code]!.status}, ${base.errors[code]!.file}) but missing now. Codes are never deleted, only retired`,
       }),
-      (n) => ({ type: "registry-code-removed", message: `${n} more codes are missing from the registry compared with the base` }),
+      (n) => ({
+        type: "registry-code-removed",
+        message: `${n} more codes are missing from the registry compared with the base`,
+      }),
     ),
   );
 
   const rewritten = Object.entries(base.errors)
-    .filter(([code, was]) => was.status === "retired" && now[code]?.status === "retired" && FIELDS.some((f) => now[code]![f] !== was[f]))
+    .filter(
+      ([code, was]) =>
+        was.status === "retired" && now[code]?.status === "retired" && FIELDS.some((f) => now[code]![f] !== was[f]),
+    )
     .map(([code]) => code)
     .sort();
   findings.push(
     ...capped(
       rewritten,
-      (code) => ({ type: "registry-history-modified", code, message: `The retired record of ${code} was changed since the base; retired records are history and never edited` }),
+      (code) => ({
+        type: "registry-history-modified",
+        code,
+        message: `The retired record of ${code} was changed since the base; retired records are history and never edited`,
+      }),
       (n) => ({ type: "registry-history-modified", message: `${n} more retired records were changed since the base` }),
     ),
   );

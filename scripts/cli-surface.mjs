@@ -8,7 +8,10 @@ import { execFileSync } from "node:child_process";
 /** @returns {{version: string, global: string[], commands: Record<string, string[]>}} */
 export function readSurface(bin) {
   const run = (...args) => execFileSync(process.execPath, [bin, ...args], { encoding: "utf8" });
-  const flags = (text) => [...new Set([...text.matchAll(/^\s+(?:-\w, )?(--[a-z][a-z-]*)/gm)].map((m) => m[1]))].filter((f) => f !== "--help" && f !== "--version").sort();
+  const flags = (text) =>
+    [...new Set([...text.matchAll(/^\s+(?:-\w, )?(--[a-z][a-z-]*)/gm)].map((m) => m[1]))]
+      .filter((f) => f !== "--help" && f !== "--version")
+      .sort();
   const top = run("--help");
   const commands = {};
   const section = top.split(/^Commands:\n/m)[1] ?? "";

@@ -116,7 +116,12 @@ describe("hardening against unusual objects", () => {
   it("ignores accessor properties and non-string values under the key", () => {
     let calls = 0;
     const accessor = new Error("x");
-    Object.defineProperty(accessor, KEY, { get: () => (calls++, "APP-CCCCCCCC") });
+    Object.defineProperty(accessor, KEY, {
+      get: () => {
+        calls++;
+        return "APP-CCCCCCCC";
+      },
+    });
     expect(getErrorCode(accessor)).toBeUndefined();
     expect(calls).toBe(0);
 

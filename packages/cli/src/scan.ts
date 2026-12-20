@@ -28,7 +28,13 @@ import { ancestorsAt, collectMarks, FAILURE_SITE, MARK_KIND, type FailureMark } 
 import { toPosix } from "./util.js";
 import { workspaceModules } from "./workspaces.js";
 import { languageOf } from "./languages/catalog.js";
-import { buildForeignIndex, foreignFacts, scanForeign, type ForeignFacts, type ForeignIndex } from "./languages/foreign.js";
+import {
+  buildForeignIndex,
+  foreignFacts,
+  scanForeign,
+  type ForeignFacts,
+  type ForeignIndex,
+} from "./languages/foreign.js";
 import type { Instrument } from "./languages/native/common.js";
 
 export { SUPPORTED_CONSTRUCTORS };
@@ -167,12 +173,10 @@ function discoverFilesSync(loaded: LoadedConfig): string[] {
   // Never read or rewrite anything outside the project, or reached through a symlink
   // (a symlink can point outside the root, or alias a file that is already scanned).
   const insideRoot = insideRootChecker(loaded.root, { rejectSymlinks: true });
-  const normalized = files
-    .map(toPosix)
-    .filter((f) => {
-      const abs = join(loaded.root, f);
-      return insideRoot(abs) && !nested.some((d) => f.startsWith(d));
-    });
+  const normalized = files.map(toPosix).filter((f) => {
+    const abs = join(loaded.root, f);
+    return insideRoot(abs) && !nested.some((d) => f.startsWith(d));
+  });
   const filtered = loaded.config.gitignore ? applyGitignore(loaded, normalized) : normalized;
   return filtered.sort();
 }
@@ -230,8 +234,10 @@ function applyGitignore(loaded: LoadedConfig, files: string[]): string[] {
     }
   };
   const baseFrom = (d: string) => `${toPosix(relative(d, rootAbs))}/`;
-  if (repoRoot && repoRoot !== rootAbs) addIgnoreFile(join(repoRoot, ".git/info/exclude"), { dir: "", base: baseFrom(repoRoot) });
-  else if (isInsideRoot(loaded.root, join(loaded.root, ".git/info/exclude"))) addIgnoreFile(join(loaded.root, ".git/info/exclude"), { dir: "" });
+  if (repoRoot && repoRoot !== rootAbs)
+    addIgnoreFile(join(repoRoot, ".git/info/exclude"), { dir: "", base: baseFrom(repoRoot) });
+  else if (isInsideRoot(loaded.root, join(loaded.root, ".git/info/exclude")))
+    addIgnoreFile(join(loaded.root, ".git/info/exclude"), { dir: "" });
   for (const d of above) addIgnoreFile(join(d, ".gitignore"), { dir: "", base: baseFrom(d) });
   for (const f of ignoreFiles.map(toPosix)) {
     const dir = f.slice(0, f.length - ".gitignore".length);
@@ -258,7 +264,10 @@ export async function scanProject(loaded: LoadedConfig): Promise<ScanResult> {
   const fileNames = discoverFilesSync(loaded);
   const reads = await readSources(loaded.root, fileNames);
   const { parsed, foreign, problems, index } = indexProjectFrom(loaded, fileNames, reads, new Map());
-  const foreignIndex = buildForeignIndex(foreign.map((f) => f.facts), loaded.config.errorClasses);
+  const foreignIndex = buildForeignIndex(
+    foreign.map((f) => f.facts),
+    loaded.config.errorClasses,
+  );
   const branches = new Map<string, Set<number>>();
   const jsFiles = parsed.map((p) => {
     const tree = p.tree ?? parseFile(p.file, p.source);
@@ -270,10 +279,19 @@ export async function scanProject(loaded: LoadedConfig): Promise<ScanResult> {
     const starts = branches.get(f.file);
     if (starts?.size) addFreshBranches(f, parseFile(f.file, f.source), index, starts);
   }
-  const files = [...jsFiles, ...foreign.map((f) => scanForeign(f.file, f.source, languageOf(f.file)!, foreignIndex))].sort((a, b) =>
-    a.file < b.file ? -1 : a.file > b.file ? 1 : 0,
-  );
-  return { files, problems, sites: files.flatMap((f) => f.sites), ambiguous: files.flatMap((f) => f.ambiguous), throws: files.flatMap((f) => f.throws), index, foreignIndex };
+  const files = [
+    ...jsFiles,
+    ...foreign.map((f) => scanForeign(f.file, f.source, languageOf(f.file)!, foreignIndex)),
+  ].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+  return {
+    files,
+    problems,
+    sites: files.flatMap((f) => f.sites),
+    ambiguous: files.flatMap((f) => f.ambiguous),
+    throws: files.flatMap((f) => f.throws),
+    index,
+    foreignIndex,
+  };
 }
 
 /** Workspace package root -> its index (null while it is being built, to stop import cycles). */
@@ -315,7 +333,10 @@ function readSourcesSync(root: string, fileNames: string[]): SourceRead[] {
 }
 
 /** Parse a project's files and build its error index. */
-function indexProject(loaded: LoadedConfig, cache: IndexCache): { parsed: IndexedSource[]; foreign: ForeignFile[]; problems: ScanProblem[]; index: ErrorIndex } {
+function indexProject(
+  loaded: LoadedConfig,
+  cache: IndexCache,
+): { parsed: IndexedSource[]; foreign: ForeignFile[]; problems: ScanProblem[]; index: ErrorIndex } {
   const fileNames = discoverFilesSync(loaded);
   return indexProjectFrom(loaded, fileNames, readSourcesSync(loaded.root, fileNames), cache);
 }
@@ -393,14 +414,17 @@ function workspaceHook(loaded: LoadedConfig, cache: IndexCache): WorkspaceHook |
         }
       }
       const index = cache.get(pkg.root);
-      if (!index) return { ok: false, reason: `${where} is part of a cycle of workspace packages importing each other` };
+      if (!index)
+        return { ok: false, reason: `${where} is part of a cycle of workspace packages importing each other` };
       const entry = pkg.candidates.map((c) => index.findFile(c)).find((f) => f !== null);
       if (!entry) return { ok: false, reason: `Callsign could not find the source file of ${where}` };
       const [first, ...rest] = path.split(".");
       let ref: Ref = { t: "import", file: entry, source: `./${posix.basename(entry)}`, imported: first! };
       for (const prop of rest) ref = { t: "member", base: ref, prop };
       const res = want === "class" ? index.constructs(ref) : index.creates(ref);
-      return res.ok || ("identified" in res && res.identified) ? res : { ok: false, reason: `in ${where}, ${"reason" in res ? res.reason : ""}` };
+      return res.ok || ("identified" in res && res.identified)
+        ? res
+        : { ok: false, reason: `in ${where}, ${"reason" in res ? res.reason : ""}` };
     },
   };
 }
@@ -465,8 +489,10 @@ function functionExpressionName(node: Node, parent: Node | undefined): string | 
   if (node.id) return node.id.name;
   if (!parent) return null;
   if (parent.type === "VariableDeclarator" && parent.id?.type === "Identifier") return parent.id.name;
-  if ((parent.type === "ObjectProperty" || parent.type === "ClassProperty") && parent.value === node) return keyName(parent.key);
-  if (parent.type === "AssignmentExpression" && parent.left?.type === "MemberExpression") return keyName(parent.left.property);
+  if ((parent.type === "ObjectProperty" || parent.type === "ClassProperty") && parent.value === node)
+    return keyName(parent.key);
+  if (parent.type === "AssignmentExpression" && parent.left?.type === "MemberExpression")
+    return keyName(parent.left.property);
   if (parent.type === "ExportDefaultDeclaration") return "default";
   return null;
 }
@@ -493,7 +519,14 @@ interface ParsedFile {
   marks: FailureMark[];
 }
 
-const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression", "ObjectMethod", "ClassMethod", "ClassPrivateMethod"]);
+const FUNCTIONS = new Set([
+  "FunctionDeclaration",
+  "FunctionExpression",
+  "ArrowFunctionExpression",
+  "ObjectMethod",
+  "ClassMethod",
+  "ClassPrivateMethod",
+]);
 
 /** Comment text that skips the next error location: `// callsign-ignore` (optionally followed by a reason). */
 const IGNORE_COMMENT = /^\s*\*?\s*callsign-ignore\b/;
@@ -508,7 +541,8 @@ function parseFile(file: string, source: string): ParsedFile {
   if (fatal) throw fatal;
   const ignoreLines = new Set<number>();
   for (const c of ast.comments ?? []) {
-    if (IGNORE_COMMENT.test(c.value as string)) ignoreLines.add((c.loc as unknown as { end: { line: number } }).end.line);
+    if (IGNORE_COMMENT.test(c.value as string))
+      ignoreLines.add((c.loc as unknown as { end: { line: number } }).end.line);
   }
   const program = ast.program;
   const scope = new ScopeIndex(collectBindings(program, RUNTIME_MODULE));
@@ -519,7 +553,12 @@ function parseFile(file: string, source: string): ParsedFile {
     if (callee?.type !== "MemberExpression" || callee.computed || callee.object?.type !== "Identifier") return false;
     if (callee.property?.type !== "Identifier" || callee.property.name !== "identify") return false;
     const from = scope.resolve(callee.object.name, callee.object.start)?.import;
-    return from !== undefined && from.imported === "*" && isRuntimeSource(from.source, RUNTIME_MODULE) && !from.omit?.includes("identify");
+    return (
+      from !== undefined &&
+      from.imported === "*" &&
+      isRuntimeSource(from.source, RUNTIME_MODULE) &&
+      !from.omit?.includes("identify")
+    );
   };
   return {
     file,
@@ -625,7 +664,8 @@ function importInsertion(program: Node, source: string): { at: number; prefix: s
   const lastImport = [...body].reverse().find((s) => s.type === "ImportDeclaration");
   const eol = source.includes("\r\n") ? "\r\n" : "\n";
   if (lastImport) return { at: afterTrailingComment(source, lastImport.end!), prefix: eol, suffix: "" };
-  if (directives.length > 0) return { at: afterTrailingComment(source, directives[directives.length - 1]!.end!), prefix: eol, suffix: "" };
+  if (directives.length > 0)
+    return { at: afterTrailingComment(source, directives[directives.length - 1]!.end!), prefix: eol, suffix: "" };
   if (body.length > 0) return { at: attachedCommentsStart(body[0]!, source), prefix: "", suffix: eol + eol };
   return { at: source.length, prefix: eol, suffix: "" };
 }
@@ -646,7 +686,16 @@ function attachedCommentsStart(statement: Node, source: string): number {
   return start;
 }
 
-const PRIMITIVE_NODES = new Set(["StringLiteral", "NumericLiteral", "BooleanLiteral", "NullLiteral", "BigIntLiteral", "TemplateLiteral", "BinaryExpression", "RegExpLiteral"]);
+const PRIMITIVE_NODES = new Set([
+  "StringLiteral",
+  "NumericLiteral",
+  "BooleanLiteral",
+  "NullLiteral",
+  "BigIntLiteral",
+  "TemplateLiteral",
+  "BinaryExpression",
+  "RegExpLiteral",
+]);
 
 function freeNameCheck(names: Set<string>, scope: ScopeIndex): (name: string) => boolean {
   for (const name of scope.declaredNames()) names.add(name);
@@ -659,7 +708,12 @@ function addFreshBranches(result: FileScan, parsed: ParsedFile, index: ErrorInde
   result.throws = extra.throws;
 }
 
-function classify(parsed: ParsedFile, index: ErrorIndex, requests?: Map<string, Set<number>>, fresh?: Set<number>): FileScan {
+function classify(
+  parsed: ParsedFile,
+  index: ErrorIndex,
+  requests?: Map<string, Set<number>>,
+  fresh?: Set<number>,
+): FileScan {
   const { file, source, program, scope, identifyLocal, isRuntimeIdentify, constInits, ignoreLines, marks } = parsed;
 
   /**
@@ -668,7 +722,8 @@ function classify(parsed: ParsedFile, index: ErrorIndex, requests?: Map<string, 
    */
   const constructorBranches = (callee: Node): Node[] | null => {
     const c = unwrapTs(callee);
-    if (c.type === "ConditionalExpression") return [c.consequent, c.alternate].flatMap((b: Node) => constructorBranches(b) ?? [unwrapTs(b)]);
+    if (c.type === "ConditionalExpression")
+      return [c.consequent, c.alternate].flatMap((b: Node) => constructorBranches(b) ?? [unwrapTs(b)]);
     if (c.type === "LogicalExpression" && (c.operator === "??" || c.operator === "||")) {
       return [c.left, c.right].flatMap((b: Node) => constructorBranches(b) ?? [unwrapTs(b)]);
     }
@@ -682,13 +737,23 @@ function classify(parsed: ParsedFile, index: ErrorIndex, requests?: Map<string, 
       // Optional access can only supply a constructor when the member exists.
       // Resolve that member normally, including property-write and shadowing checks.
       const binding = b.type === "Identifier" ? scope.resolve(b.name, b.start) : null;
-      const branch = binding?.immediateValue && !scope.mutable.has(binding.declStart)
-        ? binding.immediateValue : b;
-      const ref = calleeRef(branch.type === "OptionalMemberExpression" ? { ...branch, type: "MemberExpression" } : branch, scope, file);
-      if (!ref) return { type: "ambiguous", reason: "a constructor in the conditional is not a name or a property of a name" };
+      const branch = binding?.immediateValue && !scope.mutable.has(binding.declStart) ? binding.immediateValue : b;
+      const ref = calleeRef(
+        branch.type === "OptionalMemberExpression" ? { ...branch, type: "MemberExpression" } : branch,
+        scope,
+        file,
+      );
+      if (!ref)
+        return { type: "ambiguous", reason: "a constructor in the conditional is not a name or a property of a name" };
       const res = index.constructs(ref);
       if (!res.ok) {
-        return { type: "ambiguous", reason: "reason" in res ? `a constructor in the conditional is ambiguous: ${res.reason}` : "a constructor in the conditional is already identified" };
+        return {
+          type: "ambiguous",
+          reason:
+            "reason" in res
+              ? `a constructor in the conditional is ambiguous: ${res.reason}`
+              : "a constructor in the conditional is already identified",
+        };
       }
       kinds.add(res.kind);
     }
@@ -704,7 +769,7 @@ function classify(parsed: ParsedFile, index: ErrorIndex, requests?: Map<string, 
     if (e.type !== "CallExpression" || isRuntimeIdentify(e.callee) || isObjectAssign(e, scope)) return undefined;
     const ref = calleeRef(e.callee, scope, file);
     const at = ref ? index.passesThrough(ref) : null;
-    return at === null ? undefined : (e.arguments[at] as Node | undefined) ?? undefined;
+    return at === null ? undefined : ((e.arguments[at] as Node | undefined) ?? undefined);
   };
 
   /** Does this expression create a new error object? */
@@ -803,7 +868,12 @@ function classify(parsed: ParsedFile, index: ErrorIndex, requests?: Map<string, 
         }
       }
       const text = source.slice(e.start, e.end).replace(/\s+/g, " ");
-      const site: AmbiguousSite = { ...position(e), symbol: enclosingSymbol(ancestors), expression: text.length > 80 ? `${text.slice(0, 77)}...` : text, reason: c.reason };
+      const site: AmbiguousSite = {
+        ...position(e),
+        symbol: enclosingSymbol(ancestors),
+        expression: text.length > 80 ? `${text.slice(0, 77)}...` : text,
+        reason: c.reason,
+      };
       ambiguous.push(site);
       ambiguousStart.set(site, e.start);
       return;
@@ -848,7 +918,11 @@ function classify(parsed: ParsedFile, index: ErrorIndex, requests?: Map<string, 
   };
 
   /** Source ranges whose sites and ambiguities belong to a thrown value, following held `const`s and `?:` branches. */
-  const thrownRanges = (raw: Node | undefined, ranges: [number, number, number][] = [], seen = new Set<number>()): [number, number, number][] => {
+  const thrownRanges = (
+    raw: Node | undefined,
+    ranges: [number, number, number][] = [],
+    seen = new Set<number>(),
+  ): [number, number, number][] => {
     if (!raw || raw.type === "SpreadElement") return ranges;
     const e = unwrapTs(raw);
     ranges.push([e.start, e.end, e.loc.start.line]);
@@ -883,23 +957,42 @@ function classify(parsed: ParsedFile, index: ErrorIndex, requests?: Map<string, 
       symbol: enclosingSymbol(ancestors),
       expression: text.length > 80 ? `${text.slice(0, 77)}...` : text,
     };
-    if (myAmbiguous.length) return { ...base, outcome: "ambiguous", skipKind: null, reason: myAmbiguous[0]!.reason, codes: [] };
+    if (myAmbiguous.length)
+      return { ...base, outcome: "ambiguous", skipKind: null, reason: myAmbiguous[0]!.reason, codes: [] };
     if (mySites.length) {
       const codes = mySites.map((s) => s.code).filter((c): c is string => c !== null);
       const outcome = codes.length === mySites.length ? "registered" : "unregistered";
       return { ...base, outcome, skipKind: null, reason: null, codes: outcome === "registered" ? codes : [] };
     }
-    const skip = (skipKind: SkipKind, reason: string): ThrowAccount => ({ ...base, outcome: "skipped", skipKind, reason, codes: [] });
+    const skip = (skipKind: SkipKind, reason: string): ThrowAccount => ({
+      ...base,
+      outcome: "skipped",
+      skipKind,
+      reason,
+      codes: [],
+    });
     // The throw itself, or a value it follows (a held `const`'s initializer), is marked // callsign-ignore.
-    if (ignoreLines.has(node.loc.start.line) || ignoreLines.has(node.loc.start.line - 1) || ranges.some(([, , line]) => ignoreLines.has(line) || ignoreLines.has(line - 1))) {
+    if (
+      ignoreLines.has(node.loc.start.line) ||
+      ignoreLines.has(node.loc.start.line - 1) ||
+      ranges.some(([, , line]) => ignoreLines.has(line) || ignoreLines.has(line - 1))
+    ) {
       return skip("ignored", "the line is marked // callsign-ignore");
     }
     if (!e) return skip("other", "nothing is thrown");
-    if (PRIMITIVE_NODES.has(e.type) || (e.type === "Identifier" && e.name === "undefined") || (e.type === "UnaryExpression" && e.operator !== "await")) {
+    if (
+      PRIMITIVE_NODES.has(e.type) ||
+      (e.type === "Identifier" && e.name === "undefined") ||
+      (e.type === "UnaryExpression" && e.operator !== "await")
+    ) {
       return skip("primitive", "a primitive value cannot carry a code; throw an Error instead");
     }
-    if (e.type === "Identifier") return skip("rethrow", "rethrows an existing error (a caught error, a parameter, or a shared value)");
-    return skip("other", "the thrown value is not a new error created here (a member read, await, or a call that returns an existing error)");
+    if (e.type === "Identifier")
+      return skip("rethrow", "rethrows an existing error (a caught error, a parameter, or a shared value)");
+    return skip(
+      "other",
+      "the thrown value is not a new error created here (a member read, await, or a call that returns an existing error)",
+    );
   };
 
   const ancestors: Node[] = [];
@@ -918,7 +1011,8 @@ function classify(parsed: ParsedFile, index: ErrorIndex, requests?: Map<string, 
           const callee = node.callee as Node;
           const isExecutorReject =
             callee.type === "Identifier" && rejectParams.has(scope.resolve(callee.name, callee.start)?.declStart ?? -1);
-          if (isPromiseReject(callee, scope) || isExecutorReject) considerValue(node.arguments[0], [...ancestors, node]);
+          if (isPromiseReject(callee, scope) || isExecutorReject)
+            considerValue(node.arguments[0], [...ancestors, node]);
         }
         break;
       case "MetaProperty":
@@ -977,15 +1071,20 @@ function classify(parsed: ParsedFile, index: ErrorIndex, requests?: Map<string, 
   // A Set visits entries added while iterating, so `const a = c ? b : new X()` with a held `b` is followed too.
   for (const decl of heldErrors) {
     const e = unwrapTs(constInits.get(decl)!);
-    if (e.type === "ConditionalExpression" || e.type === "NewExpression" || e.type === "CallExpression" || e.type === "Identifier") {
+    if (
+      e.type === "ConditionalExpression" ||
+      e.type === "NewExpression" ||
+      e.type === "CallExpression" ||
+      e.type === "Identifier"
+    ) {
       considerValue(e, declaratorAncestors.get(decl) ?? []);
     }
   }
 
   for (const start of fresh ?? []) {
-    if (sites.some(site => site.start === start)) continue;
+    if (sites.some((site) => site.start === start)) continue;
     const path = ancestorsAt(program, start);
-    const node = path.find(n => n.type === "NewExpression" && n.start === start);
+    const node = path.find((n) => n.type === "NewExpression" && n.start === start);
     if (node) consider(node, path);
   }
 

@@ -62,14 +62,23 @@ export function parsePnpmWorkspace(text: string): string[] {
   const lines = text.split(/\r?\n/);
   const start = lines.findIndex((l) => /^packages\s*:/.test(l));
   if (start < 0) return [];
-  const unquote = (s: string) => s.trim().replace(/\s+#.*$/, "").replace(/^(['"])(.*)\1$/, "$2").trim();
+  const unquote = (s: string) =>
+    s
+      .trim()
+      .replace(/\s+#.*$/, "")
+      .replace(/^(['"])(.*)\1$/, "$2")
+      .trim();
   const stripComment = (l: string) => l.replace(/^\s*#.*$/, "").replace(/\s+#.*$/, "");
   const inline = stripComment(lines[start]!.replace(/^packages\s*:/, "")).trim();
   if (inline.startsWith("[")) {
     // A flow list may continue over the following lines until its closing bracket.
     let flow = inline;
     for (let i = start + 1; i < lines.length && !flow.includes("]"); i++) flow += ` ${stripComment(lines[i]!)}`;
-    return flow.replace(/^\[|\].*$/g, "").split(",").map(unquote).filter(Boolean);
+    return flow
+      .replace(/^\[|\].*$/g, "")
+      .split(",")
+      .map(unquote)
+      .filter(Boolean);
   }
   const out: string[] = [];
   for (const line of lines.slice(start + 1)) {
@@ -93,7 +102,11 @@ function patternsIn(dir: string): { patterns: string[]; source: Workspace["sourc
   }
   const pkg = readJson(join(dir, "package.json"));
   const ws = pkg?.workspaces;
-  const list = Array.isArray(ws) ? ws : ws && typeof ws === "object" ? (ws as { packages?: unknown }).packages : undefined;
+  const list = Array.isArray(ws)
+    ? ws
+    : ws && typeof ws === "object"
+      ? (ws as { packages?: unknown }).packages
+      : undefined;
   if (!Array.isArray(list)) return null;
   return { patterns: list.filter((p): p is string => typeof p === "string" && p.length > 0), source: "package.json" };
 }
@@ -112,7 +125,9 @@ export function readWorkspace(root: string): Workspace | null {
   const declared = patternsIn(key);
   let ws: Workspace | null = null;
   if (declared) {
-    const positive = declared.patterns.filter((p) => !p.startsWith("!")).map((p) => p.replace(/^\.\//, "").replace(/\/+$/, ""));
+    const positive = declared.patterns
+      .filter((p) => !p.startsWith("!"))
+      .map((p) => p.replace(/^\.\//, "").replace(/\/+$/, ""));
     const negative = declared.patterns.filter((p) => p.startsWith("!")).map((p) => p.slice(1).replace(/^\.\//, ""));
     // `!dir/` names a directory: everything below it is excluded, not just its own package.json.
     const excluded = negative.flatMap((n) => {
@@ -120,14 +135,17 @@ export function readWorkspace(root: string): Workspace | null {
       return n.endsWith("/") && !dir.endsWith("/**") ? [`${dir}/package.json`, `${dir}/**`] : [`${dir}/package.json`];
     });
     const found = positive.length
-      ? globSync(positive.map((p) => `${p}/package.json`), {
-          cwd: key,
-          ignore: ["**/node_modules/**", "**/.git/**", ...excluded],
-          onlyFiles: true,
-          dot: false,
-          expandDirectories: false,
-          followSymbolicLinks: false,
-        })
+      ? globSync(
+          positive.map((p) => `${p}/package.json`),
+          {
+            cwd: key,
+            ignore: ["**/node_modules/**", "**/.git/**", ...excluded],
+            onlyFiles: true,
+            dot: false,
+            expandDirectories: false,
+            followSymbolicLinks: false,
+          },
+        )
       : [];
     const packages: WorkspacePackage[] = [];
     for (const f of found.map(toPosix).sort()) {
@@ -136,7 +154,11 @@ export function readWorkspace(root: string): Workspace | null {
       const dir = posix.dirname(f);
       if (dir === ".") continue;
       const name = readJson(abs)?.name;
-      packages.push({ dir, name: typeof name === "string" ? name : null, hasConfig: existsSync(join(key, dir, CONFIG_FILE)) });
+      packages.push({
+        dir,
+        name: typeof name === "string" ? name : null,
+        hasConfig: existsSync(join(key, dir, CONFIG_FILE)),
+      });
     }
     ws = { root: key, source: declared.source, packages };
   }
@@ -184,7 +206,11 @@ export function listProjects(cwd: string): WorkspaceProject[] | null {
   if (!ws) return null;
   const withConfig = ws.packages.filter((p) => p.hasConfig);
   if (withConfig.length === 0) return null;
-  const projects: WorkspaceProject[] = withConfig.map((p) => ({ root: join(ws.root, p.dir), dir: p.dir, name: p.name }));
+  const projects: WorkspaceProject[] = withConfig.map((p) => ({
+    root: join(ws.root, p.dir),
+    dir: p.dir,
+    name: p.name,
+  }));
   if (existsSync(join(ws.root, CONFIG_FILE))) {
     const name = readJson(join(ws.root, "package.json"))?.name;
     projects.unshift({ root: ws.root, dir: ".", name: typeof name === "string" ? name : null });
@@ -222,7 +248,10 @@ function conditionTargets(value: unknown): string[] {
 /** Targets that `exports` gives for `subpath` (`.` or `./x`), with one `*` pattern supported. */
 function exportTargets(exportsField: unknown, subpath: string): string[] | null {
   if (exportsField === undefined || exportsField === null) return null;
-  const isMap = typeof exportsField === "object" && !Array.isArray(exportsField) && Object.keys(exportsField).some((k) => k.startsWith("."));
+  const isMap =
+    typeof exportsField === "object" &&
+    !Array.isArray(exportsField) &&
+    Object.keys(exportsField).some((k) => k.startsWith("."));
   if (!isMap) return subpath === "." ? conditionTargets(exportsField) : [];
   const map = exportsField as Record<string, unknown>;
   if (subpath in map) return conditionTargets(map[subpath]);
@@ -249,7 +278,8 @@ export function entryCandidates(pkg: PackageJson, subpath: string): string[] {
   const fromExports = exportTargets(pkg.exports, subpath);
   if (fromExports) targets.push(...fromExports);
   else if (subpath === ".") {
-    for (const f of [pkg.source, pkg.module, pkg.main, pkg.types, pkg.typings]) if (typeof f === "string") targets.push(f);
+    for (const f of [pkg.source, pkg.module, pkg.main, pkg.types, pkg.typings])
+      if (typeof f === "string") targets.push(f);
   } else targets.push(subpath);
   if (subpath === ".") targets.push("./src/index", "./index");
   else targets.push(`./src/${subpath.slice(2)}`);
@@ -310,5 +340,5 @@ export class WorkspaceModules {
 /** Workspace import resolution for a project root, or null when it is not in a workspace. */
 export function workspaceModules(projectRoot: string, nested: () => string[] = () => []): WorkspaceModules | null {
   const ws = findWorkspace(projectRoot);
-  return ws && ws.packages.length ? new WorkspaceModules(ws, resolve(projectRoot), nested()) : null;
+  return ws?.packages.length ? new WorkspaceModules(ws, resolve(projectRoot), nested()) : null;
 }

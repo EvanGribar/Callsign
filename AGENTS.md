@@ -14,9 +14,12 @@ Scoped instructions live in `packages/cli/AGENTS.md`, `packages/runtime/AGENTS.m
 
 ## Commands
 - `pnpm build` — build `packages/*`
+- `pnpm lint` — lint `packages/`, `scripts/`, and `action/` with Biome
+- `pnpm format:check` — verify Biome formatting across `packages/`, `scripts/`, and `action/`
+- `pnpm format` — format `packages/`, `scripts/`, and `action/` with Biome
 - `pnpm typecheck` — typecheck `packages/*`
 - `pnpm test` — build and run Vitest
-- `pnpm verify` — fast local development gate (`typecheck`, `test`, `skills:check`, script unit tests, workflow security check)
+- `pnpm verify` — fast local development gate (`lint`, `format:check`, `typecheck`, `test`, `skills:check`, script unit tests, workflow security check)
 - `pnpm verify:full` — comprehensive locally supported gate (`verify`, CLI-scale smoke, maintenance benchmark check, runtime size/zero-dep check, lifecycle e2e, public demo test); does not replace cross-OS, Next.js matrix, or native-runtime CI
 - `pnpm plugins:sync` / `pnpm skills:sync` — sync `plugins/callsign/skills/` and versioned URLs after editing `skills/`
 - `pnpm project:changes --base main` — deterministic change projection (risk class, critical paths, required checks)

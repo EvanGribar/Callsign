@@ -45,7 +45,11 @@ export function describeSite(site: { file: string; line: number | null; symbol: 
  * not "invalid": it was written by a newer Callsign, and the fix is to upgrade, never to edit or
  * regenerate the file (see docs/compatibility.md).
  */
-export function versionProblem(raw: unknown, field: "schemaVersion" | "version", supportedVersions: number | readonly number[]): string | null {
+export function versionProblem(
+  raw: unknown,
+  field: "schemaVersion" | "version",
+  supportedVersions: number | readonly number[],
+): string | null {
   const all = typeof supportedVersions === "number" ? [supportedVersions] : supportedVersions;
   const supported = Math.max(...all);
   const v = raw !== null && typeof raw === "object" ? (raw as Record<string, unknown>)[field] : undefined;
@@ -66,5 +70,6 @@ export function formatIssues(issues: readonly { path: readonly PropertyKey[]; me
  * window title. Newlines and tabs stay.
  */
 export function stripControls(text: string): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: Replace terminal control characters to sanitize untrusted output
   return text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "\uFFFD");
 }

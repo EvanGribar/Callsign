@@ -68,13 +68,11 @@ export function buildPythonWheel(repoRoot, version) {
     [`${distInfo}/METADATA`, Buffer.from(metadata, "utf8")],
     [`${distInfo}/WHEEL`, Buffer.from(wheelMeta, "utf8")],
   ]);
-  const recordLines = [...payload.keys()]
-    .sort()
-    .map((name) => {
-      const data = payload.get(name);
-      const digest = createHash("sha256").update(data).digest("base64url");
-      return `${name},sha256=${digest},${data.length}`;
-    });
+  const recordLines = [...payload.keys()].sort().map((name) => {
+    const data = payload.get(name);
+    const digest = createHash("sha256").update(data).digest("base64url");
+    return `${name},sha256=${digest},${data.length}`;
+  });
   recordLines.push(`${distInfo}/RECORD,,`);
   payload.set(`${distInfo}/RECORD`, Buffer.from(recordLines.join("\n") + "\n", "utf8"));
 

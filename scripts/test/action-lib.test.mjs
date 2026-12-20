@@ -9,14 +9,20 @@ import { ensureBase, failureGuidance, findExisting, markerFor, upsertComment } f
 
 const repo = resolve(import.meta.dirname, "../..");
 const dirs = [];
-after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+after(() => {
+  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+});
 const tmp = () => {
   const d = mkdtempSync(join(tmpdir(), "callsign-action-lib-"));
   dirs.push(d);
   return d;
 };
 const git = (cwd, ...args) => {
-  const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" });
+  const r = spawnSync(
+    "git",
+    ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args],
+    { cwd, encoding: "utf8" },
+  );
   assert.equal(r.status, 0, `git ${args.join(" ")}: ${r.stderr}`);
   return r.stdout.trim();
 };
@@ -43,7 +49,16 @@ describe("comment markers", () => {
   it("prefers a bot's comment, but also finds one written by a user token", () => {
     const m = markerFor("apps/web");
     assert.equal(findExisting([{ id: 1, body: `${m}\nx`, user: { type: "User" } }], m)?.id, 1);
-    assert.equal(findExisting([{ id: 1, body: `${m}\nx`, user: { type: "User" } }, { id: 2, body: `${m}\ny`, user: { type: "Bot" } }], m)?.id, 2);
+    assert.equal(
+      findExisting(
+        [
+          { id: 1, body: `${m}\nx`, user: { type: "User" } },
+          { id: 2, body: `${m}\ny`, user: { type: "Bot" } },
+        ],
+        m,
+      )?.id,
+      2,
+    );
     assert.equal(findExisting([{ id: 3, body: `${markerFor("apps/api")}\nz`, user: { type: "Bot" } }], m), undefined);
   });
 });
@@ -73,12 +88,19 @@ describe("upsertComment", () => {
 
   it("finds its comment beyond the first 100 and updates it instead of posting a duplicate", async () => {
     const marker = markerFor("apps/web");
-    const comments = Array.from({ length: 130 }, (_, i) => ({ id: i + 1, body: i === 120 ? `${marker}\nold` : "chatter", user: { type: "User" } }));
+    const comments = Array.from({ length: 130 }, (_, i) => ({
+      id: i + 1,
+      body: i === 120 ? `${marker}\nold` : "chatter",
+      user: { type: "User" },
+    }));
     const s = await server(comments);
     const r = await upsertComment({ api: s.api, number: 7, token: "t", marker, body: `${marker}\nnew` });
     s.close();
     assert.deepEqual(r, { ok: true });
-    assert.deepEqual(s.calls.filter((c) => c.method === "GET").map((c) => c.page), ["1", "2"]);
+    assert.deepEqual(
+      s.calls.filter((c) => c.method === "GET").map((c) => c.page),
+      ["1", "2"],
+    );
     const writes = s.calls.filter((c) => c.method !== "GET");
     assert.equal(writes.length, 1);
     assert.equal(writes[0].method, "PATCH");
@@ -90,7 +112,10 @@ describe("upsertComment", () => {
     const r = await upsertComment({ api: s.api, number: 7, token: "t", marker: markerFor("apps/web"), body: "x" });
     s.close();
     assert.equal(r.ok, true);
-    assert.deepEqual(s.calls.filter((c) => c.method !== "GET").map((c) => c.method), ["POST"]);
+    assert.deepEqual(
+      s.calls.filter((c) => c.method !== "GET").map((c) => c.method),
+      ["POST"],
+    );
   });
 
   it("posts its own comment when the matching one cannot be edited", async () => {
@@ -99,13 +124,23 @@ describe("upsertComment", () => {
     const r = await upsertComment({ api: s.api, number: 7, token: "t", marker, body: `${marker}\nmine` });
     s.close();
     assert.equal(r.ok, true);
-    assert.deepEqual(s.calls.filter((c) => c.method !== "GET").map((c) => c.method), ["PATCH", "POST"]);
+    assert.deepEqual(
+      s.calls.filter((c) => c.method !== "GET").map((c) => c.method),
+      ["PATCH", "POST"],
+    );
   });
 
   it("gives up with a message, instead of hanging, when the API does not answer", async () => {
     const s = createServer(() => {});
     await new Promise((r) => s.listen(0, "127.0.0.1", r));
-    const r = await upsertComment({ api: `http://127.0.0.1:${s.address().port}/i`, number: 1, token: "t", marker: markerFor("."), body: "x", timeoutMs: 200 });
+    const r = await upsertComment({
+      api: `http://127.0.0.1:${s.address().port}/i`,
+      number: 1,
+      token: "t",
+      marker: markerFor("."),
+      body: "x",
+      timeoutMs: 200,
+    });
     s.closeAllConnections();
     s.close();
     assert.equal(r.ok, false);
@@ -154,7 +189,10 @@ describe("ensureBase", () => {
 
 describe("failureGuidance", () => {
   it("suggests `callsign generate` only when the CLI says it fixes everything", () => {
-    assert.match(failureGuidance("Callsign check failed.\n\nRun `callsign generate` to fix all of these."), /callsign generate/);
+    assert.match(
+      failureGuidance("Callsign check failed.\n\nRun `callsign generate` to fix all of these."),
+      /callsign generate/,
+    );
     const manual = failureGuidance("Callsign check failed.\n  registry-code-removed\n  Fix: restore the code");
     assert.match(manual, /by hand/);
     assert.doesNotMatch(manual, /Run `callsign generate`/);

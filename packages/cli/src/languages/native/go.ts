@@ -15,7 +15,17 @@
  */
 import type { Lexed } from "../lexer.js";
 import { braceSymbols } from "../symbols.js";
-import { closeOf, identifiersIn, lastSegment, readName, skipSpaces, splitTop, standsAlone, trim, valueEnd } from "../text.js";
+import {
+  closeOf,
+  identifiersIn,
+  lastSegment,
+  readName,
+  skipSpaces,
+  splitTop,
+  standsAlone,
+  trim,
+  valueEnd,
+} from "../text.js";
 import {
   callShape,
   eolOf,
@@ -63,7 +73,11 @@ function imports(lx: Lexed): { list: GoImport[]; block: { close: number } | null
     if (!str) return;
     const path = source.slice(str.contentStart, str.contentEnd);
     const alias = m[1]?.trim();
-    const base = path.split("/").pop()!.replace(/^go-/, "").replace(/\.v\d+$/, "");
+    const base = path
+      .split("/")
+      .pop()!
+      .replace(/^go-/, "")
+      .replace(/\.v\d+$/, "");
     list.push({ path, local: alias ?? (path === GO_MODULE ? "callsign" : base), end: str.end });
   };
   for (const m of mask.matchAll(/^import\s*(\(|(?=[\w."]))/gm)) {
@@ -107,18 +121,42 @@ function detect({ lx }: DetectInput): FileDetection {
     if (call && ctors.has(call.name)) {
       const kind = ctors.get(call.name)!;
       const msg = messageOf(lx, call.args[0], syntax, () => null);
-      if (kind.endsWith("f") && msg.message !== null && /%[-+# 0-9.*]*[a-zA-Z]/.test(msg.message.replaceAll("%%", ""))) {
+      if (
+        kind.endsWith("f") &&
+        msg.message !== null &&
+        /%[-+# 0-9.*]*[a-zA-Z]/.test(msg.message.replaceAll("%%", ""))
+      ) {
         const p = msg.message.replace(/%%|%[-+# 0-9.*]*[a-zA-Z]/g, (v) => (v === "%%" ? "%" : "${…}"));
-        return { type: "site", start: s, end: e, kind, message: null, messagePattern: p.replaceAll("${…}", "").trim() === "" ? null : p };
+        return {
+          type: "site",
+          start: s,
+          end: e,
+          kind,
+          message: null,
+          messagePattern: p.replaceAll("${…}", "").trim() === "" ? null : p,
+        };
       }
-      return { type: "site", start: s, end: e, kind, message: kind.endsWith("f") && msg.message ? msg.message.replaceAll("%%", "%") : msg.message, messagePattern: null };
+      return {
+        type: "site",
+        start: s,
+        end: e,
+        kind,
+        message: kind.endsWith("f") && msg.message ? msg.message.replaceAll("%%", "%") : msg.message,
+        messagePattern: null,
+      };
     }
     const text = mask.slice(s, e);
     const typed = /^&?\s*([\w.]*(?:Error|Err))\s*\{/.exec(text);
     if (typed && closeOf(mask, s + text.indexOf("{")) === e) {
-      return { type: "ambiguous", start: s, end: e, reason: `\`${typed[1]}\` is a typed error: wrapping it would change its static type; return it as an error through ${runtime?.local ?? "callsign"}.Identify by hand, or mark it with // callsign:failure` };
+      return {
+        type: "ambiguous",
+        start: s,
+        end: e,
+        reason: `\`${typed[1]}\` is a typed error: wrapping it would change its static type; return it as an error through ${runtime?.local ?? "callsign"}.Identify by hand, or mark it with // callsign:failure`,
+      };
     }
-    if (literalAt(lx, s, e)) return skip("primitive", "panic with a string carries no code; panic with an error instead");
+    if (literalAt(lx, s, e))
+      return skip("primitive", "panic with a string carries no code; panic with an error instead");
     const name = readName(mask, s, ["."]);
     if (name && name.end === e) return skip("rethrow", RETHROW);
     return skip("other", OTHER);
@@ -153,14 +191,20 @@ function detect({ lx }: DetectInput): FileDetection {
   }
 
   const used = identifiersIn(mask);
-  const local = runtime?.local && runtime.local !== "_" && runtime.local !== "." ? runtime.local : used.has("callsign") ? "callsignrt" : "callsign";
+  const local =
+    runtime?.local && runtime.local !== "_" && runtime.local !== "."
+      ? runtime.local
+      : used.has("callsign")
+        ? "callsignrt"
+        : "callsign";
   const eol = eolOf(source);
   let importEdit: { at: number; text: string } | null = null;
   if (!runtime || local !== runtime.local) {
     const spec = `${local === "callsign" ? "" : `${local} `}"${GO_MODULE}"`;
     // Like goimports: a module import goes in its own group after standard-library-only imports.
     const stdOnly = imp.list.every((i) => !i.path.split("/")[0]!.includes("."));
-    if (imp.block) importEdit = { at: imp.block.close, text: `${stdOnly && imp.list.length ? eol : ""}\t${spec}${eol}` };
+    if (imp.block)
+      importEdit = { at: imp.block.close, text: `${stdOnly && imp.list.length ? eol : ""}\t${spec}${eol}` };
     else if (imp.lastSingle >= 0) importEdit = { at: imp.lastSingle, text: `${eol}import ${spec}` };
     else {
       const pkg = /^package\s+\w+[^\r\n]*/m.exec(mask);
@@ -189,4 +233,3 @@ function detect({ lx }: DetectInput): FileDetection {
 }
 
 export const go: NativeDetector = { builtins: new Set(), declarations: () => [], detect };
-

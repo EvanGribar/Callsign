@@ -16,13 +16,27 @@ afterEach(() => fx?.cleanup());
 const REGISTRY = ".callsign/errors.json";
 
 const git = (...args: string[]) =>
-  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "core.editor=true", ...args], {
-    cwd: fx.root,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-    // GIT_EDITOR outranks core.editor, so a shell exporting GIT_EDITOR=false would fail every rebase here.
-    env: { ...process.env, GIT_EDITOR: "true", GIT_SEQUENCE_EDITOR: "true" },
-  });
+  execFileSync(
+    "git",
+    [
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      "-c",
+      "core.editor=true",
+      ...args,
+    ],
+    {
+      cwd: fx.root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      // GIT_EDITOR outranks core.editor, so a shell exporting GIT_EDITOR=false would fail every rebase here.
+      env: { ...process.env, GIT_EDITOR: "true", GIT_SEQUENCE_EDITOR: "true" },
+    },
+  );
 const tryGit = (...args: string[]): boolean => {
   try {
     git(...args);
@@ -135,7 +149,9 @@ describe("cherry-pick", () => {
     git("cherry-pick", "-n", "hotfix");
     git("checkout", "HEAD", "--", REGISTRY); // the registry half was not picked
     const before = await fx.cli("check", "--json");
-    expect(before.json.issues).toEqual([expect.objectContaining({ type: "registry-out-of-date", code: "APP-22222222" })]);
+    expect(before.json.issues).toEqual([
+      expect.objectContaining({ type: "registry-out-of-date", code: "APP-22222222" }),
+    ]);
     expect(before.json.autoFixable).toBe(true);
     await fx.cli("generate");
     expect(status("APP-22222222")).toBe("active");

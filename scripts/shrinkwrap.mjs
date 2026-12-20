@@ -9,7 +9,8 @@ import { join } from "node:path";
 /** `name@version` -> "sha512-<base64>", from the lockfile's `resolution: {integrity: ...}` lines. */
 export function lockfileIntegrity(lockText) {
   const map = new Map();
-  const re = /^ {2}'?((?:@[^/@\s']+\/)?[^@\s']+@[^:\s'(]+)'?:\r?\n {4}resolution: \{integrity: (sha512-[A-Za-z0-9+/=]+)/gm;
+  const re =
+    /^ {2}'?((?:@[^/@\s']+\/)?[^@\s']+@[^:\s'(]+)'?:\r?\n {4}resolution: \{integrity: (sha512-[A-Za-z0-9+/=]+)/gm;
   for (const m of lockText.matchAll(re)) map.set(m[1], m[2]);
   return map;
 }
@@ -41,7 +42,13 @@ export function buildShrinkwrap(pkg, deps, integrity, manifestOf = () => undefin
       integrity: hash,
       ...(manifest.license ? { license: manifest.license } : {}),
       ...(Object.keys(children).length
-        ? { dependencies: Object.fromEntries(Object.entries(children).map(([n, c]) => [n, c.version]).sort(([a], [b]) => a.localeCompare(b))) }
+        ? {
+            dependencies: Object.fromEntries(
+              Object.entries(children)
+                .map(([n, c]) => [n, c.version])
+                .sort(([a], [b]) => a.localeCompare(b)),
+            ),
+          }
         : {}),
       ...(manifest.engines ? { engines: manifest.engines } : {}),
     };
@@ -56,7 +63,13 @@ export function buildShrinkwrap(pkg, deps, integrity, manifestOf = () => undefin
     lockfileVersion: 3,
     requires: true,
     packages: {
-      "": { name: pkg.name, version: pkg.version, license: pkg.license, dependencies: pkg.dependencies, engines: pkg.engines },
+      "": {
+        name: pkg.name,
+        version: pkg.version,
+        license: pkg.license,
+        dependencies: pkg.dependencies,
+        engines: pkg.engines,
+      },
       ...sortedPackages,
     },
   };

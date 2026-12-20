@@ -20,9 +20,12 @@ function sandbox() {
   cpSync(join(repo, "skills/callsign-setup/SKILL.md"), join(root, "skills/callsign-setup/SKILL.md"));
   return root;
 }
-const run = (root, ...args) => spawnSync(process.execPath, [join(root, "scripts/pinned-release.mjs"), ...args], { encoding: "utf8" });
+const run = (root, ...args) =>
+  spawnSync(process.execPath, [join(root, "scripts/pinned-release.mjs"), ...args], { encoding: "utf8" });
 const skill = (root) => join(root, "skills/callsign-setup/SKILL.md");
-after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+after(() => {
+  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+});
 
 describe("pinned release in the setup skill", () => {
   it("passes in the repository", () => {
@@ -32,7 +35,10 @@ describe("pinned release in the setup skill", () => {
 
   it("fails when the pinned version is not the package version", () => {
     const root = sandbox();
-    writeFileSync(skill(root), readFileSync(skill(root), "utf8").replace(/Pinned release: \*\*v[^*]+\*\*/, "Pinned release: **v9.9.9**"));
+    writeFileSync(
+      skill(root),
+      readFileSync(skill(root), "utf8").replace(/Pinned release: \*\*v[^*]+\*\*/, "Pinned release: **v9.9.9**"),
+    );
     const r = run(root);
     assert.equal(r.status, 1);
     assert.match(r.stderr, /pins v9\.9\.9/);
@@ -43,7 +49,10 @@ describe("pinned release in the setup skill", () => {
     const text = readFileSync(skill(root), "utf8");
     writeFileSync(skill(root), text.replace(/`[0-9a-f]{64}`/, "`abc`"));
     assert.match(run(root).stderr, /no runtime row|no cli row/);
-    writeFileSync(skill(root), text.replace(/releases\/download\/v[\d.]+\/callsign-cli/, "releases/download/v0.0.1/callsign-cli"));
+    writeFileSync(
+      skill(root),
+      text.replace(/releases\/download\/v[\d.]+\/callsign-cli/, "releases/download/v0.0.1/callsign-cli"),
+    );
     assert.match(run(root).stderr, /cli URL is/);
   });
 
@@ -56,7 +65,8 @@ describe("pinned release in the setup skill", () => {
     // Optional rows (installer, python) exist from the releases that first shipped them; the built SHA256SUMS then lists them too.
     const installer = sha("installer") ? `${sha("installer")}  callsign-install.mjs\n` : "";
     const python = sha("python") ? `${sha("python")}  callsign_runtime-${version}-py3-none-any.whl\n` : "";
-    const sums = (cli, runtime) => `${cli}  callsign-cli-${version}.tgz\n${runtime}  callsign-runtime-${version}.tgz\n${installer}${python}`;
+    const sums = (cli, runtime) =>
+      `${cli}  callsign-cli-${version}.tgz\n${runtime}  callsign-runtime-${version}.tgz\n${installer}${python}`;
     writeFileSync(join(root, "built/SHA256SUMS"), sums("0".repeat(64), sha("runtime")));
     const bad = run(root, "--built", join(root, "built"));
     assert.equal(bad.status, 1);
@@ -70,18 +80,27 @@ describe("pinned release in the setup skill", () => {
     const version = JSON.parse(readFileSync(join(root, "packages/cli/package.json"), "utf8")).version;
     mkdirSync(join(root, "built"));
     mkdirSync(join(root, "release"));
-    writeFileSync(join(root, "release/SHA256SUMS"), `${"1".repeat(64)}  callsign-cli-${version}.tgz\n${"2".repeat(64)}  callsign-runtime-${version}.tgz\n`);
+    writeFileSync(
+      join(root, "release/SHA256SUMS"),
+      `${"1".repeat(64)}  callsign-cli-${version}.tgz\n${"2".repeat(64)}  callsign-runtime-${version}.tgz\n`,
+    );
     const before = readFileSync(skill(root), "utf8");
     assert.equal(run(root, "--write").status, 0);
     assert.equal(readFileSync(skill(root), "utf8"), before, "a stale ./release must not change the pin");
-    writeFileSync(join(root, "built/SHA256SUMS"), `${"a".repeat(64)}  callsign-cli-${version}.tgz\n${"b".repeat(64)}  callsign-runtime-${version}.tgz\n${"c".repeat(64)}  callsign-install.mjs\n`);
+    writeFileSync(
+      join(root, "built/SHA256SUMS"),
+      `${"a".repeat(64)}  callsign-cli-${version}.tgz\n${"b".repeat(64)}  callsign-runtime-${version}.tgz\n${"c".repeat(64)}  callsign-install.mjs\n`,
+    );
     assert.equal(run(root, "--write", "--built", join(root, "built")).status, 0);
     assert.match(readFileSync(skill(root), "utf8"), new RegExp(`\\| cli \\| \\S+ \\| \`${"a".repeat(64)}\``));
     assert.match(readFileSync(skill(root), "utf8"), new RegExp(`\\| installer \\| \\S+ \\| \`${"c".repeat(64)}\``));
     assert.equal(run(root, "--built", join(root, "built")).status, 0);
   });
 
-  for (const [name, eol] of [["LF", "\n"], ["CRLF", "\r\n"]]) {
+  for (const [name, eol] of [
+    ["LF", "\n"],
+    ["CRLF", "\r\n"],
+  ]) {
     it(`checks and rewrites a ${name} checkout, keeping its line endings`, () => {
       const root = sandbox();
       const version = JSON.parse(readFileSync(join(root, "packages/cli/package.json"), "utf8")).version;
@@ -94,7 +113,10 @@ describe("pinned release in the setup skill", () => {
       assert.equal(readFileSync(skill(root), "utf8"), before);
       // --write with new hashes changes the pin and leaves every line ending as it was.
       mkdirSync(join(root, "built"));
-      writeFileSync(join(root, "built/SHA256SUMS"), `${"a".repeat(64)}  callsign-cli-${version}.tgz\n${"b".repeat(64)}  callsign-runtime-${version}.tgz\n${"c".repeat(64)}  callsign-install.mjs\n`);
+      writeFileSync(
+        join(root, "built/SHA256SUMS"),
+        `${"a".repeat(64)}  callsign-cli-${version}.tgz\n${"b".repeat(64)}  callsign-runtime-${version}.tgz\n${"c".repeat(64)}  callsign-install.mjs\n`,
+      );
       assert.equal(run(root, "--write", "--built", join(root, "built")).status, 0);
       const after = readFileSync(skill(root), "utf8");
       assert.match(after, new RegExp(`\\| cli \\| \\S+ \\| \`${"a".repeat(64)}\``));
@@ -113,7 +135,10 @@ describe("pinned release in the setup skill", () => {
       `${"a".repeat(64)}  callsign-cli-${version}.tgz\n${"b".repeat(64)}  callsign-runtime-${version}.tgz\n${"c".repeat(64)}  callsign-install.mjs\n${"d".repeat(64)}  callsign_runtime-${version}-py3-none-any.whl\n`,
     );
     assert.equal(run(root, "--write", "--built", join(root, "built")).status, 0);
-    assert.match(readFileSync(skill(root), "utf8"), new RegExp(`\\| python \\| \\S+callsign_runtime-${version}-py3-none-any\\.whl \\| \`${"d".repeat(64)}\``));
+    assert.match(
+      readFileSync(skill(root), "utf8"),
+      new RegExp(`\\| python \\| \\S+callsign_runtime-${version}-py3-none-any\\.whl \\| \`${"d".repeat(64)}\``),
+    );
     assert.equal(run(root, "--built", join(root, "built")).status, 0);
   });
 

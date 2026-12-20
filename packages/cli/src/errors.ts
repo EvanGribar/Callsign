@@ -119,7 +119,10 @@ function refOf(id: Node, scope: ScopeIndex, file: string, depth = 0): Ref {
   if (!b) return { t: "global", name: id.name };
   // Checked before following imports: `let { f } = require("./x"); f = other;` must not resolve to x's f.
   if (scope.mutable.has(b.declStart)) {
-    return { t: "unknown", reason: `\`${id.name}\` is reassigned or declared more than once, so its value here is not known` };
+    return {
+      t: "unknown",
+      reason: `\`${id.name}\` is reassigned or declared more than once, so its value here is not known`,
+    };
   }
   if (b.import) return { t: "import", file, ...b.import };
   if (b.property) {
@@ -127,10 +130,14 @@ function refOf(id: Node, scope: ScopeIndex, file: string, depth = 0): Ref {
     const obj = b.property.object;
     const ob = scope.resolve(obj.name, obj.start);
     if (ob && scope.memberWritten.has(ob.declStart)) {
-      return { t: "unknown", reason: `properties of \`${obj.name}\` are assigned in this file, so \`${id.name}\` is not known` };
+      return {
+        t: "unknown",
+        reason: `properties of \`${obj.name}\` are assigned in this file, so \`${id.name}\` is not known`,
+      };
     }
     // `const { a } = b; const { b } = a;` refer to each other.
-    if (depth > 16) return { t: "unknown", reason: `\`${id.name}\` is destructured from objects that refer to each other` };
+    if (depth > 16)
+      return { t: "unknown", reason: `\`${id.name}\` is destructured from objects that refer to each other` };
     return { t: "member", base: refOf(obj, scope, file, depth + 1), prop: b.property.key };
   }
   return { t: "local", file, decl: b.declStart };
@@ -156,7 +163,13 @@ function staticKey(key: Node): string | null {
 }
 
 /** Function nodes that can be error factories. */
-const FUNCTION_NODES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression", "ObjectMethod", "ClassMethod"]);
+const FUNCTION_NODES = new Set([
+  "FunctionDeclaration",
+  "FunctionExpression",
+  "ArrowFunctionExpression",
+  "ObjectMethod",
+  "ClassMethod",
+]);
 
 /** Static name of a member access (`a.b`, `a["b"]`), or null when computed. */
 function propName(node: Node): string | null {
@@ -180,7 +193,10 @@ export function calleeRef(callee: Node, scope: ScopeIndex, file: string): Ref | 
   if (obj.type === "Identifier") {
     const b = scope.resolve(obj.name, obj.start);
     if (b && scope.memberWritten.has(b.declStart)) {
-      return { t: "unknown", reason: `properties of \`${obj.name}\` are assigned in this file, so \`${obj.name}.${prop}\` is not known` };
+      return {
+        t: "unknown",
+        reason: `properties of \`${obj.name}\` are assigned in this file, so \`${obj.name}.${prop}\` is not known`,
+      };
     }
   }
   const base = calleeRef(obj, scope, file);
@@ -244,9 +260,20 @@ function returnsOf(fn: Node): (Node | null)[] {
       if (Array.isArray(value)) {
         for (let i = 0; i < value.length; i++) {
           const child = value[i];
-          if (child !== null && typeof child === "object" && typeof child.type === "string" && !OWN_RETURNS.has(child.type)) visit(child);
+          if (
+            child !== null &&
+            typeof child === "object" &&
+            typeof child.type === "string" &&
+            !OWN_RETURNS.has(child.type)
+          )
+            visit(child);
         }
-      } else if (value !== null && typeof value === "object" && typeof value.type === "string" && !OWN_RETURNS.has(value.type)) {
+      } else if (
+        value !== null &&
+        typeof value === "object" &&
+        typeof value.type === "string" &&
+        !OWN_RETURNS.has(value.type)
+      ) {
         visit(value);
       }
     }
@@ -276,7 +303,12 @@ function terminates(s: Node | null | undefined): boolean {
       // the way the last case does. Any `break` (even one for an inner loop) is treated as an exit.
       const cases = s.cases as Node[];
       const last = cases[cases.length - 1];
-      return cases.some((c) => c.test === null) && !cases.some(containsBreak) && !!last && (last.consequent as Node[]).some(terminates);
+      return (
+        cases.some((c) => c.test === null) &&
+        !cases.some(containsBreak) &&
+        !!last &&
+        (last.consequent as Node[]).some(terminates)
+      );
     }
     default:
       return false;
@@ -307,9 +339,22 @@ function containsBreak(node: Node): boolean {
     if (Array.isArray(value)) {
       for (let i = 0; i < value.length; i++) {
         const child = value[i];
-        if (child !== null && typeof child === "object" && typeof child.type === "string" && !OWN_RETURNS.has(child.type) && containsBreak(child)) return true;
+        if (
+          child !== null &&
+          typeof child === "object" &&
+          typeof child.type === "string" &&
+          !OWN_RETURNS.has(child.type) &&
+          containsBreak(child)
+        )
+          return true;
       }
-    } else if (value !== null && typeof value === "object" && typeof value.type === "string" && !OWN_RETURNS.has(value.type) && containsBreak(value)) {
+    } else if (
+      value !== null &&
+      typeof value === "object" &&
+      typeof value.type === "string" &&
+      !OWN_RETURNS.has(value.type) &&
+      containsBreak(value)
+    ) {
       return true;
     }
   }
@@ -332,7 +377,8 @@ export function constInitializers(program: Node): Map<number, Node> {
   const inits = new Map<number, Node>();
   const visit = (node: Node) => {
     if (node.type === "VariableDeclaration" && node.kind === "const") {
-      for (const d of node.declarations as Node[]) if (d.id?.type === "Identifier" && d.init) inits.set(d.id.start, d.init);
+      for (const d of node.declarations as Node[])
+        if (d.id?.type === "Identifier" && d.init) inits.set(d.id.start, d.init);
     }
     forEachChild(node, visit);
   };
@@ -360,17 +406,31 @@ function collectExports(program: Node, scope: ScopeIndex, facts: FileFacts, decl
       for (const spec of (stmt.specifiers ?? []) as Node[]) {
         // `export * as errors from "./errors"`: `errors` is that module's namespace.
         if (spec.type === "ExportNamespaceSpecifier" && source !== undefined) {
-          exports.set((spec.exported.name ?? spec.exported.value) as string, { t: "import", file, source, imported: "*" });
+          exports.set((spec.exported.name ?? spec.exported.value) as string, {
+            t: "import",
+            file,
+            source,
+            imported: "*",
+          });
           continue;
         }
         if (spec.type !== "ExportSpecifier" || spec.exportKind === "type") continue;
         const exported = (spec.exported.name ?? spec.exported.value) as string;
         const local = (spec.local.name ?? spec.local.value) as string;
-        exports.set(exported, source !== undefined ? { t: "import", file, source, imported: local } : refOf(spec.local, scope, file));
+        exports.set(
+          exported,
+          source !== undefined ? { t: "import", file, source, imported: local } : refOf(spec.local, scope, file),
+        );
       }
     } else if (stmt.type === "ExportAllDeclaration" && stmt.exportKind !== "type") {
       if (!stmt.exported) facts.starExports.push(stmt.source.value as string);
-      else exports.set((stmt.exported.name ?? stmt.exported.value) as string, { t: "import", file, source: stmt.source.value as string, imported: "*" });
+      else
+        exports.set((stmt.exported.name ?? stmt.exported.value) as string, {
+          t: "import",
+          file,
+          source: stmt.source.value as string,
+          imported: "*",
+        });
     } else if (stmt.type === "ExportDefaultDeclaration") {
       const d = unwrapTs(stmt.declaration);
       if (d.type === "Identifier") exports.set("default", refOf(d, scope, file));
@@ -393,9 +453,14 @@ function collectCommonJsExport(e: Node, scope: ScopeIndex, facts: FileFacts, dec
   const { file, exports } = facts;
   if (e.type !== "AssignmentExpression" || e.operator !== "=") return;
   const isModuleExports = (n: Node) =>
-    n.type === "MemberExpression" && !n.computed && n.object.type === "Identifier" && n.object.name === "module" &&
-    n.property.name === "exports" && scope.resolve("module", n.object.start) === null;
-  const isExports = (n: Node) => n.type === "Identifier" && n.name === "exports" && scope.resolve("exports", n.start) === null;
+    n.type === "MemberExpression" &&
+    !n.computed &&
+    n.object.type === "Identifier" &&
+    n.object.name === "module" &&
+    n.property.name === "exports" &&
+    scope.resolve("module", n.object.start) === null;
+  const isExports = (n: Node) =>
+    n.type === "Identifier" && n.name === "exports" && scope.resolve("exports", n.start) === null;
   const right = unwrapTs(e.right);
   // `const codes = { A: ..., B: ... }; module.exports = codes`: each property is an export.
   // Read through the object, so writes to it (`codes.A = ...`) still make A unknown.
@@ -409,7 +474,8 @@ function collectCommonJsExport(e: Node, scope: ScopeIndex, facts: FileFacts, dec
   }
   if (isModuleExports(e.left) && right.type === "ObjectExpression") {
     for (const p of right.properties as Node[]) {
-      if ((p.type !== "ObjectProperty" && p.type !== "ObjectMethod") || p.computed || p.key.type !== "Identifier") continue;
+      if ((p.type !== "ObjectProperty" && p.type !== "ObjectMethod") || p.computed || p.key.type !== "Identifier")
+        continue;
       if (p.type === "ObjectMethod") {
         // `{ make() { ... } }`: a method declared in place.
         if (p.kind !== "method") continue;
@@ -429,7 +495,9 @@ function collectCommonJsExport(e: Node, scope: ScopeIndex, facts: FileFacts, dec
   }
   const left = e.left;
   if (
-    left.type !== "MemberExpression" || left.computed || left.property.type !== "Identifier" ||
+    left.type !== "MemberExpression" ||
+    left.computed ||
+    left.property.type !== "Identifier" ||
     !(isExports(left.object) || isModuleExports(left.object))
   ) {
     return;
@@ -439,7 +507,11 @@ function collectCommonJsExport(e: Node, scope: ScopeIndex, facts: FileFacts, dec
     exports.set(name, { t: "unknown", reason: `export "${name}" is assigned more than once` });
   } else if (right.type === "Identifier") {
     exports.set(name, refOf(right, scope, file));
-  } else if (right.type === "ClassExpression" || right.type === "FunctionExpression" || right.type === "ArrowFunctionExpression") {
+  } else if (
+    right.type === "ClassExpression" ||
+    right.type === "FunctionExpression" ||
+    right.type === "ArrowFunctionExpression"
+  ) {
     declare(right.start, right, name);
     exports.set(name, { t: "local", file, decl: right.start });
   }
@@ -470,7 +542,10 @@ export function collectFacts(
     let superRef: Ref | null = null;
     if (sup) {
       // A name, or a property of one: `extends Error`, `extends createError.HttpError`.
-      superRef = calleeRef(sup, scope, file) ?? { t: "unknown", reason: "its superclass is not a name or a property of a name" };
+      superRef = calleeRef(sup, scope, file) ?? {
+        t: "unknown",
+        reason: "its superclass is not a name or a property of a name",
+      };
     }
     const ctor = (cls.body.body as Node[]).find((m) => m.type === "ClassMethod" && m.kind === "constructor");
     const constructorReturns = ctor ? returnsOf(ctor).some((arg) => arg !== null) : false;
@@ -487,7 +562,8 @@ export function collectFacts(
   const produced = (arg: Node | null, fn: Node, depth = 0): Produced[] => {
     const e = arg ? unwrapTs(arg) : null;
     if (!e || depth > 8) return [{ how: "other" }];
-    if (e.type === "ConditionalExpression") return [...produced(e.consequent, fn, depth + 1), ...produced(e.alternate, fn, depth + 1)];
+    if (e.type === "ConditionalExpression")
+      return [...produced(e.consequent, fn, depth + 1), ...produced(e.alternate, fn, depth + 1)];
     if (isObjectAssign(e, scope)) return produced(e.arguments[0], fn, depth + 1);
     if (e.type === "Identifier") {
       const b = scope.resolve(e.name, e.start);
@@ -495,8 +571,12 @@ export function collectFacts(
       const init = local ? constInits.get(b.declStart) : undefined;
       if (init) return produced(init, fn, depth + 1);
       // A parameter that is never reassigned: the function hands its argument back.
-      const index = local ? (fn.params as Node[]).findIndex((p) => p.type === "Identifier" && p.start === b.declStart) : -1;
-      return index >= 0 ? [{ how: "param", index }] : [{ how: "other", localValue: !!b && b.scopeStart >= fn.start && b.scopeEnd <= fn.end }];
+      const index = local
+        ? (fn.params as Node[]).findIndex((p) => p.type === "Identifier" && p.start === b.declStart)
+        : -1;
+      return index >= 0
+        ? [{ how: "param", index }]
+        : [{ how: "other", localValue: !!b && b.scopeStart >= fn.start && b.scopeEnd <= fn.end }];
     }
     if (e.type === "NewExpression" || e.type === "CallExpression") {
       if (e.type === "CallExpression" && isRuntimeIdentify(e.callee)) return [{ how: "identify" }];
@@ -519,7 +599,12 @@ export function collectFacts(
   const objectLiteral = (node: Node): Node | null => {
     const n = unwrapTs(node);
     if (n.type === "ObjectExpression") return n;
-    if (n.type === "CallExpression" && n.arguments.length === 1 && isGlobalObjectMethod(n.callee, scope) && propName(n.callee) === "freeze") {
+    if (
+      n.type === "CallExpression" &&
+      n.arguments.length === 1 &&
+      isGlobalObjectMethod(n.callee, scope) &&
+      propName(n.callee) === "freeze"
+    ) {
       return objectLiteral(n.arguments[0]);
     }
     return null;
@@ -645,7 +730,8 @@ export function collectFacts(
         break;
       case "VariableDeclaration":
         if (node.kind === "const") {
-          for (const d of node.declarations as Node[]) if (d.id?.type === "Identifier" && d.init) constInits.set(d.id.start, d.init);
+          for (const d of node.declarations as Node[])
+            if (d.id?.type === "Identifier" && d.init) constInits.set(d.id.start, d.init);
         }
         entries.push({ kind: "decl", node, exported: parent?.type === "ExportNamedDeclaration" });
         break;
@@ -809,12 +895,19 @@ export class ErrorIndex {
     seen.add(key);
     const target = this.resolveModule(ref.file, ref.source);
     if (!target) {
-      if (isRelativeSource(ref.source)) return { t: "unknown", reason: `it is imported from "${ref.source}", which is not a scanned file` };
+      if (isRelativeSource(ref.source))
+        return { t: "unknown", reason: `it is imported from "${ref.source}", which is not a scanned file` };
       if (this.isAliased(ref.file, ref.source)) {
-        return { t: "unknown", reason: `it is imported from "${ref.source}", a path alias that does not lead to a scanned file` };
+        return {
+          t: "unknown",
+          reason: `it is imported from "${ref.source}", a path alias that does not lead to a scanned file`,
+        };
       }
       if (this.workspace?.paths(ref.source)) {
-        return { t: "unknown", reason: `it is imported from "${ref.source}", a workspace package whose source file Callsign could not find among the scanned files` };
+        return {
+          t: "unknown",
+          reason: `it is imported from "${ref.source}", a workspace package whose source file Callsign could not find among the scanned files`,
+        };
       }
       return { t: "external", module: ref.source, path: ref.imported };
     }
@@ -844,12 +937,16 @@ export class ErrorIndex {
     return null;
   }
 
-  private derefMember(ref: Extract<Ref, { t: "member" }>, seen: Set<string>): Exclude<Ref, { t: "import" } | { t: "member" }> {
+  private derefMember(
+    ref: Extract<Ref, { t: "member" }>,
+    seen: Set<string>,
+  ): Exclude<Ref, { t: "import" } | { t: "member" }> {
     // `import * as errors from "./errors"`: `errors.notFound` is that module's export.
     // Also `import { errors } from "./index"` where index has `export * as errors from "./errors"`.
     const ns = this.namespaceOf(ref.base);
     if (ns) {
-      if (ns.omit?.includes(ref.prop)) return { t: "unknown", reason: `\`${ref.prop}\` is left out of the object by \`...rest\`` };
+      if (ns.omit?.includes(ref.prop))
+        return { t: "unknown", reason: `\`${ref.prop}\` is left out of the object by \`...rest\`` };
       const { omit: _, ...base } = ns;
       return this.deref({ ...base, imported: ref.prop }, seen);
     }
@@ -859,9 +956,16 @@ export class ErrorIndex {
     if (base.t === "global") return { t: "unknown", reason: `\`${base.name}\` is not declared in scanned source` };
     const facts = this.facts(base.file);
     const table = facts?.members.get(base.decl);
-    if (!facts || !table) return { t: "unknown", reason: `\`.${ref.prop}\` is read from a value that is not an object literal or class Callsign can follow` };
+    if (!facts || !table)
+      return {
+        t: "unknown",
+        reason: `\`.${ref.prop}\` is read from a value that is not an object literal or class Callsign can follow`,
+      };
     if (facts.mutable.has(base.decl) || facts.memberWritten.has(base.decl)) {
-      return { t: "unknown", reason: `the object holding \`${ref.prop}\` is modified in ${base.file}, so its value here is not known` };
+      return {
+        t: "unknown",
+        reason: `the object holding \`${ref.prop}\` is modified in ${base.file}, so its value here is not known`,
+      };
     }
     const value = table.get(ref.prop);
     if (!value) return { t: "unknown", reason: `the object has no property \`${ref.prop}\` that Callsign can follow` };
@@ -913,28 +1017,51 @@ export class ErrorIndex {
    */
   private madeClass(facts: FileFacts, decl: number, made: MadeFact, how: "new" | "call"): Resolution {
     if (facts.mutable.has(decl)) {
-      return { ok: false, reason: `\`${made.name}\` is reassigned or declared more than once, so its value here is not known` };
+      return {
+        ok: false,
+        reason: `\`${made.name}\` is reassigned or declared more than once, so its value here is not known`,
+      };
     }
-    const factory = this.lookup(made.ref, new Set(), {
-      missing: (name) => `\`${name}\` is not a known error class factory`,
-      cycle: "it is defined in a cycle",
-    }, "class-factory");
+    const factory = this.lookup(
+      made.ref,
+      new Set(),
+      {
+        missing: (name) => `\`${name}\` is not a known error class factory`,
+        cycle: "it is defined in a cycle",
+      },
+      "class-factory",
+    );
     if (!("ok" in factory)) {
-      return { ok: false, reason: `\`${made.name}\` holds the result of \`${made.callee}(...)\`, which is not a known error class factory` };
+      return {
+        ok: false,
+        reason: `\`${made.name}\` holds the result of \`${made.callee}(...)\`, which is not a known error class factory`,
+      };
     }
-    if (!factory.ok) return { ok: false, reason: `\`${made.name}\` holds the result of \`${made.callee}(...)\`: ${"reason" in factory ? factory.reason : ""}` };
+    if (!factory.ok)
+      return {
+        ok: false,
+        reason: `\`${made.name}\` holds the result of \`${made.callee}(...)\`: ${"reason" in factory ? factory.reason : ""}`,
+      };
     if (how === "call" && !factory.callable) {
-      return { ok: false, reason: `\`${made.name}\` is an error class from \`${made.callee}(...)\`; call it with \`new\`` };
+      return {
+        ok: false,
+        reason: `\`${made.name}\` is an error class from \`${made.callee}(...)\`; call it with \`new\``,
+      };
     }
     return { ok: true, kind: made.name };
   }
 
   /** Whether `new <ref>()` creates an error; kind is the class name. */
   constructs(ref: Ref, seen = new Set<string>()): Resolution {
-    const found = this.lookup(ref, seen, {
-      missing: (name) => `\`${name}\` is not a known error class`,
-      cycle: "its class hierarchy is circular",
-    }, "class");
+    const found = this.lookup(
+      ref,
+      seen,
+      {
+        missing: (name) => `\`${name}\` is not a known error class`,
+        cycle: "its class hierarchy is circular",
+      },
+      "class",
+    );
     if ("ok" in found) return found;
     const { facts, decl } = found;
     const made = facts?.made.get(decl);
@@ -942,15 +1069,24 @@ export class ErrorIndex {
     const cls = facts?.classes.get(decl);
     if (!cls) return { ok: false, reason: "it is not a class declaration Callsign can follow" };
     if (facts!.mutable.has(decl)) {
-      return { ok: false, reason: `\`${cls.name}\` is reassigned or declared more than once, so its value here is not known` };
+      return {
+        ok: false,
+        reason: `\`${cls.name}\` is reassigned or declared more than once, so its value here is not known`,
+      };
     }
     if (!cls.superRef) return { ok: false, reason: `class \`${cls.name}\` does not extend Error` };
     if (cls.constructorReturns) {
-      return { ok: false, reason: `the constructor of \`${cls.name}\` returns a value, which may replace the new error` };
+      return {
+        ok: false,
+        reason: `the constructor of \`${cls.name}\` returns a value, which may replace the new error`,
+      };
     }
     const sup = this.constructs(cls.superRef, seen);
     if (sup.ok) return { ok: true, kind: cls.name };
-    return { ok: false, reason: `class \`${cls.name}\` is not known to extend Error: ${"reason" in sup ? sup.reason : ""}` };
+    return {
+      ok: false,
+      reason: `class \`${cls.name}\` is not known to extend Error: ${"reason" in sup ? sup.reason : ""}`,
+    };
   }
 
   /**
@@ -977,17 +1113,22 @@ export class ErrorIndex {
     const factory = facts?.factories.get(target.decl);
     if (!facts || !factory || factory.fallsThrough || facts.mutable.has(target.decl)) return null;
     const returns = factory.returns;
-    if (!returns.some(p => p.how === "param" || (p.how === "other" && p.localValue))) return null;
-    const starts = returns.flatMap(p => p.how === "new" && this.constructs(p.ref).ok ? [p.start] : []);
+    if (!returns.some((p) => p.how === "param" || (p.how === "other" && p.localValue))) return null;
+    const starts = returns.flatMap((p) => (p.how === "new" && this.constructs(p.ref).ok ? [p.start] : []));
     return starts.length ? { file: target.file, starts } : null;
   }
 
   /** Whether `<ref>(...)` returns a new error: a built-in called without `new`, or an error factory. */
   creates(ref: Ref, seen = new Set<string>()): Resolution {
-    const found = this.lookup(ref, seen, {
-      missing: (name) => `\`${name}\` is not a known error factory`,
-      cycle: "the factory is recursive",
-    }, "factory");
+    const found = this.lookup(
+      ref,
+      seen,
+      {
+        missing: (name) => `\`${name}\` is not a known error factory`,
+        cycle: "the factory is recursive",
+      },
+      "factory",
+    );
     if ("ok" in found) return found;
     const { facts, decl } = found;
     const made = facts?.made.get(decl);
@@ -995,7 +1136,10 @@ export class ErrorIndex {
     const fact = facts?.factories.get(decl);
     if (!fact) return { ok: false, reason: "it is not a function Callsign recognizes as an error factory" };
     if (facts!.mutable.has(decl)) {
-      return { ok: false, reason: `\`${fact.name}\` is reassigned or declared more than once, so the function called here is not known` };
+      return {
+        ok: false,
+        reason: `\`${fact.name}\` is reassigned or declared more than once, so the function called here is not known`,
+      };
     }
     if (fact.fallsThrough) {
       return { ok: false, reason: `\`${fact.name}\` can finish without a \`return\`, so it may return undefined` };

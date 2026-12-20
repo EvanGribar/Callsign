@@ -9,7 +9,18 @@
  */
 import type { Lexed, LiteralSyntax } from "../lexer.js";
 import { braceSymbols, cFamilyFunction, type BraceRules } from "../symbols.js";
-import { closeAngle, closeOf, identifiersIn, lastSegment, readName, skipSpaces, splitTop, standsAlone, trim, valueEnd } from "../text.js";
+import {
+  closeAngle,
+  closeOf,
+  identifiersIn,
+  lastSegment,
+  readName,
+  skipSpaces,
+  splitTop,
+  standsAlone,
+  trim,
+  valueEnd,
+} from "../text.js";
 import {
   callShape,
   eolOf,
@@ -58,7 +69,8 @@ function cFamily(lang: CFamily): NativeDetector {
     const classify = (s: number, e: number): Classified => {
       if (lang.usesNew && mask.startsWith("new", s) && !/\w/.test(mask[s + 3] ?? "")) {
         let k = skipSpaces(mask, s + 3, true);
-        if (mask.startsWith("class", k) && !/\w/.test(mask[k + 5] ?? "")) return { type: "site", start: s, end: e, kind: "class", message: null, messagePattern: null };
+        if (mask.startsWith("class", k) && !/\w/.test(mask[k + 5] ?? ""))
+          return { type: "site", start: s, end: e, kind: "class", message: null, messagePattern: null };
         const n = readName(mask, k, lang.seps);
         if (n) {
           k = skipSpaces(mask, n.end);
@@ -80,25 +92,48 @@ function cFamily(lang: CFamily): NativeDetector {
             if (close > 0) k = close;
           }
           if (trim(mask, k, e)[0] === e) {
-            return { type: "site", start: s, end: e, kind: lastSegment(n.name), ...messageOf(lx, args[0], lang.syntax, lang.pattern) };
+            return {
+              type: "site",
+              start: s,
+              end: e,
+              kind: lastSegment(n.name),
+              ...messageOf(lx, args[0], lang.syntax, lang.pattern),
+            };
           }
           // `new X().withDetail()`: the method may return another object.
-          return { type: "ambiguous", start: s, end: e, reason: "a method is called on the new exception, and it may return a different object" };
+          return {
+            type: "ambiguous",
+            start: s,
+            end: e,
+            reason: "a method is called on the new exception, and it may return a different object",
+          };
         }
       }
       const call = callShape(mask, s, e, lang.seps);
       if (call) {
         if (!lang.usesNew && isErrorClass(call.name)) {
-          return { type: "site", start: s, end: e, kind: lastSegment(call.name), ...messageOf(lx, call.args[0], lang.syntax, lang.pattern) };
+          return {
+            type: "site",
+            start: s,
+            end: e,
+            kind: lastSegment(call.name),
+            ...messageOf(lx, call.args[0], lang.syntax, lang.pattern),
+          };
         }
         const upper = /^[A-Z]/.test(lastSegment(call.name));
-        return { type: "ambiguous", start: s, end: e, reason: !lang.usesNew && upper ? notKnown(call.name) : "the method may return an existing exception" };
+        return {
+          type: "ambiguous",
+          start: s,
+          end: e,
+          reason: !lang.usesNew && upper ? notKnown(call.name) : "the method may return an existing exception",
+        };
       }
       const name = readName(mask, s, lang.seps);
       if (name && name.end === e) return skip("rethrow", RETHROW);
       if (/^\$\w+$/.test(mask.slice(s, e))) return skip("rethrow", RETHROW);
       if (literalAt(lx, s, e)) return skip("primitive", "a string cannot be thrown; throw an exception instead");
-      if (/\)\s*$/.test(mask.slice(s, e))) return { type: "ambiguous", start: s, end: e, reason: "the method may return an existing exception" };
+      if (/\)\s*$/.test(mask.slice(s, e)))
+        return { type: "ambiguous", start: s, end: e, reason: "the method may return an existing exception" };
       return skip("other", OTHER);
     };
 
@@ -132,7 +167,9 @@ function insertAfter(lx: Lexed, re: RegExp, fallback: RegExp | null, line: strin
   const f = fallback ? fallback.exec(mask) : null;
   if (f) {
     const nl = source.indexOf("\n", f.index + f[0].length);
-    return nl < 0 ? { at: source.length, text: `${eol}${eol}${line}${eol}` } : { at: nl + 1, text: `${eol}${line}${eol}` };
+    return nl < 0
+      ? { at: source.length, text: `${eol}${eol}${line}${eol}` }
+      : { at: nl + 1, text: `${eol}${line}${eol}` };
   }
   // At the top, after leading comments and blank lines.
   let k = 0;
@@ -148,12 +185,21 @@ function jvmRuntime(semicolon: boolean) {
   return (lx: Lexed): { callees: string[]; instrument: Instrument } => {
     const fq = `${JVM_PACKAGE}.Callsign.identify`;
     const end = semicolon ? ";" : "";
-    const imported = new RegExp(`^import\\s+${JVM_PACKAGE.replaceAll(".", "\\.")}\\.(?:Callsign|\\*)\\s*;?\\s*$`, "m").test(lx.mask);
-    const staticImport = new RegExp(`^import\\s+(?:static\\s+)?${JVM_PACKAGE.replaceAll(".", "\\.")}\\.Callsign\\.identify\\s*;?\\s*$`, "m").test(lx.mask);
+    const imported = new RegExp(
+      `^import\\s+${JVM_PACKAGE.replaceAll(".", "\\.")}\\.(?:Callsign|\\*)\\s*;?\\s*$`,
+      "m",
+    ).test(lx.mask);
+    const staticImport = new RegExp(
+      `^import\\s+(?:static\\s+)?${JVM_PACKAGE.replaceAll(".", "\\.")}\\.Callsign\\.identify\\s*;?\\s*$`,
+      "m",
+    ).test(lx.mask);
     const callees = [fq, ...(imported ? ["Callsign.identify"] : []), ...(staticImport ? ["identify"] : [])];
     const free = !identifiersIn(lx.mask).has("Callsign");
     const callee = imported ? "Callsign.identify" : free ? "Callsign.identify" : fq;
-    const importEdit = imported || !free ? null : insertAfter(lx, /^import\s[^\n]*/gm, /^package\s[^\n]*/m, `import ${JVM_PACKAGE}.Callsign${end}`);
+    const importEdit =
+      imported || !free
+        ? null
+        : insertAfter(lx, /^import\s[^\n]*/gm, /^package\s[^\n]*/m, `import ${JVM_PACKAGE}.Callsign${end}`);
     return { callees, instrument: { wrap: (expr, code) => `${callee}(${expr}, "${code}")`, importEdit } };
   };
 }
@@ -164,7 +210,15 @@ function dotnetRuntime(lx: Lexed): { callees: string[]; instrument: Instrument }
   const callees = [fq, `${DOTNET_NAMESPACE}.Callsign.Identify`, ...(using ? ["Callsign.Identify"] : [])];
   const free = !identifiersIn(lx.mask).has("Callsign");
   const callee = using || free ? "Callsign.Identify" : fq;
-  const importEdit = using || !free ? null : insertAfter(lx, /^(?:global\s+)?using\s+(?:static\s+)?[\w.]+(?:\s*=\s*[\w.<>, ]+)?\s*;[^\n]*/gm, null, `using ${DOTNET_NAMESPACE};`);
+  const importEdit =
+    using || !free
+      ? null
+      : insertAfter(
+          lx,
+          /^(?:global\s+)?using\s+(?:static\s+)?[\w.]+(?:\s*=\s*[\w.<>, ]+)?\s*;[^\n]*/gm,
+          null,
+          `using ${DOTNET_NAMESPACE};`,
+        );
   return { callees, instrument: { wrap: (expr, code) => `${callee}(${expr}, "${code}")`, importEdit } };
 }
 
@@ -179,19 +233,60 @@ function phpRuntime(lx: Lexed): { callees: string[]; instrument: Instrument } {
 // ---------------------------------------------------------------- Kotlin classes
 
 const KOTLIN_BUILTINS = new Set([
-  "Throwable", "Exception", "Error", "RuntimeException", "IllegalStateException", "IllegalArgumentException",
-  "UnsupportedOperationException", "IndexOutOfBoundsException", "ArrayIndexOutOfBoundsException", "StringIndexOutOfBoundsException",
-  "NoSuchElementException", "NullPointerException", "KotlinNullPointerException", "ArithmeticException", "ClassCastException",
-  "NumberFormatException", "ConcurrentModificationException", "IOException", "FileNotFoundException", "UncheckedIOException",
-  "AssertionError", "NotImplementedError", "TimeoutException", "CancellationException", "UninitializedPropertyAccessException",
-  "SecurityException", "InterruptedException", "UnknownHostException", "SocketException", "SocketTimeoutException",
-  "URISyntaxException", "DateTimeParseException", "DateTimeException", "IllegalMonitorStateException", "NoSuchFileException",
-  "CharacterCodingException", "ExecutionException", "ArrayStoreException", "NegativeArraySizeException", "CloneNotSupportedException",
-  "ReflectiveOperationException", "ClassNotFoundException", "NoSuchMethodException", "NoSuchFieldException", "EOFException",
-  "MalformedURLException", "ParseException", "PatternSyntaxException", "UnsupportedEncodingException", "IllegalCallerException",
+  "Throwable",
+  "Exception",
+  "Error",
+  "RuntimeException",
+  "IllegalStateException",
+  "IllegalArgumentException",
+  "UnsupportedOperationException",
+  "IndexOutOfBoundsException",
+  "ArrayIndexOutOfBoundsException",
+  "StringIndexOutOfBoundsException",
+  "NoSuchElementException",
+  "NullPointerException",
+  "KotlinNullPointerException",
+  "ArithmeticException",
+  "ClassCastException",
+  "NumberFormatException",
+  "ConcurrentModificationException",
+  "IOException",
+  "FileNotFoundException",
+  "UncheckedIOException",
+  "AssertionError",
+  "NotImplementedError",
+  "TimeoutException",
+  "CancellationException",
+  "UninitializedPropertyAccessException",
+  "SecurityException",
+  "InterruptedException",
+  "UnknownHostException",
+  "SocketException",
+  "SocketTimeoutException",
+  "URISyntaxException",
+  "DateTimeParseException",
+  "DateTimeException",
+  "IllegalMonitorStateException",
+  "NoSuchFileException",
+  "CharacterCodingException",
+  "ExecutionException",
+  "ArrayStoreException",
+  "NegativeArraySizeException",
+  "CloneNotSupportedException",
+  "ReflectiveOperationException",
+  "ClassNotFoundException",
+  "NoSuchMethodException",
+  "NoSuchFieldException",
+  "EOFException",
+  "MalformedURLException",
+  "ParseException",
+  "PatternSyntaxException",
+  "UnsupportedEncodingException",
+  "IllegalCallerException",
 ]);
 
-const KOTLIN_DECL_LINE = /^[ \t]*(?:@\w|(?:private|protected|internal|public|open|sealed|abstract|data|enum|inner|annotation|value|class|interface|object|fun|val|var|typealias)\b)/;
+const KOTLIN_DECL_LINE =
+  /^[ \t]*(?:@\w|(?:private|protected|internal|public|open|sealed|abstract|data|enum|inner|annotation|value|class|interface|object|fun|val|var|typealias)\b)/;
 
 /** End of a Kotlin class's supertype list starting at `:` (before `{`, a blank line, or the next declaration). */
 function kotlinBaseEnd(mask: string, colon: number): number {
@@ -269,7 +364,10 @@ export const kotlin = cFamily({
   seps: ["."],
   newlineEnds: true,
   syntax: { interpolation: /\$[{A-Za-z_]/ },
-  pattern: (raw) => replaceInterpolations(raw, "${", false).replace(/\$[A-Za-z_]\w*/g, "${…}").replaceAll("$${…}", "${…}"),
+  pattern: (raw) =>
+    replaceInterpolations(raw, "${", false)
+      .replace(/\$[A-Za-z_]\w*/g, "${…}")
+      .replaceAll("$${…}", "${…}"),
   symbols: {
     cls: /(?<![:.])\b(?:class|interface|object)\s+(?<name>\w+)/,
     fn: (h) => {
@@ -288,7 +386,10 @@ export const csharp = cFamily({
   newlineEnds: false,
   syntax: { interpolatingPrefix: /\$/ },
   pattern: (raw) => replaceInterpolations(raw, "{", true).replaceAll("{{", "{").replaceAll("}}", "}"),
-  symbols: { cls: /(?<![:.])\b(?:class|interface|enum|record|struct)\s+(?:class\s+|struct\s+)?(?<name>\w+)/, fn: cFamilyFunction },
+  symbols: {
+    cls: /(?<![:.])\b(?:class|interface|enum|record|struct)\s+(?:class\s+|struct\s+)?(?<name>\w+)/,
+    fn: cFamilyFunction,
+  },
   builtins: EMPTY,
   declarations: NONE,
   runtime: dotnetRuntime,
@@ -299,7 +400,11 @@ export const php = cFamily({
   seps: ["\\"],
   newlineEnds: false,
   syntax: { interpolation: /\$[A-Za-z_{]|\{\$/, interpolatingOpen: ['"'], singleQuoteRaw: ["'"] },
-  pattern: (raw) => replaceInterpolations(replaceInterpolations(raw, "{$", false), "${", false).replace(/\$[A-Za-z_]\w*(?:->\w+|\[[^\]]*\])*/g, "${…}"),
+  pattern: (raw) =>
+    replaceInterpolations(replaceInterpolations(raw, "{$", false), "${", false).replace(
+      /\$[A-Za-z_]\w*(?:->\w+|\[[^\]]*\])*/g,
+      "${…}",
+    ),
   symbols: {
     cls: /\b(?:class|interface|trait|enum)\s+(?<name>\w+)/,
     fn: (h) => {

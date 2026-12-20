@@ -17,10 +17,11 @@ const root = argRoot > 0 ? resolve(process.argv[argRoot + 1]) : resolve(import.m
 export function checkWorkflow(name, text) {
   const problems = [];
   const lines = text.split("\n");
-  if (!/^permissions:/m.test(text)) problems.push(`${name}: no top-level "permissions:" (set "permissions: {}" or "contents: read")`);
+  if (!/^permissions:/m.test(text))
+    problems.push(`${name}: no top-level "permissions:" (set "permissions: {}" or "contents: read")`);
   // Repository YAML style only: block mappings, two spaces per level, plain job IDs.
   // Reusable workflow callers cannot specify timeout-minutes. Check the called jobs instead.
-  const content = lines.filter(line => !/^\s*(#|$)/.test(line)).map(line => line.trimEnd());
+  const content = lines.filter((line) => !/^\s*(#|$)/.test(line)).map((line) => line.trimEnd());
   const block = (key) => {
     const start = content.indexOf(key + ":");
     if (start < 0) return [];
@@ -33,7 +34,11 @@ export function checkWorkflow(name, text) {
   };
   const concurrency = block("concurrency");
   for (const key of ["group", "cancel-in-progress"]) {
-    if (!concurrency.some(line => line.startsWith("  " + key + ": ") && !/^\s*(#|$)/.test(line.split(":").slice(1).join(":")))) {
+    if (
+      !concurrency.some(
+        (line) => line.startsWith("  " + key + ": ") && !/^\s*(#|$)/.test(line.split(":").slice(1).join(":")),
+      )
+    ) {
       problems.push(name + ": missing top-level concurrency: " + key);
     }
   }
@@ -42,28 +47,30 @@ export function checkWorkflow(name, text) {
   let hasPushTags = false;
   let trigger;
   for (const line of onBlock) {
-    const m = /^  ([\w-]+)\s*:/.exec(line);
+    const m = /^ {2}([\w-]+)\s*:/.exec(line);
     if (m) {
       trigger = m[1];
       if (trigger === "workflow_call") hasWorkflowCall = true;
-    } else if (trigger === "push" && /^    tags\s*:/.test(line)) {
+    } else if (trigger === "push" && /^ {4}tags\s*:/.test(line)) {
       hasPushTags = true;
     }
   }
-  const groupLine = concurrency.find(line => line.startsWith("  group: "));
+  const groupLine = concurrency.find((line) => line.startsWith("  group: "));
   const groupValue = groupLine ? groupLine.slice("  group: ".length).replace(/\s+#.*$/, "") : "";
   if (hasWorkflowCall && hasPushTags && /\binputs\./.test(groupValue) && /\bgithub\.ref\b/.test(groupValue)) {
-    problems.push(`${name}: concurrency.group mixes inputs.* with github.ref (use github.ref_name for consistent tag keys across workflow_call and push tag triggers)`);
+    problems.push(
+      `${name}: concurrency.group mixes inputs.* with github.ref (use github.ref_name for consistent tag keys across workflow_call and push tag triggers)`,
+    );
   }
   const jobs = block("jobs");
   if (!jobs.length) problems.push(name + ": expected jobs: block");
   let job;
   for (const line of [...jobs, "  end:"]) {
-    if (/^  \S/.test(line)) {
+    if (/^ {2}\S/.test(line)) {
       if (job) problems.push(name + ": missing timeout-minutes for " + job);
       job = line.trim();
       if (!/^[\w-]+:\s*(?:#.*)?$/.test(job)) problems.push(name + ": unsupported job mapping " + job);
-    } else if (/^    (?:uses:\s+[^#\s]|timeout-minutes:\s+[1-9]\d*\s*(?:#.*)?$)/.test(line)) job = undefined;
+    } else if (/^ {4}(?:uses:\s+[^#\s]|timeout-minutes:\s+[1-9]\d*\s*(?:#.*)?$)/.test(line)) job = undefined;
   }
   let inRun = false;
   let runIndent = 0;
@@ -121,14 +128,16 @@ export function checkWorkflow(name, text) {
         if (!persistFalse) problems.push(`${at}: actions/checkout must set "persist-credentials: false"`);
       }
     }
-    if (/^\s*pull_request_target\s*:?/.test(line) || /\[.*pull_request_target.*\]/.test(line)) problems.push(`${at}: pull_request_target is not allowed`);
+    if (/^\s*pull_request_target\s*:?/.test(line) || /\[.*pull_request_target.*\]/.test(line))
+      problems.push(`${at}: pull_request_target is not allowed`);
     const indent = raw.length - raw.trimStart().length;
     if (inRun && raw.trim() !== "" && indent <= runIndent) inRun = false;
     const runStart = /^(\s*)(?:-\s+)?run:\s*(.*)$/.exec(raw);
     if (runStart) {
       runIndent = runStart[1].length + (raw.trimStart().startsWith("- ") ? 2 : 0);
       inRun = /^[|>]/.test(runStart[2]);
-      if (!inRun && /\$\{\{\s*(github\.event\.|github\.(?:head_ref|base_ref))/.test(runStart[2])) problems.push(`${at}: untrusted expression inside run: (use env:)`);
+      if (!inRun && /\$\{\{\s*(github\.event\.|github\.(?:head_ref|base_ref))/.test(runStart[2]))
+        problems.push(`${at}: untrusted expression inside run: (use env:)`);
     } else if (inRun && /\$\{\{\s*(github\.event\.|github\.(?:head_ref|base_ref))/.test(raw)) {
       problems.push(`${at}: untrusted expression inside run: (use env:)`);
     }
@@ -138,13 +147,20 @@ export function checkWorkflow(name, text) {
 
 export function checkAll(dir) {
   const wf = join(dir, ".github/workflows");
-  const files = existsSync(wf) ? readdirSync(wf).filter((f) => /\.ya?ml$/.test(f)).map((f) => join(wf, f)) : [];
-  const problems = files.flatMap((f) => checkWorkflow(`.github/workflows/${f.split(/[\\/]/).pop()}`, readFileSync(f, "utf8")));
+  const files = existsSync(wf)
+    ? readdirSync(wf)
+        .filter((f) => /\.ya?ml$/.test(f))
+        .map((f) => join(wf, f))
+    : [];
+  const problems = files.flatMap((f) =>
+    checkWorkflow(`.github/workflows/${f.split(/[\\/]/).pop()}`, readFileSync(f, "utf8")),
+  );
   for (const a of ["action.yml"]) {
     const p = join(dir, a);
     if (existsSync(p)) {
       for (const m of readFileSync(p, "utf8").matchAll(/^\s*-?\s*uses:\s*(\S+)/gm)) {
-        if (!m[1].startsWith("./") && !/@[0-9a-f]{40}$/.test(m[1])) problems.push(`${a}: "${m[1]}" is not pinned to a full commit SHA`);
+        if (!m[1].startsWith("./") && !/@[0-9a-f]{40}$/.test(m[1]))
+          problems.push(`${a}: "${m[1]}" is not pinned to a full commit SHA`);
       }
     }
   }

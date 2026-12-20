@@ -24,7 +24,11 @@ describe("generate rewrites nested sites without dropping an edit", () => {
     expect(r.json.skipped).toEqual([]);
     expect(r.json.assigned).toHaveLength(2);
     const out = fx.read("src/a.ts");
-    expect(out).toMatch(new RegExp(`identify\\(new Error\\("outer", \\{[^]*Promise\\.reject\\(identify\\(new Error\\("inner"\\), "${CODE}"\\)\\)[^]*\\}\\), "${CODE}"\\);`));
+    expect(out).toMatch(
+      new RegExp(
+        `identify\\(new Error\\("outer", \\{[^]*Promise\\.reject\\(identify\\(new Error\\("inner"\\), "${CODE}"\\)\\)[^]*\\}\\), "${CODE}"\\);`,
+      ),
+    );
     expect((await fx.cli("check")).code).toBe(0);
   });
 
@@ -47,7 +51,11 @@ export function b() {
     expect(r.json.skipped).toEqual([]);
     const out = fx.read("src/b.ts");
     expect(out).not.toContain(first);
-    expect(out).toMatch(new RegExp(`identify\\(new Error\\("outer", \\{ cause: identify\\(new Error\\("a"\\), "${CODE}"\\) \\}\\), "${CODE}"\\)`));
+    expect(out).toMatch(
+      new RegExp(
+        `identify\\(new Error\\("outer", \\{ cause: identify\\(new Error\\("a"\\), "${CODE}"\\) \\}\\), "${CODE}"\\)`,
+      ),
+    );
     expect((await fx.cli("check")).code).toBe(0);
   });
 });
@@ -65,9 +73,13 @@ describe("generate keeps an unspaced failure mark readable", () => {
   });
 
   it("does not add a trailing space when nothing follows the marker", async () => {
-    fx = fixture({ "src/a.ts": `export function f() {\n  // callsign:failure[internal]\n  /* callsign:failure[internal]*/\n  return 1;\n}\n` });
+    fx = fixture({
+      "src/a.ts": `export function f() {\n  // callsign:failure[internal]\n  /* callsign:failure[internal]*/\n  return 1;\n}\n`,
+    });
     expect((await fx.cli("generate", "--json")).code).toBe(0);
-    expect(fx.read("src/a.ts")).toMatch(new RegExp(`// callsign:failure\\[internal\\] ${CODE}\\n {2}/\\* callsign:failure\\[internal\\] ${CODE}\\*/\\n`));
+    expect(fx.read("src/a.ts")).toMatch(
+      new RegExp(`// callsign:failure\\[internal\\] ${CODE}\\n {2}/\\* callsign:failure\\[internal\\] ${CODE}\\*/\\n`),
+    );
   });
 });
 
@@ -143,20 +155,25 @@ describe("generate inserts the import with care", () => {
     await fx.cli("generate");
     const out = fx.read("src/a.cts");
     expect(out).toContain('const { identify } = require("@callsign/runtime");');
-    expect(out).not.toContain('import { identify }');
+    expect(out).not.toContain("import { identify }");
   });
 });
 
 describe("generate rejects registry namespace mismatch (#151)", () => {
   it("fails with registry-invalid before modifying source files or reconciling the registry", async () => {
     const source = `export function f() {\n  throw new Error("boom");\n}\n`;
-    const foreign = JSON.stringify({
-      schemaVersion: 1,
-      namespace: "SHOP",
-      errors: {
-        "SHOP-00000001": { status: "active", file: "src/other.ts", symbol: "g", kind: "Error", message: "other" },
-      },
-    }, null, 2) + "\n";
+    const foreign =
+      JSON.stringify(
+        {
+          schemaVersion: 1,
+          namespace: "SHOP",
+          errors: {
+            "SHOP-00000001": { status: "active", file: "src/other.ts", symbol: "g", kind: "Error", message: "other" },
+          },
+        },
+        null,
+        2,
+      ) + "\n";
     fx = fixture({
       "src/a.ts": source,
       [REGISTRY]: foreign,

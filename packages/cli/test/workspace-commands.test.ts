@@ -25,7 +25,11 @@ function workspace(namespaces: Record<string, string> = { web: "WEB", api: "API"
 }
 
 const git = (f: Fixture, ...args: string[]) =>
-  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: f.root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], {
+    cwd: f.root,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
 
 describe("workspace root: commands that need one project", () => {
   it("annotate and setup report a workspace-root error, not a config error", async () => {
@@ -60,7 +64,8 @@ describe("workspace root: commands that need one project", () => {
 describe("setup: reused retired codes", () => {
   it("does not mark generate as done while a retired code is reused", async () => {
     fx = fixture({});
-    const withCode = (msg: string, fn = "beta") => `import { identify } from "@callsign/runtime";\nexport function ${fn}() {\n  throw identify(new Error("${msg}"), "APP-00000002");\n}\n`;
+    const withCode = (msg: string, fn = "beta") =>
+      `import { identify } from "@callsign/runtime";\nexport function ${fn}() {\n  throw identify(new Error("${msg}"), "APP-00000002");\n}\n`;
     fx.write("src/b.ts", withCode("beta"));
     await fx.cli("generate");
     fx.remove("src/b.ts");
@@ -82,7 +87,15 @@ describe("workspace diff", () => {
     fx = workspace();
     await fx.cli("generate");
     // Only web has a manifest for 1.0.0.
-    const m = await fx.cli("--cwd", `${fx.root}/apps/web`, "manifest", "--release", "1.0.0", "--out", "callsign-manifest-1.0.0.json");
+    const m = await fx.cli(
+      "--cwd",
+      `${fx.root}/apps/web`,
+      "manifest",
+      "--release",
+      "1.0.0",
+      "--out",
+      "callsign-manifest-1.0.0.json",
+    );
     expect(m.code).toBe(0);
     fx.write("apps/web/src/y.ts", throws("new one", "g"));
     await fx.cli("generate");
@@ -104,7 +117,15 @@ describe("workspace diff", () => {
   it("takes a manifest path relative to the workspace root, for the project it belongs to", async () => {
     fx = workspace();
     await fx.cli("generate");
-    await fx.cli("--cwd", `${fx.root}/apps/web`, "manifest", "--release", "1.0.0", "--out", "callsign-manifest-1.0.0.json");
+    await fx.cli(
+      "--cwd",
+      `${fx.root}/apps/web`,
+      "manifest",
+      "--release",
+      "1.0.0",
+      "--out",
+      "callsign-manifest-1.0.0.json",
+    );
     const r = await fx.cli("diff", "apps/web/callsign-manifest-1.0.0.json", "--json");
     expect(r.code).toBe(0);
     const byDir = Object.fromEntries(r.json.workspaces.map((w: any) => [w.dir, w]));
@@ -130,7 +151,10 @@ describe("inspect and context with a shared namespace", () => {
     const [webCode] = registry("web");
     expect(apiCode).not.toBe(webCode);
 
-    for (const [code, dir] of [[webCode, "apps/web"], [apiCode, "apps/api"]] as const) {
+    for (const [code, dir] of [
+      [webCode, "apps/web"],
+      [apiCode, "apps/api"],
+    ] as const) {
       const i = await fx.cli("inspect", code!, "--json");
       expect(i.code, code).toBe(0);
       expect(i.json.workspace).toBe(dir);
@@ -163,7 +187,10 @@ describe("check at a workspace root prints what a single project prints", () => 
 
     await fx.cli("generate");
     const code = Object.keys(JSON.parse(fx.read("apps/web/.callsign/errors.json")).errors)[0]!;
-    fx.write("apps/web/src/dup.ts", `import { identify } from "@callsign/runtime";\nexport function d() {\n  throw identify(new Error("dup"), "${code}");\n}\n`);
+    fx.write(
+      "apps/web/src/dup.ts",
+      `import { identify } from "@callsign/runtime";\nexport function d() {\n  throw identify(new Error("dup"), "${code}");\n}\n`,
+    );
     const dup = await fx.cli("check");
     expect(dup.code).toBe(1);
     expect(dup.out).toContain("callsign generate --fix-duplicates --dry-run");

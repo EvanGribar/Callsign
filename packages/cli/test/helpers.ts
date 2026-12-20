@@ -13,7 +13,10 @@ export interface Fixture {
   cleanup(): void;
 }
 
-export function fixture(files: Record<string, string> = {}, config: object | null = { namespace: "APP", include: ["src/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"] }): Fixture {
+export function fixture(
+  files: Record<string, string> = {},
+  config: object | null = { namespace: "APP", include: ["src/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"] },
+): Fixture {
   const root = mkdtempSync(join(tmpdir(), "callsign-test-"));
   const f: Fixture = {
     root,

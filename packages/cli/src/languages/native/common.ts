@@ -119,7 +119,12 @@ export function messageOf(
 }
 
 /** `Name(args)` exactly covering [s, e): the name and the argument ranges. */
-export function callShape(mask: string, s: number, e: number, seps: string[]): { name: string; nameEnd: number; open: number; close: number; args: [number, number][] } | null {
+export function callShape(
+  mask: string,
+  s: number,
+  e: number,
+  seps: string[],
+): { name: string; nameEnd: number; open: number; close: number; args: [number, number][] } | null {
   const n = readName(mask, s, seps);
   if (!n) return null;
   const open = skipSpaces(mask, n.end);

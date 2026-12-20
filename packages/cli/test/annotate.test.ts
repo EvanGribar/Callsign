@@ -53,7 +53,9 @@ describe("callsign annotate", () => {
     expect(fx.read("src/a.ts")).toBe(SRC);
     const w = await fx.cli("annotate", "--apply", "--write", "--json");
     expect(w.json.outcomes[0].status).toBe("annotated");
-    expect(fx.read("src/a.ts")).toContain("  } catch (err) {\n    // callsign:failure Invoice sync could not reach Stripe\n    console.log");
+    expect(fx.read("src/a.ts")).toContain(
+      "  } catch (err) {\n    // callsign:failure Invoice sync could not reach Stripe\n    console.log",
+    );
     const gen = await fx.cli("generate", "--json");
     expect(gen.json.assigned[0]).toMatchObject({ type: "failure-site", symbol: "syncInvoices" });
     // already marked: a second plan has nothing left, and a second apply changes nothing
@@ -110,7 +112,9 @@ describe("callsign annotate", () => {
   });
 
   it("annotates a 5xx response above its statement", async () => {
-    fx = fixture({ "src/h.ts": `export function handler(req: any, res: any) {\n  try {\n    run();\n  } catch (e) {\n    res.status(500).json({ error: "x" });\n  }\n}\nfunction run() {}\n` });
+    fx = fixture({
+      "src/h.ts": `export function handler(req: any, res: any) {\n  try {\n    run();\n  } catch (e) {\n    res.status(500).json({ error: "x" });\n  }\n}\nfunction run() {}\n`,
+    });
     await fx.cli("annotate", "--plan");
     const p = plan();
     const e = p.entries.find((x: any) => x.pattern === "server-5xx-response");
@@ -170,7 +174,9 @@ describe("callsign annotate", () => {
     const w = await fx.cli("annotate", "--apply", "--write", "--json");
     expect(w.json.outcomes[0].status).toBe("annotated");
     const out = fx.read("src/d.ts");
-    expect(out).toMatch(/\/\/ callsign:failure [^\n]*\n\s*\/\/ @ts-expect-error err is unknown here\n\s*console\.log\(err\.nope\);/);
+    expect(out).toMatch(
+      /\/\/ callsign:failure [^\n]*\n\s*\/\/ @ts-expect-error err is unknown here\n\s*console\.log\(err\.nope\);/,
+    );
   });
 
   it("does not queue sites that --apply could never annotate", async () => {
@@ -211,7 +217,9 @@ export async function syncInvoices() {
     });
     const w = await fx.cli("annotate", "--apply", "--write", "--json");
     expect(w.json.outcomes[0].status).toBe("annotated");
-    expect(fx.read("src/a.ts")).toContain("  } catch (err) {\n    // callsign:failure Invoice sync failed\n    /* eslint-disable-next-line no-console\n     * reason: operators read this */\n    console.log");
+    expect(fx.read("src/a.ts")).toContain(
+      "  } catch (err) {\n    // callsign:failure Invoice sync failed\n    /* eslint-disable-next-line no-console\n     * reason: operators read this */\n    console.log",
+    );
   });
 
   it("annotates two .catch() sites in one statement separately", async () => {
@@ -250,7 +258,13 @@ describe("annotate parses each file once", () => {
     const babel = await import("@babel/parser");
     const calls = { n: 0 };
     vi.resetModules();
-    vi.doMock("@babel/parser", () => ({ ...babel, parse: (...a: Parameters<typeof babel.parse>) => (calls.n++, babel.parse(...a)) }));
+    vi.doMock("@babel/parser", () => ({
+      ...babel,
+      parse: (...a: Parameters<typeof babel.parse>) => {
+        calls.n++;
+        return babel.parse(...a);
+      },
+    }));
     try {
       const { locate } = await import("../src/annotate.js");
       const src = SRC;

@@ -44,7 +44,10 @@ describe("registry merge conflicts", () => {
     const check = await fx.cli("check", "--json");
     expect(check.code).toBe(1);
     expect(check.json.issues).toEqual([
-      expect.objectContaining({ type: "registry-conflict", fix: expect.objectContaining({ action: "generate", autoFixable: true }) }),
+      expect.objectContaining({
+        type: "registry-conflict",
+        fix: expect.objectContaining({ action: "generate", autoFixable: true }),
+      }),
     ]);
     expect(check.json.autoFixable).toBe(true);
 
@@ -106,7 +109,8 @@ describe("registry $schema preservation (#155)", () => {
 
     fx = fixture({
       "src/a.ts": file("APP-00000001", "a"),
-      ".callsign/errors.json": JSON.stringify({ $schema: schemaUrl, schemaVersion: 1, namespace: "APP", errors: {} }, null, 2) + "\n",
+      ".callsign/errors.json":
+        JSON.stringify({ $schema: schemaUrl, schemaVersion: 1, namespace: "APP", errors: {} }, null, 2) + "\n",
     });
     const gen = await fx.cli("generate", "--json");
     expect(gen.code).toBe(0);

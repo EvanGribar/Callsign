@@ -65,19 +65,33 @@ const normalized = (text: string) => sha(text.replace(/\s+/g, " ").trim());
 
 /** One line, no comment terminators or control characters, bounded. Empty if nothing is left. */
 export function cleanLabel(raw: string): string {
-  // eslint-disable-next-line no-control-regex
-  let s = raw.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").replace(/\*\/|\/\*/g, " ").replace(/\s+/g, " ").trim();
+  let s = raw
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: Strip ASCII control characters from annotation labels
+    .replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ")
+    .replace(/\*\/|\/\*/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   if (s.length > MAX_LABEL) s = `${s.slice(0, MAX_LABEL - 3)}...`;
   return s;
 }
 
 function suggestLabel(s: FailureSite): string {
   const what = s.guarded ?? (s.dependency === "unknown" ? "a call" : s.dependency);
-  const how = s.pattern === "server-5xx-response" ? "answered with a 5xx" : s.evidence.includes("returns-message") ? "failed and returns a message to the caller" : s.handling === "log-only" ? "failed and was only logged" : "failed and was swallowed";
-  return cleanLabel(s.pattern === "server-5xx-response" ? `${s.symbol ?? "Handler"} ${how}` : `${s.symbol ?? "Code"}: ${what} ${how}`);
+  const how =
+    s.pattern === "server-5xx-response"
+      ? "answered with a 5xx"
+      : s.evidence.includes("returns-message")
+        ? "failed and returns a message to the caller"
+        : s.handling === "log-only"
+          ? "failed and was only logged"
+          : "failed and was swallowed";
+  return cleanLabel(
+    s.pattern === "server-5xx-response" ? `${s.symbol ?? "Handler"} ${how}` : `${s.symbol ?? "Code"}: ${what} ${how}`,
+  );
 }
 
-const keyOf = (s: { file: string; symbol: string | null; pattern: string; guarded: string | null }) => `${s.file}|${s.symbol ?? ""}|${s.pattern}|${s.guarded ?? ""}`;
+const keyOf = (s: { file: string; symbol: string | null; pattern: string; guarded: string | null }) =>
+  `${s.file}|${s.symbol ?? ""}|${s.pattern}|${s.guarded ?? ""}`;
 
 function snippetAt(source: string, line: number): string {
   const lines = source.split(/\r?\n/);
@@ -96,7 +110,15 @@ export function readPlan(path: string): AnnotationPlan {
     throw new ConfigError(`${path} is not a Callsign annotation plan (schemaVersion 1)`);
   }
   for (const e of p.entries) {
-    if (typeof e?.file !== "string" || typeof e.line !== "number" || typeof e.column !== "number" || typeof e.fileHash !== "string" || typeof e.siteHash !== "string" || typeof e.label !== "string" || !["pending", "accept", "reject"].includes(e.decision as string)) {
+    if (
+      typeof e?.file !== "string" ||
+      typeof e.line !== "number" ||
+      typeof e.column !== "number" ||
+      typeof e.fileHash !== "string" ||
+      typeof e.siteHash !== "string" ||
+      typeof e.label !== "string" ||
+      !["pending", "accept", "reject"].includes(e.decision as string)
+    ) {
       throw new ConfigError(`${path} has a malformed entry; regenerate it with callsign annotate --plan`);
     }
   }
@@ -104,7 +126,10 @@ export function readPlan(path: string): AnnotationPlan {
 }
 
 /** Candidates worth a decision: primary, non-expected, and not the experimental not-ok HTTP pattern. */
-export async function planAnnotations(loaded: LoadedConfig, existing: AnnotationPlan | null): Promise<{ plan: AnnotationPlan; skippedExperimental: number; skippedUnsupported: number; alreadyMarked: number }> {
+export async function planAnnotations(
+  loaded: LoadedConfig,
+  existing: AnnotationPlan | null,
+): Promise<{ plan: AnnotationPlan; skippedExperimental: number; skippedUnsupported: number; alreadyMarked: number }> {
   const report = await scanFailures(loaded);
   const previous = new Map((existing?.entries ?? []).map((e) => [e.key, e]));
   const entries: PlanEntry[] = [];
@@ -167,7 +192,12 @@ export async function planAnnotations(loaded: LoadedConfig, existing: Annotation
   }
   // Remember rejections for sites the scan no longer reports, so a later change can't resurrect them silently.
   for (const e of existing?.entries ?? []) if (e.decision === "reject" && !seen.has(e.key)) entries.push(e);
-  return { plan: { kind: PLAN_KIND, schemaVersion: 1, entries }, skippedExperimental, skippedUnsupported, alreadyMarked };
+  return {
+    plan: { kind: PLAN_KIND, schemaVersion: 1, entries },
+    skippedExperimental,
+    skippedUnsupported,
+    alreadyMarked,
+  };
 }
 
 export function writePlan(loaded: LoadedConfig, out: string, plan: AnnotationPlan): string {
@@ -180,19 +210,35 @@ export function writePlan(loaded: LoadedConfig, out: string, plan: AnnotationPla
 // ---------------------------------------------------------------- locating where to write
 
 type Located =
-  | { kind: "insert"; offset: number; indent: string; eol: string; siteHash: string; /** A block comment placed inside the line (before a callback), not a line of its own. */ inline?: boolean }
+  | {
+      kind: "insert";
+      offset: number;
+      indent: string;
+      eol: string;
+      siteHash: string /** A block comment placed inside the line (before a callback), not a line of its own. */;
+      inline?: boolean;
+    }
   | { kind: "marked" }
   | { kind: "unsupported"; reason: string };
 
 /** Comments that configure the next line for a compiler, linter, formatter or coverage tool. */
-const DIRECTIVE = /^\s*(?:\/\/|\/\*)\s*(?:@ts-(?:expect-error|ignore|nocheck|check)|eslint-(?:disable|enable)|prettier-ignore|biome-ignore|istanbul\s|c8\s|v8\s|vitest-|NOSONAR|jshint|tslint:|@flow|@jsx|@vite-ignore|webpackIgnore|webpackChunkName|#__PURE__)/i;
+const DIRECTIVE =
+  /^\s*(?:\/\/|\/\*)\s*(?:@ts-(?:expect-error|ignore|nocheck|check)|eslint-(?:disable|enable)|prettier-ignore|biome-ignore|istanbul\s|c8\s|v8\s|vitest-|NOSONAR|jshint|tslint:|@flow|@jsx|@vite-ignore|webpackIgnore|webpackChunkName|#__PURE__)/i;
 
 const isCatchCall = (n: Node) => {
   const c = n.callee as Node;
-  return (c.type === "MemberExpression" || c.type === "OptionalMemberExpression") && c.property?.name === "catch" && (n.arguments as Node[]).length >= 1;
+  return (
+    (c.type === "MemberExpression" || c.type === "OptionalMemberExpression") &&
+    c.property?.name === "catch" &&
+    (n.arguments as Node[]).length >= 1
+  );
 };
 
-const isStatement = (n: Node) => n.type !== "BlockStatement" && /(Statement|Declaration)$/.test(n.type) && n.type !== "FunctionDeclaration" && n.type !== "ClassDeclaration";
+const isStatement = (n: Node) =>
+  n.type !== "BlockStatement" &&
+  /(Statement|Declaration)$/.test(n.type) &&
+  n.type !== "FunctionDeclaration" &&
+  n.type !== "ClassDeclaration";
 
 type Parsed = { program: Node; errors?: { reasonCode?: string }[]; comments?: Node[] };
 
@@ -222,7 +268,11 @@ function parseSource(file: string, source: string): Parsed {
 }
 
 function parseUncached(file: string, source: string): Parsed {
-  const ast = parse(source, { sourceType: "unambiguous", plugins: pluginsFor(file), errorRecovery: true }) as unknown as { program: Node; errors?: { reasonCode?: string }[]; comments?: Node[] };
+  const ast = parse(source, {
+    sourceType: "unambiguous",
+    plugins: pluginsFor(file),
+    errorRecovery: true,
+  }) as unknown as { program: Node; errors?: { reasonCode?: string }[]; comments?: Node[] };
   const fatal = (ast.errors ?? []).find((e) => !RECOVERABLE.has(e.reasonCode ?? ""));
   if (fatal) throw fatal;
   return ast;
@@ -230,8 +280,13 @@ function parseUncached(file: string, source: string): Parsed {
 
 /** Where a mark for the site at (line, column) goes: inside the catch handler, or above the statement. */
 export function locate(file: string, source: string, line: number, column: number): Located {
-  if (languageOf(file)) return { kind: "unsupported", reason: "annotate plans cover JavaScript and TypeScript; add the callsign:failure comment by hand in this language" };
-  let ast;
+  if (languageOf(file))
+    return {
+      kind: "unsupported",
+      reason:
+        "annotate plans cover JavaScript and TypeScript; add the callsign:failure comment by hand in this language",
+    };
+  let ast: ReturnType<typeof parseSource>;
   try {
     ast = parseSource(file, source);
   } catch (err) {
@@ -243,7 +298,8 @@ export function locate(file: string, source: string, line: number, column: numbe
   const lineStart = lineStarts[line - 1];
   if (lineStart === undefined) return { kind: "unsupported", reason: "line is outside the file" };
   const offset = lineStart + column - 1;
-  const lineText = (n: number) => source.slice(lineStarts[n - 1]!, (lineStarts[n] ?? source.length + 1) - 1).replace(/\r$/, "");
+  const lineText = (n: number) =>
+    source.slice(lineStarts[n - 1]!, (lineStarts[n] ?? source.length + 1) - 1).replace(/\r$/, "");
   const indentOf = (n: number) => /^[ \t]*/.exec(lineText(n))![0];
 
   let clause: Node | null = null;
@@ -269,7 +325,8 @@ export function locate(file: string, source: string, line: number, column: numbe
 
   const marks = collectMarks((ast.comments ?? []) as Node[], source);
   /** A mark inside the range, or directly above it (only whitespace between): the site is already marked. */
-  const marked = (a: number, b: number) => marks.some((m) => (m.start >= a && m.end <= b) || (m.end <= a && source.slice(m.end, a).trim() === ""));
+  const marked = (a: number, b: number) =>
+    marks.some((m) => (m.start >= a && m.end <= b) || (m.end <= a && source.slice(m.end, a).trim() === ""));
   /**
    * Comment lines directly above `line` that tools read as applying to the next line (`@ts-expect-error`,
    * `eslint-disable-next-line`, ...). A new comment must go above them, or it would take their place.
@@ -282,7 +339,19 @@ export function locate(file: string, source: string, line: number, column: numbe
         continue;
       }
       // A multi-line block directive ends on the line above, but only its first line names the tool.
-      const block = ((ast.comments ?? []) as unknown as { start: number; end: number; loc: { start: { line: number }; end: { line: number } } }[]).find((c) => c.loc.end.line === l - 1 && c.loc.start.line < l - 1 && DIRECTIVE.test(source.slice(c.start, c.end)) && source.slice(lineStarts[c.loc.start.line - 1]!, c.start).trim() === "");
+      const block = (
+        (ast.comments ?? []) as unknown as {
+          start: number;
+          end: number;
+          loc: { start: { line: number }; end: { line: number } };
+        }[]
+      ).find(
+        (c) =>
+          c.loc.end.line === l - 1 &&
+          c.loc.start.line < l - 1 &&
+          DIRECTIVE.test(source.slice(c.start, c.end)) &&
+          source.slice(lineStarts[c.loc.start.line - 1]!, c.start).trim() === "",
+      );
       if (!block) break;
       l = block.loc.start.line;
     }
@@ -293,18 +362,35 @@ export function locate(file: string, source: string, line: number, column: numbe
     const body = clauseNode.body as Node;
     if (marked(clauseNode.start, clauseNode.end)) return { kind: "marked" };
     const owner = found.ancestors[found.ancestors.length - 1];
-    const hashed = normalized(source.slice((owner?.type === "TryStatement" ? owner : clauseNode).start, (owner?.type === "TryStatement" ? owner : clauseNode).end));
+    const hashed = normalized(
+      source.slice(
+        (owner?.type === "TryStatement" ? owner : clauseNode).start,
+        (owner?.type === "TryStatement" ? owner : clauseNode).end,
+      ),
+    );
     const bodyStart = body.loc.start.line;
     const bodyEnd = (body as unknown as { loc: { end: { line: number } } }).loc.end.line;
     if (bodyEnd === bodyStart) return { kind: "unsupported", reason: "the catch handler is on one line" };
     const first = (body.body as Node[])[0];
     if (first && first.loc.start.line > bodyStart) {
       // A comment right above the first statement keeps its own line.
-      return { kind: "insert", offset: lineStarts[aboveDirectives(first.loc.start.line) - 1]!, indent: indentOf(first.loc.start.line), eol, siteHash: hashed };
+      return {
+        kind: "insert",
+        offset: lineStarts[aboveDirectives(first.loc.start.line) - 1]!,
+        indent: indentOf(first.loc.start.line),
+        eol,
+        siteHash: hashed,
+      };
     }
     if (!first) {
       const unit = indentOf(clauseNode.loc.start.line).includes("\t") ? "\t" : "  ";
-      return { kind: "insert", offset: lineStarts[bodyStart]!, indent: indentOf(bodyStart) + unit, eol, siteHash: hashed };
+      return {
+        kind: "insert",
+        offset: lineStarts[bodyStart]!,
+        indent: indentOf(bodyStart) + unit,
+        eol,
+        siteHash: hashed,
+      };
     }
     return { kind: "unsupported", reason: "the first statement shares a line with the opening brace" };
   }
@@ -320,12 +406,26 @@ export function locate(file: string, source: string, line: number, column: numbe
     });
     if (catches > 1) {
       if (marked(call.start, call.end)) return { kind: "marked" };
-      return { kind: "insert", offset: (call.arguments as Node[])[0]!.start, indent: "", eol, siteHash: normalized(source.slice(call.start, call.end)), inline: true };
+      return {
+        kind: "insert",
+        offset: (call.arguments as Node[])[0]!.start,
+        indent: "",
+        eol,
+        siteHash: normalized(source.slice(call.start, call.end)),
+        inline: true,
+      };
     }
   }
   const sLine = s.loc.start.line;
-  if (source.slice(lineStarts[sLine - 1]!, s.start).trim() !== "") return { kind: "unsupported", reason: "the statement does not start its line" };
-  return { kind: "insert", offset: lineStarts[aboveDirectives(sLine) - 1]!, indent: indentOf(sLine), eol, siteHash: normalized(source.slice(s.start, s.end)) };
+  if (source.slice(lineStarts[sLine - 1]!, s.start).trim() !== "")
+    return { kind: "unsupported", reason: "the statement does not start its line" };
+  return {
+    kind: "insert",
+    offset: lineStarts[aboveDirectives(sLine) - 1]!,
+    indent: indentOf(sLine),
+    eol,
+    siteHash: normalized(source.slice(s.start, s.end)),
+  };
 }
 
 // ---------------------------------------------------------------- applying
@@ -336,7 +436,10 @@ function codeOnly(file: string, source: string): string {
   let out = source;
   for (const c of comments) out = `${out.slice(0, c.start)} ${out.slice(c.end)}`;
   // Whitespace around punctuation is not code: an inline comment may add or remove some.
-  return out.replace(/\s+/g, " ").replace(/\s*([(),[\]{};])\s*/g, "$1").trim();
+  return out
+    .replace(/\s+/g, " ")
+    .replace(/\s*([(),[\]{};])\s*/g, "$1")
+    .trim();
 }
 
 /** The line each directive comment applies to (the next line), in order. */
@@ -385,7 +488,8 @@ export function applyPlan(loaded: LoadedConfig, plan: AnnotationPlan, write: boo
     byFile.set(e.file, list);
   }
   for (const [file, entries] of byFile) {
-    const skip = (e: PlanEntry, reason: string) => outcomes.push({ key: e.key, file, line: e.line, label: e.label, status: "skipped", reason });
+    const skip = (e: PlanEntry, reason: string) =>
+      outcomes.push({ key: e.key, file, line: e.line, label: e.label, status: "skipped", reason });
     let abs: string;
     let source: string;
     try {
@@ -410,7 +514,11 @@ export function applyPlan(loaded: LoadedConfig, plan: AnnotationPlan, write: boo
       if (at.kind === "marked") skip(e, "already has a callsign:failure mark");
       else if (at.kind === "unsupported") skip(e, at.reason);
       else {
-        edits.push({ e: { ...e, label }, offset: at.offset, text: at.inline ? `/* callsign:failure ${label} */ ` : `${at.indent}// callsign:failure ${label}${at.eol}` });
+        edits.push({
+          e: { ...e, label },
+          offset: at.offset,
+          text: at.inline ? `/* callsign:failure ${label} */ ` : `${at.indent}// callsign:failure ${label}${at.eol}`,
+        });
       }
     }
     if (edits.length === 0) continue;
@@ -437,7 +545,14 @@ export function applyPlan(loaded: LoadedConfig, plan: AnnotationPlan, write: boo
       continue;
     }
     if (write) writeFileSync(abs, next);
-    for (const ed of sorted.reverse()) outcomes.push({ key: ed.e.key, file, line: ed.e.line, label: ed.e.label, status: write ? "annotated" : "would-annotate" });
+    for (const ed of sorted.reverse())
+      outcomes.push({
+        key: ed.e.key,
+        file,
+        line: ed.e.line,
+        label: ed.e.label,
+        status: write ? "annotated" : "would-annotate",
+      });
   }
   return {
     written: write && outcomes.some((o) => o.status === "annotated"),

@@ -16,7 +16,9 @@ it("keeps original bytes and removes staging files on rename failure", () => {
     const path = join(root, "source.ts");
     writeFileSync(path, "before", { mode: 0o750 });
     const mode = statSync(path).mode;
-    rename.mockImplementationOnce(() => { throw new Error("rename blocked"); });
+    rename.mockImplementationOnce(() => {
+      throw new Error("rename blocked");
+    });
     expect(() => atomicWrite(path, "after")).toThrow("rename blocked");
     expect(readFileSync(path, "utf8")).toBe("before");
     expect(readdirSync(root)).toEqual(["source.ts"]);

@@ -2,10 +2,30 @@ import { summarizeThrows, type ThrowAccount, type ThrowSummary } from "./throws.
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { isSymlink, resolveInside } from "./boundary.js";
-import { CONFIG_FILE, loadConfig, writeDefaultConfig, type Enforcement as EnforcementLevel, type LoadedConfig } from "./config.js";
+import {
+  CONFIG_FILE,
+  loadConfig,
+  writeDefaultConfig,
+  type Enforcement as EnforcementLevel,
+  type LoadedConfig,
+} from "./config.js";
 import { locateManifest, readManifest } from "./manifests.js";
-import { emptyRegistry, findDuplicates, loadRegistry, registryPath, type Registry, type RegistryEntry } from "./registry.js";
-import { discoverFiles, scanProject, scanSource, type AmbiguousSite, type ErrorSite, type ScanProblem } from "./scan.js";
+import {
+  emptyRegistry,
+  findDuplicates,
+  loadRegistry,
+  registryPath,
+  type Registry,
+  type RegistryEntry,
+} from "./registry.js";
+import {
+  discoverFiles,
+  scanProject,
+  scanSource,
+  type AmbiguousSite,
+  type ErrorSite,
+  type ScanProblem,
+} from "./scan.js";
 import { languageOf } from "./languages/catalog.js";
 import { buildForeignIndex } from "./languages/foreign.js";
 import { splitSites, viewSite, type SiteView } from "./sites.js";
@@ -51,23 +71,40 @@ export function adviseEnforcement(summary: ScanSummary, current: EnforcementLeve
   const unproven = summary.throws.filter((t) => t.outcome === "ambiguous");
   const base = {
     unprovenThrows: unproven.length,
-    examples: unproven.slice(0, EXAMPLES).map((t) => ({ file: t.file, line: t.line, expression: t.expression, reason: t.reason })),
+    examples: unproven
+      .slice(0, EXAMPLES)
+      .map((t) => ({ file: t.file, line: t.line, expression: t.expression, reason: t.reason })),
     enforcement: current,
   };
   if (unproven.length === 0) {
-    return { ...base, recommended: current, reason: "Every throw Callsign found is either registered, ready for a code or deliberately skipped, so the default is enough.", nextSteps: [] };
+    return {
+      ...base,
+      recommended: current,
+      reason:
+        "Every throw Callsign found is either registered, ready for a code or deliberately skipped, so the default is enough.",
+      nextSteps: [],
+    };
   }
   const n = `${unproven.length} throw${unproven.length === 1 ? "" : "s"}`;
   if (current !== "default") {
-    return { ...base, recommended: current, reason: `${n} cannot be proven to create an error; \`${current}\` enforcement is already on, so \`callsign check\` reports them.`, nextSteps: [] };
+    return {
+      ...base,
+      recommended: current,
+      reason: `${n} cannot be proven to create an error; \`${current}\` enforcement is already on, so \`callsign check\` reports them.`,
+      nextSteps: [],
+    };
   }
-  const resolve = "Look at them with `callsign scan --json` (the `ambiguous` list and `throws` with outcome `ambiguous`), and make each provable: import the error class directly, add the package to `packageErrors`, or wrap it with `identify()`; or mark it `// callsign-ignore`.";
+  const resolve =
+    "Look at them with `callsign scan --json` (the `ambiguous` list and `throws` with outcome `ambiguous`), and make each provable: import the error class directly, add the package to `packageErrors`, or wrap it with `identify()`; or mark it `// callsign-ignore`.";
   if (unproven.length <= STRICT_MAX) {
     return {
       ...base,
       recommended: "strict",
       reason: `${n} cannot be proven to create an error and the default lets \`callsign check\` pass over them silently. There are few enough to resolve now, then \`strict\` keeps new ones from slipping in.`,
-      nextSteps: [resolve, 'Set "enforcement": "strict" in callsign.config.json (ask the project owner), then run `callsign check`.'],
+      nextSteps: [
+        resolve,
+        'Set "enforcement": "strict" in callsign.config.json (ask the project owner), then run `callsign check`.',
+      ],
     };
   }
   return {
@@ -95,7 +132,15 @@ export async function init(root: string, namespace = "APP"): Promise<InitResult>
     const covered = new Set((await discoverFiles(loaded)).map((f) => languageOf(f)?.id ?? "javascript"));
     languages = languages.map((l) => {
       const included = covered.has(l.id);
-      return included === l.included ? l : { ...l, included, reason: included ? "covered by include in the config" : `not covered by include in the config (${l.reason})` };
+      return included === l.included
+        ? l
+        : {
+            ...l,
+            included,
+            reason: included
+              ? "covered by include in the config"
+              : `not covered by include in the config (${l.reason})`,
+          };
     });
   }
   const summary = await scanSummary(loaded);
@@ -235,7 +280,13 @@ export async function inspectRelease(
     result: {
       code,
       manifest: info,
-      released: { file: released.file, line: released.line, symbol: released.symbol, kind: released.kind, message: released.message },
+      released: {
+        file: released.file,
+        line: released.line,
+        symbol: released.symbol,
+        kind: released.kind,
+        message: released.message,
+      },
       current,
     },
   };

@@ -16,7 +16,17 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 // @ts-expect-error plain ES module without types
-import { compareRuntime, compareShapes, listReleases, pickCode, releasesDir, runCli, runScenario, runtimeSurface, tempDir } from "../../../scripts/compat-lib.mjs";
+import {
+  compareRuntime,
+  compareShapes,
+  listReleases,
+  pickCode,
+  releasesDir,
+  runCli,
+  runScenario,
+  runtimeSurface,
+  tempDir,
+} from "../../../scripts/compat-lib.mjs";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const BIN = join(ROOT, "packages/cli/dist/bin.js");
@@ -30,7 +40,9 @@ const fresh = (label: string): string => {
   scratch.push(d);
   return d;
 };
-afterAll(() => scratch.forEach((d) => rmSync(d, { recursive: true, force: true })));
+afterAll(() => {
+  for (const d of scratch) rmSync(d, { recursive: true, force: true });
+});
 
 describe("recorded releases", () => {
   it("has records to test against", () => {

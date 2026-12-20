@@ -61,9 +61,11 @@ export function sentryIntegration(options: SentryIntegrationOptions = {}): {
         // A code already on the event (set by `captureFailure`, or by the app) wins over the
         // exception's own, so the tag and the grouping always name the same code.
         const existing = event.tags?.[CODE_ATTRIBUTE];
-        const code = typeof existing === "string" && existing.length > 0 ? existing : findErrorCode(hint?.originalException);
+        const code =
+          typeof existing === "string" && existing.length > 0 ? existing : findErrorCode(hint?.originalException);
         if (code === undefined) return event;
-        if (typeof existing !== "string" || existing.length === 0) event.tags = { ...event.tags, [CODE_ATTRIBUTE]: code };
+        if (typeof existing !== "string" || existing.length === 0)
+          event.tags = { ...event.tags, [CODE_ATTRIBUTE]: code };
         if (options.groupByCode && !(event.fingerprint && event.fingerprint.length > 0)) {
           event.fingerprint = ["callsign", code];
         }
@@ -156,7 +158,11 @@ export interface SentryCaptureLike {
   captureException(
     exception: unknown,
     hint?: {
-      captureContext?: { tags?: { [key: string]: string }; fingerprint?: string[]; level?: "error" | "warning" | "info" };
+      captureContext?: {
+        tags?: { [key: string]: string };
+        fingerprint?: string[];
+        level?: "error" | "warning" | "info";
+      };
     },
   ): unknown;
 }

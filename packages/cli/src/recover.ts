@@ -143,7 +143,8 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
       continue;
     }
     const text = show(ref);
-    if (text === null) result.skipped.push({ source: ref, reason: `no registry at ${regRel} in ${ref} (or ${ref} does not exist)` });
+    if (text === null)
+      result.skipped.push({ source: ref, reason: `no registry at ${regRel} in ${ref} (or ${ref} does not exist)` });
     else addText("from", ref, text);
   }
 
@@ -180,7 +181,9 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
     const max = Math.max(1, Math.floor(options.maxCommits ?? DEFAULT_MAX_COMMITS));
     let commits: string[] = [];
     try {
-      commits = git(root, ["log", "--format=%H", "-n", String(max), "--", `./${regRel}`]).split("\n").filter((h) => /^[0-9a-f]{40,64}$/.test(h));
+      commits = git(root, ["log", "--format=%H", "-n", String(max), "--", `./${regRel}`])
+        .split("\n")
+        .filter((h) => /^[0-9a-f]{40,64}$/.test(h));
     } catch {
       result.skipped.push({ source: "git history", reason: "git log failed (not a git repository?)" });
     }
@@ -198,7 +201,14 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
       if (m.namespace !== namespace) throw new Error(`its namespace is ${m.namespace}, not ${namespace}`);
       const registry = emptyRegistry(namespace);
       for (const [code, e] of Object.entries(m.errors)) {
-        registry.errors[code] = { status: "active", ...(e.type ? { type: e.type } : {}), file: e.file, symbol: e.symbol, kind: e.kind, message: e.message };
+        registry.errors[code] = {
+          status: "active",
+          ...(e.type ? { type: e.type } : {}),
+          file: e.file,
+          symbol: e.symbol,
+          kind: e.kind,
+          message: e.message,
+        };
         if (e.type) registry.schemaVersion = 2;
       }
       add("manifest", file, registry);
@@ -220,16 +230,27 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
   result.registry.total = Object.keys(registry.errors).length;
   for (const code of Object.keys(registry.errors).sort()) {
     if (onDisk?.errors[code] && JSON.stringify(onDisk.errors[code]) === JSON.stringify(registry.errors[code])) continue;
-    result.recovered.push({ code, status: registry.errors[code]!.status, from: candidates.get(code)?.[0]?.from ?? "source" });
+    result.recovered.push({
+      code,
+      status: registry.errors[code]!.status,
+      from: candidates.get(code)?.[0]?.from ?? "source",
+    });
   }
   const before = onDisk ? serializeRegistry(onDisk) : null;
   result.registry.changed = before !== serializeRegistry(registry);
   if (!dryRun) writeRegistry(regPath, registry);
 
-  result.nextSteps.push("Run `callsign check --json`: it also reports errors that still have no code (fix with `callsign generate`).");
-  if (result.corruptCopy) result.nextSteps.push(`The unreadable registry was kept as ${result.corruptCopy}; delete it once you have confirmed the recovery.`);
+  result.nextSteps.push(
+    "Run `callsign check --json`: it also reports errors that still have no code (fix with `callsign generate`).",
+  );
+  if (result.corruptCopy)
+    result.nextSteps.push(
+      `The unreadable registry was kept as ${result.corruptCopy}; delete it once you have confirmed the recovery.`,
+    );
   if (!options.history && result.recovered.length === 0 && result.sources.length <= 1) {
-    result.nextSteps.push("Nothing else was found. If codes are still missing, try `callsign recover --history` (reads every commit that changed the registry) or `--from <branch>`.");
+    result.nextSteps.push(
+      "Nothing else was found. If codes are still missing, try `callsign recover --history` (reads every commit that changed the registry) or `--from <branch>`.",
+    );
   }
   return result;
 }
@@ -240,7 +261,8 @@ function diffRegistries(from: Registry, to: Registry): RegistryChange[] {
   for (const [code, entry] of Object.entries(to.errors)) {
     const old = from.errors[code];
     if (!old) changes.push({ code, change: "added" });
-    else if (old.status !== entry.status) changes.push({ code, change: entry.status === "retired" ? "retired" : "reactivated" });
+    else if (old.status !== entry.status)
+      changes.push({ code, change: entry.status === "retired" ? "retired" : "reactivated" });
     else {
       const fields = (["type", "file", "symbol", "kind", "message"] as const).filter((k) => old[k] !== entry[k]);
       if (fields.length > 0) changes.push({ code, change: "updated", fields });
@@ -283,7 +305,8 @@ function manifestFiles(root: string): string[] {
   const out: string[] = [];
   const top = readdirSafe(root).filter((f) => /^callsign-manifest-.+\.json$/.test(f));
   out.push(...top);
-  for (const f of readdirSafe(join(root, ".callsign", "manifests"))) if (f.endsWith(".json")) out.push(`.callsign/manifests/${f}`);
+  for (const f of readdirSafe(join(root, ".callsign", "manifests")))
+    if (f.endsWith(".json")) out.push(`.callsign/manifests/${f}`);
   return out.sort((a, b) => compareManifests(root, a, b));
 }
 

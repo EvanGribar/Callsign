@@ -8,7 +8,16 @@
 // (tests only) reads the tarball from a folder instead of the URL; the hash is still checked.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { ensureBase, failureGuidance, markerFor, upsertComment } from "./lib.mjs";
@@ -91,134 +100,157 @@ if (isMain) {
 }
 
 async function main() {
-// ---- 1. the pinned CLI
-if (!isSupportedNodeVersion(process.versions.node)) {
-  fail(`Callsign needs Node.js 22.12 or newer (this runner has ${process.versions.node}). Add actions/setup-node with node-version: 22 before this step.`);
-}
-
-const pinText = readFileSync(join(root, "skills/callsign-setup/SKILL.md"), "utf8");
-const row = /^\| cli \| (\S+) \| `([0-9a-f]{64})` \|$/m.exec(pinText);
-if (!row) fail("this action ref has no pinned CLI release (use a release tag such as EvanGribar/Callsign@v0.3.1, not a branch)");
-const [, url, sha256] = row;
-
-const work = createWorkDir(env);
-process.on("exit", () => {
-  try {
-    rmSync(work, { recursive: true, force: true });
-  } catch {
-    // Best-effort cleanup.
+  // ---- 1. the pinned CLI
+  if (!isSupportedNodeVersion(process.versions.node)) {
+    fail(
+      `Callsign needs Node.js 22.12 or newer (this runner has ${process.versions.node}). Add actions/setup-node with node-version: 22 before this step.`,
+    );
   }
-});
-const tarball = join(work, basename(url));
-if (env.CALLSIGN_ACTION_TARBALL_DIR) {
-  writeFileSync(tarball, readFileSync(join(env.CALLSIGN_ACTION_TARBALL_DIR, basename(url))));
-} else {
-  // A one-off network reset must not fail a user's build: try up to 3 times.
-  let data;
-  for (let attempt = 1; attempt <= 3 && !data; attempt++) {
+
+  const pinText = readFileSync(join(root, "skills/callsign-setup/SKILL.md"), "utf8");
+  const row = /^\| cli \| (\S+) \| `([0-9a-f]{64})` \|$/m.exec(pinText);
+  if (!row)
+    fail(
+      "this action ref has no pinned CLI release (use a release tag such as EvanGribar/Callsign@v0.3.1, not a branch)",
+    );
+  const [, url, sha256] = row;
+
+  const work = createWorkDir(env);
+  process.on("exit", () => {
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(120_000) });
-      if (res.ok) data = Buffer.from(await res.arrayBuffer());
-      else if (res.status < 500 && res.status !== 429) fail(`downloading ${url} answered ${res.status}`);
-      else warn(`downloading ${url} answered ${res.status} (attempt ${attempt} of 3)`);
-    } catch (err) {
-      warn(`downloading ${url} failed: ${err?.cause?.code ?? err?.message} (attempt ${attempt} of 3)`);
+      rmSync(work, { recursive: true, force: true });
+    } catch {
+      // Best-effort cleanup.
     }
-    if (!data && attempt < 3) await new Promise((r) => setTimeout(r, attempt * 2000));
-  }
-  if (!data) fail(`could not download ${url} after 3 attempts`);
-  writeFileSync(tarball, data);
-}
-const actual = createHash("sha256").update(readFileSync(tarball)).digest("hex");
-if (actual !== sha256) fail(`${basename(url)} has SHA-256 ${actual}, expected ${sha256}. Not installing it.`);
-
-// The tarball carries an npm-shrinkwrap.json with the exact version and SHA-512 of every
-// dependency. Unpack it and run `npm ci` in the package folder, so npm enforces that lockfile
-// (installing the tarball as a dependency would ignore it and resolve version ranges). Scripts are
-// off, and the project being checked is never touched.
-const pkgDir = join(work, "cli");
-rmSync(pkgDir, { recursive: true, force: true });
-mkdirSync(pkgDir, { recursive: true });
-// Relative names, run from the work folder: GNU tar (Git for Windows on PATH) reads "C:\..." as a remote host.
-const unpack = spawnSync("tar", ["-xzf", basename(tarball), "-C", basename(pkgDir), "--strip-components=1"], { cwd: work, stdio: "inherit" });
-if (unpack.status !== 0) fail("unpacking the Callsign CLI tarball failed");
-// Releases before 0.5.0 have no shrinkwrap; the hash-pinned tarball is still verified, but npm
-// resolves its few dependencies from version ranges.
-const pinned = existsSync(join(pkgDir, "npm-shrinkwrap.json"));
-if (!pinned) warn("this Callsign release has no npm-shrinkwrap.json, so its dependencies are resolved from version ranges (releases from 0.5.0 on pin them)");
-const install = spawnSync("npm", [pinned ? "ci" : "install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: pkgDir, stdio: "inherit", shell: process.platform === "win32" });
-if (install.status !== 0) fail("installing the Callsign CLI's dependencies failed");
-const bin = join(pkgDir, "dist/bin.js");
-let project, rel;
-try {
-  ({ project, rel } = resolveProjectDir(env.GITHUB_WORKSPACE || ".", env.INPUT_WORKING_DIRECTORY || "."));
-} catch (err) {
-  fail(err.message);
-}
-// The CLI and git never need the token; keep it out of their environment.
-const childEnv = { ...env };
-delete childEnv.INPUT_GITHUB_TOKEN;
-const callsign = (args) => runNode([bin, "--cwd", project, ...args], childEnv);
-
-// ---- 2. which base, if this is a pull request
-const base = env.GITHUB_BASE_REF || "";
-const baseRef = base ? `origin/${base}` : "";
-const haveBase = () => !!baseRef && ensureBase(project, base, childEnv);
-
-// ---- 3. check
-const args = ["check"];
-if (env.INPUT_ENFORCEMENT) {
-  if (!["default", "strict", "baseline"].includes(env.INPUT_ENFORCEMENT)) fail(`enforcement must be default, strict or baseline, not "${env.INPUT_ENFORCEMENT}"`);
-  if (env.INPUT_ENFORCEMENT !== "default") args.push(`--${env.INPUT_ENFORCEMENT}`);
-}
-let scope = "the whole project";
-if (flag("CHANGED_ONLY") && baseRef) {
-  if (haveBase()) {
-    args.push("--changed", baseRef);
-    scope = `files changed from ${baseRef}`;
+  });
+  const tarball = join(work, basename(url));
+  if (env.CALLSIGN_ACTION_TARBALL_DIR) {
+    writeFileSync(tarball, readFileSync(join(env.CALLSIGN_ACTION_TARBALL_DIR, basename(url))));
   } else {
-    warn(`could not find ${baseRef}; checking the whole project (use actions/checkout with fetch-depth: 0)`);
+    // A one-off network reset must not fail a user's build: try up to 3 times.
+    let data;
+    for (let attempt = 1; attempt <= 3 && !data; attempt++) {
+      try {
+        const res = await fetch(url, { signal: AbortSignal.timeout(120_000) });
+        if (res.ok) data = Buffer.from(await res.arrayBuffer());
+        else if (res.status < 500 && res.status !== 429) fail(`downloading ${url} answered ${res.status}`);
+        else warn(`downloading ${url} answered ${res.status} (attempt ${attempt} of 3)`);
+      } catch (err) {
+        warn(`downloading ${url} failed: ${err?.cause?.code ?? err?.message} (attempt ${attempt} of 3)`);
+      }
+      if (!data && attempt < 3) await new Promise((r) => setTimeout(r, attempt * 2000));
+    }
+    if (!data) fail(`could not download ${url} after 3 attempts`);
+    writeFileSync(tarball, data);
   }
-}
-if (flag("REGISTRY_HISTORY") && baseRef) {
-  if (haveBase()) {
-    args.push("--base", baseRef);
-    if (flag("ALLOW_IDENTIFIER_CHANGES")) args.push("--allow-identifier-changes");
-    scope += `, registry history compared with ${baseRef}`;
-  } else {
-    warn(`could not find ${baseRef}, so the registry history was not compared (use actions/checkout with fetch-depth: 0)`);
+  const actual = createHash("sha256").update(readFileSync(tarball)).digest("hex");
+  if (actual !== sha256) fail(`${basename(url)} has SHA-256 ${actual}, expected ${sha256}. Not installing it.`);
+
+  // The tarball carries an npm-shrinkwrap.json with the exact version and SHA-512 of every
+  // dependency. Unpack it and run `npm ci` in the package folder, so npm enforces that lockfile
+  // (installing the tarball as a dependency would ignore it and resolve version ranges). Scripts are
+  // off, and the project being checked is never touched.
+  const pkgDir = join(work, "cli");
+  rmSync(pkgDir, { recursive: true, force: true });
+  mkdirSync(pkgDir, { recursive: true });
+  // Relative names, run from the work folder: GNU tar (Git for Windows on PATH) reads "C:\..." as a remote host.
+  const unpack = spawnSync("tar", ["-xzf", basename(tarball), "-C", basename(pkgDir), "--strip-components=1"], {
+    cwd: work,
+    stdio: "inherit",
+  });
+  if (unpack.status !== 0) fail("unpacking the Callsign CLI tarball failed");
+  // Releases before 0.5.0 have no shrinkwrap; the hash-pinned tarball is still verified, but npm
+  // resolves its few dependencies from version ranges.
+  const pinned = existsSync(join(pkgDir, "npm-shrinkwrap.json"));
+  if (!pinned)
+    warn(
+      "this Callsign release has no npm-shrinkwrap.json, so its dependencies are resolved from version ranges (releases from 0.5.0 on pin them)",
+    );
+  const install = spawnSync(
+    "npm",
+    [pinned ? "ci" : "install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"],
+    { cwd: pkgDir, stdio: "inherit", shell: process.platform === "win32" },
+  );
+  if (install.status !== 0) fail("installing the Callsign CLI's dependencies failed");
+  const bin = join(pkgDir, "dist/bin.js");
+  let project, rel;
+  try {
+    ({ project, rel } = resolveProjectDir(env.GITHUB_WORKSPACE || ".", env.INPUT_WORKING_DIRECTORY || "."));
+  } catch (err) {
+    fail(err.message);
   }
-}
-const check = callsign(args);
-process.stdout.write(check.stdout ?? "");
-process.stderr.write(check.stderr ?? "");
-const ok = check.status === 0;
-out("ok", String(ok));
+  // The CLI and git never need the token; keep it out of their environment.
+  const childEnv = { ...env };
+  delete childEnv.INPUT_GITHUB_TOKEN;
+  const callsign = (args) => runNode([bin, "--cwd", project, ...args], childEnv);
 
-const lines = (check.stdout ?? "").trim().split("\n");
-summary(`### Callsign check: ${ok ? "passed" : "failed"}\n\nChecked ${scope}.\n\n${formatCodeBlock(lines.slice(0, 60).join("\n"), "text")}`);
-if (!ok) console.log(`::error::${failureGuidance(check.stdout)}`);
+  // ---- 2. which base, if this is a pull request
+  const base = env.GITHUB_BASE_REF || "";
+  const baseRef = base ? `origin/${base}` : "";
+  const haveBase = () => !!baseRef && ensureBase(project, base, childEnv);
 
-// ---- 4. diff (never fails the job)
-if (flag("DIFF") && baseRef) {
-  if (!haveBase()) {
-    warn(`could not find ${baseRef}, so the diff was skipped (use actions/checkout with fetch-depth: 0)`);
-  } else {
-    const diff = callsign(["diff", baseRef, "--markdown"]);
-    if (diff.status !== 0) {
-      warn(`callsign diff failed: ${(diff.stderr || diff.stdout).trim().split("\n")[0]}`);
+  // ---- 3. check
+  const args = ["check"];
+  if (env.INPUT_ENFORCEMENT) {
+    if (!["default", "strict", "baseline"].includes(env.INPUT_ENFORCEMENT))
+      fail(`enforcement must be default, strict or baseline, not "${env.INPUT_ENFORCEMENT}"`);
+    if (env.INPUT_ENFORCEMENT !== "default") args.push(`--${env.INPUT_ENFORCEMENT}`);
+  }
+  let scope = "the whole project";
+  if (flag("CHANGED_ONLY") && baseRef) {
+    if (haveBase()) {
+      args.push("--changed", baseRef);
+      scope = `files changed from ${baseRef}`;
     } else {
-      summary(diff.stdout);
-      if (flag("COMMENT")) await comment(markerFor(rel), diff.stdout);
+      warn(`could not find ${baseRef}; checking the whole project (use actions/checkout with fetch-depth: 0)`);
     }
   }
-}
-process.exit(ok ? 0 : 1);
+  if (flag("REGISTRY_HISTORY") && baseRef) {
+    if (haveBase()) {
+      args.push("--base", baseRef);
+      if (flag("ALLOW_IDENTIFIER_CHANGES")) args.push("--allow-identifier-changes");
+      scope += `, registry history compared with ${baseRef}`;
+    } else {
+      warn(
+        `could not find ${baseRef}, so the registry history was not compared (use actions/checkout with fetch-depth: 0)`,
+      );
+    }
+  }
+  const check = callsign(args);
+  process.stdout.write(check.stdout ?? "");
+  process.stderr.write(check.stderr ?? "");
+  const ok = check.status === 0;
+  out("ok", String(ok));
+
+  const lines = (check.stdout ?? "").trim().split("\n");
+  summary(
+    `### Callsign check: ${ok ? "passed" : "failed"}\n\nChecked ${scope}.\n\n${formatCodeBlock(lines.slice(0, 60).join("\n"), "text")}`,
+  );
+  if (!ok) console.log(`::error::${failureGuidance(check.stdout)}`);
+
+  // ---- 4. diff (never fails the job)
+  if (flag("DIFF") && baseRef) {
+    if (!haveBase()) {
+      warn(`could not find ${baseRef}, so the diff was skipped (use actions/checkout with fetch-depth: 0)`);
+    } else {
+      const diff = callsign(["diff", baseRef, "--markdown"]);
+      if (diff.status !== 0) {
+        warn(`callsign diff failed: ${(diff.stderr || diff.stdout).trim().split("\n")[0]}`);
+      } else {
+        summary(diff.stdout);
+        if (flag("COMMENT")) await comment(markerFor(rel), diff.stdout);
+      }
+    }
+  }
+  process.exit(ok ? 0 : 1);
 }
 
 /** Creates the pull request comment, or updates the one this action wrote before for this project folder. */
 async function comment(marker, text) {
-  const event = env.GITHUB_EVENT_PATH && existsSync(env.GITHUB_EVENT_PATH) ? JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8")) : {};
+  const event =
+    env.GITHUB_EVENT_PATH && existsSync(env.GITHUB_EVENT_PATH)
+      ? JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"))
+      : {};
   const number = event.pull_request?.number;
   if (!number || !env.INPUT_GITHUB_TOKEN) return warn("no pull request or token, so no comment was posted");
   const api = `${env.GITHUB_API_URL || "https://api.github.com"}/repos/${env.GITHUB_REPOSITORY}/issues`;

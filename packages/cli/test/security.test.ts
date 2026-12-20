@@ -34,10 +34,14 @@ function link(target: string, path: string, type: "file" | "dir" | "junction"): 
 }
 
 function git(...args: string[]): string {
-  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], {
-    cwd: fx.root,
-    stdio: ["ignore", "pipe", "pipe"],
-  }).toString();
+  return execFileSync(
+    "git",
+    ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args],
+    {
+      cwd: fx.root,
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  ).toString();
 }
 
 describe("malicious configuration", () => {
@@ -63,7 +67,10 @@ describe("malicious configuration", () => {
 
   it("does not pollute Object.prototype from a hostile config or registry", async () => {
     fx = fixture({ "src/a.ts": THROW }, null);
-    fx.write("callsign.config.json", '{"namespace":"APP","__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}}}');
+    fx.write(
+      "callsign.config.json",
+      '{"namespace":"APP","__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}}}',
+    );
     await fx.cli("check", "--json");
     fx.write("callsign.config.json", JSON.stringify({ namespace: "APP" }));
     fx.write(".callsign/errors.json", '{"schemaVersion":1,"namespace":"APP","errors":{"__proto__":{"file":"x"}}}');
@@ -76,7 +83,10 @@ describe("malicious registry", () => {
   it.each([
     ["not json", "{"],
     ["wrong schema version", '{"schemaVersion":99,"namespace":"APP","errors":{}}'],
-    ["code that is not an identifier", '{"schemaVersion":1,"namespace":"APP","errors":{"../../etc/passwd":{"file":"a.ts"}}}'],
+    [
+      "code that is not an identifier",
+      '{"schemaVersion":1,"namespace":"APP","errors":{"../../etc/passwd":{"file":"a.ts"}}}',
+    ],
     ["__proto__ code", '{"schemaVersion":1,"namespace":"APP","errors":{"__proto__":{"file":"a.ts"}}}'],
     ["extra fields", '{"schemaVersion":1,"namespace":"APP","errors":{},"hooks":["rm -rf /"]}'],
   ])("fails with exit 2, and never rewrites source, for a registry that is %s", async (_name, text) => {
@@ -99,7 +109,8 @@ describe("malicious registry", () => {
     for (const file of [victim, "../victim.ts", "..\\..\\victim.ts", "/etc/passwd", "src/../../victim.ts"]) {
       reg.errors[code].file = file;
       fx.write(".callsign/errors.json", JSON.stringify(reg));
-      for (const cmd of [["check"], ["generate"], ["inspect", code], ["manifest", "--release", "1"]]) await fx.cli(...cmd, "--json");
+      for (const cmd of [["check"], ["generate"], ["inspect", code], ["manifest", "--release", "1"]])
+        await fx.cli(...cmd, "--json");
     }
     expect(readFileSync(victim, "utf8")).toBe(THROW);
   });
@@ -129,14 +140,17 @@ describe("malicious registry", () => {
 });
 
 describe("git revisions are never options", () => {
-  it.each([["--output=/tmp/callsign-pwned"], ["--upload-pack=touch /tmp/callsign-pwned"], ["-h"]])("check --changed %s", async (ref) => {
-    fx = fixture({ "src/a.ts": THROW });
-    await fx.cli("generate");
-    git("init", "-q");
-    const r = await fx.cli("check", `--changed=${ref}`, "--json");
-    expect(JSON.stringify(r.json)).toMatch(/not a git revision|was not found/);
-    expect(existsSync("/tmp/callsign-pwned")).toBe(false);
-  });
+  it.each([["--output=/tmp/callsign-pwned"], ["--upload-pack=touch /tmp/callsign-pwned"], ["-h"]])(
+    "check --changed %s",
+    async (ref) => {
+      fx = fixture({ "src/a.ts": THROW });
+      await fx.cli("generate");
+      git("init", "-q");
+      const r = await fx.cli("check", `--changed=${ref}`, "--json");
+      expect(JSON.stringify(r.json)).toMatch(/not a git revision|was not found/);
+      expect(existsSync("/tmp/callsign-pwned")).toBe(false);
+    },
+  );
 
   it.each([["--output=/tmp/callsign-pwned"], ["-p"]])("diff %s", async (ref) => {
     fx = fixture({ "src/a.ts": THROW });
@@ -162,7 +176,8 @@ describe("git revisions are never options", () => {
 });
 
 describe("hostile source text in output", () => {
-  const evil = "x\u001b]0;pwned\u0007\u001b[2J <img src=https://evil.example/p.png> [click](https://evil.example) @everyone `tick` | pipe\\";
+  const evil =
+    "x\u001b]0;pwned\u0007\u001b[2J <img src=https://evil.example/p.png> [click](https://evil.example) @everyone `tick` | pipe\\";
 
   it("strips terminal control characters", () => {
     expect(stripControls("a\u001b[31mred\u0007\r\nline\ttab")).toBe("a�[31mred��\nline\ttab");
@@ -185,6 +200,7 @@ describe("hostile source text in output", () => {
     // Nothing outside code spans could render.
     const outsideCode = row.replace(/`[^`]*`/g, "");
     expect(outsideCode).not.toMatch(/[<>\[\]@]/);
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: Assert sanitized Markdown contains no ASCII control characters
     expect(row).not.toMatch(/[\u0000-\u0008\u000b-\u001f]/);
     expect(row.split(/(?<!\\)\|/).length).toBe(7); // the pipe in the message did not add a column
   });
@@ -248,12 +264,15 @@ describe("hostile source text in output", () => {
     ]);
 
     expect(out).toContain("### Workspace root (ROOT)\n\nSkipped: ");
-    expect(out).toContain("### packages/nested/demo \\[inert-link\\]\\(\\#inert\\) &lt;img alt=inert src=x&gt; @\u200bexample-team \\#\\# injected (DEMO)");
+    expect(out).toContain(
+      "### packages/nested/demo \\[inert-link\\]\\(\\#inert\\) &lt;img alt=inert src=x&gt; @\u200bexample-team \\#\\# injected (DEMO)",
+    );
     expect(out).not.toContain("[inert-link](#inert)");
     expect(out).not.toContain("[skip-link](#inert)");
     expect(out).not.toContain("<img");
     expect(out).not.toContain("@example-team");
     expect(out).not.toContain("@skip-team");
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: Assert sanitized workspace Markdown contains no control or bidi characters
     expect(out).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u202a-\u202e\u2066-\u2069]/);
     // Newlines in untrusted heading and skipped message must not create new Markdown headings.
     expect(out.split("\n").filter((l) => l.startsWith("#"))).toHaveLength(2);

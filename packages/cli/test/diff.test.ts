@@ -6,10 +6,14 @@ let fx: Fixture;
 afterEach(() => fx?.cleanup());
 
 function git(...args: string[]): string {
-  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], {
-    cwd: fx.root,
-    stdio: ["ignore", "pipe", "pipe"],
-  }).toString();
+  return execFileSync(
+    "git",
+    ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args],
+    {
+      cwd: fx.root,
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  ).toString();
 }
 
 function commitAll(message: string): void {
@@ -30,7 +34,8 @@ async function twoReleases(): Promise<Record<string, string>> {
   await fx.cli("generate");
   await fx.cli("manifest", "--release", "1.0.0", "--out", "callsign-manifest-1.0.0.json");
   const codes: Record<string, string> = {};
-  for (const name of ["keep", "move", "edit", "gone"]) codes[name] = fx.read(`src/${name}.ts`).match(/APP-[0-9A-F]{8}/)![0];
+  for (const name of ["keep", "move", "edit", "gone"])
+    codes[name] = fx.read(`src/${name}.ts`).match(/APP-[0-9A-F]{8}/)![0];
 
   fx.write("src/moved/here.ts", fx.read("src/move.ts").replace("moveMe", "movedFn"));
   fx.remove("src/move.ts");
@@ -54,10 +59,18 @@ describe("callsign diff", () => {
     expect(r.json.added[0]).toMatchObject({ file: "src/new.ts", symbol: "fresh", kind: "TypeError" });
     expect(r.json.retired).toEqual([expect.objectContaining({ code: codes.gone, file: "src/gone.ts" })]);
     expect(r.json.relocated).toEqual([
-      expect.objectContaining({ code: codes.move, changed: ["file", "symbol"], to: expect.objectContaining({ file: "src/moved/here.ts" }) }),
+      expect.objectContaining({
+        code: codes.move,
+        changed: ["file", "symbol"],
+        to: expect.objectContaining({ file: "src/moved/here.ts" }),
+      }),
     ]);
     expect(r.json.modified).toEqual([
-      expect.objectContaining({ code: codes.edit, changed: ["message"], from: expect.objectContaining({ message: "old message" }) }),
+      expect.objectContaining({
+        code: codes.edit,
+        changed: ["message"],
+        from: expect.objectContaining({ message: "old message" }),
+      }),
     ]);
   });
 

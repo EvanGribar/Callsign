@@ -16,7 +16,16 @@
  * CALLSIGN_KOTLINC, CALLSIGN_DOTNET, CALLSIGN_PHP and CALLSIGN_RUBY. Needs `pnpm build` first.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { buildPythonWheel, wheelFilename } from "./python-wheel.mjs";
@@ -50,7 +59,11 @@ function javaTool(name) {
 }
 
 function run(cmd, argv, opts = {}) {
-  const r = spawnSync(cmd, argv, { encoding: "utf8", shell: process.platform === "win32" && /\.(cmd|bat)$/i.test(cmd), ...opts });
+  const r = spawnSync(cmd, argv, {
+    encoding: "utf8",
+    shell: process.platform === "win32" && /\.(cmd|bat)$/i.test(cmd),
+    ...opts,
+  });
   if (r.status !== 0) throw new Error(`${cmd} ${argv.join(" ")} failed (${r.status}):\n${r.stdout}\n${r.stderr}`);
   return r.stdout;
 }
@@ -77,9 +90,15 @@ const LANGUAGES = {
       const version = JSON.parse(readFileSync(join(repo, "packages/cli/package.json"), "utf8")).version;
       const wheel = join(dir, wheelFilename(version));
       writeFileSync(wheel, buildPythonWheel(repo, version));
-      const fromWheel = run(py, ["main.py"], { cwd: dir, env: { ...process.env, PYTHONPATH: [wheel, dir].join(delimiter) } });
+      const fromWheel = run(py, ["main.py"], {
+        cwd: dir,
+        env: { ...process.env, PYTHONPATH: [wheel, dir].join(delimiter) },
+      });
       rmSync(wheel, { force: true });
-      const fromSrc = run(py, ["main.py"], { cwd: dir, env: { ...process.env, PYTHONPATH: [join(runtimes, "python/src"), dir].join(delimiter) } });
+      const fromSrc = run(py, ["main.py"], {
+        cwd: dir,
+        env: { ...process.env, PYTHONPATH: [join(runtimes, "python/src"), dir].join(delimiter) },
+      });
       if (fromWheel !== fromSrc) throw new Error("python wheel output differed from source package");
       return fromWheel;
     },
@@ -89,7 +108,13 @@ const LANGUAGES = {
     tool: () => which("go", "CALLSIGN_GO"),
     prepare: (dir) => {
       const mod = join(dir, "go.mod");
-      writeFileSync(mod, readFileSync(mod, "utf8").replace("=> ../../go/callsign", `=> ${join(runtimes, "go/callsign").replaceAll("\\", "/")}`));
+      writeFileSync(
+        mod,
+        readFileSync(mod, "utf8").replace(
+          "=> ../../go/callsign",
+          `=> ${join(runtimes, "go/callsign").replaceAll("\\", "/")}`,
+        ),
+      );
     },
     run: (dir, go) => {
       run(go, ["vet", "./..."], { cwd: dir });
@@ -101,7 +126,13 @@ const LANGUAGES = {
     tool: () => (javaTool("javac") && javaTool("java") ? javaTool("javac") : null),
     run: (dir, javac) => {
       const out = join(dir, "out");
-      run(javac, ["-d", out, ...javaSources(join(runtimes, "jvm/src/main/java")), ...javaSources(join(dir, "src")), join(dir, "Main.java")]);
+      run(javac, [
+        "-d",
+        out,
+        ...javaSources(join(runtimes, "jvm/src/main/java")),
+        ...javaSources(join(dir, "src")),
+        join(dir, "Main.java"),
+      ]);
       return run(javaTool("java"), ["-cp", out, "Main"]);
     },
   },
@@ -131,14 +162,21 @@ const LANGUAGES = {
 `,
       );
     },
-    run: (dir, dotnet) => run(dotnet, ["run", "--project", join(dir, "Example.csproj")], { cwd: dir, env: { ...process.env, DOTNET_NOLOGO: "1", DOTNET_CLI_TELEMETRY_OPTOUT: "1" } }),
+    run: (dir, dotnet) =>
+      run(dotnet, ["run", "--project", join(dir, "Example.csproj")], {
+        cwd: dir,
+        env: { ...process.env, DOTNET_NOLOGO: "1", DOTNET_CLI_TELEMETRY_OPTOUT: "1" },
+      }),
   },
   php: {
     codes: 2,
     tool: () => which("php", "CALLSIGN_PHP"),
     run: (dir, php) => {
       run(php, ["-l", join(dir, "src/Orders.php")]);
-      return run(php, ["main.php"], { cwd: dir, env: { ...process.env, CALLSIGN_PHP_RUNTIME: join(runtimes, "php/src/callsign.php") } });
+      return run(php, ["main.php"], {
+        cwd: dir,
+        env: { ...process.env, CALLSIGN_PHP_RUNTIME: join(runtimes, "php/src/callsign.php") },
+      });
     },
   },
   ruby: {
@@ -163,11 +201,15 @@ for (const [name, lang] of Object.entries(LANGUAGES)) {
     const gen = callsign(dir, "generate", "--json");
     if (gen.code !== 0) throw new Error(`generate failed: ${gen.out}${gen.err}`);
     const assigned = gen.json.assigned.filter((s) => s.type !== "failure-site").map((s) => s.code);
-    if (assigned.length !== lang.codes) throw new Error(`expected ${lang.codes} codes, generate assigned ${assigned.length}: ${JSON.stringify(gen.json.assigned, null, 2)}\nambiguous: ${JSON.stringify(gen.json.ambiguous)}`);
+    if (assigned.length !== lang.codes)
+      throw new Error(
+        `expected ${lang.codes} codes, generate assigned ${assigned.length}: ${JSON.stringify(gen.json.assigned, null, 2)}\nambiguous: ${JSON.stringify(gen.json.ambiguous)}`,
+      );
     const check = callsign(dir, "check", "--json");
     if (check.code !== 0) throw new Error(`check after generate failed: ${JSON.stringify(check.json.issues, null, 2)}`);
     const again = callsign(dir, "generate", "--json");
-    if (again.json.assigned.length !== 0 || again.json.registry.changed) throw new Error("a second generate changed something");
+    if (again.json.assigned.length !== 0 || again.json.registry.changed)
+      throw new Error("a second generate changed something");
 
     // 2. The rewritten program builds, runs, and every error carries its code.
     const tool = lang.tool();
@@ -180,14 +222,20 @@ for (const [name, lang] of Object.entries(LANGUAGES)) {
     const printed = [...lang.run(dir, tool).matchAll(/^CODE (\S*)\s*$/gm)].map((m) => m[1]);
     const missing = assigned.filter((c) => !printed.includes(c));
     if (printed.length !== lang.codes || missing.length) {
-      throw new Error(`the program reported codes ${JSON.stringify(printed)}, generate assigned ${JSON.stringify(assigned)}`);
+      throw new Error(
+        `the program reported codes ${JSON.stringify(printed)}, generate assigned ${JSON.stringify(assigned)}`,
+      );
     }
     console.log(`✓ ${name}: ${assigned.length} codes generated, checked, compiled and carried at run time`);
   } catch (err) {
     failed++;
     console.error(`✗ ${name}: ${err.message}`);
     try {
-      console.error(execFileSync("git", ["diff", "--no-index", "--stat", join(runtimes, "examples", name), dir], { encoding: "utf8" }));
+      console.error(
+        execFileSync("git", ["diff", "--no-index", "--stat", join(runtimes, "examples", name), dir], {
+          encoding: "utf8",
+        }),
+      );
     } catch (e) {
       console.error(String(e.stdout ?? ""));
     }
@@ -195,5 +243,9 @@ for (const [name, lang] of Object.entries(LANGUAGES)) {
     rmSync(dir, { recursive: true, force: true });
   }
 }
-console.log(failed ? `${failed} language(s) failed` : `All languages passed${skipped ? ` (${skipped} skipped for lack of a toolchain)` : ""}`);
+console.log(
+  failed
+    ? `${failed} language(s) failed`
+    : `All languages passed${skipped ? ` (${skipped} skipped for lack of a toolchain)` : ""}`,
+);
 process.exit(failed ? 1 : 0);

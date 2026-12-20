@@ -7,20 +7,34 @@ const outcomes = (src: string) => scanSource("a.ts", src).throws.map((t) => [t.o
 
 describe("throw accounting: every throw statement has an outcome", () => {
   it("counts a plain new Error as unregistered and an identify() wrapper as registered", () => {
-    const s = scanSource("a.ts", `${RT}function a() { throw new Error("a"); }\nfunction b() { throw identify(new Error("b"), "APP-8F29C2A1"); }`);
+    const s = scanSource(
+      "a.ts",
+      `${RT}function a() { throw new Error("a"); }\nfunction b() { throw identify(new Error("b"), "APP-8F29C2A1"); }`,
+    );
     expect(s.throws.map((t) => t.outcome)).toEqual(["unregistered", "registered"]);
     expect(s.throws[1]!.codes).toEqual(["APP-8F29C2A1"]);
   });
 
   it("does not silently drop primitive throws", () => {
-    const s = scanSource("a.ts", `function a() { throw "boom"; }\nfunction b() { throw 42; }\nfunction c(x: string) { throw \`bad \${x}\`; }\nfunction d() { throw undefined; }`);
-    expect(s.throws.map((t) => [t.outcome, t.skipKind])).toEqual([["skipped", "primitive"], ["skipped", "primitive"], ["skipped", "primitive"], ["skipped", "primitive"]]);
+    const s = scanSource(
+      "a.ts",
+      `function a() { throw "boom"; }\nfunction b() { throw 42; }\nfunction c(x: string) { throw \`bad \${x}\`; }\nfunction d() { throw undefined; }`,
+    );
+    expect(s.throws.map((t) => [t.outcome, t.skipKind])).toEqual([
+      ["skipped", "primitive"],
+      ["skipped", "primitive"],
+      ["skipped", "primitive"],
+      ["skipped", "primitive"],
+    ]);
     expect(s.throws[0]!.reason).toMatch(/primitive/);
     expect(s.sites).toEqual([]);
   });
 
   it("reports a constructor held in a variable as ambiguous, not skipped", () => {
-    const s = scanSource("a.ts", `class E extends Error {}\nconst Ctor = E;\nfunction a() { throw new Ctor("x"); }\nfunction b(C: typeof Error) { throw new C("y"); }`);
+    const s = scanSource(
+      "a.ts",
+      `class E extends Error {}\nconst Ctor = E;\nfunction a() { throw new Ctor("x"); }\nfunction b(C: typeof Error) { throw new C("y"); }`,
+    );
     expect(s.throws.map((t) => t.outcome)).toEqual(["ambiguous", "ambiguous"]);
     expect(s.throws.every((t) => t.reason)).toBe(true);
     expect(s.ambiguous).toHaveLength(2);
@@ -29,16 +43,24 @@ describe("throw accounting: every throw statement has an outcome", () => {
   it("reports a conditional constructor as ambiguous unless every branch is a known error class", () => {
     const s = scanSource("a.ts", `function a(c: boolean, K: any) { throw new (c ? Error : K)("y"); }`);
     expect(s.throws.map((t) => [t.outcome, t.expression])).toEqual([["ambiguous", 'new (c ? Error : K)("y")']]);
-    expect(outcomes(`function a(c: boolean) { throw new (c ? Error : TypeError)("y"); }`)).toEqual([["unregistered", null]]);
+    expect(outcomes(`function a(c: boolean) { throw new (c ? Error : TypeError)("y"); }`)).toEqual([
+      ["unregistered", null],
+    ]);
   });
 
   it("follows conditional branches and held consts to the errors they create", () => {
-    expect(outcomes(`function a(c: boolean) { throw c ? new Error("a") : new TypeError("b"); }`)).toEqual([["unregistered", null]]);
-    expect(outcomes(`function b() { const e = new Error("held"); (e as any).status = 404; throw e; }`)).toEqual([["unregistered", null]]);
+    expect(outcomes(`function a(c: boolean) { throw c ? new Error("a") : new TypeError("b"); }`)).toEqual([
+      ["unregistered", null],
+    ]);
+    expect(outcomes(`function b() { const e = new Error("held"); (e as any).status = 404; throw e; }`)).toEqual([
+      ["unregistered", null],
+    ]);
   });
 
   it("an ambiguous branch makes the whole throw ambiguous", () => {
-    expect(outcomes(`function a(c: boolean, K: any) { throw c ? new Error("a") : new K("b"); }`)).toEqual([["ambiguous", null]]);
+    expect(outcomes(`function a(c: boolean, K: any) { throw c ? new Error("a") : new K("b"); }`)).toEqual([
+      ["ambiguous", null],
+    ]);
   });
 
   it("skips rethrows, other values and callsign-ignore with a reason each", () => {
@@ -53,7 +75,12 @@ function d() {
   throw new Error("ignored too");
 }`,
     );
-    expect(s.throws.map((t) => [t.outcome, t.skipKind])).toEqual([["skipped", "rethrow"], ["skipped", "other"], ["skipped", "ignored"], ["skipped", "ignored"]]);
+    expect(s.throws.map((t) => [t.outcome, t.skipKind])).toEqual([
+      ["skipped", "rethrow"],
+      ["skipped", "other"],
+      ["skipped", "ignored"],
+      ["skipped", "ignored"],
+    ]);
   });
 
   it("every throw statement is accounted for exactly once", () => {
@@ -80,8 +107,21 @@ export function e(err: Error) { throw err; }
     const f = fixture({ "src/a.ts": SRC });
     try {
       const { json } = await f.cli("scan", "--json");
-      expect(json.throwSummary).toEqual({ total: 5, registered: 0, unregistered: 1, ambiguous: 2, skipped: 2, skippedBy: { rethrow: 1, primitive: 1, ignored: 0, other: 0 } });
-      expect(json.throws.map((t: any) => t.outcome)).toEqual(["unregistered", "skipped", "ambiguous", "ambiguous", "skipped"]);
+      expect(json.throwSummary).toEqual({
+        total: 5,
+        registered: 0,
+        unregistered: 1,
+        ambiguous: 2,
+        skipped: 2,
+        skippedBy: { rethrow: 1, primitive: 1, ignored: 0, other: 0 },
+      });
+      expect(json.throws.map((t: any) => t.outcome)).toEqual([
+        "unregistered",
+        "skipped",
+        "ambiguous",
+        "ambiguous",
+        "skipped",
+      ]);
     } finally {
       f.cleanup();
     }
@@ -108,7 +148,9 @@ export function e(err: Error) { throw err; }
       const dry = await f.cli("generate", "--dry-run", "--json");
       expect(dry.json.throwSummary).toMatchObject({ total: 5, unregistered: 1, ambiguous: 2, skipped: 2 });
       const human = await f.cli("generate", "--dry-run");
-      expect(human.out).toMatch(/5 throw statements scanned: 0 already had a code, 1 would get one, 2 ambiguous, 2 skipped/);
+      expect(human.out).toMatch(
+        /5 throw statements scanned: 0 already had a code, 1 would get one, 2 ambiguous, 2 skipped/,
+      );
     } finally {
       f.cleanup();
     }

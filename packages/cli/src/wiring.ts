@@ -24,7 +24,8 @@ export function codeOnly(source: string): string {
       out += blank(source.slice(i, stop));
       i = stop;
     } else if (c === '"' || c === "'" || c === "`") {
-      const isSpecifier = c !== "`" && /(?:\bfrom|\brequire\s*\(|\bimport\s*\(|\bimport)$/.test(out.replace(/\s+$/, ""));
+      const isSpecifier =
+        c !== "`" && /(?:\bfrom|\brequire\s*\(|\bimport\s*\(|\bimport)$/.test(out.replace(/\s+$/, ""));
       let j = i + 1;
       while (j < n && source[j] !== c && !(c !== "`" && source[j] === "\n")) j += source[j] === "\\" ? 2 : 1;
       const body = source.slice(i + 1, j);
@@ -42,7 +43,9 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Whether `code` (from `codeOnly`) imports or requires exactly `module`. */
 export function importsModule(code: string, module: string): boolean {
-  return new RegExp(`(?:\\bfrom|\\brequire\\s*\\(|\\bimport\\s*\\(|\\bimport)\\s*["']${escapeRe(module)}["']`).test(code);
+  return new RegExp(`(?:\\bfrom|\\brequire\\s*\\(|\\bimport\\s*\\(|\\bimport)\\s*["']${escapeRe(module)}["']`).test(
+    code,
+  );
 }
 
 /** Whether `name` appears in `code` (from `codeOnly`) as an identifier. */

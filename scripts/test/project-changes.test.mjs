@@ -45,7 +45,11 @@ describe("project-changes", () => {
   });
 
   it("flags security gate scripts and critical tests as critical instead of low", () => {
-    const p = projectChanges(["packages/cli/test/security.test.ts", "packages/cli/test/integrity.test.ts", "scripts/check-workflows.mjs"]);
+    const p = projectChanges([
+      "packages/cli/test/security.test.ts",
+      "packages/cli/test/integrity.test.ts",
+      "scripts/check-workflows.mjs",
+    ]);
     assert.equal(p.risk, "critical");
     assert.deepEqual(
       p.criticalHits.map((h) => h.id),

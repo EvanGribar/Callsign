@@ -11,7 +11,7 @@
 //   runtime.json    the exports of every @callsign/runtime subpath and what kind of value each is.
 //                   The current runtime must still have all of them.
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -52,7 +52,10 @@ export function runCli(bin, cwd, args) {
   let out = "";
   let err = "";
   try {
-    out = execFileSync(process.execPath, [bin, "--cwd", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    out = execFileSync(process.execPath, [bin, "--cwd", cwd, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
   } catch (e) {
     code = e.status ?? 1;
     out = e.stdout?.toString() ?? "";
@@ -67,7 +70,10 @@ export function runCli(bin, cwd, args) {
 
 /** The JSON types at every key path. Objects keyed by identifiers collapse to `{code}`. */
 export function shapeOf(value, path = "$", out = {}) {
-  const add = (p, t) => ((out[p] ??= []).includes(t) ? 0 : out[p].push(t));
+  const add = (p, t) => {
+    out[p] ??= [];
+    if (!out[p].includes(t)) out[p].push(t);
+  };
   if (value === null) add(path, "null");
   else if (Array.isArray(value)) {
     add(path, "array");
@@ -100,7 +106,10 @@ export function runScenario(bin, dir) {
   const shapes = {};
   const record = (name, args, expectCodes = [0, 1]) => {
     const r = runCli(bin, dir, args);
-    if (r.json && expectCodes.includes(r.code) && r.json.command === name.split(":")[0].split(".")[0]) merge((shapes[name] ??= {}), shapeOf(r.json));
+    if (r.json && expectCodes.includes(r.code) && r.json.command === name.split(":")[0].split(".")[0]) {
+      shapes[name] ??= {};
+      merge(shapes[name], shapeOf(r.json));
+    }
     return r;
   };
   record("scan", ["scan", "--json"]);
@@ -138,9 +147,18 @@ export async function runtimeSurface(runtimeDir) {
   for (const [sub, target] of Object.entries(pkg.exports)) {
     const esm = target.import?.default ?? target.default ?? target;
     const mod = await import(pathToFileURL(join(runtimeDir, esm)).href);
-    const names = Object.fromEntries(Object.keys(mod).filter((k) => k !== "default").sort().map((k) => [k, typeof mod[k]]));
+    const names = Object.fromEntries(
+      Object.keys(mod)
+        .filter((k) => k !== "default")
+        .sort()
+        .map((k) => [k, typeof mod[k]]),
+    );
     const cjsPath = target.require?.default;
-    const cjs = cjsPath ? Object.keys(require(join(runtimeDir, cjsPath))).filter((k) => !k.startsWith("__")).sort() : null;
+    const cjs = cjsPath
+      ? Object.keys(require(join(runtimeDir, cjsPath)))
+          .filter((k) => !k.startsWith("__"))
+          .sort()
+      : null;
     out.subpaths[sub] = { esm: names, cjs };
   }
   return out;
@@ -152,7 +170,9 @@ export function compareShapes(command, then, now) {
   for (const [path, types] of Object.entries(then)) {
     const have = now[path];
     if (!have) problems.push(`${command}: ${path} is no longer printed`);
-    else for (const t of have) if (!types.includes(t)) problems.push(`${command}: ${path} is now also ${t} (was ${types.join(" | ")})`);
+    else
+      for (const t of have)
+        if (!types.includes(t)) problems.push(`${command}: ${path} is now also ${t} (was ${types.join(" | ")})`);
   }
   return problems;
 }
@@ -165,8 +185,10 @@ export function compareRuntime(then, now) {
       problems.push(`@callsign/runtime${sub.slice(1) ? "/" + sub.slice(2) : ""} no longer exists`);
       continue;
     }
-    for (const [name, kind] of Object.entries(rec.esm)) if (cur.esm[name] !== kind) problems.push(`${sub} export ${name} (${kind}) is ${cur.esm[name] ?? "gone"}`);
-    for (const name of rec.cjs ?? []) if (!cur.cjs?.includes(name)) problems.push(`${sub} CommonJS export ${name} is gone`);
+    for (const [name, kind] of Object.entries(rec.esm))
+      if (cur.esm[name] !== kind) problems.push(`${sub} export ${name} (${kind}) is ${cur.esm[name] ?? "gone"}`);
+    for (const name of rec.cjs ?? [])
+      if (!cur.cjs?.includes(name)) problems.push(`${sub} CommonJS export ${name} is gone`);
   }
   return problems;
 }

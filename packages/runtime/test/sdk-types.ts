@@ -24,4 +24,6 @@ Fastify().setErrorHandler(fastifyHandler());
 // captureFailure accepts the real Sentry client.
 import * as Sentry from "@sentry/core";
 import { captureFailure } from "../src/observability.js";
-export const reported: string | undefined = captureFailure(Sentry, "APP-1A2B3C4D", new Error("x"), { groupByCode: true });
+export const reported: string | undefined = captureFailure(Sentry, "APP-1A2B3C4D", new Error("x"), {
+  groupByCode: true,
+});

@@ -5,13 +5,15 @@ import { execFileSync } from "node:child_process";
  * `check --changed`. Never throws: when git cannot answer, it returns a
  * reason, and the caller falls back to checking the whole project.
  */
-export type ChangedFiles =
-  | { ok: true; base: string; files: string[] }
-  | { ok: false; base: string; reason: string };
+export type ChangedFiles = { ok: true; base: string; files: string[] } | { ok: false; base: string; reason: string };
 
 /** Run git in `root` and return its stdout. Throws when git fails or is missing. */
 export function git(root: string, args: string[]): string {
-  return execFileSync("git", args, { cwd: root, stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 }).toString();
+  return execFileSync("git", args, {
+    cwd: root,
+    stdio: ["ignore", "pipe", "ignore"],
+    maxBuffer: 64 * 1024 * 1024,
+  }).toString();
 }
 
 function split(out: string): string[] {
@@ -81,7 +83,9 @@ function repoChanges(top: string, ref: string, merge: boolean): ChangedFiles {
     }
   }
   try {
-    const diffed = split(git(top, ["-c", "core.quotePath=false", "diff", "--name-only", "-z", "--no-renames", from, "--"]));
+    const diffed = split(
+      git(top, ["-c", "core.quotePath=false", "diff", "--name-only", "-z", "--no-renames", from, "--"]),
+    );
     const untracked = split(git(top, ["ls-files", "--others", "--exclude-standard", "-z"]));
     const files = [...new Set([...diffed, ...untracked].map((f) => f.replace(/\\/g, "/")))].sort();
     return { ok: true, base: ref, files };

@@ -39,12 +39,18 @@ describe("lexical scope: shadowed identify", () => {
   });
 
   it("ignores type-only imports of identify", () => {
-    const s = scanSource("a.ts", `import type { identify } from "@callsign/runtime";\nthrow identify(new Error("x"), "APP-00000001");`);
+    const s = scanSource(
+      "a.ts",
+      `import type { identify } from "@callsign/runtime";\nthrow identify(new Error("x"), "APP-00000001");`,
+    );
     expect(s.sites).toEqual([]);
   });
 
   it("marks sites where the imported identify is shadowed as unusable", () => {
-    const s = scanSource("a.ts", `${RT}function f(identify: any) { throw new Error("x"); }\nfunction g() { throw new Error("y"); }`);
+    const s = scanSource(
+      "a.ts",
+      `${RT}function f(identify: any) { throw new Error("x"); }\nfunction g() { throw new Error("y"); }`,
+    );
     expect(s.sites.map((x) => [x.message, x.identifyUsable])).toEqual([
       ["x", false],
       ["y", true],

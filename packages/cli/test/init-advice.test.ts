@@ -6,13 +6,22 @@ afterEach(() => fx?.cleanup());
 
 /** `n` throws whose constructor is a variable: Callsign cannot prove they create an error. */
 const unproven = (n: number) =>
-  Array.from({ length: n }, (_, i) => `export function f${i}(C: new (m: string) => Error) {\n  throw new C("m${i}");\n}\n`).join("\n");
+  Array.from(
+    { length: n },
+    (_, i) => `export function f${i}(C: new (m: string) => Error) {\n  throw new C("m${i}");\n}\n`,
+  ).join("\n");
 
 describe("init advice on unproven throws", () => {
   it("says nothing to do when every throw is provable", async () => {
     fx = fixture({ "src/a.ts": `export function a() {\n  throw new Error("a");\n}\n` }, null);
     const r = (await fx.cli("init", "--json")).json;
-    expect(r.advice).toMatchObject({ unprovenThrows: 0, enforcement: "default", recommended: "default", nextSteps: [], examples: [] });
+    expect(r.advice).toMatchObject({
+      unprovenThrows: 0,
+      enforcement: "default",
+      recommended: "default",
+      nextSteps: [],
+      examples: [],
+    });
     expect((await fx.cli("init")).out).not.toContain("unproven");
   });
 

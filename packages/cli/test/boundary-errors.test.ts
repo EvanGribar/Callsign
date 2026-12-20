@@ -43,33 +43,27 @@ describe("boundary fs error handling (#153)", () => {
     expect(() => isSymlink("/some/path")).toThrow(`mock fs error: ${code}`);
   });
 
-  it.each(["ENOENT", "ENOTDIR", "EINVAL", "ELOOP"])(
-    "isInsideRoot fails closed when readlinkSync throws %s",
-    (code) => {
-      const root = join(process.cwd(), "mock-root");
-      const target = join(root, "link");
-      mocks.lstatSync.mockImplementation((p: string) => ({
-        isSymbolicLink: () => p === target,
-      }));
-      mocks.readlinkSync.mockImplementation(() => {
-        throw fsError(code);
-      });
-      expect(isInsideRoot(root, target)).toBe(false);
-    },
-  );
+  it.each(["ENOENT", "ENOTDIR", "EINVAL", "ELOOP"])("isInsideRoot fails closed when readlinkSync throws %s", (code) => {
+    const root = join(process.cwd(), "mock-root");
+    const target = join(root, "link");
+    mocks.lstatSync.mockImplementation((p: string) => ({
+      isSymbolicLink: () => p === target,
+    }));
+    mocks.readlinkSync.mockImplementation(() => {
+      throw fsError(code);
+    });
+    expect(isInsideRoot(root, target)).toBe(false);
+  });
 
-  it.each(["EACCES", "EIO"])(
-    "isInsideRoot rethrows unexpected readlinkSync error %s",
-    (code) => {
-      const root = join(process.cwd(), "mock-root");
-      const target = join(root, "link");
-      mocks.lstatSync.mockImplementation((p: string) => ({
-        isSymbolicLink: () => p === target,
-      }));
-      mocks.readlinkSync.mockImplementation(() => {
-        throw fsError(code);
-      });
-      expect(() => isInsideRoot(root, target)).toThrow(`mock fs error: ${code}`);
-    },
-  );
+  it.each(["EACCES", "EIO"])("isInsideRoot rethrows unexpected readlinkSync error %s", (code) => {
+    const root = join(process.cwd(), "mock-root");
+    const target = join(root, "link");
+    mocks.lstatSync.mockImplementation((p: string) => ({
+      isSymbolicLink: () => p === target,
+    }));
+    mocks.readlinkSync.mockImplementation(() => {
+      throw fsError(code);
+    });
+    expect(() => isInsideRoot(root, target)).toThrow(`mock fs error: ${code}`);
+  });
 });

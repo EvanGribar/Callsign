@@ -46,7 +46,14 @@ export interface ThrowSummary {
 }
 
 export function emptyThrowSummary(): ThrowSummary {
-  return { total: 0, registered: 0, unregistered: 0, ambiguous: 0, skipped: 0, skippedBy: { rethrow: 0, primitive: 0, ignored: 0, other: 0 } };
+  return {
+    total: 0,
+    registered: 0,
+    unregistered: 0,
+    ambiguous: 0,
+    skipped: 0,
+    skippedBy: { rethrow: 0, primitive: 0, ignored: 0, other: 0 },
+  };
 }
 
 export function summarizeThrows(throws: readonly ThrowAccount[]): ThrowSummary {
@@ -83,13 +90,18 @@ const SKIP_LABEL: Record<SkipKind, string> = {
 };
 
 /** One human-readable line, for example `42 throw statements: 30 registered, 2 new, 3 ambiguous, 7 skipped`. */
-export function describeThrowSummary(s: ThrowSummary, labels: { registered?: string; unregistered?: string } = {}): string[] {
+export function describeThrowSummary(
+  s: ThrowSummary,
+  labels: { registered?: string; unregistered?: string } = {},
+): string[] {
   if (s.total === 0) return [];
   const lines = [
     `${s.total} throw statement${s.total === 1 ? "" : "s"} scanned: ${s.registered} ${labels.registered ?? "registered"}, ${s.unregistered} ${labels.unregistered ?? "without a code"}, ${s.ambiguous} ambiguous, ${s.skipped} skipped`,
   ];
   if (s.skipped) {
-    const parts = (Object.keys(SKIP_LABEL) as SkipKind[]).filter((k) => s.skippedBy[k]).map((k) => `${s.skippedBy[k]} ${SKIP_LABEL[k]}`);
+    const parts = (Object.keys(SKIP_LABEL) as SkipKind[])
+      .filter((k) => s.skippedBy[k])
+      .map((k) => `${s.skippedBy[k]} ${SKIP_LABEL[k]}`);
     lines.push(`  skipped: ${parts.join(", ")}`);
   }
   return lines;

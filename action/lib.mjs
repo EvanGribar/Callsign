@@ -20,8 +20,21 @@ export function findExisting(comments, marker) {
  * Creates the pull request comment for `marker`, or updates the one written before. Looks through
  * every page of comments. Never throws: returns `{ ok: true }` or `{ ok: false, message }`.
  */
-export async function upsertComment({ api, number, token, marker, body, timeoutMs = 30_000, maxPages = 50, fetchImpl = fetch }) {
-  const headers = { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "content-type": "application/json" };
+export async function upsertComment({
+  api,
+  number,
+  token,
+  marker,
+  body,
+  timeoutMs = 30_000,
+  maxPages = 50,
+  fetchImpl = fetch,
+}) {
+  const headers = {
+    authorization: `Bearer ${token}`,
+    accept: "application/vnd.github+json",
+    "content-type": "application/json",
+  };
   const call = (url, init = {}) => fetchImpl(url, { headers, signal: AbortSignal.timeout(timeoutMs), ...init });
   try {
     const comments = [];
@@ -33,9 +46,12 @@ export async function upsertComment({ api, number, token, marker, body, timeoutM
       if (batch.length < 100) break;
     }
     const existing = findExisting(comments, marker);
-    let res = existing ? await call(`${api}/comments/${existing.id}`, { method: "PATCH", body: JSON.stringify({ body }) }) : null;
+    let res = existing
+      ? await call(`${api}/comments/${existing.id}`, { method: "PATCH", body: JSON.stringify({ body }) })
+      : null;
     // A matching comment somebody else wrote cannot be edited: post our own instead.
-    if (!res || res.status === 403 || res.status === 404) res = await call(`${api}/${number}/comments`, { method: "POST", body: JSON.stringify({ body }) });
+    if (!res || res.status === 403 || res.status === 404)
+      res = await call(`${api}/${number}/comments`, { method: "POST", body: JSON.stringify({ body }) });
     if (!res.ok) throw new Error(`saving the comment answered ${res.status}`);
     return { ok: true };
   } catch (e) {
@@ -50,7 +66,9 @@ export async function upsertComment({ api, number, token, marker, body, timeoutM
 export function ensureBase(cwd, base, env = process.env, depth = 1000) {
   const git = (args) => spawnSync("git", args, { cwd, encoding: "utf8", env });
   const baseRef = `origin/${base}`;
-  const have = () => git(["rev-parse", "--verify", "--quiet", baseRef]).status === 0 && git(["merge-base", baseRef, "HEAD"]).status === 0;
+  const have = () =>
+    git(["rev-parse", "--verify", "--quiet", baseRef]).status === 0 &&
+    git(["merge-base", baseRef, "HEAD"]).status === 0;
   if (have()) return true;
   const head = git(["rev-parse", "HEAD"]).stdout.trim();
   const baseSpec = `+refs/heads/${base}:refs/remotes/origin/${base}`;
@@ -67,6 +85,7 @@ export function ensureBase(cwd, base, env = process.env, depth = 1000) {
 /** What to tell the user after a failed check, from what the CLI itself said it can fix. */
 export function failureGuidance(stdout) {
   const text = stdout ?? "";
-  if (text.includes("Run `callsign generate` to fix all of these")) return "callsign check failed (see the log above). Run `callsign generate` to fix what it can, then commit the source and registry together.";
+  if (text.includes("Run `callsign generate` to fix all of these"))
+    return "callsign check failed (see the log above). Run `callsign generate` to fix what it can, then commit the source and registry together.";
   return "callsign check failed (see the log above). Each problem lists its own fix; these need a change by hand, so `callsign generate` will not resolve them.";
 }

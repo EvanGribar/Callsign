@@ -34,7 +34,10 @@ export interface FixHint {
 
 const GENERATE = "callsign generate --json";
 
-export function fixHint(issue: Omit<CheckIssue, "fix">, { registryFile, baselineFile, base }: { registryFile: string; baselineFile: string; base?: string }): FixHint {
+export function fixHint(
+  issue: Omit<CheckIssue, "fix">,
+  { registryFile, baselineFile, base }: { registryFile: string; baselineFile: string; base?: string },
+): FixHint {
   switch (issue.type) {
     case "retired-code-reused":
       return {
@@ -68,14 +71,16 @@ export function fixHint(issue: Omit<CheckIssue, "fix">, { registryFile, baseline
         action: "fetch-base-history",
         command: null,
         autoFixable: false,
-        instructions: "Make the base revision available (in CI: actions/checkout with fetch-depth: 0, or git fetch origin <base>), or leave out --base. Do not skip this check to make CI pass.",
+        instructions:
+          "Make the base revision available (in CI: actions/checkout with fetch-depth: 0, or git fetch origin <base>), or leave out --base. Do not skip this check to make CI pass.",
       };
     case "stale-code-reference":
       return {
         action: "update-shown-code",
         command: null,
         autoFixable: false,
-        instructions: "The message this failure shows names a retired code. Replace that string, in the same function, with the code written in the callsign:failure comment (named in the message), then run check again. If the retired code is shown on purpose, move it out of this function or set \"exposure\": \"report\" in callsign.config.json.",
+        instructions:
+          'The message this failure shows names a retired code. Replace that string, in the same function, with the code written in the callsign:failure comment (named in the message), then run check again. If the retired code is shown on purpose, move it out of this function or set "exposure": "report" in callsign.config.json.',
       };
     case "baseline-stale":
       return {
@@ -103,7 +108,8 @@ export function fixHint(issue: Omit<CheckIssue, "fix">, { registryFile, baseline
         action: "generate",
         command: GENERATE,
         autoFixable: true,
-        instructions: "Run generate to give this error a code and register it, then commit the source and registry together.",
+        instructions:
+          "Run generate to give this error a code and register it, then commit the source and registry together.",
       };
     case "registry-missing":
     case "registry-out-of-date":
@@ -133,7 +139,8 @@ export function fixHint(issue: Omit<CheckIssue, "fix">, { registryFile, baseline
         action: "replace-invalid-identifier",
         command: GENERATE,
         autoFixable: false,
-        instructions: "Remove this identify() wrapper by hand (never invent a code), then run generate to assign a valid one.",
+        instructions:
+          "Remove this identify() wrapper by hand (never invent a code), then run generate to assign a valid one.",
       };
     case "unresolved-error":
       return {
@@ -148,7 +155,8 @@ export function fixHint(issue: Omit<CheckIssue, "fix">, { registryFile, baseline
         action: "fix-syntax-or-exclude",
         command: null,
         autoFixable: false,
-        instructions: "Fix the syntax error, or add the file to exclude in callsign.config.json if it is not project source, then check again.",
+        instructions:
+          "Fix the syntax error, or add the file to exclude in callsign.config.json if it is not project source, then check again.",
       };
     case "registry-invalid":
       return /namespace .* does not match/.test(issue.message)

@@ -33,7 +33,10 @@ const binArg = process.argv.indexOf("--bin");
 const bin = binArg > 0 ? resolve(process.argv[binArg + 1]) : join(root, "packages/cli/dist/bin.js");
 if (!existsSync(bin)) throw new Error(`${bin} not found. Build the CLI first: pnpm build`);
 const current = readSurface(bin);
-expect(current.version === version, `the CLI at ${bin} prints ${current.version}, but packages/cli/package.json says ${version}`);
+expect(
+  current.version === version,
+  `the CLI at ${bin} prints ${current.version}, but packages/cli/package.json says ${version}`,
+);
 
 // 1. Release records.
 const surfaceDir = join(root, "compat/cli-surface");
@@ -47,10 +50,16 @@ const releases = readdirSync(surfaceDir)
   .map((f) => f.slice(0, -5))
   .sort(byVersion)
   .map((v) => ({ version: v, surface: JSON.parse(readFileSync(join(surfaceDir, `${v}.json`), "utf8")) }));
-const features = (s) => new Set([...Object.keys(s.commands), ...Object.entries(s.commands).flatMap(([c, fl]) => fl.map((f) => `${c} ${f}`))]);
-expect(releases.some((r) => r.version === version), `compat/cli-surface/${version}.json is missing: run \`node scripts/skill-compat.mjs --write --snapshot\` and commit the new file`);
+const features = (s) =>
+  new Set([...Object.keys(s.commands), ...Object.entries(s.commands).flatMap(([c, fl]) => fl.map((f) => `${c} ${f}`))]);
+expect(
+  releases.some((r) => r.version === version),
+  `compat/cli-surface/${version}.json is missing: run \`node scripts/skill-compat.mjs --write --snapshot\` and commit the new file`,
+);
 const now = features(current);
-for (const r of releases) for (const f of features(r.surface)) expect(now.has(f), `\`callsign ${f}\` shipped in ${r.version} but the current CLI no longer has it`);
+for (const r of releases)
+  for (const f of features(r.surface))
+    expect(now.has(f), `\`callsign ${f}\` shipped in ${r.version} but the current CLI no longer has it`);
 const since = (f) => releases.find((r) => features(r.surface).has(f))?.version ?? "unreleased";
 
 // 2. Everything the skills and agent docs tell an agent to run must exist.
@@ -68,13 +77,18 @@ docs.push(join(root, "docs/agents.md"));
 const mentioned = new Set();
 for (const file of docs) {
   const text = readFileSync(file, "utf8");
-  const fragments = [...text.matchAll(/```[^\n]*\n([\s\S]*?)```/g)].flatMap((m) => m[1].split("\n")).concat([...text.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]));
+  const fragments = [...text.matchAll(/```[^\n]*\n([\s\S]*?)```/g)]
+    .flatMap((m) => m[1].split("\n"))
+    .concat([...text.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]));
   for (const frag of fragments) {
     for (const m of frag.matchAll(/(?:^|[\s(])callsign\s+([a-z][a-z-]*)((?:\s+[^\s|&;#]+)*)/g)) {
       const cmd = m[1];
       if (!/^[a-z]/.test(cmd) || /^(skill|config|registry|json|cli|runtime)$/.test(cmd)) continue;
       const where = `${file.slice(root.length + 1)}: \`callsign ${cmd}\``;
-      if (!(cmd in current.commands)) { problems.push(`${where} is not a command of this CLI`); continue; }
+      if (!(cmd in current.commands)) {
+        problems.push(`${where} is not a command of this CLI`);
+        continue;
+      }
       mentioned.add(cmd);
       for (const f of m[2].matchAll(/(?:^|\s)(--[a-z][a-z-]*)/g)) {
         if (f[1] === "--help" || current.global.includes(f[1])) continue;
@@ -106,12 +120,20 @@ ${rows.join("\n")}
 `;
 for (const s of skillNames) {
   const dest = join(skillsDir, s, "references/cli-versions.md");
-  if (write) { mkdirSync(dirname(dest), { recursive: true }); writeFileSync(dest, table); }
-  expect(existsSync(dest) && readFileSync(dest, "utf8").replace(/\r\n/g, "\n") === table, `skills/${s}/references/cli-versions.md is out of date (run: node scripts/skill-compat.mjs --write)`);
+  if (write) {
+    mkdirSync(dirname(dest), { recursive: true });
+    writeFileSync(dest, table);
+  }
+  expect(
+    existsSync(dest) && readFileSync(dest, "utf8").replace(/\r\n/g, "\n") === table,
+    `skills/${s}/references/cli-versions.md is out of date (run: node scripts/skill-compat.mjs --write)`,
+  );
 }
 
 if (problems.length) {
   console.error([...new Set(problems)].map((p) => `skill-compat: ${p}`).join("\n"));
   process.exit(1);
 }
-console.log(`skill-compat: ${mentioned.size} documented commands and options exist in the CLI (${version}); ${releases.length} release record(s) still satisfied.`);
+console.log(
+  `skill-compat: ${mentioned.size} documented commands and options exist in the CLI (${version}); ${releases.length} release record(s) still satisfied.`,
+);

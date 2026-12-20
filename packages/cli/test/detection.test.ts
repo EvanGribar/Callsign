@@ -103,9 +103,15 @@ function b(cause: unknown) { throw cause instanceof Error ? cause : new Error("w
   });
 
   it("reads Object.assign(<error>, props) as the error", () => {
-    expect(sites(`function a() { throw Object.assign(new Error("a"), { status: 400 }); }`)).toEqual([[1, "Error", "a"]]);
+    expect(sites(`function a() { throw Object.assign(new Error("a"), { status: 400 }); }`)).toEqual([
+      [1, "Error", "a"],
+    ]);
     // A local Object is not the global.
-    expect(sites(`const Object = { assign: (a: any, b: any) => b };\nfunction a() { throw Object.assign(new Error("a"), {}); }`)).toEqual([]);
+    expect(
+      sites(
+        `const Object = { assign: (a: any, b: any) => b };\nfunction a() { throw Object.assign(new Error("a"), {}); }`,
+      ),
+    ).toEqual([]);
   });
 
   it("wraps the initializer when generating, and check passes", async () => {
@@ -123,7 +129,9 @@ function b(cause: unknown) { throw cause instanceof Error ? cause : new Error("w
     ]);
     const text = fx.read("src/a.ts");
     expect(text).toMatch(/const err = identify\(new Error\("a"\), "APP-[0-9A-F]{8}"\);/);
-    expect(text).toMatch(/throw x \? identify\(new TypeError\("t"\), "APP-[0-9A-F]{8}"\) : identify\(new RangeError\("r"\), "APP-[0-9A-F]{8}"\);/);
+    expect(text).toMatch(
+      /throw x \? identify\(new TypeError\("t"\), "APP-[0-9A-F]{8}"\) : identify\(new RangeError\("r"\), "APP-[0-9A-F]{8}"\);/,
+    );
     expect(text).toMatch(/throw err;/);
     expect((await fx.cli("check", "--json")).json.ok).toBe(true);
     expect((await fx.cli("generate", "--json")).json.assigned).toEqual([]);
@@ -244,7 +252,9 @@ function f() { throw new Thing(); }
 function g() { throw make(); }`;
     const reasons = ambiguous(src);
     expect(reasons.map(([line]) => line)).toEqual([3, 4]);
-    expect(reasons[0]![1]).toMatch(/"@nestjs\/common", and `Thing` is not a known error class of that package \(add it to packageErrors/);
+    expect(reasons[0]![1]).toMatch(
+      /"@nestjs\/common", and `Thing` is not a known error class of that package \(add it to packageErrors/,
+    );
   });
 
   it("uses packageErrors from the config", async () => {
@@ -252,7 +262,10 @@ function g() { throw make(); }`;
       {
         "src/a.ts": `import { AcmeError, acmeError } from "@acme/errors";\nimport acme from "@acme/errors";\nexport function f(n: number) {\n  if (n) throw new AcmeError("x");\n  if (n > 1) throw acme.fail();\n  throw acmeError("y");\n}\n`,
       },
-      { ...CONFIG, packageErrors: { "@acme/errors": { classes: ["AcmeError"], factories: ["acmeError", "default.fail"] } } },
+      {
+        ...CONFIG,
+        packageErrors: { "@acme/errors": { classes: ["AcmeError"], factories: ["acmeError", "default.fail"] } },
+      },
     );
     const r = await fx.cli("scan", "--json");
     expect(r.json.sites.map((s: any) => [s.line, s.kind])).toEqual([
@@ -316,7 +329,9 @@ function f(n) {
       [6, "E_TWO"],
       [7, "E_TWO"],
     ]);
-    expect(r.json.ambiguous.map((a: any) => [a.line, a.reason])).toEqual([[8, "`helper` is left out of the object by `...rest`"]]);
+    expect(r.json.ambiguous.map((a: any) => [a.line, a.reason])).toEqual([
+      [8, "`helper` is left out of the object by `...rest`"],
+    ]);
   });
 
   it("recognizes ts-custom-error, verror and FastifyError", () => {
@@ -358,7 +373,9 @@ function f(n: number) {
 }`;
     const reasons = ambiguous(src);
     expect(reasons.map(([line]) => line)).toEqual([10, 11, 12, 13]);
-    expect(reasons[0]![1]).toMatch(/`A` holds the result of `make\(...\)`: .*"some-lib", and `make` is not a known error class factory/);
+    expect(reasons[0]![1]).toMatch(
+      /`A` holds the result of `make\(...\)`: .*"some-lib", and `make` is not a known error class factory/,
+    );
     expect(reasons[1]![1]).toMatch(/`B` is reassigned/);
     expect(reasons[3]![1]).toMatch(/properties of `codes` are assigned/);
   });
@@ -372,7 +389,9 @@ function f(n: number) {
     );
     const r = await fx.cli("scan", "--json");
     expect(r.json.sites.map((s: any) => [s.line, s.kind])).toEqual([[4, "Oops"]]);
-    expect(r.json.ambiguous.map((a: any) => [a.line, a.reason])).toEqual([[5, "`Oops` is an error class from `defineError(...)`; call it with `new`"]]);
+    expect(r.json.ambiguous.map((a: any) => [a.line, a.reason])).toEqual([
+      [5, "`Oops` is an error class from `defineError(...)`; call it with `new`"],
+    ]);
   });
 });
 
@@ -418,9 +437,15 @@ describe("TypeScript path aliases", () => {
     const r = await fx.cli("scan", "--json");
     expect(locs(r.json.sites)).toEqual(["src/app/a.ts:5"]);
     expect(r.json.ambiguous.map((a: any) => [`${a.file}:${a.line}`, a.reason])).toEqual([
-      ["src/app/a.ts:4", expect.stringMatching(/"@shared\/missing", a path alias that does not lead to a scanned file/)],
+      [
+        "src/app/a.ts:4",
+        expect.stringMatching(/"@shared\/missing", a path alias that does not lead to a scanned file/),
+      ],
       // src/other.ts has no tsconfig of its own, so @shared is a package name there.
-      ["src/other.ts:2", expect.stringMatching(/imported from "@shared\/errors", and `NotFoundError` is not a known error class/)],
+      [
+        "src/other.ts:2",
+        expect.stringMatching(/imported from "@shared\/errors", and `NotFoundError` is not a known error class/),
+      ],
     ]);
   });
 
@@ -433,7 +458,10 @@ describe("TypeScript path aliases", () => {
     fx = fixture(files, { ...CONFIG, tsconfig: "config/tsconfig.app.json" });
     expect(locs((await fx.cli("scan", "--json")).json.sites)).toEqual(["src/a.ts:2"]);
     fx.cleanup();
-    fx = fixture({ ...files, "tsconfig.json": `{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }` }, { ...CONFIG, tsconfig: false });
+    fx = fixture(
+      { ...files, "tsconfig.json": `{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }` },
+      { ...CONFIG, tsconfig: false },
+    );
     const off = await fx.cli("scan", "--json");
     expect(off.json.sites).toEqual([]);
     expect(locs(off.json.ambiguous)).toEqual(["src/a.ts:2"]);
@@ -488,7 +516,10 @@ describe("TypeScript path aliases", () => {
   });
 
   it("strips comments without touching strings", () => {
-    expect(JSON.parse(stripJsonComments(`{ "a": "http://x // y", /* c */ "b": [1, 2,], }`))).toEqual({ a: "http://x // y", b: [1, 2] });
+    expect(JSON.parse(stripJsonComments(`{ "a": "http://x // y", /* c */ "b": [1, 2,], }`))).toEqual({
+      a: "http://x // y",
+      b: [1, 2],
+    });
   });
 });
 
@@ -529,7 +560,12 @@ describe("callsign-ignore and strict mode", () => {
     fx = fixture(files, { ...CONFIG, strict: true });
     await fx.cli("generate");
     expect((await fx.cli("check", "--json")).json.ok).toBe(false);
-    fx.write("src/a.ts", fx.read("src/a.ts").replace("  if (x) throw x.makeError();", "  // callsign-ignore\n  if (x) throw x.makeError();"));
+    fx.write(
+      "src/a.ts",
+      fx
+        .read("src/a.ts")
+        .replace("  if (x) throw x.makeError();", "  // callsign-ignore\n  if (x) throw x.makeError();"),
+    );
     expect((await fx.cli("check", "--json")).json.ok).toBe(true);
   });
 });

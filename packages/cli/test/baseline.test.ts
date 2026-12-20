@@ -18,15 +18,36 @@ describe("baseline enforcement", () => {
     const missing = await fx.cli("check", "--json");
     expect(missing.code).toBe(1);
     expect(missing.json.issues).toEqual([
-      expect.objectContaining({ type: "baseline-missing", fix: expect.objectContaining({ action: "record-baseline", command: "callsign baseline --json", autoFixable: false }) }),
+      expect.objectContaining({
+        type: "baseline-missing",
+        fix: expect.objectContaining({
+          action: "record-baseline",
+          command: "callsign baseline --json",
+          autoFixable: false,
+        }),
+      }),
     ]);
 
     const recorded = await fx.cli("baseline", "--json");
-    expect(recorded.json).toMatchObject({ ok: true, changed: true, entries: 1, added: [{ file: "src/a.ts", symbol: "f", expression: "x.makeError()" }], removed: [] });
-    expect(JSON.parse(fx.read(".callsign/baseline.json"))).toEqual({ version: 1, entries: [{ file: "src/a.ts", symbol: "f", expression: "x.makeError()" }] });
+    expect(recorded.json).toMatchObject({
+      ok: true,
+      changed: true,
+      entries: 1,
+      added: [{ file: "src/a.ts", symbol: "f", expression: "x.makeError()" }],
+      removed: [],
+    });
+    expect(JSON.parse(fx.read(".callsign/baseline.json"))).toEqual({
+      version: 1,
+      entries: [{ file: "src/a.ts", symbol: "f", expression: "x.makeError()" }],
+    });
 
     const passing = await fx.cli("check", "--json");
-    expect(passing.json).toMatchObject({ ok: true, enforcement: "baseline", strict: true, baseline: { file: ".callsign/baseline.json", entries: 1, covered: 1, stale: 0 } });
+    expect(passing.json).toMatchObject({
+      ok: true,
+      enforcement: "baseline",
+      strict: true,
+      baseline: { file: ".callsign/baseline.json", entries: 1, covered: 1, stale: 0 },
+    });
     expect((await fx.cli("check")).out).toMatch(/1 ambiguous locations allowed by the baseline/);
 
     // Moving the location to another line keeps it covered: entries have no line numbers.
@@ -34,7 +55,12 @@ describe("baseline enforcement", () => {
     expect((await fx.cli("check", "--json")).json.ok).toBe(true);
 
     // A new ambiguous location fails, even an identical copy in the same function.
-    fx.write("src/a.ts", fx.read("src/a.ts").replace("  if (x) throw x.makeError();", "  if (x) throw x.makeError();\n  if (!x) throw x.makeError();"));
+    fx.write(
+      "src/a.ts",
+      fx
+        .read("src/a.ts")
+        .replace("  if (x) throw x.makeError();", "  if (x) throw x.makeError();\n  if (!x) throw x.makeError();"),
+    );
     fx.write("src/b.ts", `export const g = (y: any) => { throw y.wrap(); };\n`);
     const failing = await fx.cli("check", "--json");
     expect(failing.code).toBe(1);
@@ -59,10 +85,20 @@ describe("baseline enforcement", () => {
     const r = await fx.cli("check", "--baseline", "--json");
     expect(r.json.issues.map((i: any) => i.type).sort()).toEqual(["baseline-stale", "unresolved-error"]);
     const stale = r.json.issues.find((i: any) => i.type === "baseline-stale");
-    expect(stale).toMatchObject({ file: "src/b.ts", symbol: "g", expression: "y.wrap()", fix: { action: "prune-baseline", command: "callsign baseline --prune --json", autoFixable: true } });
+    expect(stale).toMatchObject({
+      file: "src/b.ts",
+      symbol: "g",
+      expression: "y.wrap()",
+      fix: { action: "prune-baseline", command: "callsign baseline --prune --json", autoFixable: true },
+    });
 
     const pruned = await fx.cli("baseline", "--prune", "--json");
-    expect(pruned.json).toMatchObject({ prune: true, added: [], removed: [{ file: "src/b.ts", expression: "y.wrap()" }], entries: 1 });
+    expect(pruned.json).toMatchObject({
+      prune: true,
+      added: [],
+      removed: [{ file: "src/b.ts", expression: "y.wrap()" }],
+      entries: 1,
+    });
 
     const after = await fx.cli("check", "--baseline", "--json");
     expect(after.json.issues.map((i: any) => [i.type, i.file])).toEqual([["unresolved-error", "src/c.ts"]]);
@@ -80,7 +116,13 @@ describe("baseline enforcement", () => {
     await fx.cli("generate");
     fx.write("ci/baseline.json", "{ nope");
     const r = await fx.cli("check", "--json");
-    expect(r.json.issues).toEqual([expect.objectContaining({ type: "baseline-invalid", file: "ci/baseline.json", fix: expect.objectContaining({ action: "restore-baseline" }) })]);
+    expect(r.json.issues).toEqual([
+      expect.objectContaining({
+        type: "baseline-invalid",
+        file: "ci/baseline.json",
+        fix: expect.objectContaining({ action: "restore-baseline" }),
+      }),
+    ]);
     expect((await fx.cli("baseline", "--json")).code).toBe(2);
   });
 });
@@ -106,6 +148,11 @@ describe("enforcement levels in the config", () => {
     expect((await fx.cli("check", "--strict", "--baseline", "--json")).code).toBe(2);
 
     fx.write("callsign.config.json", JSON.stringify({ ...CONFIG }));
-    expect((await fx.cli("check", "--json")).json).toMatchObject({ ok: true, enforcement: "default", strict: false, baseline: null });
+    expect((await fx.cli("check", "--json")).json).toMatchObject({
+      ok: true,
+      enforcement: "default",
+      strict: false,
+      baseline: null,
+    });
   });
 });

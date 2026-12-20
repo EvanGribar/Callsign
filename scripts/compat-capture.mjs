@@ -7,14 +7,17 @@
 //          --runtime /tmp/x/node_modules/@callsign/runtime
 //   The release workflow runs it on the new release with the freshly built packages.
 // The recording is written to compat/releases/<version>/ and never edited afterwards.
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { releasesDir, runCli, runScenario, runtimeSurface, tempDir } from "./compat-lib.mjs";
 
 const root = resolve(import.meta.dirname, "..");
-const { values: a } = parseArgs({ options: { version: { type: "string" }, bin: { type: "string" }, runtime: { type: "string" } } });
-if (!a.version || !a.bin || !a.runtime) throw new Error("usage: compat-capture.mjs --version <v> --bin <bin.js> --runtime <dir>");
+const { values: a } = parseArgs({
+  options: { version: { type: "string" }, bin: { type: "string" }, runtime: { type: "string" } },
+});
+if (!a.version || !a.bin || !a.runtime)
+  throw new Error("usage: compat-capture.mjs --version <v> --bin <bin.js> --runtime <dir>");
 const bin = resolve(a.bin);
 const reported = runCli(bin, process.cwd(), ["--version"]).out.trim();
 if (reported !== a.version) console.warn(`note: the CLI says it is ${reported}, recording as ${a.version}`);

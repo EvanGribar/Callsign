@@ -40,7 +40,13 @@ const files = {
 // The installer and Python wheel exist from the releases that first built them; older releases have none.
 const OPTIONAL = new Set(["installer", "python"]);
 
-const parseSums = (text) => Object.fromEntries(text.split("\n").filter(Boolean).map((l) => l.trim().split(/\s+/).reverse()));
+const parseSums = (text) =>
+  Object.fromEntries(
+    text
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => l.trim().split(/\s+/).reverse()),
+  );
 const fetchSums = async () => {
   const res = await fetch(`${base}/SHA256SUMS`);
   if (!res.ok) throw new Error(`${base}/SHA256SUMS answered ${res.status}`);
@@ -56,7 +62,10 @@ const b = text.indexOf(END);
 if (a < 0 || b < a) fail(`skills/callsign-setup/SKILL.md has no ${START} ... ${END} block`);
 const block = text.slice(a + START.length, b);
 const current = Object.fromEntries(
-  [...block.matchAll(/^\| (runtime|cli|installer|python) \| (\S+) \| `([0-9a-f]{64})` \|$/gm)].map((m) => [m[1], { url: m[2], sha: m[3] }]),
+  [...block.matchAll(/^\| (runtime|cli|installer|python) \| (\S+) \| `([0-9a-f]{64})` \|$/gm)].map((m) => [
+    m[1],
+    { url: m[2], sha: m[3] },
+  ]),
 );
 const pinnedVersion = /Pinned release: \*\*v([^*]+)\*\*/.exec(block)?.[1];
 
@@ -75,7 +84,8 @@ if (flag("--write")) {
     return `| ${k} | ${base}/${files[k]} | \`${sha}\` |\n`;
   };
   const next = `\nPinned release: **v${version}**\n\n| File | URL | SHA-256 |\n| --- | --- | --- |\n${row("runtime")}${row("cli")}${row("installer")}${row("python")}`;
-  if (next !== block) writeFileSync(SKILL, (text.slice(0, a + START.length) + next + text.slice(b)).replace(/\n/g, EOL));
+  if (next !== block)
+    writeFileSync(SKILL, (text.slice(0, a + START.length) + next + text.slice(b)).replace(/\n/g, EOL));
   console.log(`pinned-release: skill pins v${version}`);
   process.exit(0);
 }
@@ -87,10 +97,13 @@ for (const k of Object.keys(files)) {
   if (!e && OPTIONAL.has(k) && !sums?.[files[k]]) continue;
   if (!e) problems.push(`the pinned block has no ${k} row with a 64-character SHA-256`);
   else if (e.url !== `${base}/${files[k]}`) problems.push(`${k} URL is ${e.url}, expected ${base}/${files[k]}`);
-  else if (sums && sums[files[k]] !== e.sha) problems.push(`${k} SHA-256 ${e.sha} does not match ${sums[files[k]] ?? "(missing)"} for ${files[k]}`);
+  else if (sums && sums[files[k]] !== e.sha)
+    problems.push(`${k} SHA-256 ${e.sha} does not match ${sums[files[k]] ?? "(missing)"} for ${files[k]}`);
 }
 if (problems.length) fail(problems.join("\n  "));
-console.log(`pinned-release: v${version} pinned${builtDir ? ", matches the tarballs just built" : flag("--published") ? ", matches the published release" : ""}.`);
+console.log(
+  `pinned-release: v${version} pinned${builtDir ? ", matches the tarballs just built" : flag("--published") ? ", matches the published release" : ""}.`,
+);
 
 function fail(msg) {
   console.error(`pinned-release: ${msg}`);

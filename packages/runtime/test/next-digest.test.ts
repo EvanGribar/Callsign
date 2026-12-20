@@ -31,7 +31,11 @@ describe("identify from @callsign/runtime/next: the digest", () => {
   it("is a plain string property like Next.js's own, shows in the error's printed form, and does not touch message or stack", () => {
     const e = identify(new Error("boom"), CODE);
     expect(Object.keys(e)).toEqual(["digest"]);
-    expect(Object.getOwnPropertyDescriptor(e, "digest")).toMatchObject({ writable: true, enumerable: true, configurable: true });
+    expect(Object.getOwnPropertyDescriptor(e, "digest")).toMatchObject({
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
     expect(inspect(e)).toContain(`digest: '${(e as { digest?: string }).digest}'`);
     expect(String(e)).toBe("Error: boom");
     expect(String(e.stack)).not.toContain(CODE);
@@ -44,7 +48,13 @@ describe("identify from @callsign/runtime/next: the digest", () => {
 
     let reads = 0;
     const withGetter = new Error("x");
-    Object.defineProperty(withGetter, "digest", { get: () => (++reads, "theirs"), configurable: true });
+    Object.defineProperty(withGetter, "digest", {
+      get: () => {
+        ++reads;
+        return "theirs";
+      },
+      configurable: true,
+    });
     const out = identify(withGetter, CODE);
     expect(reads).toBe(0); // not even read
     expect((out as { digest?: string }).digest).toBe("theirs");
@@ -95,7 +105,11 @@ describe("identify from @callsign/runtime/next: the digest", () => {
     const inner = identify(new Error("inner"), CODE);
     const outer = new Error("outer", { cause: inner });
     expect((outer as { digest?: string }).digest).toBeUndefined();
-    await expect(withExposedErrorCode(async () => { throw outer; })).rejects.toBe(outer);
+    await expect(
+      withExposedErrorCode(async () => {
+        throw outer;
+      }),
+    ).rejects.toBe(outer);
     expect((outer as { digest?: string }).digest).toMatch(DIGEST);
     // The wrapper leaves an error that has a digest alone.
     expect(exposeErrorCode(inner)).toBe(inner);
@@ -113,7 +127,11 @@ describe("readErrorReport", () => {
   });
 
   it("never invents a code: a Next.js hash stays a digest and the code is null", () => {
-    expect(readErrorReport(Object.assign(new Error("x"), { digest: "4064711912" }))).toEqual({ code: null, reference: null, digest: "4064711912" });
+    expect(readErrorReport(Object.assign(new Error("x"), { digest: "4064711912" }))).toEqual({
+      code: null,
+      reference: null,
+      digest: "4064711912",
+    });
     expect(readErrorReport(new Error("x"))).toEqual({ code: null, reference: null, digest: null });
   });
 
@@ -128,16 +146,39 @@ describe("readErrorReport", () => {
   });
 
   it("treats malformed digests as plain digests", () => {
-    for (const digest of [`${CODE}:short`, `lower-8f29c2a1:01M9HQN008CAYR3G26A1`, `${CODE}:01M9HQN008CAYR3G26A1:extra`, ""]) {
+    for (const digest of [
+      `${CODE}:short`,
+      `lower-8f29c2a1:01M9HQN008CAYR3G26A1`,
+      `${CODE}:01M9HQN008CAYR3G26A1:extra`,
+      "",
+    ]) {
       expect(readErrorReport(Object.assign(new Error("x"), { digest })).code).toBeNull();
     }
-    expect(readErrorReport(Object.assign(new Error("x"), { digest: 123 }))).toEqual({ code: null, reference: null, digest: null });
+    expect(readErrorReport(Object.assign(new Error("x"), { digest: 123 }))).toEqual({
+      code: null,
+      reference: null,
+      digest: null,
+    });
   });
 
   it("never throws, whatever it is given", () => {
-    const hostile = new Proxy({}, { get() { throw new Error("trap"); }, getOwnPropertyDescriptor() { throw new Error("trap"); } });
+    const hostile = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("trap");
+        },
+        getOwnPropertyDescriptor() {
+          throw new Error("trap");
+        },
+      },
+    );
     for (const v of [null, undefined, "x", 1, hostile, {}, []]) expect(() => readErrorReport(v)).not.toThrow();
-    const throwing = Object.defineProperty(new Error("x"), "digest", { get() { throw new Error("getter"); } });
+    const throwing = Object.defineProperty(new Error("x"), "digest", {
+      get() {
+        throw new Error("getter");
+      },
+    });
     expect(readErrorReport(throwing)).toEqual({ code: null, reference: null, digest: null });
   });
 
@@ -148,7 +189,18 @@ describe("readErrorReport", () => {
 });
 
 describe("only a canonical code goes into a digest", () => {
-  const BAD = ["payment failed", "app-8f29c2a1", "APP-8F29C2A", "APP-8F29C2A1X", "APP_8F29C2A1", "", "A-8F29C2A1", "TOOLONGNAMESPACE-8F29C2A1", "APP-8F29C2A1\nX", "<script>-8F29C2A1"];
+  const BAD = [
+    "payment failed",
+    "app-8f29c2a1",
+    "APP-8F29C2A",
+    "APP-8F29C2A1X",
+    "APP_8F29C2A1",
+    "",
+    "A-8F29C2A1",
+    "TOOLONGNAMESPACE-8F29C2A1",
+    "APP-8F29C2A1\nX",
+    "<script>-8F29C2A1",
+  ];
 
   it("identify from the Next.js entry keeps the code but sets no digest for anything else", () => {
     for (const code of BAD) {
@@ -188,6 +240,10 @@ describe("readErrorReport: the code and the reference must belong together", () 
 
   it("returns an arbitrary digest as is, and says nothing about it being safe to show", () => {
     const hostile = "<img src=x onerror=alert(1)>";
-    expect(readErrorReport(Object.assign(new Error("x"), { digest: hostile }))).toEqual({ code: null, reference: null, digest: hostile });
+    expect(readErrorReport(Object.assign(new Error("x"), { digest: hostile }))).toEqual({
+      code: null,
+      reference: null,
+      digest: hostile,
+    });
   });
 });

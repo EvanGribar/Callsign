@@ -22,7 +22,8 @@ const commit = (msg: string) => {
 };
 const throwing = (code: string, message: string, fn: string) =>
   `import { identify } from "@callsign/runtime";\nexport function ${fn}() {\n  throw identify(new Error("${message}"), "${code}");\n}\n`;
-const errors = () => JSON.parse(fx.read(REGISTRY)).errors as Record<string, { status: string; file: string; message: string | null }>;
+const errors = () =>
+  JSON.parse(fx.read(REGISTRY)).errors as Record<string, { status: string; file: string; message: string | null }>;
 
 describe("context --event", () => {
   it("reports a missing or oversized event file as event-invalid (exit 2), not internal", async () => {
@@ -64,7 +65,12 @@ describe("usage errors with --json", () => {
     const missingOption = await fx.cli("manifest", "--json");
     expect(missingOption.code).toBe(2);
     expect(missingOption.err).toBe("");
-    expect(missingOption.json).toMatchObject({ schemaVersion: 1, command: "manifest", ok: false, error: { type: "usage" } });
+    expect(missingOption.json).toMatchObject({
+      schemaVersion: 1,
+      command: "manifest",
+      ok: false,
+      error: { type: "usage" },
+    });
     expect(missingOption.json.error.message).toContain("--release");
 
     const unknown = await fx.cli("check", "--bad", "--json");
@@ -90,7 +96,10 @@ describe("usage errors with --json", () => {
 
 /** main: alpha and beta registered; beta is then retired. */
 async function retiredBeta() {
-  fx = fixture({ "src/a.ts": throwing("APP-0000000A", "alpha", "alpha"), "src/b.ts": throwing("APP-0000000B", "beta", "beta") });
+  fx = fixture({
+    "src/a.ts": throwing("APP-0000000A", "alpha", "alpha"),
+    "src/b.ts": throwing("APP-0000000B", "beta", "beta"),
+  });
   await fx.cli("generate");
   git("init", "-q", "-b", "main");
   commit("v1");
@@ -102,7 +111,11 @@ async function retiredBeta() {
 describe("recover edge cases", () => {
   it("keeps a copy of a readable registry that belongs to another namespace before replacing it", async () => {
     await retiredBeta();
-    const foreign = JSON.stringify({ schemaVersion: 1, namespace: "XYZ", errors: { "XYZ-00000001": { status: "active", file: "x.ts", symbol: null, kind: null, message: null } } });
+    const foreign = JSON.stringify({
+      schemaVersion: 1,
+      namespace: "XYZ",
+      errors: { "XYZ-00000001": { status: "active", file: "x.ts", symbol: null, kind: null, message: null } },
+    });
     fx.write(REGISTRY, foreign);
     const r = await fx.cli("recover", "--json");
     expect(r.code).toBe(0);
@@ -143,7 +156,13 @@ describe("recover edge cases", () => {
     await fx.cli("generate");
     fx.remove("src/a.ts");
     const manifest = (release: string, message: string) =>
-      JSON.stringify({ schemaVersion: 1, namespace: "APP", release, commit: null, errors: { "APP-0000000A": { file: "src/a.ts", line: 1, symbol: "alpha", kind: "throw", message } } });
+      JSON.stringify({
+        schemaVersion: 1,
+        namespace: "APP",
+        release,
+        commit: null,
+        errors: { "APP-0000000A": { file: "src/a.ts", line: 1, symbol: "alpha", kind: "throw", message } },
+      });
     fx.write("callsign-manifest-1.2.0.json", manifest("1.2.0", "from 1.2.0"));
     fx.write("callsign-manifest-1.10.0.json", manifest("1.10.0", "from 1.10.0"));
     fx.write(".callsign/manifests/1.9.0.json", manifest("1.9.0", "from 1.9.0"));
@@ -153,7 +172,11 @@ describe("recover edge cases", () => {
     fx.remove(REGISTRY);
     const r = await fx.cli("recover", "--json");
     expect(r.code).toBe(0);
-    expect(r.json.sources.map((s: any) => s.ref)).toEqual(["callsign-manifest-1.10.0.json", ".callsign/manifests/1.9.0.json", "callsign-manifest-1.2.0.json"]);
+    expect(r.json.sources.map((s: any) => s.ref)).toEqual([
+      "callsign-manifest-1.10.0.json",
+      ".callsign/manifests/1.9.0.json",
+      "callsign-manifest-1.2.0.json",
+    ]);
     expect(r.json.recovered[0].from).toBe("callsign-manifest-1.10.0.json");
   });
 });
@@ -164,7 +187,10 @@ describe("non-canonical registry paths", () => {
     const spellings = [".callsign//errors.json", "././.callsign/errors.json", ".callsign/./errors.json"];
     if (process.platform === "win32") spellings.push(".callsign\\errors.json");
     for (const spelled of spellings) {
-      fx = fixture({ "src/a.ts": throwing("APP-0000000A", "alpha", "alpha") }, { namespace: "APP", registry: spelled, include: ["src/**/*.ts"] });
+      fx = fixture(
+        { "src/a.ts": throwing("APP-0000000A", "alpha", "alpha") },
+        { namespace: "APP", registry: spelled, include: ["src/**/*.ts"] },
+      );
       await fx.cli("generate");
       git("init", "-q", "-b", "main");
       commit("base");
@@ -175,12 +201,18 @@ describe("non-canonical registry paths", () => {
       fx.write(REGISTRY, JSON.stringify(reg));
       const changed = await fx.cli("check", "--changed", "--json");
       expect(changed.json.scope.changedFiles, spelled).toContain(".callsign/errors.json");
-      expect(changed.json.issues.map((i: any) => i.type), spelled).toContain("registry-out-of-date");
+      expect(
+        changed.json.issues.map((i: any) => i.type),
+        spelled,
+      ).toContain("registry-out-of-date");
 
       // recover reads the committed registry back with the same path.
       const r = await fx.cli("recover", "--from", "main", "--json");
       expect(r.json.skipped, spelled).toEqual([]);
-      expect(r.json.sources.map((s: any) => s.kind), spelled).toContain("from");
+      expect(
+        r.json.sources.map((s: any) => s.kind),
+        spelled,
+      ).toContain("from");
       expect(errors()["APP-0000000A"]!.message, spelled).toBe("alpha");
 
       // diff and check --base read the base revision's registry.

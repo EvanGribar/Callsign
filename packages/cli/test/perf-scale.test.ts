@@ -17,7 +17,11 @@ afterEach(() => {
 });
 
 function git(cwd: string, ...args: string[]): string {
-  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd, stdio: ["ignore", "pipe", "pipe"] }).toString();
+  return execFileSync(
+    "git",
+    ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args],
+    { cwd, stdio: ["ignore", "pipe", "pipe"] },
+  ).toString();
 }
 
 describe("insideRootChecker", () => {
@@ -90,16 +94,27 @@ describe("changedFilesFor", () => {
     expect(batched.get(roots[1]!)).toEqual({ ok: true, base: "HEAD", files: ["src/new.ts"] });
     expect(batched.get(roots[2]!)).toEqual({ ok: true, base: "HEAD", files: [] });
     // The workspace root sees every package's files, with their directory.
-    expect(changedFilesFor([root]).get(root)).toEqual({ ok: true, base: "HEAD", files: ["packages/a/src/x.ts", "packages/b/src/new.ts", "top.ts"] });
+    expect(changedFilesFor([root]).get(root)).toEqual({
+      ok: true,
+      base: "HEAD",
+      files: ["packages/a/src/x.ts", "packages/b/src/new.ts", "top.ts"],
+    });
   });
 
   it("reports a missing revision and a non-repository per package", () => {
     const root = monorepo();
     const pkg = join(root, "packages/a");
-    expect(changedFilesFor([pkg], "nope").get(pkg)).toEqual({ ok: false, base: "nope", reason: "git revision nope was not found" });
+    expect(changedFilesFor([pkg], "nope").get(pkg)).toEqual({
+      ok: false,
+      base: "nope",
+      reason: "git revision nope was not found",
+    });
     expect(changedFilesFor([pkg], "--bad").get(pkg)).toMatchObject({ ok: false });
     const plain = tmp("callsign-perf-plain-");
-    expect(changedFilesFor([plain]).get(plain)).toMatchObject({ ok: false, reason: "not a git repository (or git is not installed)" });
+    expect(changedFilesFor([plain]).get(plain)).toMatchObject({
+      ok: false,
+      reason: "not a git repository (or git is not installed)",
+    });
   });
 
   it("uses the merge base when a base is given", () => {

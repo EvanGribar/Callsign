@@ -31,7 +31,11 @@ for (const dir of dirs) {
   loaded.exclude.push(...TEST_FILES);
   const { result } = await measureDetection(loaded);
   const { files, parseErrors, throws, identified, ambiguous, coveredThrows, ambiguousThrows, coverage } = result;
-  rows.push(json ? { dir, ...result } : { dir, files, parseErrors, throws, identified, ambiguous, coveredThrows, ambiguousThrows, coverage });
+  rows.push(
+    json
+      ? { dir, ...result }
+      : { dir, files, parseErrors, throws, identified, ambiguous, coveredThrows, ambiguousThrows, coverage },
+  );
 }
 
 if (json) console.log(JSON.stringify(rows, null, 2));

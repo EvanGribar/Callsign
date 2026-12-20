@@ -39,7 +39,10 @@ describe("a file written by a newer Callsign", () => {
   });
 
   it("is refused in a baseline", async () => {
-    fx = fixture({ "src/b.ts": `export function b(x: any) {\n  throw x.make();\n}\n` }, { namespace: "APP", include: ["src/**/*.ts"], enforcement: "baseline" });
+    fx = fixture(
+      { "src/b.ts": `export function b(x: any) {\n  throw x.make();\n}\n` },
+      { namespace: "APP", include: ["src/**/*.ts"], enforcement: "baseline" },
+    );
     await fx.cli("generate");
     await fx.cli("baseline");
     fx.write(".callsign/baseline.json", fx.read(".callsign/baseline.json").replace('"version": 1', '"version": 2'));
@@ -52,7 +55,10 @@ describe("a file written by a newer Callsign", () => {
   it("an old or malformed version is not mistaken for a newer one", async () => {
     fx = fixture(SRC);
     await fx.cli("generate");
-    fx.write(".callsign/errors.json", fx.read(".callsign/errors.json").replace('"schemaVersion": 1', '"schemaVersion": 0'));
+    fx.write(
+      ".callsign/errors.json",
+      fx.read(".callsign/errors.json").replace('"schemaVersion": 1', '"schemaVersion": 0'),
+    );
     const r = await fx.cli("check", "--json");
     const issue = r.json.issues.find((i: any) => i.type === "registry-invalid");
     expect(issue.message).toMatch(/no longer reads/);

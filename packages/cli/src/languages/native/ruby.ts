@@ -13,7 +13,17 @@
  */
 import type { Lexed } from "../lexer.js";
 import { indentSymbols } from "../symbols.js";
-import { closeOf, lastSegment, lineStartOf, readName, skipSpaces, splitTop, standsAlone, trim, valueEnd } from "../text.js";
+import {
+  closeOf,
+  lastSegment,
+  lineStartOf,
+  readName,
+  skipSpaces,
+  splitTop,
+  standsAlone,
+  trim,
+  valueEnd,
+} from "../text.js";
 import {
   eolOf,
   findIdentifyCalls,
@@ -32,11 +42,42 @@ import {
 } from "./common.js";
 
 const BUILTINS = new Set([
-  "Exception", "StandardError", "RuntimeError", "ArgumentError", "TypeError", "NameError", "NoMethodError", "IOError", "EOFError",
-  "KeyError", "IndexError", "StopIteration", "RangeError", "FloatDomainError", "NotImplementedError", "ZeroDivisionError",
-  "FrozenError", "SecurityError", "SystemCallError", "EncodingError", "FiberError", "ThreadError", "RegexpError",
-  "LocalJumpError", "ScriptError", "LoadError", "SyntaxError", "SignalException", "Interrupt", "SystemExit", "NoMatchingPatternError",
-  "NoMatchingPatternKeyError", "ClosedQueueError", "UncaughtThrowError", "Timeout::Error", "JSON::ParserError",
+  "Exception",
+  "StandardError",
+  "RuntimeError",
+  "ArgumentError",
+  "TypeError",
+  "NameError",
+  "NoMethodError",
+  "IOError",
+  "EOFError",
+  "KeyError",
+  "IndexError",
+  "StopIteration",
+  "RangeError",
+  "FloatDomainError",
+  "NotImplementedError",
+  "ZeroDivisionError",
+  "FrozenError",
+  "SecurityError",
+  "SystemCallError",
+  "EncodingError",
+  "FiberError",
+  "ThreadError",
+  "RegexpError",
+  "LocalJumpError",
+  "ScriptError",
+  "LoadError",
+  "SyntaxError",
+  "SignalException",
+  "Interrupt",
+  "SystemExit",
+  "NoMatchingPatternError",
+  "NoMatchingPatternKeyError",
+  "ClosedQueueError",
+  "UncaughtThrowError",
+  "Timeout::Error",
+  "JSON::ParserError",
 ]);
 
 const SEPS = ["::"];
@@ -69,23 +110,43 @@ function detect({ lx, isErrorClass }: DetectInput): FileDetection {
     if (args.length === 0) return skip("rethrow", RETHROW);
     const [first, second] = args as [[number, number], [number, number] | undefined];
     const text = (r: [number, number]) => source.slice(r[0], r[1]);
-    if (args.length > 2) return { type: "ambiguous", start: first[0], end: args[2]![1], reason: "raise with a backtrace argument; wrap the exception in Callsign.identify by hand" };
+    if (args.length > 2)
+      return {
+        type: "ambiguous",
+        start: first[0],
+        end: args[2]![1],
+        reason: "raise with a backtrace argument; wrap the exception in Callsign.identify by hand",
+      };
     if (args.length === 2) {
       const cls = constantAt(mask, first[0], first[1]);
       if (cls && isErrorClass(cls)) {
-        return { type: "site", start: first[0], end: second![1], kind: lastSegment(cls), ...messageOf(lx, second, SYNTAX, pattern), wrapText: `${text(first)}.new(${text(second!)})` };
+        return {
+          type: "site",
+          start: first[0],
+          end: second![1],
+          kind: lastSegment(cls),
+          ...messageOf(lx, second, SYNTAX, pattern),
+          wrapText: `${text(first)}.new(${text(second!)})`,
+        };
       }
       return {
         type: "ambiguous",
         start: first[0],
         end: second![1],
-        reason: cls ? `\`${cls}\` is not a known exception class (a built-in, a class in this project that inherits from one, or one listed in errorClasses.ruby)` : "the first argument of raise is not an exception class",
+        reason: cls
+          ? `\`${cls}\` is not a known exception class (a built-in, a class in this project that inherits from one, or one listed in errorClasses.ruby)`
+          : "the first argument of raise is not an exception class",
       };
     }
     const [a, b] = first;
     // Foo.new(...) / Foo.new
     const n = readName(mask, a, SEPS);
-    if (n && /^[A-Z]/.test(lastSegment(n.name)) && mask.startsWith(".new", n.end) && !/\w/.test(mask[n.end + 4] ?? "")) {
+    if (
+      n &&
+      /^[A-Z]/.test(lastSegment(n.name)) &&
+      mask.startsWith(".new", n.end) &&
+      !/\w/.test(mask[n.end + 4] ?? "")
+    ) {
       let end = n.end + 4;
       let argRange: [number, number] | undefined;
       const open = skipSpaces(mask, end);
@@ -96,19 +157,48 @@ function detect({ lx, isErrorClass }: DetectInput): FileDetection {
           end = close;
         }
       }
-      if (trim(mask, end, b)[0] === b) return { type: "site", start: a, end: b, kind: lastSegment(n.name), ...messageOf(lx, argRange, SYNTAX, pattern) };
+      if (trim(mask, end, b)[0] === b)
+        return {
+          type: "site",
+          start: a,
+          end: b,
+          kind: lastSegment(n.name),
+          ...messageOf(lx, argRange, SYNTAX, pattern),
+        };
     }
     const cls = constantAt(mask, a, b);
     if (cls) {
-      if (isErrorClass(cls)) return { type: "site", start: a, end: b, kind: lastSegment(cls), message: null, messagePattern: null, wrapText: `${text(first)}.new` };
-      return { type: "ambiguous", start: a, end: b, reason: `\`${cls}\` is not a known exception class (a built-in, a class in this project that inherits from one, or one listed in errorClasses.ruby)` };
+      if (isErrorClass(cls))
+        return {
+          type: "site",
+          start: a,
+          end: b,
+          kind: lastSegment(cls),
+          message: null,
+          messagePattern: null,
+          wrapText: `${text(first)}.new`,
+        };
+      return {
+        type: "ambiguous",
+        start: a,
+        end: b,
+        reason: `\`${cls}\` is not a known exception class (a built-in, a class in this project that inherits from one, or one listed in errorClasses.ruby)`,
+      };
     }
     const str = literalAt(lx, a, b);
     if (str && (str.open === '"' || str.open === "'")) {
-      return { type: "site", start: a, end: b, kind: "RuntimeError", ...messageOf(lx, first, SYNTAX, pattern), wrapText: `RuntimeError.new(${text(first)})` };
+      return {
+        type: "site",
+        start: a,
+        end: b,
+        kind: "RuntimeError",
+        ...messageOf(lx, first, SYNTAX, pattern),
+        wrapText: `RuntimeError.new(${text(first)})`,
+      };
     }
     if (/^[@$]?[a-z_]\w*$/.test(mask.slice(a, b))) return skip("rethrow", RETHROW);
-    if (/^[a-z_][\w.]*[?!]?\s*(\(|$)/.test(mask.slice(a, b))) return { type: "ambiguous", start: a, end: b, reason: "the method may return an existing exception" };
+    if (/^[a-z_][\w.]*[?!]?\s*(\(|$)/.test(mask.slice(a, b)))
+      return { type: "ambiguous", start: a, end: b, reason: "the method may return an existing exception" };
     return skip("other", OTHER);
   };
 
@@ -128,7 +218,14 @@ function detect({ lx, isErrorClass }: DetectInput): FileDetection {
       [vs, ve] = trim(mask, at + len + 1, close - 1);
     } else {
       const s = skipSpaces(mask, at + len);
-      [vs, ve] = trim(mask, s, valueEnd(mask, s, { newline: true, stopWords: ["if", "unless", "while", "until", "rescue", "and", "or", "then", "do", "end"] }));
+      [vs, ve] = trim(
+        mask,
+        s,
+        valueEnd(mask, s, {
+          newline: true,
+          stopWords: ["if", "unless", "while", "until", "rescue", "and", "or", "then", "do", "end"],
+        }),
+      );
     }
     if (ve <= vs) raises.push({ start: at, values: [], bare: true });
     else raises.push({ start: at, values: [[vs, ve]] });

@@ -62,7 +62,10 @@ const hasExpression = (s: string) => /\$\{\{|\$\(|\$\{?\w/.test(s);
 
 /** Commands of a script or a `run:` block, one per entry (`&&`, `||`, `;`, `|` and new lines separate them). */
 function segments(text: string): string[] {
-  return text.split(/\r?\n|&&|\|\||;|\|/).map((s) => s.trim()).filter(Boolean);
+  return text
+    .split(/\r?\n|&&|\|\||;|\|/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 
 interface Invocation {
@@ -105,7 +108,10 @@ function stepsOf(text: string): { steps: Step[]; defaultDirectory: string | null
   const blocks: string[][] = [];
   const outside: string[] = [];
   for (let i = 0; i < lines.length; ) {
-    const m = /^(\s*)-\s+(?:name|uses|run|id|if|with|env|shell|working-directory|continue-on-error|timeout-minutes)\s*:/.exec(lines[i]!);
+    const m =
+      /^(\s*)-\s+(?:name|uses|run|id|if|with|env|shell|working-directory|continue-on-error|timeout-minutes)\s*:/.exec(
+        lines[i]!,
+      );
     if (!m) {
       outside.push(lines[i]!);
       i++;
@@ -114,7 +120,8 @@ function stepsOf(text: string): { steps: Step[]; defaultDirectory: string | null
     const indent = m[1]!.length;
     const block = [lines[i]!];
     i++;
-    while (i < lines.length && (lines[i]!.trim() === "" || /^\s*/.exec(lines[i]!)![0].length > indent)) block.push(lines[i++]!);
+    while (i < lines.length && (lines[i]!.trim() === "" || /^\s*/.exec(lines[i]!)![0].length > indent))
+      block.push(lines[i++]!);
     blocks.push(block);
   }
   const wd = (s: string): string | null => {
@@ -168,7 +175,12 @@ export class CiCoverage {
   }
 
   private selects(filter: string): boolean {
-    let v = filter.trim().replace(/^\.\.\./, "").replace(/\.\.\.$/, "").replace(/^\{(.*)\}$/, "$1").replace(/^\.\//, "");
+    let v = filter
+      .trim()
+      .replace(/^\.\.\./, "")
+      .replace(/\.\.\.$/, "")
+      .replace(/^\{(.*)\}$/, "$1")
+      .replace(/^\.\//, "");
     if (v.startsWith("!")) return false;
     v = v.replace(/\/$/, "");
     const re = globToRegExp(v);
@@ -203,7 +215,10 @@ export class CiCoverage {
     const m = tokens.findIndex((t) => /^(?:npm|pnpm|yarn|bun)$/.test(t));
     if (m < 0) return false;
     const { own, workspaceRoot } = this.project;
-    for (const [source, isRoot] of [[own, false], [workspaceRoot, true]] as const) {
+    for (const [source, isRoot] of [
+      [own, false],
+      [workspaceRoot, true],
+    ] as const) {
       if (!source) continue;
       for (const [name, body] of Object.entries(source.scripts)) {
         const at = tokens.indexOf(name, m + 1);
@@ -212,10 +227,19 @@ export class CiCoverage {
         const runDir = this.place(stepDir, inv.dirs);
         if (isRoot) {
           // A root script runs where the package manager runs: no package selected, at the workspace root.
-          if (inv.filters.length === 0 && !inv.recursive && (runDir === null || resolve(runDir) === resolve(source.base))) return true;
+          if (
+            inv.filters.length === 0 &&
+            !inv.recursive &&
+            (runDir === null || resolve(runDir) === resolve(source.base))
+          )
+            return true;
         } else if (inv.filters.length > 0) {
           if (inv.filters.some((f) => this.selects(f))) return true;
-        } else if (this.covers(runDir) && (inv.recursive || runDir === null || resolve(runDir) === resolve(this.project.root))) return true;
+        } else if (
+          this.covers(runDir) &&
+          (inv.recursive || runDir === null || resolve(runDir) === resolve(this.project.root))
+        )
+          return true;
       }
     }
     return false;
@@ -230,7 +254,8 @@ export class CiCoverage {
       if (CHECK_ACTION.test(step.text)) {
         // The action takes the folder as an input (default "."), relative to the repository root.
         const input = step.workingDirectory;
-        if (this.covers(input === null ? this.repoDir : hasExpression(input) ? null : resolve(this.repoDir, input))) return true;
+        if (this.covers(input === null ? this.repoDir : hasExpression(input) ? null : resolve(this.repoDir, input)))
+          return true;
       }
       for (const seg of segments(step.text)) {
         if (CHECK_COMMAND.test(seg) && this.checkCovers(seg, stepDir)) return true;

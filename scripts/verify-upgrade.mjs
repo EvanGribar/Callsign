@@ -20,14 +20,19 @@
 //   6. the new CLI still passes check and exposure
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 const repoRoot = resolve(import.meta.dirname, "..");
 const { values: args } = parseArgs({
-  options: { new: { type: "string" }, "old-version": { type: "string", default: "0.5.0" }, "old-dir": { type: "string" }, keep: { type: "boolean", default: false } },
+  options: {
+    new: { type: "string" },
+    "old-version": { type: "string", default: "0.5.0" },
+    "old-dir": { type: "string" },
+    keep: { type: "boolean", default: false },
+  },
 });
 if (!args.new) fail("Pass --new <folder from `pnpm pack:release`>.");
 const newVersion = JSON.parse(readFileSync(join(repoRoot, "packages/cli/package.json"), "utf8")).version;
@@ -55,7 +60,13 @@ async function oldTarball() {
     if (!res.ok) fail(`${base}/${f} answered ${res.status}`);
     return Buffer.from(await res.arrayBuffer());
   };
-  const sums = Object.fromEntries((await get("SHA256SUMS")).toString().split("\n").filter(Boolean).map((l) => l.trim().split(/\s+/).reverse()));
+  const sums = Object.fromEntries(
+    (await get("SHA256SUMS"))
+      .toString()
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => l.trim().split(/\s+/).reverse()),
+  );
   const bytes = await get(name);
   const sha = createHash("sha256").update(bytes).digest("hex");
   if (sums[name] !== sha) fail(`${name} has SHA-256 ${sha}, but the release lists ${sums[name]}`);
@@ -85,7 +96,10 @@ writeFileSync(
   join(project, "src/orders.ts"),
   `export class OrderError extends Error {}\nexport function place(id: string) {\n  if (!id) throw new Error("Missing order id");\n  throw new OrderError("Order rejected");\n}\n`,
 );
-writeFileSync(join(project, "src/pay.ts"), `export function charge(amount: number) {\n  if (amount <= 0) throw new RangeError("Amount must be positive");\n  return amount;\n}\n`);
+writeFileSync(
+  join(project, "src/pay.ts"),
+  `export function charge(amount: number) {\n  if (amount <= 0) throw new RangeError("Amount must be positive");\n  return amount;\n}\n`,
+);
 run("git", ["init", "-q"], project);
 
 /** Every file of the project except .git, as { path: sha256 }. */
@@ -104,15 +118,26 @@ function snapshot() {
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const registry = () => JSON.parse(readFileSync(join(project, ".callsign/errors.json"), "utf8"));
-const activeCodes = (r) => Object.fromEntries(Object.entries(r.errors).map(([c, e]) => [c, `${e.status}|${e.file}|${e.symbol ?? ""}|${e.message ?? ""}`]));
+const activeCodes = (r) =>
+  Object.fromEntries(
+    Object.entries(r.errors).map(([c, e]) => [c, `${e.status}|${e.file}|${e.symbol ?? ""}|${e.message ?? ""}`]),
+  );
 
 try {
   console.log(`Upgrade ${oldVersion} (published) -> ${newVersion} (packed from this checkout)\n`);
-  check("the installed CLIs are the two versions under test", oldCli("--version").stdout.trim() === oldVersion && newCli("--version").stdout.trim() === newVersion, `${oldCli("--version").stdout} / ${newCli("--version").stdout}`);
+  check(
+    "the installed CLIs are the two versions under test",
+    oldCli("--version").stdout.trim() === oldVersion && newCli("--version").stdout.trim() === newVersion,
+    `${oldCli("--version").stdout} / ${newCli("--version").stdout}`,
+  );
 
   // 1
   const g1 = oldCli("generate");
-  check(`1 ${oldVersion} codes the project's throws`, g1.status === 0 && Object.keys(registry().errors).length === 3, g1.stderr + g1.stdout);
+  check(
+    `1 ${oldVersion} codes the project's throws`,
+    g1.status === 0 && Object.keys(registry().errors).length === 3,
+    g1.stderr + g1.stdout,
+  );
   const afterOld = snapshot();
   const codes1 = activeCodes(registry());
   check(`1 ${oldVersion} registry is the original format (schemaVersion 1)`, registry().schemaVersion === 1);
@@ -120,7 +145,11 @@ try {
   // 2
   const c2 = newCli("check");
   const g2 = newCli("generate");
-  check("2 the new CLI accepts the existing project", c2.status === 0 && g2.status === 0, c2.stdout + c2.stderr + g2.stdout + g2.stderr);
+  check(
+    "2 the new CLI accepts the existing project",
+    c2.status === 0 && g2.status === 0,
+    c2.stdout + c2.stderr + g2.stdout + g2.stderr,
+  );
   check("2 upgrading changes no file: every code, comment and registry byte is the same", same(afterOld, snapshot()));
 
   // 3
@@ -131,34 +160,64 @@ try {
   );
   const withMarks = snapshot();
   const g3 = oldCli("generate");
-  check(`3 ${oldVersion} on unassigned marks: exits 0 and changes no file (it does not know marks)`, g3.status === 0 && same(withMarks, snapshot()), g3.stdout + g3.stderr);
+  check(
+    `3 ${oldVersion} on unassigned marks: exits 0 and changes no file (it does not know marks)`,
+    g3.status === 0 && same(withMarks, snapshot()),
+    g3.stdout + g3.stderr,
+  );
 
   // 4
   const g4 = newCli("generate");
   const codes4 = activeCodes(registry());
-  check("4 the new CLI assigns the marks' codes", g4.status === 0 && Object.keys(codes4).length === 5, g4.stdout + g4.stderr);
-  check("4 every code from before is unchanged", Object.entries(codes1).every(([c, v]) => codes4[c] === v));
+  check(
+    "4 the new CLI assigns the marks' codes",
+    g4.status === 0 && Object.keys(codes4).length === 5,
+    g4.stdout + g4.stderr,
+  );
+  check(
+    "4 every code from before is unchanged",
+    Object.entries(codes1).every(([c, v]) => codes4[c] === v),
+  );
   const saved = readFileSync(join(project, "src/save.ts"), "utf8");
-  check("4 the brackets survive and the codes are written after them", /callsign:failure\[user-facing\] APP-[0-9A-F]{8} Save failed/.test(saved) && /callsign:failure\[internal\] APP-[0-9A-F]{8} Sync failed/.test(saved));
+  check(
+    "4 the brackets survive and the codes are written after them",
+    /callsign:failure\[user-facing\] APP-[0-9A-F]{8} Save failed/.test(saved) &&
+      /callsign:failure\[internal\] APP-[0-9A-F]{8} Sync failed/.test(saved),
+  );
   check("4 registry is schemaVersion 2 only because it now holds failure sites", registry().schemaVersion === 2);
-  check("4 running generate again changes nothing", (() => {
-    const before = snapshot();
-    newCli("generate");
-    return same(before, snapshot());
-  })());
+  check(
+    "4 running generate again changes nothing",
+    (() => {
+      const before = snapshot();
+      newCli("generate");
+      return same(before, snapshot());
+    })(),
+  );
 
   // 5
   const annotated = snapshot();
   const c5 = oldCli("check");
   const g5 = oldCli("generate");
-  check(`5 ${oldVersion} refuses a project with failure annotations (check fails)`, c5.status !== 0 && /schemaVersion is 2/.test(c5.stdout + c5.stderr), c5.stdout + c5.stderr);
-  check(`5 ${oldVersion} generate exits non-zero and says to upgrade`, g5.status !== 0 && /upgrade Callsign/.test(g5.stdout + g5.stderr), g5.stdout + g5.stderr);
+  check(
+    `5 ${oldVersion} refuses a project with failure annotations (check fails)`,
+    c5.status !== 0 && /schemaVersion is 2/.test(c5.stdout + c5.stderr),
+    c5.stdout + c5.stderr,
+  );
+  check(
+    `5 ${oldVersion} generate exits non-zero and says to upgrade`,
+    g5.status !== 0 && /upgrade Callsign/.test(g5.stdout + g5.stderr),
+    g5.stdout + g5.stderr,
+  );
   check(`5 ${oldVersion} changed no file`, same(annotated, snapshot()));
 
   // 6
   const c6 = newCli("check");
   const e6 = newCli("exposure", "--json");
-  check("6 the new CLI still passes check and runs exposure", c6.status === 0 && e6.status === 0 && JSON.parse(e6.stdout).summary.failureAnnotations === 2, c6.stdout + c6.stderr + e6.stdout);
+  check(
+    "6 the new CLI still passes check and runs exposure",
+    c6.status === 0 && e6.status === 0 && JSON.parse(e6.stdout).summary.failureAnnotations === 2,
+    c6.stdout + c6.stderr + e6.stdout,
+  );
   void orders;
 } finally {
   if (!args.keep) rmSync(work, { recursive: true, force: true });

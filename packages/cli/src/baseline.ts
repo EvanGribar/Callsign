@@ -28,7 +28,9 @@ export interface Baseline {
 const baselineSchema = z
   .object({
     version: z.literal(1),
-    entries: z.array(z.object({ file: z.string().min(1), symbol: z.string().nullable(), expression: z.string().min(1) }).strict()),
+    entries: z.array(
+      z.object({ file: z.string().min(1), symbol: z.string().nullable(), expression: z.string().min(1) }).strict(),
+    ),
   })
   .strict();
 
@@ -111,13 +113,19 @@ export interface BaselineResult {
  * `callsign baseline`: record every current ambiguous location, or with
  * `prune`, only drop entries that no longer match anything (never add).
  */
-export async function updateBaseline(loaded: LoadedConfig, options: { prune?: boolean; dryRun?: boolean } = {}): Promise<BaselineResult> {
+export async function updateBaseline(
+  loaded: LoadedConfig,
+  options: { prune?: boolean; dryRun?: boolean } = {},
+): Promise<BaselineResult> {
   const path = baselinePath(loaded);
   const previous = readBaseline(path) ?? { version: 1 as const, entries: [] };
   const scan = await scanProject(loaded);
   if (scan.problems.length > 0) {
     // A partial scan would drop entries for files that failed to parse.
-    throw new BaselineError("Cannot update the baseline while files fail to parse", scan.problems.map((p) => `${p.file}: ${p.message}`));
+    throw new BaselineError(
+      "Cannot update the baseline while files fail to parse",
+      scan.problems.map((p) => `${p.file}: ${p.message}`),
+    );
   }
   const { covered, uncovered, stale } = compareBaseline(scan.ambiguous, previous);
   const kept = covered.map(toEntry);

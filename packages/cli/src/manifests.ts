@@ -9,30 +9,36 @@ import { CODE_PATTERN, NAMESPACE_PATTERN } from "./ids.js";
 import { emptyRegistry } from "./registry.js";
 import { formatIssues, versionProblem } from "./util.js";
 
-const manifestSchema = z.object({
-  schemaVersion: z.union([z.literal(1), z.literal(2)]),
-  namespace: z.string().regex(NAMESPACE_PATTERN, "invalid namespace format"),
-  release: z.string().min(1),
-  commit: z.string().nullable(),
-  errors: z.record(
-    z.string().regex(CODE_PATTERN, "invalid identifier format"),
-    z.object({
-      /** Absent for errors; `failure-site` for an explicit failure mark (manifest schemaVersion 2). */
-      type: z.literal("failure-site").optional(),
-      file: z.string(),
-      line: z.number().int().positive(),
-      symbol: z.string().nullable(),
-      kind: z.string().nullable(),
-      message: z.string().nullable(),
-    }).strict(),
-  ),
-}).strict();
+const manifestSchema = z
+  .object({
+    schemaVersion: z.union([z.literal(1), z.literal(2)]),
+    namespace: z.string().regex(NAMESPACE_PATTERN, "invalid namespace format"),
+    release: z.string().min(1),
+    commit: z.string().nullable(),
+    errors: z.record(
+      z.string().regex(CODE_PATTERN, "invalid identifier format"),
+      z
+        .object({
+          /** Absent for errors; `failure-site` for an explicit failure mark (manifest schemaVersion 2). */
+          type: z.literal("failure-site").optional(),
+          file: z.string(),
+          line: z.number().int().positive(),
+          symbol: z.string().nullable(),
+          kind: z.string().nullable(),
+          message: z.string().nullable(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
 
 export type ManifestFile = z.output<typeof manifestSchema>;
 
 export class ManifestError extends Error {
   constructor(readonly issues: CheckIssue[]) {
-    super(`Cannot build a release manifest: the project has ${issues.length} consistency issue(s). Run \`callsign check\`.`);
+    super(
+      `Cannot build a release manifest: the project has ${issues.length} consistency issue(s). Run \`callsign check\`.`,
+    );
     this.name = "ManifestError";
   }
 }
@@ -50,7 +56,14 @@ export async function manifest(loaded: LoadedConfig, release: string): Promise<M
   const errors: ManifestFile["errors"] = {};
   for (const s of [...scan.sites].sort((a, b) => a.code!.localeCompare(b.code!))) {
     const entry = registry.errors[s.code!]!;
-    errors[s.code!] = { ...(entry.type ? { type: entry.type } : {}), file: s.file, line: s.line, symbol: entry.symbol, kind: entry.kind, message: entry.message };
+    errors[s.code!] = {
+      ...(entry.type ? { type: entry.type } : {}),
+      file: s.file,
+      line: s.line,
+      symbol: entry.symbol,
+      kind: entry.kind,
+      message: entry.message,
+    };
   }
   let commit: string | null;
   try {
@@ -78,8 +91,14 @@ const VERSION_NAME = /^[A-Za-z0-9][A-Za-z0-9._+@-]{0,127}$/;
 
 /** Where `callsign manifest --out` files are usually kept, relative to the project root. */
 function manifestCandidates(release: string): string[] {
-  const versions = [...new Set([release, release.replace(/^v/, ""), release.startsWith("v") ? release : `v${release}`])];
-  return versions.flatMap((v) => [`callsign-manifest-${v}.json`, `.callsign/manifests/${v}.json`, `.callsign/manifests/callsign-manifest-${v}.json`]);
+  const versions = [
+    ...new Set([release, release.replace(/^v/, ""), release.startsWith("v") ? release : `v${release}`]),
+  ];
+  return versions.flatMap((v) => [
+    `callsign-manifest-${v}.json`,
+    `.callsign/manifests/${v}.json`,
+    `.callsign/manifests/callsign-manifest-${v}.json`,
+  ]);
 }
 
 function isFile(path: string): boolean {
@@ -99,7 +118,9 @@ export function locateManifest(root: string, value: string, options: { versionOn
   if (options.versionOnly) {
     // The value came from outside (for example a Sentry event): it names a release, never a path.
     if (!VERSION_NAME.test(value)) {
-      throw new ManifestFileError("manifest-not-found", `"${value.slice(0, 80)}" is not a usable release name`, ["Only letters, digits and . _ + @ - are accepted when the release comes from an event."]);
+      throw new ManifestFileError("manifest-not-found", `"${value.slice(0, 80)}" is not a usable release name`, [
+        "Only letters, digits and . _ + @ - are accepted when the release comes from an event.",
+      ]);
     }
   } else {
     const direct = isAbsolute(value) ? value : resolvePath(root, value);
@@ -124,7 +145,8 @@ export function readManifest(path: string): ManifestFile {
     throw new ManifestFileError("manifest-invalid", `Manifest ${path} is not valid JSON`, [(err as Error).message]);
   }
   const stale = versionProblem(raw, "schemaVersion", [1, 2]);
-  if (stale) throw new ManifestFileError("manifest-invalid", `Manifest ${path} has an unsupported format version`, [stale]);
+  if (stale)
+    throw new ManifestFileError("manifest-invalid", `Manifest ${path} has an unsupported format version`, [stale]);
   const parsed = manifestSchema.safeParse(raw);
   if (!parsed.success) {
     throw new ManifestFileError(
@@ -136,7 +158,9 @@ export function readManifest(path: string): ManifestFile {
   if (parsed.data.schemaVersion < 2) {
     const typed = Object.entries(parsed.data.errors).find(([, e]) => e.type !== undefined);
     if (typed) {
-      throw new ManifestFileError("manifest-invalid", `Manifest ${path} failed validation`, [`errors.${typed[0]}.type: failure sites need schemaVersion 2`]);
+      throw new ManifestFileError("manifest-invalid", `Manifest ${path} failed validation`, [
+        `errors.${typed[0]}.type: failure sites need schemaVersion 2`,
+      ]);
     }
   }
   return parsed.data;

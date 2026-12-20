@@ -23,9 +23,19 @@ const SPEC = fileURLToPath(new URL("../../../spec/", import.meta.url));
 const readJson = (path: string): any => JSON.parse(readFileSync(path, "utf8"));
 
 const ajv = new Ajv2020({ allErrors: true, strict: true });
-const SCHEMAS = ["registry", "manifest", "baseline", "check-result", "diff-result", "problem-details", "exposure-result"] as const;
+const SCHEMAS = [
+  "registry",
+  "manifest",
+  "baseline",
+  "check-result",
+  "diff-result",
+  "problem-details",
+  "exposure-result",
+] as const;
 type Name = (typeof SCHEMAS)[number];
-const validators = Object.fromEntries(SCHEMAS.map((n) => [n, ajv.compile(readJson(join(SPEC, `schemas/${n}.schema.json`)))])) as Record<Name, ReturnType<typeof ajv.compile>>;
+const validators = Object.fromEntries(
+  SCHEMAS.map((n) => [n, ajv.compile(readJson(join(SPEC, `schemas/${n}.schema.json`)))]),
+) as Record<Name, ReturnType<typeof ajv.compile>>;
 
 function expectValid(name: Name, doc: unknown): void {
   const ok = validators[name](doc);
@@ -85,7 +95,12 @@ describe("real output matches the schemas", () => {
   });
 
   it("exposure", async () => {
-    fx = fixture({ "src/a.ts": `export function a() {\n  try { run(); } catch {\n    // callsign:failure[user-facing] Save failed\n    return "x";\n  }\n}\n` }, { namespace: "APP", include: ["src/**/*.ts"] });
+    fx = fixture(
+      {
+        "src/a.ts": `export function a() {\n  try { run(); } catch {\n    // callsign:failure[user-facing] Save failed\n    return "x";\n  }\n}\n`,
+      },
+      { namespace: "APP", include: ["src/**/*.ts"] },
+    );
     await fx.cli("generate");
     const r = await fx.cli("exposure", "--json");
     expectValid("exposure-result", r.json);
@@ -96,8 +111,15 @@ describe("real output matches the schemas", () => {
     const schema = readJson(join(SPEC, "schemas/check-result.schema.json"));
     const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
     const union = (text: string, name: string) =>
-      [...text.slice(text.indexOf(name)).split(";")[0]!.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]!);
-    expect([...schema.$defs.issue.properties.type.enum].sort()).toEqual(union(src("check.ts"), "export type CheckIssueType").sort());
+      [
+        ...text
+          .slice(text.indexOf(name))
+          .split(";")[0]!
+          .matchAll(/"([a-z-]+)"/g),
+      ].map((m) => m[1]!);
+    expect([...schema.$defs.issue.properties.type.enum].sort()).toEqual(
+      union(src("check.ts"), "export type CheckIssueType").sort(),
+    );
     expect([...schema.$defs.fixHint.properties.action.enum].sort()).toEqual(union(src("hints.ts"), "action:").sort());
   });
 });
@@ -162,7 +184,10 @@ describe("workspace output matches the schemas", () => {
     expect(actions).toContain("choose-namespace");
     const ws = schema.$defs.workspaceIssue.properties;
     const allowedTypes = [...schema.$defs.issue.properties.type.enum, ws.type.anyOf[1].const];
-    const allowedActions = [...schema.$defs.fixHint.properties.action.enum, schema.$defs.namespaceConflictFix.properties.action.const];
+    const allowedActions = [
+      ...schema.$defs.fixHint.properties.action.enum,
+      schema.$defs.namespaceConflictFix.properties.action.const,
+    ];
     for (const t of types) expect(allowedTypes, t).toContain(t);
     for (const a of actions) expect(allowedActions, a).toContain(a);
   });
@@ -173,7 +198,14 @@ describe("runtime validators agree with the schemas", () => {
   afterEach(() => fx?.cleanup());
 
   const registry = (extra: object = {}) => JSON.stringify({ schemaVersion: 1, namespace: "APP", errors: {}, ...extra });
-  const manifestDoc = (extra: object = {}) => ({ schemaVersion: 1, namespace: "APP", release: "1.0.0", commit: null, errors: {}, ...extra });
+  const manifestDoc = (extra: object = {}) => ({
+    schemaVersion: 1,
+    namespace: "APP",
+    release: "1.0.0",
+    commit: null,
+    errors: {},
+    ...extra,
+  });
   const readManifestText = (doc: object) => {
     fx = fixture({}, null);
     fx.write("m.json", JSON.stringify(doc));
@@ -195,7 +227,12 @@ describe("runtime validators agree with the schemas", () => {
   it("manifest rejects what the schema rejects", () => {
     expect(readManifestText(manifestDoc())()).toMatchObject({ release: "1.0.0" });
     const entry = { file: "a.ts", line: 1, symbol: null, kind: null, message: null };
-    const bad = [{ release: "" }, { namespace: "app" }, { extra: 1 }, { errors: { "APP-AAAAAAAA": { ...entry, extra: 1 } } }];
+    const bad = [
+      { release: "" },
+      { namespace: "app" },
+      { extra: 1 },
+      { errors: { "APP-AAAAAAAA": { ...entry, extra: 1 } } },
+    ];
     for (const extra of bad) {
       expect(validators.manifest(manifestDoc(extra)), JSON.stringify(extra)).toBe(false);
       expect(readManifestText(manifestDoc(extra)), JSON.stringify(extra)).toThrow();

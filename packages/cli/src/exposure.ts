@@ -104,7 +104,14 @@ export interface ExposureReport {
   scope: "failure-annotations";
 }
 
-const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression", "ObjectMethod", "ClassMethod", "ClassPrivateMethod"]);
+const FUNCTIONS = new Set([
+  "FunctionDeclaration",
+  "FunctionExpression",
+  "ArrowFunctionExpression",
+  "ObjectMethod",
+  "ClassMethod",
+  "ClassPrivateMethod",
+]);
 const CODE_IN_TEXT = /(?<![A-Za-z0-9-])([A-Z][A-Z0-9]{1,9}-[0-9A-F]{8})(?![A-Za-z0-9-])/g;
 const GENERATED_TAG = /@generated\b/;
 
@@ -136,7 +143,8 @@ function moduleConstants(program: Node): Map<string, string> {
       if (d.id?.type !== "Identifier" || !d.init) continue;
       const init = unwrapTs(d.init);
       if (init.type === "StringLiteral") out.set(d.id.name, init.value);
-      else if (init.type === "TemplateLiteral" && init.expressions.length === 0) out.set(d.id.name, init.quasis[0].value.cooked ?? "");
+      else if (init.type === "TemplateLiteral" && init.expressions.length === 0)
+        out.set(d.id.name, init.quasis[0].value.cooked ?? "");
     }
   };
   for (const stmt of program.body as Node[]) take(stmt.type === "ExportNamedDeclaration" ? stmt.declaration : stmt);
@@ -153,7 +161,8 @@ function localNames(fn: Node): Set<string> {
   const add = (p: Node | null | undefined): void => {
     if (!p) return;
     if (p.type === "Identifier") names.add(p.name);
-    else if (p.type === "ObjectPattern") for (const prop of p.properties as Node[]) add(prop.type === "RestElement" ? prop.argument : prop.value);
+    else if (p.type === "ObjectPattern")
+      for (const prop of p.properties as Node[]) add(prop.type === "RestElement" ? prop.argument : prop.value);
     else if (p.type === "ArrayPattern") for (const el of p.elements as (Node | null)[]) add(el);
     else if (p.type === "AssignmentPattern") add(p.left);
     else if (p.type === "RestElement") add(p.argument);
@@ -190,14 +199,20 @@ function codesIn(fn: Node, consts: Map<string, string>, enclosing: Node[]): Foun
     if (t !== null) scan(t, n.loc.start.line, "literal", nested);
     else if (n.type === "Identifier" && consts.has(n.name) && !locals.has(n.name)) {
       // A reference, not a declaration, property name or member name.
-      const isKey = parent && (((parent.type === "ObjectProperty" || parent.type === "ClassProperty" || parent.type === "ObjectMethod") && key === "key" && !parent.computed) || (parent.type === "MemberExpression" && key === "property" && !parent.computed));
+      const isKey =
+        parent &&
+        (((parent.type === "ObjectProperty" || parent.type === "ClassProperty" || parent.type === "ObjectMethod") &&
+          key === "key" &&
+          !parent.computed) ||
+          (parent.type === "MemberExpression" && key === "property" && !parent.computed));
       if (!isKey) scan(consts.get(n.name)!, n.loc.start.line, "constant", nested);
     }
     const entering = n !== fn && FUNCTIONS.has(n.type);
     for (const k of Object.keys(n)) {
       if (k === "loc" || k === "extra" || k.endsWith("Comments") || k === "tokens") continue;
       const v = n[k];
-      for (const c of Array.isArray(v) ? v : [v]) if (c && typeof c === "object" && typeof c.type === "string") visit(c as Node, nested || entering, n, k);
+      for (const c of Array.isArray(v) ? v : [v])
+        if (c && typeof c === "object" && typeof c.type === "string") visit(c as Node, nested || entering, n, k);
     }
   };
   visit(fn, false, null, null);
@@ -213,8 +228,17 @@ function kindOf(code: string, own: string, registry: Registry | null, namespace:
 }
 
 /** Findings for the marks of one parsed file. */
-export function analyzeSource(file: string, source: string, registry: Registry | null, namespace: string): { findings: ExposureFinding[]; diagnostics: ExposureDiagnostic[] } {
-  const ast = parse(source, { sourceType: "unambiguous", plugins: pluginsFor(file), errorRecovery: true }) as unknown as { program: Node; errors?: { reasonCode?: string }[]; comments?: Node[] };
+export function analyzeSource(
+  file: string,
+  source: string,
+  registry: Registry | null,
+  namespace: string,
+): { findings: ExposureFinding[]; diagnostics: ExposureDiagnostic[] } {
+  const ast = parse(source, {
+    sourceType: "unambiguous",
+    plugins: pluginsFor(file),
+    errorRecovery: true,
+  }) as unknown as { program: Node; errors?: { reasonCode?: string }[]; comments?: Node[] };
   const fatal = (ast.errors ?? []).find((e) => !RECOVERABLE.has(e.reasonCode ?? ""));
   if (fatal) throw fatal;
   const marks: FailureMark[] = collectMarks((ast.comments ?? []) as never, source);
@@ -228,12 +252,29 @@ export function analyzeSource(file: string, source: string, registry: Registry |
   const diagnostics: ExposureDiagnostic[] = [];
   for (const m of marks) {
     if (m.invalidIntent !== null) {
-      diagnostics.push({ file, line: m.line, type: "invalid-intent", message: `${m.invalidIntent} is not a known intent, so it is read as part of the label and the mark counts as unspecified; use [user-facing] or [internal]` });
+      diagnostics.push({
+        file,
+        line: m.line,
+        type: "invalid-intent",
+        message: `${m.invalidIntent} is not a known intent, so it is read as part of the label and the mark counts as unspecified; use [user-facing] or [internal]`,
+      });
     }
     const fn = fnOf.get(m);
     const path = ancestorsAt(ast.program, m.anchor);
-    const base = { file, line: m.line, symbol: enclosingSymbol(path), code: m.code, intent: m.intent, visibility: "unverified" as const };
-    const done = (status: ExposureStatus, severity: ExposureSeverity, reason: string, references: ExposureReference[] = []): void => {
+    const base = {
+      file,
+      line: m.line,
+      symbol: enclosingSymbol(path),
+      code: m.code,
+      intent: m.intent,
+      visibility: "unverified" as const,
+    };
+    const done = (
+      status: ExposureStatus,
+      severity: ExposureSeverity,
+      reason: string,
+      references: ExposureReference[] = [],
+    ): void => {
       findings.push({ ...base, status, severity, reason, references });
     };
     if (m.code === null) {
@@ -245,33 +286,78 @@ export function analyzeSource(file: string, source: string, registry: Registry |
       continue;
     }
     const sameFunction = marks.filter((o) => fnOf.get(o) === fn);
-    const found = codesIn(fn, consts, path.filter((n) => FUNCTIONS.has(n.type) && n !== fn));
+    const found = codesIn(
+      fn,
+      consts,
+      path.filter((n) => FUNCTIONS.has(n.type) && n !== fn),
+    );
     const direct = found.filter((f) => !f.nested);
-    const references: ExposureReference[] = direct.map((f) => ({ code: f.code, kind: kindOf(f.code, m.code!, registry, namespace), line: f.line, via: f.via }));
+    const references: ExposureReference[] = direct.map((f) => ({
+      code: f.code,
+      kind: kindOf(f.code, m.code!, registry, namespace),
+      line: f.line,
+      via: f.via,
+    }));
     const has = (k: ReferenceKind): boolean => references.some((r) => r.kind === k);
     const ownNested = found.some((f) => f.nested && f.code === m.code);
 
     if (sameFunction.length > 1) {
-      done("ambiguous", "warning", `the function holds ${sameFunction.length} failure marks, so it is unclear which one a code in it belongs to`, references);
+      done(
+        "ambiguous",
+        "warning",
+        `the function holds ${sameFunction.length} failure marks, so it is unclear which one a code in it belongs to`,
+        references,
+      );
     } else if (has("own")) {
-      const extra = has("retired") ? "; it also mentions a retired code, which may be a deliberate legacy mapping" : has("unknown") ? "; it also mentions a code that is not in the registry" : "";
+      const extra = has("retired")
+        ? "; it also mentions a retired code, which may be a deliberate legacy mapping"
+        : has("unknown")
+          ? "; it also mentions a code that is not in the registry"
+          : "";
       done("referenced", extra ? "warning" : "ok", `the code is written in this function${extra}`, references);
     } else if (ownNested) {
-      done("ambiguous", "warning", "the code appears only inside a nested function, so it is unclear whether it is shown for this failure", references);
+      done(
+        "ambiguous",
+        "warning",
+        "the code appears only inside a nested function, so it is unclear whether it is shown for this failure",
+        references,
+      );
     } else if (has("retired")) {
       // Only proof that the retired code belonged to this very failure site counts as a violation.
       // Otherwise it may be a legitimate historical mapping, comparison or recovery path.
-      const predecessor = base.symbol !== null && references.some((r) => {
-        const e = r.kind === "retired" ? registry?.errors[r.code] : undefined;
-        return e !== undefined && e.type === "failure-site" && e.file === file && e.symbol === base.symbol;
-      });
-      if (predecessor) done("stale-reference", "violation", "the function shows an older, retired code of this same failure and not its current code", references);
-      else done("ambiguous", "warning", "the function shows a retired code and not its own: it may be a deliberate historical mapping, so Callsign does not call it wrong", references);
+      const predecessor =
+        base.symbol !== null &&
+        references.some((r) => {
+          const e = r.kind === "retired" ? registry?.errors[r.code] : undefined;
+          return e !== undefined && e.type === "failure-site" && e.file === file && e.symbol === base.symbol;
+        });
+      if (predecessor)
+        done(
+          "stale-reference",
+          "violation",
+          "the function shows an older, retired code of this same failure and not its current code",
+          references,
+        );
+      else
+        done(
+          "ambiguous",
+          "warning",
+          "the function shows a retired code and not its own: it may be a deliberate historical mapping, so Callsign does not call it wrong",
+          references,
+        );
     } else if (has("other-registered")) {
-      done("ambiguous", "warning", "the function shows another registered code and not its own: this may be a copy-paste mistake or a deliberate reference", references);
+      done(
+        "ambiguous",
+        "warning",
+        "the function shows another registered code and not its own: this may be a copy-paste mistake or a deliberate reference",
+        references,
+      );
     } else {
-      const unknown = has("unknown") ? "; it mentions a code that is not in the registry (a warning, not a failure)" : "";
-      const sev: ExposureSeverity = has("unknown") || m.intent === "user-facing" ? "warning" : m.intent === "internal" ? "ok" : "info";
+      const unknown = has("unknown")
+        ? "; it mentions a code that is not in the registry (a warning, not a failure)"
+        : "";
+      const sev: ExposureSeverity =
+        has("unknown") || m.intent === "user-facing" ? "warning" : m.intent === "internal" ? "ok" : "info";
       const why =
         m.intent === "internal"
           ? "marked internal: the code is not expected to be shown"
@@ -299,11 +385,21 @@ export function analyzeBoundary(file: string, source: string): BoundaryFinding |
   const kind = BOUNDARY_FILE.exec(file)?.[1] as BoundaryFinding["kind"] | undefined;
   if (!kind) return null;
   const base = { file, kind, visibility: "unverified" as const };
-  const unclear = (why: string): BoundaryFinding => ({ ...base, status: "unclear", severity: "info", reason: `Callsign cannot tell whether this error page reads a code: ${why}` });
+  const unclear = (why: string): BoundaryFinding => ({
+    ...base,
+    status: "unclear",
+    severity: "info",
+    reason: `Callsign cannot tell whether this error page reads a code: ${why}`,
+  });
   let program: Node;
   try {
-    const ast = parse(source, { sourceType: "unambiguous", plugins: pluginsFor(file), errorRecovery: true }) as unknown as { program: Node; errors?: { reasonCode?: string }[] };
-    if ((ast.errors ?? []).some((e) => !RECOVERABLE.has(e.reasonCode ?? ""))) return unclear("the file could not be parsed");
+    const ast = parse(source, {
+      sourceType: "unambiguous",
+      plugins: pluginsFor(file),
+      errorRecovery: true,
+    }) as unknown as { program: Node; errors?: { reasonCode?: string }[] };
+    if ((ast.errors ?? []).some((e) => !RECOVERABLE.has(e.reasonCode ?? "")))
+      return unclear("the file could not be parsed");
     program = ast.program;
   } catch {
     return unclear("the file could not be parsed");
@@ -324,19 +420,33 @@ export function analyzeBoundary(file: string, source: string): BoundaryFinding |
   const visit = (n: Node): void => {
     if (n.type === "ImportDeclaration") return;
     if (n.type === "CallExpression" && n.callee?.type === "Identifier" && locals.has(n.callee.name)) called = true;
-    if (n.type === "CallExpression" && n.callee?.type === "Identifier" && n.callee.name === "require" && /@callsign\/runtime/.test(String(n.arguments?.[0]?.value ?? ""))) followable = false;
+    if (
+      n.type === "CallExpression" &&
+      n.callee?.type === "Identifier" &&
+      n.callee.name === "require" &&
+      /@callsign\/runtime/.test(String(n.arguments?.[0]?.value ?? ""))
+    )
+      followable = false;
     forEachChild(n, visit);
   };
   visit(program);
   if (called) {
-    return { ...base, status: "reads-code", severity: "ok", reason: "this error page calls a Callsign reader on the error; whether it shows the result to a person is not checked" };
+    return {
+      ...base,
+      status: "reads-code",
+      severity: "ok",
+      reason:
+        "this error page calls a Callsign reader on the error; whether it shows the result to a person is not checked",
+    };
   }
-  if (!followable) return unclear("it reaches the runtime through a namespace import or require, which this check does not follow");
+  if (!followable)
+    return unclear("it reaches the runtime through a namespace import or require, which this check does not follow");
   return {
     ...base,
     status: "does-not-read-code",
     severity: "info",
-    reason: "this error page does not call a Callsign reader (readErrorReport from @callsign/runtime/next/client), so it does not use the code. Next.js's own default page would print the digest. Leave it as it is if that is intended",
+    reason:
+      "this error page does not call a Callsign reader (readErrorReport from @callsign/runtime/next/client), so it does not use the code. Next.js's own default page would print the digest. Leave it as it is if that is intended",
   };
 }
 
@@ -344,15 +454,19 @@ export function analyzeBoundary(file: string, source: string): BoundaryFinding |
  * `registry` is the registry the caller has already read (`null` when there is none or it could not
  * be read); when it is left out, the registry is loaded here, and a corrupt one throws `RegistryError`.
  */
-export async function exposureReport(loaded: LoadedConfig, options: { registry?: Registry | null; scan?: ScanResult } = {}): Promise<ExposureReport> {
-  const registry = options.registry !== undefined ? options.registry : loadRegistry(registryPath(loaded.root, loaded.config.registry));
+export async function exposureReport(
+  loaded: LoadedConfig,
+  options: { registry?: Registry | null; scan?: ScanResult } = {},
+): Promise<ExposureReport> {
+  const registry =
+    options.registry !== undefined ? options.registry : loadRegistry(registryPath(loaded.root, loaded.config.registry));
   const findings: ExposureFinding[] = [];
   const problems: ExposureReport["problems"] = [];
   const diagnostics: ExposureDiagnostic[] = [];
   const boundaries: BoundaryFinding[] = [];
   // On a partial scan use the standalone path so unreadable files retain their diagnostics.
   const snapshot = options.scan?.problems.length === 0 ? options.scan.files : undefined;
-  const inputs = snapshot ?? (await discoverFiles(loaded)).map(file => ({ file, source: undefined }));
+  const inputs = snapshot ?? (await discoverFiles(loaded)).map((file) => ({ file, source: undefined }));
   for (const { file, source: cached } of inputs) {
     // Exposure reads JavaScript's functions and error pages; marks in other languages are only registered.
     if (file.endsWith(".d.ts") || languageOf(file) !== null) continue;
@@ -376,7 +490,13 @@ export async function exposureReport(loaded: LoadedConfig, options: { registry?:
     }
   }
   findings.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
-  const byStatus: ExposureSummary["byStatus"] = { referenced: 0, "not-referenced": 0, "stale-reference": 0, ambiguous: 0, unassigned: 0 };
+  const byStatus: ExposureSummary["byStatus"] = {
+    referenced: 0,
+    "not-referenced": 0,
+    "stale-reference": 0,
+    ambiguous: 0,
+    unassigned: 0,
+  };
   const byIntent: ExposureSummary["byIntent"] = { "user-facing": 0, internal: 0, unspecified: 0 };
   for (const f of findings) {
     byStatus[f.status]++;

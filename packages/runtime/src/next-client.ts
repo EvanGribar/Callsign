@@ -24,7 +24,9 @@ export function readDigest(error: unknown): string | undefined {
  * Parse a digest made by `identify` from `@callsign/runtime/next` (or `exposeErrorCode`):
  * `CODE:INCIDENT`. Returns null for every other digest, such as Next.js's own hash.
  */
-export function parseErrorDigest(digest: string | undefined | null): { code: string; incidentId: string | null } | null {
+export function parseErrorDigest(
+  digest: string | undefined | null,
+): { code: string; incidentId: string | null } | null {
   if (typeof digest !== "string") return null;
   const m = DIGEST_PATTERN.exec(digest);
   return m ? { code: m[1]!, incidentId: m[2] ?? null } : null;
@@ -59,7 +61,12 @@ export function readErrorReport(error: unknown): ErrorReport {
   }
   const digest = readDigest(error);
   const parsed = parseErrorDigest(digest);
-  if (parsed === null) return { code: own !== undefined && CANONICAL_CODE.test(own) ? own : null, reference: null, digest: digest ?? null };
+  if (parsed === null)
+    return {
+      code: own !== undefined && CANONICAL_CODE.test(own) ? own : null,
+      reference: null,
+      digest: digest ?? null,
+    };
   // The error object's own code and the digest's code must be the same failure. If they are not
   // (a wrapper built its digest from a different code), the reference is not paired with either:
   // an occurrence reference is never shown next to a code it does not belong to.

@@ -90,7 +90,10 @@ export function isInsideRoot(root: string, target: string): boolean {
  * With `rejectSymlinks`, a target that is itself a symbolic link is rejected without resolving
  * it, the same as checking `isSymlink(target)` first, without a second `lstat` per target.
  */
-export function insideRootChecker(root: string, options: { rejectSymlinks?: boolean } = {}): (target: string) => boolean {
+export function insideRootChecker(
+  root: string,
+  options: { rejectSymlinks?: boolean } = {},
+): (target: string) => boolean {
   const rejectSymlinks = options.rejectSymlinks === true;
   const absRoot = resolve(root);
   const realRoot = realpathLoose(absRoot);

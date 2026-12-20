@@ -121,17 +121,28 @@ function readSide(loaded: LoadedConfig, ref: string, mergeBase: boolean): Side {
     const errors = new Map<string, DiffEntry>();
     for (const [code, e] of Object.entries(m.errors)) errors.set(code, entry(e));
     return {
-      source: { ref, type: "manifest", path: shown(root, manifestPath), release: m.release, commit: m.commit, namespace: m.namespace },
+      source: {
+        ref,
+        type: "manifest",
+        path: shown(root, manifestPath),
+        release: m.release,
+        commit: m.commit,
+        namespace: m.namespace,
+      },
       errors,
     };
   }
 
   let commit = resolveCommit(root, ref);
   if (!commit) {
-    throw new DiffSourceError("diff-source-not-found", `"${ref}" is not a manifest, a release with a manifest, or a git revision`, [
-      `Write manifests at release time with \`callsign manifest --release <version> --out callsign-manifest-<version>.json\`, or pass a branch, tag or commit.`,
-      `Use "${CURRENT}" for the registry in the working tree.`,
-    ]);
+    throw new DiffSourceError(
+      "diff-source-not-found",
+      `"${ref}" is not a manifest, a release with a manifest, or a git revision`,
+      [
+        `Write manifests at release time with \`callsign manifest --release <version> --out callsign-manifest-<version>.json\`, or pass a branch, tag or commit.`,
+        `Use "${CURRENT}" for the registry in the working tree.`,
+      ],
+    );
   }
   if (mergeBase) {
     try {
@@ -151,7 +162,11 @@ function readSide(loaded: LoadedConfig, ref: string, mergeBase: boolean): Side {
   try {
     return fromRegistry(source, text === null ? null : parseRegistryText(text).registry);
   } catch (err) {
-    throw new DiffSourceError("registry-invalid", `The registry at ${ref} (${regRel}) could not be read: ${(err as Error).message}`, (err as { details?: string[] }).details ?? []);
+    throw new DiffSourceError(
+      "registry-invalid",
+      `The registry at ${ref} (${regRel}) could not be read: ${(err as Error).message}`,
+      (err as { details?: string[] }).details ?? [],
+    );
   }
 }
 
@@ -194,7 +209,9 @@ export function diff(loaded: LoadedConfig, fromRef: string, toRef: string = CURR
   }
   for (const side of [from, to]) {
     if (side.source.type === "git" && side.source.namespace === null) {
-      result.notes.push(`${side.source.ref} has no registry at ${side.source.path}, so it counts as having no identifiers.`);
+      result.notes.push(
+        `${side.source.ref} has no registry at ${side.source.path}, so it counts as having no identifiers.`,
+      );
     }
   }
   return result;
@@ -228,12 +245,16 @@ function fieldChange(c: ChangedCode, f: DiffField): string {
 export function formatText(r: DiffResult): string {
   const lines = [`Callsign diff: ${describeSource(r.from)} → ${describeSource(r.to)}`];
   const s = r.summary;
-  lines.push(`${s.added} added, ${s.retired} retired, ${s.relocated} relocated, ${s.modified} modified, ${s.unchanged} unchanged`);
+  lines.push(
+    `${s.added} added, ${s.retired} retired, ${s.relocated} relocated, ${s.modified} modified, ${s.unchanged} unchanged`,
+  );
   for (const n of r.notes) lines.push(`Note: ${n}`);
   for (const a of r.added) lines.push(`  + ${a.code}  ${where(a)}${a.message !== null ? `  ${quote(a.message)}` : ""}`);
-  for (const a of r.retired) lines.push(`  - ${a.code}  ${where(a)}${a.message !== null ? `  ${quote(a.message)}` : ""}`);
+  for (const a of r.retired)
+    lines.push(`  - ${a.code}  ${where(a)}${a.message !== null ? `  ${quote(a.message)}` : ""}`);
   for (const c of r.relocated) lines.push(`  → ${c.code}  ${where(c.from)} → ${where(c.to)}`);
-  for (const c of r.modified) lines.push(`  ~ ${c.code}  ${where(c.to)}: ${c.changed.map((f) => fieldChange(c, f)).join("; ")}`);
+  for (const c of r.modified)
+    lines.push(`  ~ ${c.code}  ${where(c.to)}: ${c.changed.map((f) => fieldChange(c, f)).join("; ")}`);
   return lines.join("\n");
 }
 
@@ -245,15 +266,18 @@ export function formatText(r: DiffResult): string {
  */
 function cell(v: string | null): string {
   if (v === null || v === "") return "";
-  return v
-    .replace(/\r?\n/g, " ")
-    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/[\\|`*_~[\]()!#:]/g, (c) => `\\${c}`)
-    .replace(/@/g, "@\u200b")
-    .trim();
+  return (
+    v
+      .replace(/\r?\n/g, " ")
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: Strip ASCII/Unicode control and bidi characters from untrusted Markdown cells
+      .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/[\\|`*_~[\]()!#:]/g, (c) => `\\${c}`)
+      .replace(/@/g, "@\u200b")
+      .trim()
+  );
 }
 
 /** Untrusted text in a code span: nothing inside renders (no HTML, links or mentions). */
@@ -261,6 +285,7 @@ function code(v: string | null): string {
   if (v === null || v === "") return "";
   const inner = v
     .replace(/\r?\n/g, " ")
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: Strip ASCII/Unicode control and bidi characters from untrusted Markdown code spans
     .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, "")
     .replace(/\\/g, "\\\\")
     .replace(/\|/g, "\\|")
@@ -288,13 +313,17 @@ export function formatMarkdown(r: DiffResult): string {
     "Added",
     "New identifiers. Anything that matches on error codes (alerts, docs, support macros) can start using them.",
     "| Code | File | Function | Type | Message |",
-    r.added.map((a) => `| \`${a.code}\` | ${code(a.file)} | ${code(a.symbol)} | ${code(a.kind)} | ${code(a.message)} |`),
+    r.added.map(
+      (a) => `| \`${a.code}\` | ${code(a.file)} | ${code(a.symbol)} | ${code(a.kind)} | ${code(a.message)} |`,
+    ),
   );
   section(
     "Retired",
     "These errors no longer exist in the source. Their codes are never reused; check alerts or docs that mention them.",
     "| Code | File | Function | Type | Message |",
-    r.retired.map((a) => `| \`${a.code}\` | ${code(a.file)} | ${code(a.symbol)} | ${code(a.kind)} | ${code(a.message)} |`),
+    r.retired.map(
+      (a) => `| \`${a.code}\` | ${code(a.file)} | ${code(a.symbol)} | ${code(a.kind)} | ${code(a.message)} |`,
+    ),
   );
   section(
     "Relocated",
@@ -306,7 +335,9 @@ export function formatMarkdown(r: DiffResult): string {
     "Modified",
     "Same code, but the error's type or message changed.",
     "| Code | Location | Change |",
-    r.modified.map((c) => `| \`${c.code}\` | ${code(where(c.to))} | ${code(c.changed.map((f) => fieldChange(c, f)).join("; "))} |`),
+    r.modified.map(
+      (c) => `| \`${c.code}\` | ${code(where(c.to))} | ${code(c.changed.map((f) => fieldChange(c, f)).join("; "))} |`,
+    ),
   );
   return out.join("\n") + "\n";
 }

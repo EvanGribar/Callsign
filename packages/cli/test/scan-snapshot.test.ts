@@ -12,7 +12,7 @@ it("resolves imports across the tree cache boundary without retaining stale sour
     const loaded = loadConfig(fx.root);
     const scan = await scanProject(loaded);
     expect(scan.problems).toEqual([]);
-    expect(scan.sites.map(s => s.file)).toEqual(["src/z.ts"]);
+    expect(scan.sites.map((s) => s.file)).toEqual(["src/z.ts"]);
     expect(scan.files.at(-1)?.isNameFree("Fault")).toBe(false);
     fx.write("src/z.ts", "// callsign:failure\nfunction invalid( {");
     expect((await exposureReport(loaded, { scan })).problems).toEqual([]);

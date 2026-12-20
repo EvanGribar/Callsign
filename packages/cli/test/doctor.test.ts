@@ -8,7 +8,11 @@ afterEach(() => fx?.cleanup());
 const RUNTIME = `import { identify } from "@callsign/runtime";\n`;
 
 /** A project with both packages declared and "installed" at the given versions. */
-function installed(files: Record<string, string>, pkg: object = {}, versions = { cli: VERSION, runtime: VERSION }): Fixture {
+function installed(
+  files: Record<string, string>,
+  pkg: object = {},
+  versions = { cli: VERSION, runtime: VERSION },
+): Fixture {
   const f = fixture(files);
   f.write(
     "package.json",
@@ -29,7 +33,10 @@ const byId = (json: any) => Object.fromEntries(json.checks.map((c: any) => [c.id
 describe("doctor", () => {
   it("reports a healthy setup", async () => {
     fx = installed(
-      { "src/a.ts": `export function a() {\n  throw new Error("a");\n}\n`, ".github/workflows/ci.yml": "steps:\n  - run: npm run errors:check\n" },
+      {
+        "src/a.ts": `export function a() {\n  throw new Error("a");\n}\n`,
+        ".github/workflows/ci.yml": "steps:\n  - run: npm run errors:check\n",
+      },
       { scripts: { "errors:check": "callsign check" } },
     );
     fx.write("AGENTS.md", "# Agents\n\n## Error codes (Callsign)\n\nRules.\n");
@@ -38,7 +45,8 @@ describe("doctor", () => {
     expect(r.code).toBe(0);
     expect(r.json).toMatchObject({ command: "doctor", ok: true, version: VERSION, fixed: [] });
     const c = byId(r.json);
-    for (const id of ["config", "cli", "runtime", "check", "ambiguous", "ci", "agents"]) expect(c[id].status, id).toBe("pass");
+    for (const id of ["config", "cli", "runtime", "check", "ambiguous", "ci", "agents"])
+      expect(c[id].status, id).toBe("pass");
     expect(c.ci.details).toEqual([".github/workflows/ci.yml"]);
     expect(c.monitoring.status).toBe("skip");
     expect(c.framework.status).toBe("skip");
@@ -66,7 +74,9 @@ describe("doctor", () => {
       expect(f.instructions, f.action).not.toMatch(/\bdocs\/[a-z-]+\.md/);
       expect(f.instructions, f.action).not.toMatch(/callsign-setup skill/);
       if (f.docs) {
-        expect(f.docs, f.action).toMatch(/^https:\/\/github\.com\/EvanGribar\/Callsign\/blob\/v[^/]+\/docs\/[a-z-]+\.md$/);
+        expect(f.docs, f.action).toMatch(
+          /^https:\/\/github\.com\/EvanGribar\/Callsign\/blob\/v[^/]+\/docs\/[a-z-]+\.md$/,
+        );
         expect(f.docs.includes(`/blob/v${VERSION}/`), f.action).toBe(true);
       }
     }
@@ -84,7 +94,11 @@ describe("doctor", () => {
     expect(c.config).toMatchObject({ status: "warn", fix: { action: "create-config", autoFixable: false } });
     expect(c.cli.status).toBe("warn");
     expect(c.runtime.status).toBe("warn");
-    expect(c.ci).toMatchObject({ status: "warn", message: "No CI configuration found", fix: { action: "add-ci-check" } });
+    expect(c.ci).toMatchObject({
+      status: "warn",
+      message: "No CI configuration found",
+      fix: { action: "add-ci-check" },
+    });
     expect(c.agents).toMatchObject({ status: "warn", fix: { action: "add-agent-instructions" } });
     // The missing identifier still fails.
     expect(c.check).toMatchObject({ status: "fail", fix: { action: "generate", autoFixable: true } });
@@ -105,7 +119,11 @@ describe("doctor", () => {
   it("--fix runs generate when that alone fixes check, and reports it", async () => {
     fx = installed({ "src/a.ts": `export function a() {\n  throw new Error("a");\n}\n` });
     const before = await fx.cli("doctor", "--json");
-    expect(byId(before.json).check.fix).toMatchObject({ action: "generate", command: "callsign generate --json", autoFixable: true });
+    expect(byId(before.json).check.fix).toMatchObject({
+      action: "generate",
+      command: "callsign generate --json",
+      autoFixable: true,
+    });
 
     const r = await fx.cli("doctor", "--fix", "--json");
     expect(r.code).toBe(0);
@@ -122,7 +140,10 @@ describe("doctor", () => {
     const r = await fx.cli("doctor", "--fix", "--json");
     expect(r.code).toBe(1);
     expect(r.json.fixed).toEqual([]);
-    expect(byId(r.json).check).toMatchObject({ status: "fail", fix: { action: "fix-check-issues", autoFixable: false } });
+    expect(byId(r.json).check).toMatchObject({
+      status: "fail",
+      fix: { action: "fix-check-issues", autoFixable: false },
+    });
     expect(byId(r.json).check.details).toContain("2 duplicate-identifier");
     expect(fx.read("src/a.ts")).toBe(source);
   });
@@ -141,7 +162,10 @@ describe("doctor", () => {
 
     fx.cleanup();
     fx = installed({}, {}, { cli: VERSION, runtime: "0.0.1" });
-    expect(byId((await fx.cli("doctor", "--json")).json).runtime).toMatchObject({ status: "warn", fix: { action: "match-versions" } });
+    expect(byId((await fx.cli("doctor", "--json")).json).runtime).toMatchObject({
+      status: "warn",
+      fix: { action: "match-versions" },
+    });
   });
 
   it("reports ambiguous locations by enforcement level", async () => {
@@ -151,7 +175,10 @@ describe("doctor", () => {
     let c = byId((await fx.cli("doctor", "--json")).json);
     expect(c.ambiguous).toMatchObject({ status: "warn", fix: { action: "choose-enforcement" } });
 
-    fx.write("callsign.config.json", JSON.stringify({ namespace: "APP", include: ["src/**/*.ts"], enforcement: "baseline" }));
+    fx.write(
+      "callsign.config.json",
+      JSON.stringify({ namespace: "APP", include: ["src/**/*.ts"], enforcement: "baseline" }),
+    );
     await fx.cli("baseline");
     c = byId((await fx.cli("doctor", "--json")).json);
     expect(c.ambiguous.status).toBe("pass");
@@ -167,9 +194,16 @@ describe("doctor", () => {
   });
 
   it("checks that monitoring SDKs send the code", async () => {
-    fx = installed({ "src/a.ts": `export const x = 1;\n` }, { dependencies: { "@callsign/runtime": "x", "@sentry/node": "x", pino: "x" } });
+    fx = installed(
+      { "src/a.ts": `export const x = 1;\n` },
+      { dependencies: { "@callsign/runtime": "x", "@sentry/node": "x", pino: "x" } },
+    );
     let c = byId((await fx.cli("doctor", "--json")).json);
-    expect(c.monitoring).toMatchObject({ status: "warn", message: "Sentry, Pino are not sending callsign.code", fix: { action: "add-monitoring-helper" } });
+    expect(c.monitoring).toMatchObject({
+      status: "warn",
+      message: "Sentry, Pino are not sending callsign.code",
+      fix: { action: "add-monitoring-helper" },
+    });
 
     fx.write(
       "src/monitoring.ts",
@@ -180,7 +214,10 @@ describe("doctor", () => {
   });
 
   it("suggests the adapter for each web framework the project depends on", async () => {
-    fx = installed({ "src/a.ts": `export const x = 1;\n` }, { dependencies: { "@callsign/runtime": "x", express: "x", fastify: "x" } });
+    fx = installed(
+      { "src/a.ts": `export const x = 1;\n` },
+      { dependencies: { "@callsign/runtime": "x", express: "x", fastify: "x" } },
+    );
     let c = byId((await fx.cli("doctor", "--json")).json);
     expect(c.framework).toMatchObject({
       status: "warn",
@@ -189,12 +226,21 @@ describe("doctor", () => {
     });
     expect(c.framework.fix.instructions).toContain("@callsign/runtime/express and add app.use(callsignErrorHandler())");
 
-    fx.write("src/server.ts", `import { callsignErrorHandler } from "@callsign/runtime/express";\nexport const h = callsignErrorHandler();\n`);
+    fx.write(
+      "src/server.ts",
+      `import { callsignErrorHandler } from "@callsign/runtime/express";\nexport const h = callsignErrorHandler();\n`,
+    );
     c = byId((await fx.cli("doctor", "--json")).json);
     expect(c.framework).toMatchObject({ status: "warn", message: "Fastify error responses do not carry the code" });
-    expect(c.framework.details).toEqual(["Express: @callsign/runtime/express in use", "Fastify: @callsign/runtime/fastify not found"]);
+    expect(c.framework.details).toEqual([
+      "Express: @callsign/runtime/express in use",
+      "Fastify: @callsign/runtime/fastify not found",
+    ]);
 
-    fx.write("src/fastify.ts", `import { callsignErrorHandler } from "@callsign/runtime/fastify";\nexport const h = callsignErrorHandler();\n`);
+    fx.write(
+      "src/fastify.ts",
+      `import { callsignErrorHandler } from "@callsign/runtime/fastify";\nexport const h = callsignErrorHandler();\n`,
+    );
     c = byId((await fx.cli("doctor", "--json")).json);
     expect(c.framework).toMatchObject({ status: "pass", message: "Error responses carry the code (Express, Fastify)" });
   });
@@ -212,7 +258,9 @@ describe("doctor", () => {
 
 describe("doctor: exposure", () => {
   it("is skipped without failure annotations and speaks of references, not visibility", async () => {
-    const fx = fixture({ "src/a.ts": `export function a() {\n  try { run(); } catch {\n    // callsign:failure[user-facing] Save failed\n    return "x";\n  }\n}\n` });
+    const fx = fixture({
+      "src/a.ts": `export function a() {\n  try { run(); } catch {\n    // callsign:failure[user-facing] Save failed\n    return "x";\n  }\n}\n`,
+    });
     try {
       await fx.cli("generate");
       const r = await fx.cli("doctor", "--json");
@@ -244,7 +292,9 @@ describe("doctor: exposure", () => {
   });
 
   it("notes a misspelled intent without failing", async () => {
-    const fx = fixture({ "src/a.ts": `export function a() {\n  try { run(); } catch {\n    // callsign:failure[internl] Save failed\n    return "x";\n  }\n}\n` });
+    const fx = fixture({
+      "src/a.ts": `export function a() {\n  try { run(); } catch {\n    // callsign:failure[internl] Save failed\n    return "x";\n  }\n}\n`,
+    });
     try {
       await fx.cli("generate");
       const rep = await fx.cli("exposure", "--json");

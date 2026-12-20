@@ -45,7 +45,12 @@ const configSchema = z
       )
       .default("APP"),
     include: z
-      .array(z.string().min(1).refine(isProjectRelative, "include patterns must stay inside the project (no absolute paths or ..)"))
+      .array(
+        z
+          .string()
+          .min(1)
+          .refine(isProjectRelative, "include patterns must stay inside the project (no absolute paths or ..)"),
+      )
       .min(1)
       .default(["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]),
     exclude: z.array(z.string().min(1)).default([]),
@@ -61,7 +66,10 @@ const configSchema = z
      * or false to not follow aliases. Default: each file's nearest tsconfig.json or jsconfig.json.
      */
     tsconfig: z
-      .union([z.string().min(1).refine(isProjectRelative, "tsconfig must be a relative path inside the project"), z.literal(false)])
+      .union([
+        z.string().min(1).refine(isProjectRelative, "tsconfig must be a relative path inside the project"),
+        z.literal(false),
+      ])
       .optional(),
     /** Error classes, factories and class factories exported by packages, added to the built-in list. */
     packageErrors: z
@@ -105,10 +113,18 @@ const configSchema = z
   .strict()
   .superRefine((c, ctx) => {
     if (c.strict === true && c.enforcement !== undefined && c.enforcement !== "strict") {
-      ctx.addIssue({ code: "custom", path: ["strict"], message: `"strict": true conflicts with "enforcement": "${c.enforcement}"; remove "strict"` });
+      ctx.addIssue({
+        code: "custom",
+        path: ["strict"],
+        message: `"strict": true conflicts with "enforcement": "${c.enforcement}"; remove "strict"`,
+      });
     }
     if (c.strict === false && c.enforcement === "strict") {
-      ctx.addIssue({ code: "custom", path: ["strict"], message: `"strict": false conflicts with "enforcement": "strict"; remove "strict"` });
+      ctx.addIssue({
+        code: "custom",
+        path: ["strict"],
+        message: `"strict": false conflicts with "enforcement": "strict"; remove "strict"`,
+      });
     }
   })
   .transform(({ strict, enforcement, ...rest }) => ({
@@ -150,10 +166,7 @@ export function loadConfig(root: string): LoadedConfig {
   }
   const parsed = configSchema.safeParse(raw);
   if (!parsed.success) {
-    throw new ConfigError(
-      `${CONFIG_FILE} is invalid`,
-      formatIssues(parsed.error.issues),
-    );
+    throw new ConfigError(`${CONFIG_FILE} is invalid`, formatIssues(parsed.error.issues));
   }
   return {
     root,
@@ -163,11 +176,18 @@ export function loadConfig(root: string): LoadedConfig {
   };
 }
 
-export function writeDefaultConfig(root: string, namespace: string, layout?: { include: string[]; exclude: string[] }): void {
+export function writeDefaultConfig(
+  root: string,
+  namespace: string,
+  layout?: { include: string[]; exclude: string[] },
+): void {
   const path = resolveInside(root, CONFIG_FILE, CONFIG_FILE);
   const parsed = configSchema.safeParse({ namespace });
   if (!parsed.success) {
-    throw new ConfigError("Invalid namespace", parsed.error.issues.map((i) => i.message));
+    throw new ConfigError(
+      "Invalid namespace",
+      parsed.error.issues.map((i) => i.message),
+    );
   }
   const body = {
     namespace: parsed.data.namespace,

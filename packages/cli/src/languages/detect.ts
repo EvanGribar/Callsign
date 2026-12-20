@@ -29,7 +29,17 @@ export interface LanguageUse {
  */
 const MANIFESTS: Record<string, string[]> = {
   javascript: ["package.json", "deno.json", "deno.jsonc", "tsconfig.json", "jsconfig.json"],
-  python: ["pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "requirements*.txt", "Pipfile", "uv.lock", "poetry.lock", "pdm.lock"],
+  python: [
+    "pyproject.toml",
+    "setup.py",
+    "setup.cfg",
+    "requirements.txt",
+    "requirements*.txt",
+    "Pipfile",
+    "uv.lock",
+    "poetry.lock",
+    "pdm.lock",
+  ],
   go: ["go.mod"],
   java: ["pom.xml", "build.gradle", "build.gradle.kts"],
   kotlin: ["build.gradle.kts", "build.gradle", "pom.xml"],
@@ -40,9 +50,28 @@ const MANIFESTS: Record<string, string[]> = {
 
 /** Directories that hold dependencies, build output or tooling, never the project's own source. */
 const NEVER = [
-  "**/.git/**", "**/node_modules/**", "**/dist/**", "**/build/**", "**/out/**", "**/coverage/**", "**/.next/**", "**/.turbo/**",
-  "**/vendor/**", "**/.venv/**", "**/venv/**", "**/site-packages/**", "**/__pycache__/**", "**/target/**",
-  "**/bin/**", "**/obj/**", "**/.gradle/**", "**/Pods/**", "**/.bundle/**", "**/_build/**", "**/deps/**", "**/.dart_tool/**",
+  "**/.git/**",
+  "**/node_modules/**",
+  "**/dist/**",
+  "**/build/**",
+  "**/out/**",
+  "**/coverage/**",
+  "**/.next/**",
+  "**/.turbo/**",
+  "**/vendor/**",
+  "**/.venv/**",
+  "**/venv/**",
+  "**/site-packages/**",
+  "**/__pycache__/**",
+  "**/target/**",
+  "**/bin/**",
+  "**/obj/**",
+  "**/.gradle/**",
+  "**/Pods/**",
+  "**/.bundle/**",
+  "**/_build/**",
+  "**/deps/**",
+  "**/.dart_tool/**",
 ];
 
 /** Test and dependency paths a new config leaves out, per language. */
@@ -83,11 +112,20 @@ export function detectLanguages(root: string): LanguageUse[] {
     counts.set(id, (counts.get(id) ?? 0) + 1);
   }
   const hasManifest = (id: string) =>
-    globSync((MANIFESTS[id] ?? []).map((m) => `**/${m}`), { cwd: root, ignore: NEVER, onlyFiles: true, dot: false, expandDirectories: false, followSymbolicLinks: false }).length > 0;
+    globSync(
+      (MANIFESTS[id] ?? []).map((m) => `**/${m}`),
+      { cwd: root, ignore: NEVER, onlyFiles: true, dot: false, expandDirectories: false, followSymbolicLinks: false },
+    ).length > 0;
   const found = [...counts.entries()].map(([id, n]) => {
     const lang = LANGUAGES.find((l) => l.id === id);
     const support: LanguageUse["support"] = lang && !lang.native ? "annotations" : "native";
-    return { id, name: lang?.name ?? "JavaScript / TypeScript", files: n, support, manifest: support === "native" && hasManifest(id) };
+    return {
+      id,
+      name: lang?.name ?? "JavaScript / TypeScript",
+      files: n,
+      support,
+      manifest: support === "native" && hasManifest(id),
+    };
   });
   // The language with the most files is the project's own, manifest or not.
   const dominant = [...found].sort((x, y) => y.files - x.files || x.id.localeCompare(y.id))[0]?.id;
@@ -97,10 +135,19 @@ export function detectLanguages(root: string): LanguageUse[] {
       if (manifest) return { ...l, included: true, reason: "a project language (it has a manifest)" };
       if (l.id === dominant) return { ...l, included: true, reason: "the project's main language" };
       const files = (MANIFESTS[l.id] ?? []).join(", ");
-      return { ...l, included: false, reason: `no ${files} found, so these may be stray scripts; add its glob to "include" to cover them (generate then needs the ${l.name} runtime)` };
+      return {
+        ...l,
+        included: false,
+        reason: `no ${files} found, so these may be stray scripts; add its glob to "include" to cover them (generate then needs the ${l.name} runtime)`,
+      };
     }
-    if (l.id === dominant || !nativeCovered) return { ...l, included: true, reason: "annotations only: callsign:failure marks are registered" };
-    return { ...l, included: false, reason: `annotations only; add its glob to "include" to register callsign:failure marks in ${l.name}` };
+    if (l.id === dominant || !nativeCovered)
+      return { ...l, included: true, reason: "annotations only: callsign:failure marks are registered" };
+    return {
+      ...l,
+      included: false,
+      reason: `annotations only; add its glob to "include" to register callsign:failure marks in ${l.name}`,
+    };
   });
   return uses.sort((a, b) => Number(b.included) - Number(a.included) || b.files - a.files || a.id.localeCompare(b.id));
 }
@@ -109,7 +156,9 @@ export function detectLanguages(root: string): LanguageUse[] {
 export function configFor(langs: LanguageUse[]): { include: string[]; exclude: string[] } {
   const covered = langs.filter((l) => l.included).map((l) => l.id);
   const ids = covered.length ? covered : ["javascript"];
-  const include = ids.map((id) => (id === "javascript" ? includeGlob(JS_EXTENSIONS) : includeGlob(LANGUAGES.find((l) => l.id === id)!.extensions)));
+  const include = ids.map((id) =>
+    id === "javascript" ? includeGlob(JS_EXTENSIONS) : includeGlob(LANGUAGES.find((l) => l.id === id)!.extensions),
+  );
   const exclude = [...new Set(ids.flatMap((id) => EXCLUDES[id] ?? []))];
   return { include, exclude };
 }

@@ -66,22 +66,21 @@ function parseRegistry(text: string, label = ""): Registry {
   // JSON.parse keeps "__proto__" as an own key, which schema validation would silently drop,
   // losing that entry on the next write. Reject it as the invalid identifier it is.
   const errorsKey = (raw as { errors?: unknown } | null)?.errors;
-  if (typeof errorsKey === "object" && errorsKey !== null && Object.prototype.hasOwnProperty.call(errorsKey, "__proto__")) {
+  if (typeof errorsKey === "object" && errorsKey !== null && Object.hasOwn(errorsKey, "__proto__")) {
     throw new RegistryError(`Registry${label} failed validation`, ["errors.__proto__: invalid identifier format"]);
   }
   const stale = versionProblem(raw, "schemaVersion", [BASE_VERSION, FAILURE_VERSION]);
   if (stale) throw new RegistryError(`Registry${label} has an unsupported format version`, [stale]);
   const parsed = registrySchema.safeParse(raw);
   if (!parsed.success) {
-    throw new RegistryError(
-      `Registry${label} failed validation`,
-      formatIssues(parsed.error.issues),
-    );
+    throw new RegistryError(`Registry${label} failed validation`, formatIssues(parsed.error.issues));
   }
   if (parsed.data.schemaVersion < FAILURE_VERSION) {
     const typed = Object.entries(parsed.data.errors).find(([, e]) => e.type !== undefined);
     if (typed) {
-      throw new RegistryError(`Registry${label} failed validation`, [`errors.${typed[0]}.type: failure sites need schemaVersion ${FAILURE_VERSION}`]);
+      throw new RegistryError(`Registry${label} failed validation`, [
+        `errors.${typed[0]}.type: failure sites need schemaVersion ${FAILURE_VERSION}`,
+      ]);
     }
   }
   return parsed.data;
@@ -160,7 +159,10 @@ export function parseRegistryText(text: string): ReadRegistry & { registry: Regi
   const sides = conflictSides(text);
   if (!sides) return { registry: parseRegistry(text), conflicted: false };
   return {
-    registry: mergeSides(parseRegistry(sides[0], " (our side of the merge conflict)"), parseRegistry(sides[1], " (their side of the merge conflict)")),
+    registry: mergeSides(
+      parseRegistry(sides[0], " (our side of the merge conflict)"),
+      parseRegistry(sides[1], " (their side of the merge conflict)"),
+    ),
     conflicted: true,
   };
 }
@@ -178,7 +180,14 @@ export function serializeRegistry(registry: Registry): string {
   const errors: Record<string, RegistryEntry> = {};
   for (const code of Object.keys(registry.errors).sort()) {
     const e = registry.errors[code]!;
-    errors[code] = { status: e.status, ...(e.type ? { type: e.type } : {}), file: e.file, symbol: e.symbol, kind: e.kind, message: e.message };
+    errors[code] = {
+      status: e.status,
+      ...(e.type ? { type: e.type } : {}),
+      file: e.file,
+      symbol: e.symbol,
+      kind: e.kind,
+      message: e.message,
+    };
   }
   return (
     JSON.stringify(

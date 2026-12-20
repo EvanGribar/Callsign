@@ -52,7 +52,10 @@ describe("scanSource: detection", () => {
     expect(required.sites[0]?.code).toBe("APP-00000002");
 
     // A user-defined identify() is not ours: it never counts as a code, and only passes the new error through.
-    const foreign = scanSource("a.ts", `function identify(e: any, c: string) { return e; }\nthrow identify(new Error("x"), "APP-00000003");`);
+    const foreign = scanSource(
+      "a.ts",
+      `function identify(e: any, c: string) { return e; }\nthrow identify(new Error("x"), "APP-00000003");`,
+    );
     expect(foreign.sites.map((s) => s.code)).toEqual([null]);
   });
 
@@ -72,8 +75,12 @@ describe("scanSource: detection", () => {
   });
 
   it("parses JS, JSX and TS generics", () => {
-    expect(scanSource("a.js", `export const C = () => <b>{x}</b>; function f(){ throw new Error("a"); }`).sites).toHaveLength(1);
-    expect(scanSource("a.ts", `const id = <T,>(v: T) => v; function f(){ throw new Error("a"); }`).sites).toHaveLength(1);
+    expect(
+      scanSource("a.js", `export const C = () => <b>{x}</b>; function f(){ throw new Error("a"); }`).sites,
+    ).toHaveLength(1);
+    expect(scanSource("a.ts", `const id = <T,>(v: T) => v; function f(){ throw new Error("a"); }`).sites).toHaveLength(
+      1,
+    );
   });
 
   it("throws on invalid syntax rather than reporting an empty scan", () => {

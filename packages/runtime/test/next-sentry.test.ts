@@ -62,7 +62,10 @@ describe("the real Sentry SDK with identify from @callsign/runtime/next", () => 
     const [ea, eb] = await capture([sentryIntegration({ groupByCode: true })], [a, b]);
     expect(ea!.fingerprint).toEqual(["callsign", CODE]);
     expect(eb!.fingerprint).toEqual(["callsign", CODE]);
-    for (const [event, error] of [[ea!, a], [eb!, b]] as const) {
+    for (const [event, error] of [
+      [ea!, a],
+      [eb!, b],
+    ] as const) {
       expect(JSON.stringify(event)).not.toContain(error.digest.split(":")[1]!);
     }
   });
@@ -75,12 +78,18 @@ describe("the real Sentry SDK with identify from @callsign/runtime/next", () => 
     // Sentry ignores an error object it has already captured, so these are two new occurrences.
     const c = occurrence();
     const d = occurrence();
-    const withExtra = await capture([Sentry.extraErrorDataIntegration(), sentryIntegration({ groupByCode: true })], [c, d]);
+    const withExtra = await capture(
+      [Sentry.extraErrorDataIntegration(), sentryIntegration({ groupByCode: true })],
+      [c, d],
+    );
     expect(withExtra[0]!.fingerprint).toEqual(withExtra[1]!.fingerprint);
     expect(withExtra[0]!.exception?.values?.[0]?.value).toBe(withExtra[1]!.exception?.values?.[0]?.value);
     // With extraErrorDataIntegration the digest is added as context data (`contexts.Error`), which
     // Sentry shows but does not group on; nothing else in the event has it.
-    for (const [event, error] of [[withExtra[0]!, c], [withExtra[1]!, d]] as const) {
+    for (const [event, error] of [
+      [withExtra[0]!, c],
+      [withExtra[1]!, d],
+    ] as const) {
       expect(event.contexts?.Error).toEqual({ digest: error.digest });
       expect(JSON.stringify({ ...event, contexts: undefined, extra: undefined })).not.toContain(error.digest);
     }
