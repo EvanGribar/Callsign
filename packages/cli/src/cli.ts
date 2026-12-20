@@ -20,7 +20,7 @@ import { hasRegistry, init, inspect, type InitAdvice, inspectRelease, list, scan
 import { describeThrowSummary, notableSkips } from "./throws.js";
 import { RegistryError, loadRegistry, registryPath } from "./registry.js";
 import { detectCliRunner, formatCliCommand, formatCliJsonCommand } from "./runner.js";
-import { setup, type SetupResult } from "./setup.js";
+import { isWorkspaceSetupResult, setup, type AnySetupResult } from "./setup.js";
 import type { AmbiguousSite } from "./scan.js";
 import { exposureReport, type ExposureReport } from "./exposure.js";
 import type { FailureReport } from "./failures.js";
@@ -1168,9 +1168,51 @@ function printSummary(io: Io, s: ScanSummary): void {
   for (const p of s.problems) io.out(`  ! ${p.file}: ${p.message}`);
 }
 
-function printSetup(io: Io, r: SetupResult): void {
-  io.out("Callsign setup\n");
+function printSetup(io: Io, r: AnySetupResult): void {
   const mark = { done: "✓", skipped: "-", failed: "✗" } as const;
+  if (isWorkspaceSetupResult(r)) {
+    io.out(`Callsign setup (workspace: ${r.workspaces.length} ${r.workspaces.length === 1 ? "package" : "packages"})\n`);
+    for (const s of r.steps) io.out(`  ${mark[s.status]} ${s.message}`);
+    if (r.workspaces.length > 0) {
+      io.out("\nPackages:");
+      for (const w of r.workspaces) {
+        const assigned = w.generate ? `${w.generate.assigned.length} assigned, ${w.generate.preserved} preserved` : "skipped";
+        io.out(`  ${w.dir === "." ? "workspace root" : w.dir} (${w.namespace}): ${assigned}`);
+      }
+    }
+    if (r.steps.some((s) => s.id === "generate" && s.status === "failed")) {
+      for (const w of r.workspaces) {
+        if (!w.generate) continue;
+        const failed = w.generate.problems.length > 0 || w.generate.duplicates.length > 0 || w.generate.skipped.length > 0 || w.generate.invalid.length > 0 || w.generate.reused.length > 0;
+        if (failed) {
+          io.out(`\n── ${w.dir === "." ? "workspace root" : w.dir} (${w.namespace})`);
+          printGenerate(io, w.generate, r.runner);
+        }
+      }
+      return;
+    }
+    if (r.check) {
+      io.out(
+        r.check.ok
+          ? `\n✓ ${formatCliCommand(r.runner, "check")} passes (${r.check.summary.projects} projects, ${r.check.summary.identified} error locations identified).`
+          : `\n✗ ${formatCliCommand(r.runner, "check")} fails; run \`${formatCliCommand(r.runner, "check")}\` for details.`,
+      );
+    }
+    if (r.nextSteps.length) {
+      io.out("\nWhat is left:");
+      for (const [i, step] of r.nextSteps.entries()) {
+        const prefix = `  ${i + 1}. `;
+        const indent = " ".repeat(prefix.length);
+        const lines = step.trimEnd().split(/\r?\n/);
+        io.out(`${prefix}${lines[0]}`);
+        for (const line of lines.slice(1)) io.out(line.length > 0 ? `${indent}${line}` : "");
+      }
+      io.out(`Run \`${formatCliCommand(r.runner, "doctor")}\` for the full list.`);
+    }
+    io.out("\nReview the changes with git diff, then commit callsign.config.json, each package's callsign.config.json, .callsign/errors.json and the source changes together.");
+    return;
+  }
+  io.out("Callsign setup\n");
   for (const s of r.steps) io.out(`  ${mark[s.status]} ${s.message}`);
   if (r.generate && r.steps.some((s) => s.id === "generate" && s.status === "failed")) {
     io.out("");

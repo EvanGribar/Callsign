@@ -249,16 +249,22 @@ jobs:
       matrix:
         include:
           - runtime: python
+            conformance: python
             e2e: python
           - runtime: go
+            conformance: go
             e2e: go
           - runtime: jvm
+            conformance: java
             e2e: java kotlin
           - runtime: dotnet
+            conformance: csharp
             e2e: csharp
           - runtime: php
+            conformance: php
             e2e: php
           - runtime: ruby
+            conformance: ruby
             e2e: ruby
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -342,7 +348,7 @@ jobs:
       # the kotlinc that ships on the runner image.
       - if: matrix.runtime == 'jvm'
         run: kotlinc -version
-      - run: pnpm build && node scripts/languages-e2e.mjs --require-all ${{ matrix.e2e }}
+      - run: pnpm build && node scripts/runtime-conformance.mjs --require-all js ${{ matrix.conformance }} && node scripts/languages-e2e.mjs --require-all ${{ matrix.e2e }}
 
   workflows:
     name: Workflow security checks (pinned actions, least privilege)
