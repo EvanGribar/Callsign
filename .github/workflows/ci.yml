@@ -288,7 +288,7 @@ jobs:
       # compiles against the runtime library and prints the codes the registry holds. Kotlin uses
       # the kotlinc that ships on the runner image.
       - run: kotlinc -version
-      - run: pnpm build && node scripts/languages-e2e.mjs --require-all
+      - run: pnpm build && node scripts/runtime-conformance.mjs --require-all && node scripts/languages-e2e.mjs --require-all
 
   workflows:
     name: Workflow security checks (pinned actions, least privilege)
