@@ -283,6 +283,7 @@ function shownCodeRanges(
   source: string,
   markStart: number,
   code: string,
+  excluded: { start: number; end: number }[] = [],
 ): { ranges: { start: number; end: number }[]; refused: string | null } {
   const none = { ranges: [], refused: null };
   // Other languages: the mark's code is rewritten, any copy of it shown in a message is not.
@@ -310,6 +311,7 @@ function shownCodeRanges(
     }
     const node = n as { type?: string; start?: number; end?: number; [k: string]: unknown };
     if (node.type === "StringLiteral" || node.type === "TemplateElement" || node.type === "JSXText") {
+      if (excluded.some((span) => node.start! < span.end && node.end! > span.start)) return;
       const text = source.slice(node.start!, node.end!);
       for (const m of text.matchAll(re)) {
         if (inNested) nested = true;
@@ -378,6 +380,9 @@ function rewrite(
         { start: site.start, end: site.start, rank: 1, site, text: () => `${plan.local}(` },
         { start: site.end, end: site.end, rank: 3, site, text: (code: string) => `, "${code}")`, track: true },
       ]);
+  const identifiedCodeSpans = fs.sites
+    .filter((site) => site.type !== "failure-site" && site.codeStart !== null && site.codeEnd !== null)
+    .map((site) => ({ start: site.codeStart!, end: site.codeEnd! }));
   const edits: (Edit | { start: number; statement: string })[] = [
     ...wraps,
     ...plan.marks.map((site) => {
@@ -413,7 +418,7 @@ function rewrite(
     ...recodable
       .filter((site) => site.type === "failure-site")
       .flatMap((site) => {
-        const shown = shownCodeRanges(fs.file, fs.source, site.start, site.code!);
+        const shown = shownCodeRanges(fs.file, fs.source, site.start, site.code!, identifiedCodeSpans);
         if (shown.refused) notes.push({ site, reason: shown.refused });
         return shown.ranges.map((r) => ({ ...r, rank: 0, site, text: (code: string) => code, shown: true }));
       }),

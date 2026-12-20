@@ -381,7 +381,7 @@ const READERS = new Set(["readErrorReport", "parseErrorDigest", "findErrorCode",
  * parsed, or reaches the runtime in a way this cannot follow, the answer is `unclear`. It cannot tell
  * whether the code is shown: reading is not showing.
  */
-export function analyzeBoundary(file: string, source: string): BoundaryFinding | null {
+function analyzeBoundary(file: string, source: string): BoundaryFinding | null {
   const kind = BOUNDARY_FILE.exec(file)?.[1] as BoundaryFinding["kind"] | undefined;
   if (!kind) return null;
   const base = { file, kind, visibility: "unverified" as const };

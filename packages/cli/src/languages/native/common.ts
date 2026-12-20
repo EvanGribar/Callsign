@@ -10,7 +10,7 @@
  */
 import type { SkipKind } from "../../throws.js";
 import { literalValue, type Lexed, type LiteralSyntax } from "../lexer.js";
-import { closeOf, readName, skipSpaces, splitTop, trim } from "../text.js";
+import { closeAngle, closeOf, readName, skipSpaces, splitTop, trim } from "../text.js";
 import type { SymbolFinder } from "../symbols.js";
 
 export type Classified =
@@ -90,7 +90,7 @@ export interface NativeDetector {
 
 // ---------------------------------------------------------------- helpers
 
-export const MAX_PATTERN = 200;
+const MAX_PATTERN = 200;
 
 /** A string literal that is exactly [s, e). */
 export function literalAt(lx: Lexed, s: number, e: number) {
@@ -194,15 +194,48 @@ export function replaceInterpolations(raw: string, open: string, doubledEscape: 
   return out;
 }
 
-/** Where a new line can go after the line holding `offset`. */
-export function afterLine(text: string, offset: number): number {
-  const nl = text.indexOf("\n", offset);
-  return nl < 0 ? text.length : nl + 1;
-}
-
 /** Line ending used by a file. */
 export function eolOf(text: string): string {
   return text.includes("\r\n") ? "\r\n" : "\n";
+}
+
+const KOTLIN_FILE_ANNOTATION = /@file\s*:/y;
+
+/** End offset of the last leading Kotlin `@file:` annotation starting at `start`, or -1 if none. */
+function skipKotlinFileAnnotations(mask: string, start: number): number {
+  let p = skipSpaces(mask, start, true);
+  let lastEnd = -1;
+  while (p < mask.length) {
+    KOTLIN_FILE_ANNOTATION.lastIndex = p;
+    const m = KOTLIN_FILE_ANNOTATION.exec(mask);
+    if (!m) break;
+    p = skipSpaces(mask, m.index + m[0].length, true);
+    if (mask[p] === "[") {
+      const close = closeOf(mask, p);
+      if (close < 0) break;
+      p = close;
+    } else {
+      const name = readName(mask, p, ["."]);
+      if (!name) break;
+      p = name.end;
+      let next = skipSpaces(mask, p);
+      if (mask[next] === "<") {
+        const afterAngle = closeAngle(mask, next);
+        if (afterAngle > 0) {
+          p = afterAngle;
+          next = skipSpaces(mask, p);
+        }
+      }
+      if (mask[next] === "(") {
+        const close = closeOf(mask, next);
+        if (close < 0) break;
+        p = close;
+      }
+    }
+    lastEnd = p;
+    p = skipSpaces(mask, p, true);
+  }
+  return lastEnd;
 }
 
 /** After the last line matching `re` (at column 0), else after the line matching `fallback`, else at the top. */
@@ -211,6 +244,7 @@ export function insertAfter(
   re: RegExp,
   fallback: RegExp | null,
   line: string,
+  options?: { skipKotlinFileAnnotations?: boolean },
 ): { at: number; text: string } {
   const { mask, source } = lx;
   const eol = eolOf(source);
@@ -233,6 +267,15 @@ export function insertAfter(
     const nl = source.indexOf("\n", k);
     if (mask.slice(k, nl < 0 ? mask.length : nl).trim() !== "") break;
     k = nl < 0 ? source.length : nl + 1;
+  }
+  if (options?.skipKotlinFileAnnotations) {
+    const annEnd = skipKotlinFileAnnotations(mask, k);
+    if (annEnd >= 0) {
+      const nl = source.indexOf("\n", annEnd);
+      return nl < 0
+        ? { at: source.length, text: `${eol}${eol}${line}${eol}` }
+        : { at: nl + 1, text: `${eol}${line}${eol}` };
+    }
   }
   return { at: k, text: `${line}${eol}${eol}` };
 }

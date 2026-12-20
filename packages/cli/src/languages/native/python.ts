@@ -38,7 +38,7 @@ import {
   type Raise,
 } from "./common.js";
 
-export const PYTHON_RUNTIME = "callsign";
+const PYTHON_RUNTIME = "callsign";
 
 const BUILTINS = new Set([
   "BaseException",

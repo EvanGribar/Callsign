@@ -188,3 +188,91 @@ describe("generate rejects registry namespace mismatch (#151)", () => {
     expect(fx.read(REGISTRY)).toBe(foreign);
   });
 });
+
+describe("generate excludes identify() code spans when updating shown codes", () => {
+  it("recodes a duplicate failure mark and shown string without altering a same-function identify() call", async () => {
+    fx = fixture({
+      "src/a.ts": `import { identify } from "@callsign/runtime";
+export function run(flag: boolean) {
+  if (flag) {
+    throw identify(new Error("original"), "APP-00000001");
+  }
+  return "ok";
+}
+`,
+    });
+    expect((await fx.cli("generate")).code).toBe(0);
+    const original = /"(APP-[0-9A-F]{8})"/.exec(fx.read("src/a.ts"))![1]!;
+
+    fx.write(
+      "src/a.ts",
+      `import { identify } from "@callsign/runtime";
+export function run(flag: boolean) {
+  if (flag) {
+    throw identify(new Error("original"), "${original}");
+  }
+  // callsign:failure ${original} Fallback failure
+  return \`Something went wrong (${original})\`;
+}
+`,
+    );
+
+    const r = await fx.cli("generate", "--fix-duplicates", "--json");
+    expect(r.code).toBe(0);
+    expect(r.json.skipped).toEqual([]);
+    expect(r.json.duplicates).toEqual([]);
+    expect(r.json.filesChanged).toEqual(["src/a.ts"]);
+    expect(r.json.recoded).toHaveLength(1);
+
+    const recoded = r.json.recoded[0].code as string;
+    expect(recoded).not.toBe(original);
+    const out = fx.read("src/a.ts");
+    expect(out).toContain(`identify(new Error("original"), "${original}")`);
+    expect(out).toContain(`// callsign:failure ${recoded} Fallback failure`);
+    expect(out).toContain(`\`Something went wrong (${recoded})\``);
+    expect((await fx.cli("check")).code).toBe(0);
+  });
+
+  it("ignores an identify() call inside a nested function instead of refusing the shown-code update", async () => {
+    fx = fixture({
+      "src/a.ts": `import { identify } from "@callsign/runtime";
+export function run() {
+  const fail = () => {
+    throw identify(new Error("original"), "APP-00000001");
+  };
+  return fail;
+}
+`,
+    });
+    expect((await fx.cli("generate")).code).toBe(0);
+    const original = /"(APP-[0-9A-F]{8})"/.exec(fx.read("src/a.ts"))![1]!;
+
+    fx.write(
+      "src/a.ts",
+      `import { identify } from "@callsign/runtime";
+export function run(flag: boolean) {
+  const fail = () => {
+    throw identify(new Error("original"), "${original}");
+  };
+  if (flag) return fail();
+  // callsign:failure ${original} Fallback failure
+  return "Error code: ${original}";
+}
+`,
+    );
+
+    const r = await fx.cli("generate", "--fix-duplicates", "--json");
+    expect(r.code).toBe(0);
+    expect(r.json.skipped).toEqual([]);
+    expect(r.json.duplicates).toEqual([]);
+    expect(r.json.recoded).toHaveLength(1);
+
+    const recoded = r.json.recoded[0].code as string;
+    expect(recoded).not.toBe(original);
+    const out = fx.read("src/a.ts");
+    expect(out).toContain(`identify(new Error("original"), "${original}")`);
+    expect(out).toContain(`// callsign:failure ${recoded} Fallback failure`);
+    expect(out).toContain(`"Error code: ${recoded}"`);
+    expect((await fx.cli("check")).code).toBe(0);
+  });
+});

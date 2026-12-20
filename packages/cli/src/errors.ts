@@ -29,7 +29,7 @@
  */
 import { posix } from "node:path";
 import type { AliasResolver } from "./aliases.js";
-import { forEachChild, patternNames, unwrapTs, type Node } from "./ast.js";
+import { forEachChild, patternNames, someChild, unwrapTs, type Node } from "./ast.js";
 import { packageErrors, type PackageErrors } from "./packages.js";
 import type { ScopeIndex } from "./scope.js";
 import type { SubpathImportResolver } from "./workspaces.js";
@@ -239,45 +239,9 @@ function returnsOf(fn: Node): (Node | null)[] {
   if (fn.body.type !== "BlockStatement") return [fn.body];
   const out: (Node | null)[] = [];
   const visit = (node: Node) => {
+    if (OWN_RETURNS.has(node.type)) return;
     if (node.type === "ReturnStatement") out.push(node.argument ?? null);
-    for (const key in node) {
-      if (!Object.hasOwn(node, key)) continue;
-      switch (key) {
-        case "loc":
-        case "start":
-        case "end":
-        case "type":
-        case "extra":
-        case "range":
-        case "leadingComments":
-        case "trailingComments":
-        case "innerComments":
-        case "tokens":
-          continue;
-        default:
-          break;
-      }
-      const value = node[key];
-      if (Array.isArray(value)) {
-        for (let i = 0; i < value.length; i++) {
-          const child = value[i];
-          if (
-            child !== null &&
-            typeof child === "object" &&
-            typeof child.type === "string" &&
-            !OWN_RETURNS.has(child.type)
-          )
-            visit(child);
-        }
-      } else if (
-        value !== null &&
-        typeof value === "object" &&
-        typeof value.type === "string" &&
-        !OWN_RETURNS.has(value.type)
-      ) {
-        visit(value);
-      }
-    }
+    forEachChild(node, visit);
   };
   visit(fn.body);
   return out;
@@ -316,50 +280,14 @@ function terminates(s: Node | null | undefined): boolean {
   }
 }
 
+function hasBreakChild(child: Node): boolean {
+  return !OWN_RETURNS.has(child.type) && containsBreak(child);
+}
+
 /** Whether a `break` appears in the node, outside nested functions. */
 function containsBreak(node: Node): boolean {
   if (node.type === "BreakStatement") return true;
-  for (const key in node) {
-    if (!Object.hasOwn(node, key)) continue;
-    switch (key) {
-      case "loc":
-      case "start":
-      case "end":
-      case "type":
-      case "extra":
-      case "range":
-      case "leadingComments":
-      case "trailingComments":
-      case "innerComments":
-      case "tokens":
-        continue;
-      default:
-        break;
-    }
-    const value = node[key];
-    if (Array.isArray(value)) {
-      for (let i = 0; i < value.length; i++) {
-        const child = value[i];
-        if (
-          child !== null &&
-          typeof child === "object" &&
-          typeof child.type === "string" &&
-          !OWN_RETURNS.has(child.type) &&
-          containsBreak(child)
-        )
-          return true;
-      }
-    } else if (
-      value !== null &&
-      typeof value === "object" &&
-      typeof value.type === "string" &&
-      !OWN_RETURNS.has(value.type) &&
-      containsBreak(value)
-    ) {
-      return true;
-    }
-  }
-  return false;
+  return someChild(node, hasBreakChild);
 }
 
 /** `Object.assign(<target>, ...)`, which returns its first argument. */
@@ -371,20 +299,6 @@ export function isObjectAssign(e: Node, scope: ScopeIndex): boolean {
     e.arguments.length >= 1 &&
     e.arguments[0].type !== "SpreadElement"
   );
-}
-
-/** `const x = <init>` declarations whose binding is a plain name: declaration position -> initializer. */
-export function constInitializers(program: Node): Map<number, Node> {
-  const inits = new Map<number, Node>();
-  const visit = (node: Node) => {
-    if (node.type === "VariableDeclaration" && node.kind === "const") {
-      for (const d of node.declarations as Node[])
-        if (d.id?.type === "Identifier" && d.init) inits.set(d.id.start, d.init);
-    }
-    forEachChild(node, visit);
-  };
-  visit(program);
-  return inits;
 }
 
 /** `Object.<method>(x, ...)` calls that change `x`; `keys`, `entries`, `values`, `freeze`... leave its properties alone. */
@@ -701,7 +615,8 @@ export function collectFacts(
   for (const d of scope.redeclared()) scope.mutable.add(d);
   type DeclEntry = { kind: "decl"; node: Node; exported: boolean } | { kind: "expr"; node: Node };
   const entries: DeclEntry[] = [];
-  const visit = (node: Node, parent: Node | null) => {
+  let parent: Node | null = null;
+  const visit = (node: Node) => {
     // A binding is mutable when assigned after its declaration or declared more than once.
     let written: Node[] | null = null;
     // Writes to a property: `x.a = ...`, `x.a.b++`, `delete x.a`, `Object.assign(x, ...)`, `Object.defineProperty(x, ...)`.
@@ -762,35 +677,12 @@ export function collectFacts(
     }
 
     // Declarations anywhere in the file (classes and factories may be nested in modules or blocks).
-    for (const key in node) {
-      if (!Object.hasOwn(node, key)) continue;
-      switch (key) {
-        case "loc":
-        case "start":
-        case "end":
-        case "type":
-        case "extra":
-        case "range":
-        case "leadingComments":
-        case "trailingComments":
-        case "innerComments":
-        case "tokens":
-          continue;
-        default:
-          break;
-      }
-      const value = node[key];
-      if (Array.isArray(value)) {
-        for (let i = 0; i < value.length; i++) {
-          const child = value[i];
-          if (child !== null && typeof child === "object" && typeof child.type === "string") visit(child, node);
-        }
-      } else if (value !== null && typeof value === "object" && typeof value.type === "string") {
-        visit(value, node);
-      }
-    }
+    const prev = parent;
+    parent = node;
+    forEachChild(node, visit);
+    parent = prev;
   };
-  visit(program, null);
+  visit(program);
   for (const entry of entries) {
     if (entry.kind === "decl") visitDecl(entry.node, entry.exported);
     else declare(entry.node.id.start, entry.node, entry.node.id.name);

@@ -439,7 +439,9 @@ function sourceIssues(
       file: s.file,
       line: s.line,
       code: s.code!,
-      message: `Invalid identifier ${s.code} (expected ${namespace}-XXXXXXXX)`,
+      message: s.code
+        ? `Invalid identifier ${s.code} (expected ${namespace}-XXXXXXXX)`
+        : `Invalid identifier (expected a static ${namespace}-XXXXXXXX string literal)`,
     });
   }
   for (const d of findDuplicates(valid)) {

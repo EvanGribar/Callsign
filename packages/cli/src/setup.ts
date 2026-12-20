@@ -4,12 +4,12 @@ import { renderAgentsSnippet } from "./agents-snippet.js";
 import { resolveInside } from "./boundary.js";
 import { check, type CheckResult } from "./check.js";
 import { CONFIG_FILE, ConfigError, loadConfig } from "./config.js";
-import { AGENTS_HEADING, checkAgents, checkCi, doctor } from "./doctor.js";
+import { AGENTS_HEADING, checkAgents, checkCi, doctor, foreignRuntimeDetails } from "./doctor.js";
 import { generate, type GenerateResult } from "./generate.js";
+import { languageById } from "./languages/catalog.js";
 import { init, type InitResult } from "./project.js";
 import {
   detectCliRunner,
-  detectPackageManager,
   readPackageJson,
   suggestNamespace,
   suggestProjectName,
@@ -17,10 +17,10 @@ import {
   type PackageManager,
 } from "./runner.js";
 import { toPosix } from "./util.js";
-import { findWorkspace } from "./workspaces.js";
+import { findWorkspace, withWorkspaceCache } from "./workspaces.js";
 import { WorkspaceRootError } from "./workspace-run.js";
 
-export { detectCliRunner, detectPackageManager, suggestNamespace, suggestProjectName, type PackageManager };
+export { detectCliRunner, suggestNamespace, type PackageManager };
 
 /**
  * `callsign setup`: everything between "the CLI is installed" and "`callsign check` passes in CI",
@@ -61,112 +61,144 @@ export interface SetupOptions {
   agents?: boolean;
   /** Treat a workspace root as one project instead of asking for a setup per package. */
   singleProject?: boolean;
+  /** Run `generate` even when a detected native language runtime is not verified. */
+  allowUnverifiedRuntime?: boolean;
 }
 
 export async function setup(root: string, version: string, options: SetupOptions = {}): Promise<SetupResult> {
-  root = resolve(root);
-  const pkg = readPackageJson(root);
-  const ws = findWorkspace(root);
-  if (
-    ws &&
-    ws.root === root &&
-    ws.packages.length > 0 &&
-    !options.singleProject &&
-    !existsSync(join(root, CONFIG_FILE))
-  ) {
-    const dirs = ws.packages.map(
-      (p) => `callsign --cwd ${p.dir} setup --namespace ${suggestNamespace(p.name ?? basename(p.dir)) ?? "APP"}`,
+  return withWorkspaceCache(async () => {
+    root = resolve(root);
+    const pkg = readPackageJson(root);
+    const ws = findWorkspace(root);
+    if (
+      ws &&
+      ws.root === root &&
+      ws.packages.length > 0 &&
+      !options.singleProject &&
+      !existsSync(join(root, CONFIG_FILE))
+    ) {
+      const dirs = ws.packages.map(
+        (p) => `callsign --cwd ${p.dir} setup --namespace ${suggestNamespace(p.name ?? basename(p.dir)) ?? "APP"}`,
+      );
+      throw new WorkspaceRootError(
+        `This is a workspace root with ${ws.packages.length} packages. Each package that throws errors gets its own namespace, so set them up one at a time (or pass --single-project to give the whole repository one namespace).`,
+        dirs,
+      );
+    }
+
+    const steps: SetupStep[] = [];
+    const cli = detectCliRunner(root);
+    const namespace = options.namespace ?? suggestNamespace(suggestProjectName(root)) ?? "APP";
+
+    // 1. Config
+    const initResult = await init(root, namespace);
+    steps.push({
+      id: "config",
+      status: initResult.configCreated ? "done" : "skipped",
+      message: initResult.configCreated
+        ? `Created ${CONFIG_FILE} (namespace ${initResult.namespace})`
+        : `Using existing ${CONFIG_FILE} (namespace ${initResult.namespace})`,
+      files: initResult.configCreated ? [CONFIG_FILE] : [],
+    });
+
+    // 2. Identifiers (gated on verified runtime availability for non-JS native languages)
+    const foreignNativeIds = initResult.languages
+      .filter((l) => l.included && l.support === "native" && l.id !== "javascript")
+      .map((l) => l.id);
+    const runtimeCheck = foreignNativeIds.length > 0 ? foreignRuntimeDetails(root, version, foreignNativeIds) : null;
+    const unverifiedLangs = runtimeCheck
+      ? [...runtimeCheck.missingIds.map((id) => languageById(id)?.name ?? id), ...runtimeCheck.unverifiedNames]
+      : [];
+    const skipGenerateForRuntime = unverifiedLangs.length > 0 && !options.allowUnverifiedRuntime;
+
+    let gen: GenerateResult | null = null;
+    if (skipGenerateForRuntime) {
+      steps.push({
+        id: "generate",
+        status: "skipped",
+        message: `Skipped generating identifiers: ${unverifiedLangs.join(", ")} runtime is not verified (install the runtime first, or pass --allow-unverified-runtime)`,
+        files: [],
+      });
+    } else {
+      const loaded = loadConfig(root);
+      gen = await generate(loaded);
+      const generated =
+        gen.problems.length === 0 &&
+        gen.duplicates.length === 0 &&
+        gen.skipped.length === 0 &&
+        gen.invalid.length === 0 &&
+        gen.reused.length === 0;
+      steps.push({
+        id: "generate",
+        status: generated ? (gen.assigned.length > 0 || gen.registry.changed ? "done" : "skipped") : "failed",
+        message: generated
+          ? `${gen.assigned.length} errors got identifiers, ${gen.preserved} existing preserved`
+          : "Could not finish generating identifiers; fix what is reported and run setup again",
+        files: generated ? [...gen.filesChanged, ...(gen.registry.changed ? [gen.registry.path] : [])] : [],
+      });
+      if (!generated)
+        return {
+          ok: false,
+          namespace: initResult.namespace,
+          packageManager: cli.packageManager,
+          runner: cli.runner,
+          steps,
+          init: initResult,
+          generate: gen,
+          check: null,
+          nextSteps: [],
+        };
+    }
+
+    // 3. CI
+    steps.push(
+      options.ci === "none"
+        ? { id: "ci", status: "skipped", message: "CI left alone (--ci none)", files: [] }
+        : setupCi(root, pkg, version, cli.runner),
     );
-    throw new WorkspaceRootError(
-      `This is a workspace root with ${ws.packages.length} packages. Each package that throws errors gets its own namespace, so set them up one at a time (or pass --single-project to give the whole repository one namespace).`,
-      dirs,
+
+    // 4. Agent instructions
+    steps.push(
+      options.agents === false
+        ? { id: "agents", status: "skipped", message: "Agent instructions left alone (--no-agents)", files: [] }
+        : setupAgents(root, version, cli.runner, initResult.namespace),
     );
-  }
 
-  const steps: SetupStep[] = [];
-  const cli = detectCliRunner(root);
-  const namespace = options.namespace ?? suggestNamespace(suggestProjectName(root)) ?? "APP";
-
-  // 1. Config
-  const initResult = await init(root, namespace);
-  steps.push({
-    id: "config",
-    status: initResult.configCreated ? "done" : "skipped",
-    message: initResult.configCreated
-      ? `Created ${CONFIG_FILE} (namespace ${initResult.namespace})`
-      : `Using existing ${CONFIG_FILE} (namespace ${initResult.namespace})`,
-    files: initResult.configCreated ? [CONFIG_FILE] : [],
-  });
-
-  // 2. Identifiers
-  const loaded = loadConfig(root);
-  const gen = await generate(loaded);
-  const generated =
-    gen.problems.length === 0 &&
-    gen.duplicates.length === 0 &&
-    gen.skipped.length === 0 &&
-    gen.invalid.length === 0 &&
-    gen.reused.length === 0;
-  steps.push({
-    id: "generate",
-    status: generated ? (gen.assigned.length > 0 || gen.registry.changed ? "done" : "skipped") : "failed",
-    message: generated
-      ? `${gen.assigned.length} errors got identifiers, ${gen.preserved} existing preserved`
-      : "Could not finish generating identifiers; fix what is reported and run setup again",
-    files: generated ? [...gen.filesChanged, ...(gen.registry.changed ? [gen.registry.path] : [])] : [],
-  });
-  if (!generated)
+    // 5. Prove it works, then list what is left.
+    const checked = skipGenerateForRuntime ? null : await check(loadConfig(root), {});
+    const report = await doctor(root, version);
+    const runtimeNextSteps = skipGenerateForRuntime
+      ? [
+          `Install the ${unverifiedLangs.join(", ")} runtime library before generating codes. ${runtimeCheck!.instructions}`,
+          `After adding the runtime library, run \`${cli.runner} generate\` and \`${cli.runner} check\` (or re-run \`${cli.runner} setup --allow-unverified-runtime\`).`,
+        ]
+      : [];
+    const nextSteps = [
+      ...runtimeNextSteps,
+      // The unproven-throw advice (init.advice) already has its own, more specific steps.
+      ...report.checks
+        .filter(
+          (c) =>
+            (c.status === "warn" || c.status === "fail") &&
+            c.fix &&
+            !(c.id === "ambiguous" && initResult.advice.nextSteps.length > 0) &&
+            !(skipGenerateForRuntime && (c.id === "check" || c.id === "runtime")),
+        )
+        .map((c) => `${c.message}. ${c.fix!.instructions}`),
+    ];
+    const ok = (checked ? checked.ok : true) && steps.every((s) => s.status !== "failed");
     return {
-      ok: false,
+      ok,
       namespace: initResult.namespace,
       packageManager: cli.packageManager,
       runner: cli.runner,
       steps,
       init: initResult,
       generate: gen,
-      check: null,
-      nextSteps: [],
+      check: checked,
+      nextSteps,
     };
-
-  // 3. CI
-  steps.push(
-    options.ci === "none"
-      ? { id: "ci", status: "skipped", message: "CI left alone (--ci none)", files: [] }
-      : setupCi(root, pkg, version, cli.runner),
-  );
-
-  // 4. Agent instructions
-  steps.push(
-    options.agents === false
-      ? { id: "agents", status: "skipped", message: "Agent instructions left alone (--no-agents)", files: [] }
-      : setupAgents(root, version, cli.runner, initResult.namespace),
-  );
-
-  // 5. Prove it works, then list what is left.
-  const checked = await check(loadConfig(root), {});
-  const report = await doctor(root, version);
-  const nextSteps = [
-    // The unproven-throw advice (init.advice) already has its own, more specific steps.
-    ...report.checks
-      .filter(
-        (c) =>
-          (c.status === "warn" || c.status === "fail") &&
-          c.fix &&
-          !(c.id === "ambiguous" && initResult.advice.nextSteps.length > 0),
-      )
-      .map((c) => `${c.message}. ${c.fix!.instructions}`),
-  ];
-  return {
-    ok: checked.ok && steps.every((s) => s.status !== "failed"),
-    namespace: initResult.namespace,
-    packageManager: cli.packageManager,
-    runner: cli.runner,
-    steps,
-    init: initResult,
-    generate: gen,
-    check: checked,
-    nextSteps,
-  };
+  });
 }
 
 // ---------------------------------------------------------------- CI
@@ -187,7 +219,7 @@ function isGitHub(gitRoot: string): boolean {
 }
 
 const SAFE_WORKFLOW_VERSION = /^[0-9A-Za-z][0-9A-Za-z._+-]*$/;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: Reject control characters in GitHub Actions working-directory
+// biome-ignore lint/suspicious/noControlCharactersInRegex: Reject ASCII control characters in workingDirectory
 const UNSAFE_WORKING_DIRECTORY = /[\r\n\x00-\x1f\x7f\u0085\u2028\u2029]/;
 
 export function workflowFor(version: string, workingDirectory: string): string {

@@ -53,7 +53,7 @@ export function fromRoot(dir: string, file: string): string {
 }
 
 /** Namespaces used by more than one project: their codes could not be told apart in logs. */
-export function namespaceConflicts(projects: LoadedProject[]): { namespace: string; dirs: string[] }[] {
+function namespaceConflicts(projects: LoadedProject[]): { namespace: string; dirs: string[] }[] {
   const by = new Map<string, string[]>();
   for (const p of projects) {
     const ns = p.loaded.config.namespace;

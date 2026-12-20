@@ -611,6 +611,38 @@ describe("Java, Kotlin, C# and PHP", () => {
     expect((await fx.cli("check")).code).toBe(0);
   });
 
+  it("Kotlin: places fallback import after leading @file: annotations", async () => {
+    const single = `@file:Suppress("UNUSED_PARAMETER")\n\nfun greet(name: String) {\n    throw IllegalArgumentException("bad")\n}\n`;
+    const multiple = `// license\n@file:JvmName("Helpers")\n\n// suppress unused\n@file:Suppress("UNUSED_PARAMETER")\n\nfun helper(x: Int) {\n    throw IllegalArgumentException("bad")\n}\n`;
+    const multiline = `@file:Suppress(\n    "UNUSED_PARAMETER",\n    "NOTHING_TO_INLINE",\n)\n@file:[\n    JvmName("Multi")\n    JvmMultifileClass\n]\n\nfun multi(x: Int) {\n    throw IllegalArgumentException("bad")\n}\n`;
+    const withDoc = `@file:Suppress("UNUSED_PARAMETER")\n/** Greets someone. */\nfun documented(name: String) {\n    throw IllegalArgumentException("bad")\n}\n`;
+    fx = fixture(
+      {
+        "src/Single.kt": single,
+        "src/Multiple.kt": multiple,
+        "src/Multiline.kt": multiline,
+        "src/WithDoc.kt": withDoc,
+      },
+      config(["**/*.kt"]),
+    );
+    const gen = await fx.cli("generate", "--json");
+    expect(gen.code).toBe(0);
+    expect(gen.json.assigned).toHaveLength(4);
+    expect(blind(fx.read("src/Single.kt"))).toBe(
+      `@file:Suppress("UNUSED_PARAMETER")\n\nimport io.github.evangribar.callsign.Callsign\n\nfun greet(name: String) {\n    throw Callsign.identify(IllegalArgumentException("bad"), "CODE")\n}\n`,
+    );
+    expect(blind(fx.read("src/Multiple.kt"))).toBe(
+      `// license\n@file:JvmName("Helpers")\n\n// suppress unused\n@file:Suppress("UNUSED_PARAMETER")\n\nimport io.github.evangribar.callsign.Callsign\n\nfun helper(x: Int) {\n    throw Callsign.identify(IllegalArgumentException("bad"), "CODE")\n}\n`,
+    );
+    expect(blind(fx.read("src/Multiline.kt"))).toBe(
+      `@file:Suppress(\n    "UNUSED_PARAMETER",\n    "NOTHING_TO_INLINE",\n)\n@file:[\n    JvmName("Multi")\n    JvmMultifileClass\n]\n\nimport io.github.evangribar.callsign.Callsign\n\nfun multi(x: Int) {\n    throw Callsign.identify(IllegalArgumentException("bad"), "CODE")\n}\n`,
+    );
+    expect(blind(fx.read("src/WithDoc.kt"))).toBe(
+      `@file:Suppress("UNUSED_PARAMETER")\n\nimport io.github.evangribar.callsign.Callsign\n/** Greets someone. */\nfun documented(name: String) {\n    throw Callsign.identify(IllegalArgumentException("bad"), "CODE")\n}\n`,
+    );
+    expect((await fx.cli("check")).code).toBe(0);
+  });
+
   it("C#: throw statements and expressions, using placement, rethrow", async () => {
     const src = `using System;\nusing System.Linq;\n\nnamespace Shop;\n\npublic class Orders\n{\n    public Orders(string id) : base()\n    {\n        Id = id ?? throw new ArgumentNullException(nameof(id));\n    }\n\n    public string Load(int id)\n    {\n        try { Run(); } catch (Exception) { throw; }\n        if (id == 1) throw new InvalidOperationException($"order {id} closed");\n        throw new OrderNotFoundException(@"C:\\orders\\" + id) { HelpLink = "x" };\n    }\n}\n`;
     fx = fixture({ "src/Orders.cs": src }, config(["**/*.cs"]));
@@ -844,7 +876,7 @@ describe("edge cases and cross-command integration", () => {
       { "pyproject.toml": "[project]\nname='x'\n", "app/a.py": `def f():\n    raise ValueError("x")\n` },
       null,
     );
-    const setupRes = await fx.cli("setup", "--json");
+    const setupRes = await fx.cli("setup", "--allow-unverified-runtime", "--json");
     expect(setupRes.code).toBe(0);
     expect(setupRes.json.ok).toBe(true);
     const doc = await fx.cli("doctor", "--json");

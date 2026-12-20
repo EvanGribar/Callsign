@@ -67,3 +67,19 @@ export {
   type WorkspaceMarkdownEntry,
 } from "./diff.js";
 export { recover, type RecoverResult, type RecoverOptions } from "./recover.js";
+export {
+  formatSarif,
+  SARIF_RULES,
+  SARIF_RULE_IDS,
+  SARIF_SCHEMA,
+  SARIF_VERSION,
+  type SarifLog,
+  type SarifRun,
+  type SarifResult,
+  type SarifReportingDescriptor,
+  type SarifRuleId,
+  type SarifLevel,
+  type SarifInvocation,
+  type SarifLocation,
+  type SarifPhysicalLocation,
+} from "./sarif.js";

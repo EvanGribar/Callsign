@@ -229,12 +229,12 @@ export function diff(
   return result;
 }
 
-export function hasChanges(r: DiffResult): boolean {
+function hasChanges(r: DiffResult): boolean {
   return r.added.length + r.retired.length + r.relocated.length + r.modified.length > 0;
 }
 
 /** A short label for one side, e.g. `release 1.2.0`, `main (3f2a9c1b2d4e)`, `working tree`. */
-export function describeSource(s: DiffSource): string {
+function describeSource(s: DiffSource): string {
   if (s.type === "current") return "working tree";
   if (s.type === "manifest") return `release ${s.release}`;
   return s.commit && !s.commit.startsWith(s.ref) ? `${s.ref} (${s.commit.slice(0, 12)})` : s.ref.slice(0, 12);

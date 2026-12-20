@@ -13,7 +13,6 @@ export const RUNTIME_MODULE = "@callsign/runtime";
 export const ENFORCEMENT_LEVELS = ["default", "strict", "baseline"] as const;
 export type Enforcement = (typeof ENFORCEMENT_LEVELS)[number];
 export const EXPOSURE_LEVELS = ["report", "strict"] as const;
-export type ExposureLevel = (typeof EXPOSURE_LEVELS)[number];
 
 const DEFAULT_EXCLUDE = [
   "**/.callsign/**",

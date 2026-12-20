@@ -67,7 +67,7 @@ export interface InitResult {
 const STRICT_MAX = 5;
 const EXAMPLES = 5;
 
-export function adviseEnforcement(summary: ScanSummary, current: EnforcementLevel): InitAdvice {
+function adviseEnforcement(summary: ScanSummary, current: EnforcementLevel): InitAdvice {
   const unproven = summary.throws.filter((t) => t.outcome === "ambiguous");
   const base = {
     unprovenThrows: unproven.length,
@@ -95,7 +95,7 @@ export function adviseEnforcement(summary: ScanSummary, current: EnforcementLeve
     };
   }
   const resolve =
-    "Look at them with `callsign scan --json` (the `ambiguous` list and `throws` with outcome `ambiguous`), and make each provable: import the error class directly, add the package to `packageErrors`, or wrap it with `identify()`; or mark it `// callsign-ignore`.";
+    "Look at them with `callsign scan --json` (the `ambiguous` list and `throws` with outcome `ambiguous`), and resolve each: make it provable (import the error class or factory directly, or add the package to `packageErrors`), add `// callsign-track` on the line above and run `callsign generate`, or mark it `// callsign-ignore`.";
   if (unproven.length <= STRICT_MAX) {
     return {
       ...base,
@@ -317,7 +317,7 @@ export function list(loaded: LoadedConfig, filter: ListFilter = {}): ListEntry[]
     .map((code) => ({ code, ...registry.errors[code]! }))
     .filter((e) => !filter.status || e.status === filter.status)
     .filter((e) => !prefix || e.file.startsWith(prefix))
-    .filter((e) => !symbol || Boolean(e.symbol?.toLowerCase().includes(symbol)))
+    .filter((e) => !symbol || e.symbol?.toLowerCase().includes(symbol))
     .filter((e) => !kind || (e.kind !== null && e.kind.toLowerCase() === kind))
     .filter(
       (e) =>
