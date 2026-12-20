@@ -310,3 +310,20 @@ export function formatMarkdown(r: DiffResult): string {
   );
   return out.join("\n") + "\n";
 }
+
+export type WorkspaceMarkdownEntry = { dir: string; namespace: string } & (
+  | DiffResult
+  | { skipped: { message: string } }
+);
+
+/** GitHub-flavored Markdown for a workspace diff (one section per project). */
+export function formatWorkspaceMarkdown(entries: readonly WorkspaceMarkdownEntry[]): string {
+  return entries
+    .map((entry) => {
+      const label = entry.dir === "." ? "Workspace root" : cell(entry.dir);
+      const ns = cell(entry.namespace);
+      const body = "skipped" in entry ? `Skipped: ${cell(entry.skipped.message)}\n` : formatMarkdown(entry);
+      return `### ${label} (${ns})\n\n${body}`;
+    })
+    .join("\n");
+}
