@@ -49,10 +49,91 @@ describe("lexer", () => {
   });
 
   it("never throws on unterminated input", () => {
-    for (const id of ["python", "rust", "lua", "csharp", "ruby", "sql"]) {
+    for (const id of ["python", "rust", "lua", "csharp", "ruby", "php", "sql"]) {
       const l = lexed(id, `x = "open\n/* never closed\n'`);
       expect(l.mask).toHaveLength(l.source.length);
     }
+    const unterminatedRegex = lexed("ruby", `x = /can't\nraise StandardError, "boom"\n`);
+    expect(unterminatedRegex.mask).toHaveLength(unterminatedRegex.source.length);
+    expect(unterminatedRegex.mask).toContain(`raise StandardError,`);
+
+    const unterminatedHeredoc = lexed("php", `<?php\n$s = <<<EOT\nDon't close`);
+    expect(unterminatedHeredoc.mask).toHaveLength(unterminatedHeredoc.source.length);
+  });
+
+  it("handles Ruby regex literals with apostrophes without misclassifying division", () => {
+    const src = [
+      `x = /can't/`,
+      `y = /'/`,
+      `z = / 'foo/`,
+      `esc = /a\\/b'c/i`,
+      `cls = /[/'a]/`,
+      `raise StandardError, "boom"`,
+      `# callsign:failure regex did not mask this`,
+    ].join("\n") + "\n";
+    const l = lexed("ruby", src);
+    expect(l.mask).toHaveLength(src.length);
+    expect(l.mask).toContain(`raise StandardError,`);
+    expect(l.comments.map((c) => c.value)).toEqual([" callsign:failure regex did not mask this"]);
+    expect(l.strings.map((s) => src.slice(s.start, s.end))).toEqual([`"boom"`]);
+
+    const scan = scanSource("service.rb", `def run\n  x = /can't/\n  y = /'/\n  # callsign:failure regex did not mask this\n  raise StandardError, "boom"\nend\n`);
+    expect(scan.sites.map((s) => [s.kind, s.message])).toEqual([
+      ["annotation", "regex did not mask this"],
+      ["StandardError", "boom"],
+    ]);
+
+    const divSrc = `q = a / b / c\nraise StandardError, "after division"\n`;
+    const divLex = lexed("ruby", divSrc);
+    expect(divLex.mask).toHaveLength(divSrc.length);
+    expect(divLex.mask.split("\n")[0]).toBe("q = a / b / c");
+    expect(divLex.mask).toContain(`raise StandardError,`);
+  });
+
+  it("handles PHP heredocs and nowdocs with apostrophes and indented closing markers", () => {
+    const heredocSrc = [
+      `<?php`,
+      `$a = <<<EOT`,
+      `Don't panic`,
+      `'leading quote`,
+      `EOT_NOT_END`,
+      `EOT;`,
+      `$b = <<<"DOC"`,
+      `    'indented heredoc`,
+      `    DOC;`,
+      `$c = <<<'NOW'`,
+      `    Don't interpolate 'here`,
+      `    NOW;`,
+      `// callsign:failure heredoc did not mask this`,
+      `throw new RuntimeException("boom");`,
+    ].join("\n") + "\n";
+    const l = lexed("php", heredocSrc);
+    expect(l.mask).toHaveLength(heredocSrc.length);
+    expect(l.mask).toContain(`throw new RuntimeException(`);
+    expect(l.comments.map((c) => c.value)).toEqual([" callsign:failure heredoc did not mask this"]);
+
+    const scan = scanSource("service.php", heredocSrc);
+    expect(scan.sites.map((s) => [s.kind, s.message])).toEqual([
+      ["annotation", "heredoc did not mask this"],
+      ["RuntimeException", "boom"],
+    ]);
+  });
+
+  it("blocks identifier-preceded quotes while preserving prefixed strings, Lua f[[...]], and multiline quotes", () => {
+    const lua = lexed("lua", `local x = f[[ -- not a comment ]]\n-- real comment\n`);
+    expect(lua.strings.map((s) => lua.source.slice(s.start, s.end))).toEqual([`[[ -- not a comment ]]`]);
+    expect(lua.comments.map((c) => c.value)).toEqual([" real comment"]);
+
+    const py = lexed("python", `a = r"raw"\nb = f'fmt'\n`);
+    expect(py.strings.map((s) => py.source.slice(s.start, s.end))).toEqual([`r"raw"`, `f'fmt'`]);
+
+    const rbMulti = lexed("ruby", `s = 'line 1\nraise StandardError, "masked"\nline 3'\nraise ArgumentError, "real"\n`);
+    expect(rbMulti.mask).not.toContain(`StandardError`);
+    expect(rbMulti.mask).toContain(`ArgumentError`);
+
+    const phpMulti = lexed("php", `<?php\n$s = 'line 1\nthrow new RuntimeException("masked");\nline 3';\nthrow new InvalidArgumentException("real");\n`);
+    expect(phpMulti.mask).not.toContain(`RuntimeException`);
+    expect(phpMulti.mask).toContain(`InvalidArgumentException`);
   });
 
   it("handles prefixed strings, triple-quote precedence, and identifier-adjacent prefixes/quotes", () => {
@@ -75,11 +156,10 @@ describe("lexer", () => {
       ["BR", "'''", "single triple"],
       ["u", '"', "uni"],
       ["t", '"', "tmpl"],
-      ["", '"', "not prefixed"],
     ]);
     for (const s of l.strings) expect(l.stringAt(s.start)).toBe(s);
     expect(l.mask).toHaveLength(src.length);
-    expect(l.mask).toContain("g = foo_r");
+    expect(l.mask).toContain(`g = foo_r"not prefixed"`);
 
     const hs = lexed("haskell", `f x' = it's -- comment`);
     expect(hs.comments.map((c) => c.value)).toEqual([" comment"]);
