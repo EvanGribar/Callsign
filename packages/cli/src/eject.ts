@@ -22,7 +22,7 @@ import type { IdentifyCall, NativeDetector } from "./languages/native/common.js"
 import { go } from "./languages/native/go.js";
 import { python } from "./languages/native/python.js";
 import { ruby } from "./languages/native/ruby.js";
-import { closeOf } from "./languages/text.js";
+import { closeOf, identifiersIn } from "./languages/text.js";
 import { safeUnlinkSync } from "./platform.js";
 import { detectCliRunner, readPackageJson, type PackageJson } from "./runner.js";
 import { pluginsFor, scanProject, scanSource, type ScanProblem } from "./scan.js";
@@ -1086,11 +1086,19 @@ function ejectNativeImports(file: string, lang: LanguageSpec, lx: Lexed): Native
   }
 }
 
+function lazyIdentifiers(lx: Lexed): () => ReadonlySet<string> {
+  let used: Set<string> | null = null;
+  return () => {
+    if (used === null) used = identifiersIn(lx.mask);
+    return used;
+  };
+}
+
 function ejectForeignSource(file: string, source: string, lang: LanguageSpec, removeComments: boolean): FileEjectOutcome {
   const lx = lex(source, lang);
   const detector = lang.native ? DETECTORS[lang.native] : undefined;
   const identifyCalls: IdentifyCall[] = detector
-    ? detector.detect({ file, lx, isErrorClass: () => false }).identifyCalls
+    ? detector.detect({ file, lx, isErrorClass: () => false, identifiers: lazyIdentifiers(lx) }).identifyCalls
     : [];
 
   // 1. Unwrap identifyCalls using prefix/suffix deletions so nested calls stay valid.
@@ -1156,7 +1164,7 @@ function verifyEjectedSource(file: string, text: string, lang: LanguageSpec | un
   const lx = lex(text, lang);
   const detector = lang.native ? DETECTORS[lang.native] : undefined;
   if (detector) {
-    const det = detector.detect({ file, lx, isErrorClass: () => false });
+    const det = detector.detect({ file, lx, isErrorClass: () => false, identifiers: lazyIdentifiers(lx) });
     if (det.identifyCalls.length > 0) {
       throw new Error(`ejected output still contains ${det.identifyCalls.length} identify() call(s)`);
     }
