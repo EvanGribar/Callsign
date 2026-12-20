@@ -4,6 +4,7 @@ import { exposureReport } from "../src/exposure.js";
 import { scanFailures } from "../src/failures.js";
 import { scanSummary } from "../src/project.js";
 import { scanProject } from "../src/scan.js";
+import { VERSION } from "../src/cli.js";
 import { fixture } from "./helpers.js";
 
 it("resolves imports across the tree cache boundary without retaining stale sources", async () => {
@@ -44,7 +45,7 @@ it("fuses failure analysis across the 512-file tree cache boundary with zero ext
     const expectedSummary = await scanSummary(loaded);
     const expectedFailures = await scanFailures(loaded);
     const expectedJson = JSON.stringify(
-      { schemaVersion: 1, command: "scan", ok: true, ...expectedSummary, failures: expectedFailures },
+      { schemaVersion: 1, cliVersion: VERSION, command: "scan", ok: true, ...expectedSummary, failures: expectedFailures },
       null,
       2,
     );

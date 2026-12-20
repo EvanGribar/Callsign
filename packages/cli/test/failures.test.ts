@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/config.js";
 import { scanFailures, scanFailureSource, type FailureSite } from "../src/failures.js";
 import { scanSummary } from "../src/project.js";
+import { VERSION } from "../src/cli.js";
 import { fixture, type Fixture } from "./helpers.js";
 
 const scan = (source: string, file = "src/a.ts") => scanFailureSource(file, source);
@@ -412,7 +413,7 @@ describe("scan --failures", () => {
     const expectedSummary = await scanSummary(loaded);
     const expectedFailures = await scanFailures(loaded);
     const expectedJson = JSON.stringify(
-      { schemaVersion: 1, command: "scan", ok: expectedSummary.problems.length === 0, ...expectedSummary, failures: expectedFailures },
+      { schemaVersion: 1, cliVersion: VERSION, command: "scan", ok: expectedSummary.problems.length === 0, ...expectedSummary, failures: expectedFailures },
       null,
       2,
     );
