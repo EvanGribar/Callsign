@@ -23,6 +23,7 @@ print JSON for scripts and coding agents.
 | [`callsign list`](#list) | List registered codes | No |
 | [`callsign manifest`](#manifest) | Snapshot codes and their lines for a release | Only with `--out` |
 | [`callsign diff <from> [to]`](#diff) | Show codes added, retired, relocated or modified between releases or branches | No |
+| [`callsign lsp`](#lsp) | Start the Language Server Protocol (LSP) server over stdio for real-time editor diagnostics, quick fixes, hover, and definitions | Editor-driven (via workspace edits) |
 
 Run the CLI that is installed in your project: `npx --no -- callsign <command>` or
 `pnpm exec callsign <command>` (see [why](install.md#why-npx---no)).
@@ -937,3 +938,30 @@ commit, namespace }`), `summary` (counts of `added`, `retired`, `relocated`, `mo
 fields that differ), and `notes` (for example a namespace change). `diff` reports and never fails
 on changes: it exits 0, or 2 when a side cannot be found (`diff-source-not-found`) or read
 (`manifest-invalid`, `registry-invalid`).
+
+## `lsp`
+
+Starts a Language Server Protocol (LSP) server over stdio (`Content-Length` JSON-RPC 2.0) so any
+LSP-capable editor gets real-time diagnostics, quick fixes, hover cards, and Go to Definition
+without leaving the editor.
+
+```bash
+callsign lsp
+callsign --cwd apps/web lsp
+```
+
+- **Diagnostics:** Publishes inline diagnostics on open, debounced edit, and save for
+  `missing-identifier`, `duplicate-identifier`, `invalid-identifier`, `retired-code-reused`,
+  `unresolved-error` (under `strict` or `baseline` enforcement), `stale-code-reference` (under
+  `exposure: "strict"`), and `parse-error`.
+- **Code actions:** Provides `quickfix` actions to assign codes to unidentified errors, recode
+  fixable duplicate copies, or replace reused retired codes, plus `source.fixAll` /
+  `source.fixAll.callsign` to fix all issues in a file and update the registry in one atomic
+  workspace edit.
+- **Hover and Go to Definition:** Hovering over any Callsign code in a string literal or
+  `callsign:failure` comment shows its status, error kind, enclosing symbol, location, and message
+  or template pattern; Go to Definition jumps directly to the error site in source.
+- **Workspaces & watching:** Automatically discovers single projects and monorepo workspace
+  packages, enforces project root path boundaries, and watches `callsign.config.json`, the
+  registry, and the baseline for external changes.
+
