@@ -9,7 +9,8 @@ Per-language Callsign runtime libraries (Python, Go, Java/Kotlin, .NET, PHP, Rub
 - .NET: `dotnet test runtimes/dotnet/test/Callsign.Runtime.Tests`
 - PHP: `php runtimes/php/tests/run.php`
 - Ruby: `ruby runtimes/ruby/test/test_callsign.rb`
-- End-to-end across languages: `pnpm build && node scripts/languages-e2e.mjs --require-all`
+- End-to-end for a single runtime (matching CI matrix): `pnpm build && node scripts/languages-e2e.mjs --require-all <lang>` (where `<lang>` is `python`, `go`, `java kotlin`, `csharp`, `php`, or `ruby`)
+- End-to-end across all languages: `pnpm build && node scripts/languages-e2e.mjs --require-all`
 
 ## Rules
 - Keep Python version in `runtimes/python/pyproject.toml` and `runtimes/python/src/callsign/__init__.py` aligned with the root `package.json` version (`scripts/check-plugins.mjs` checks this).
