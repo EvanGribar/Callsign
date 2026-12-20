@@ -4,10 +4,11 @@ name: release-please
 # packages and both plugin manifests, plus CHANGELOG.md). Merging that PR creates the tag and the
 # GitHub release, then the Release workflow builds, verifies and attaches the tarballs.
 #
-# Tokens: with the default GITHUB_TOKEN, CI does not run on the release PR, because GitHub doesn't
-# start workflows for events that token creates. Add a fine-grained personal access token as the
-# repository secret RELEASE_PLEASE_TOKEN (Contents and Pull requests: read and write) to get CI
-# on release PRs. See RELEASING.md.
+# Tokens: GitHub doesn't start workflows for pushes or PRs made with the default GITHUB_TOKEN, so
+# the release PR would get no checks and could not pass the required checks on main. It does start
+# workflows that GITHUB_TOKEN dispatches, so the release-pr-checks job below starts CI and CodeQL on
+# the release PR branch after every update. No extra secret is needed. RELEASE_PLEASE_TOKEN (a
+# fine-grained personal access token) is still used when set. See RELEASING.md.
 
 on:
   push:
@@ -90,6 +91,26 @@ jobs:
             GIT_CONFIG_VALUE_0="$AUTH_HEADER" \
             git push
           fi
+
+  # Required checks on the release PR. Runs after sync-release-pr has pushed, so the checks are for
+  # the PR's final head commit of this run.
+  release-pr-checks:
+    name: Start CI and CodeQL on the release PR
+    needs: [release-please, sync-release-pr]
+    if: needs.release-please.outputs.prs_created == 'true' && needs.release-please.outputs.pr && needs.sync-release-pr.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # start CI and CodeQL with workflow_dispatch
+    steps:
+      - name: Dispatch CI and CodeQL on the release PR branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
+        run: |
+          gh workflow run ci.yml --ref "$BRANCH"
+          gh workflow run codeql.yml --ref "$BRANCH"
 
   release:
     name: Build and attach release assets
