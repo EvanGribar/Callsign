@@ -239,8 +239,9 @@ export interface RegistryChange {
  * - Codes no longer in source are retired, never deleted or reused.
  * - A duplicated code that is already registered keeps its registered entry,
  *   so a copy can never take over the original's record. A duplicated code
- *   that is not registered yet is recorded at its first occurrence (by path,
- *   then position). Duplicates are reported separately (see duplicates.ts).
+ *   that is not registered yet is not written to the registry, so an arbitrary
+ *   site is never recorded as the original. Duplicates are reported separately
+ *   (see duplicates.ts).
  */
 export function reconcile(
   namespace: string,
@@ -260,7 +261,8 @@ export function reconcile(
     const registered = prev[site.code];
     // A retired code on a different error stays retired: it never comes back as another error's code.
     if (registered?.status === "retired" && !isSameError(site, registered)) continue;
-    if (registered && counts.get(site.code)! > 1) {
+    if (counts.get(site.code)! > 1) {
+      if (!registered) continue;
       next[site.code] = { ...registered, status: "active" };
       if (registered.status === "retired") changes.push({ code: site.code, change: "reactivated" });
       continue;

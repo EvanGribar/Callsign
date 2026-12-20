@@ -7,6 +7,7 @@ import { isValidCode } from "./ids.js";
 import { recover, type RecoverResult } from "./recover.js";
 import { BaselineError, updateBaseline, type BaselineEntry, type BaselineResult } from "./baseline.js";
 import { check, checkAndFix, type CheckFixPreview, type CheckResult } from "./check.js";
+import { formatGithub } from "./github.js";
 import { formatSarif } from "./sarif.js";
 import { generate, type GenerateResult } from "./generate.js";
 import { doctor, docsUrl, type DoctorCheck, type DoctorResult } from "./doctor.js";
@@ -99,11 +100,11 @@ function isFormatJsonArg(argv: string[]): boolean {
   return false;
 }
 
-type CheckFormat = "text" | "json" | "sarif";
+type CheckFormat = "text" | "json" | "sarif" | "github";
 
 function resolveCheckFormat(opts: { json?: boolean; format?: string }): CheckFormat {
-  if (opts.format !== undefined && opts.format !== "text" && opts.format !== "json" && opts.format !== "sarif") {
-    throw new ConfigError('--format must be "text", "json" or "sarif"');
+  if (opts.format !== undefined && opts.format !== "text" && opts.format !== "json" && opts.format !== "sarif" && opts.format !== "github") {
+    throw new ConfigError('--format must be "text", "json", "sarif" or "github"');
   }
   if (opts.json && opts.format !== undefined && opts.format !== "json") {
     throw new ConfigError(`--json cannot be used together with --format ${opts.format}`);
@@ -366,8 +367,9 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .helpGroup("Assign and validate")
     .description("Mark reviewed failure candidates with // callsign:failure comments: --plan writes a review file, --apply adds the accepted ones")
     .option("--plan", "write a review file of failure candidates (changes no source)")
-    .option("--apply", "add a comment for each entry marked \"accept\" in the review file (a dry run unless --write)")
-    .option("--write", "with --apply, actually edit the files")
+    .option("--apply", "add a comment for each entry marked \"accept\" in the review file")
+    .option("--dry-run", "with --apply, preview annotations without writing files")
+    .option("--write", "deprecated alias (with --apply, files are written by default; use --dry-run to preview)")
     .option("--file <path>", "the review file", DEFAULT_PLAN)
     .option("--json", "machine-readable output")
     .addHelpText(
@@ -375,13 +377,15 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       helpFooter([
         "callsign annotate --plan",
         "callsign annotate --apply",
-        "callsign annotate --apply --write",
+        "callsign annotate --apply --dry-run",
       ]),
     )
     .action(
-      guard("annotate", async (opts: { plan?: boolean; apply?: boolean; write?: boolean; file: string; json?: boolean }) => {
+      guard("annotate", async (opts: { plan?: boolean; apply?: boolean; dryRun?: boolean; write?: boolean; file: string; json?: boolean }) => {
         if (!!opts.plan === !!opts.apply) throw new ConfigError("use exactly one of --plan or --apply");
+        if (opts.dryRun && !opts.apply) throw new ConfigError("--dry-run needs --apply");
         if (opts.write && !opts.apply) throw new ConfigError("--write needs --apply");
+        if (opts.dryRun && opts.write) throw new ConfigError("--dry-run and --write cannot be used together");
         const runner = detectCliRunner(root()).runner;
         if (listProjects(root())) {
           throw new WorkspaceRootError("annotate works on one project at a time; run it inside one package of the workspace", [formatCliCmd(root(), `--cwd <package dir> annotate ${opts.plan ? "--plan" : "--apply"}`)]);
@@ -396,20 +400,27 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           if (opts.json) emitJson(io, "annotate", true, { mode: "plan", file: opts.file, ...counts, skippedExperimental: r.skippedExperimental, skippedUnsupported: r.skippedUnsupported, alreadyMarked: r.alreadyMarked });
           else {
             io.out(`Wrote ${opts.file}: ${counts.entries} entries (${counts.pending} to review, ${counts.accepted} accepted, ${counts.rejected} rejected). No source changed.`);
-            io.out(`Review each entry: set "decision" to "accept" or "reject" (and edit "label"), then run \`${runner} annotate --apply\`.`);
+            const skippedParts: string[] = [];
+            if (r.alreadyMarked > 0) skippedParts.push(`${r.alreadyMarked} already marked`);
+            if (r.skippedExperimental > 0) skippedParts.push(`${r.skippedExperimental} experimental skipped`);
+            if (r.skippedUnsupported > 0) skippedParts.push(`${r.skippedUnsupported} unsupported skipped`);
+            if (skippedParts.length > 0) io.out(`Skipped from plan: ${skippedParts.join(", ")}.`);
+            io.out(`Review each entry: set "decision" to "accept" or "reject" (optionally set "intent" to "user-facing" or "internal", and edit "label"), then run \`${runner} annotate --apply\`.`);
           }
           return EXIT.ok;
         }
-        const r = applyPlan(loaded, readPlan(resolveInside(loaded.root, opts.file, "--file")), !!opts.write);
+        const write = !opts.dryRun;
+        const r = applyPlan(loaded, readPlan(resolveInside(loaded.root, opts.file, "--file")), write);
         const skipped = r.outcomes.filter((o) => o.status === "skipped").length;
-        if (opts.json) emitJson(io, "annotate", true, { mode: "apply", write: !!opts.write, pending: r.pending, rejected: r.rejected, outcomes: r.outcomes });
+        const ok = skipped === 0;
+        if (opts.json) emitJson(io, "annotate", ok, { mode: "apply", write, dryRun: !!opts.dryRun, pending: r.pending, rejected: r.rejected, outcomes: r.outcomes });
         else {
           for (const o of r.outcomes) io.out(`  ${o.status === "skipped" ? `skipped (${o.reason})` : o.status}  ${o.file}:${o.line}  ${o.label}`);
-          io.out(`${opts.write ? "Annotated" : "Would annotate"} ${r.outcomes.length - skipped}, skipped ${skipped}, ${r.pending} still pending.`);
-          if (!opts.write && r.outcomes.length - skipped > 0) io.out(`Dry run: nothing was written. Add --write to apply, then run \`${runner} generate\` to assign codes.`);
-          if (opts.write && r.written) io.out(`Run \`${runner} generate\` to assign codes to the new marks.`);
+          io.out(`${write ? "Annotated" : "Would annotate"} ${r.outcomes.length - skipped}, skipped ${skipped}, ${r.pending} still pending.`);
+          if (!write && r.outcomes.length - skipped > 0) io.out(`Dry run: nothing was written. Re-run \`${runner} annotate --apply\` without \`--dry-run\` to apply, then run \`${runner} generate\` and \`${runner} exposure\`.`);
+          if (write && r.written) io.out(`Next: run \`${runner} generate\` to assign codes to the new marks, then \`${runner} exposure\` to verify code references.`);
         }
-        return EXIT.ok;
+        return ok ? EXIT.ok : EXIT.failed;
       }),
     );
 
@@ -479,7 +490,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .option("--write", "alias for --fix")
     .option("--unsafe", "with --fix: also replace fixable duplicate identifiers and reused retired codes")
     .option("--dry-run", "with --fix: preview planned fixes without writing files (codes shown are provisional previews)")
-    .option("--format <format>", "output format: text, json or sarif")
+    .option("--format <format>", "output format: text, json, sarif or github")
     .option("--sarif-file <path>", "also write a SARIF 2.1.0 report to a project-relative file")
     .option("--json", "machine-readable output (alias for --format json)")
     .addHelpText(
@@ -540,7 +551,10 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
             }
             if (format === "json") emitJson(io, "check", r.ok, r);
             else if (format === "sarif") io.out(sarifJson!);
-            else printText();
+            else if (format === "github") {
+              const output = formatGithub(r, { root: root() });
+              if (output) io.out(output);
+            } else printText();
             return r.ok ? EXIT.ok : EXIT.failed;
           };
           const ws = workspace();
@@ -711,7 +725,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
   program
     .command("exposure")
     .helpGroup("Inspect and release")
-    .description("Report whether failure annotations (// callsign:failure) have their code written in their function (report only)")
+    .description("Report whether failure annotations (// callsign:failure) have their code written in their function; exits 1 on violations or parse errors")
     .option("--json", "machine-readable output")
     .addHelpText(
       "after",
@@ -722,21 +736,24 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     )
     .action(
       guard("exposure", async (opts: { json?: boolean }) => {
+        const exposureOk = (r: ExposureReport) => r.problems.length === 0 && r.summary.violations === 0;
         const ws = workspace();
         if (ws) {
           const results = await runInWorkspace(ws, async (p) => ({ ...describeProject(p), ...(await exposureReport(p.loaded)) }));
-          if (opts.json) emitJson(io, "exposure", true, { workspaces: results });
+          const ok = results.every(exposureOk);
+          if (opts.json) emitJson(io, "exposure", ok, { workspaces: results });
           else
             ws.forEach((p, i) => {
               heading(p, i === 0);
               printExposure(io, results[i]!);
             });
-          return EXIT.ok;
+          return ok ? EXIT.ok : EXIT.failed;
         }
         const report = await exposureReport(loadConfig(root()));
-        if (opts.json) emitJson(io, "exposure", true, { ...report });
+        const ok = exposureOk(report);
+        if (opts.json) emitJson(io, "exposure", ok, { ...report });
         else printExposure(io, report);
-        return EXIT.ok;
+        return ok ? EXIT.ok : EXIT.failed;
       }),
     );
 
@@ -1091,6 +1108,20 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       }),
     );
 
+  program
+    .command("lsp")
+    .description("Start the Language Server Protocol (LSP) server over stdio for editor diagnostics, quick fixes, hover, and definitions")
+    .action(
+      guard("lsp", async () => {
+        const { startLspServer } = await import("./lsp/server.js");
+        return startLspServer({
+          cwd: root(),
+          explicitCwd: program.getOptionValueSource("cwd") === "cli",
+          version: VERSION,
+        });
+      }),
+    );
+
   try {
     await program.parseAsync(argv, { from: "user" });
   } catch (err) {
@@ -1415,7 +1446,11 @@ function printGenerate(io: Io, r: GenerateResult, runner: string): void {
     io.out(`  ~ ${c.code}${c.provisional ? " (provisional)" : ""}  ${describe(c)} (carried the retired code ${c.from}, ${r.dryRun ? "would get" : "given"} a new identifier)`);
   }
   for (const s of r.reused) {
-    io.out(`Retired code ${s.code} is used at ${describe(s)} for a different error. Run \`${runner} generate --fix-reused\` to give it a new identifier.${s.reason ? ` Could not rewrite it: ${s.reason}` : ""}`);
+    io.out(
+      s.reason
+        ? `Retired code ${s.code} is used at ${describe(s)} for a different error. Could not rewrite it: ${s.reason}. Fix this site by hand, then run generate.`
+        : `Retired code ${s.code} is used at ${describe(s)} for a different error. Run \`${runner} generate --fix-reused\` to give it a new identifier.`,
+    );
   }
   for (const c of r.recoded) {
     io.out(`  ~ ${c.code}${c.provisional ? " (provisional)" : ""}  ${describe(c)} (copy of ${c.from}, ${r.dryRun ? "would get" : "given"} a new identifier)`);
@@ -1433,11 +1468,19 @@ function printDuplicates(io: Io, r: GenerateResult, runner: string): void {
       io.out(`  ${describe(s)}${d.original ? `  [${role}]` : ""}`);
     }
     io.out(`  ${d.reason}`);
-    io.out(
-      d.fixable
-        ? `  Run \`${runner} generate --fix-duplicates\` to give the copies new identifiers.`
-        : "  Fix by hand: remove the identify() wrapper from each copy (check `git log` to find the newer one), then run generate.",
-    );
+    if (d.fixable) {
+      io.out(`  Run \`${runner} generate --fix-duplicates\` to give the copies new identifiers.`);
+    } else {
+      const hasFailureSite = d.sites.some((s) => s.type === "failure-site");
+      const hasWrapper = d.sites.some((s) => s.type !== "failure-site");
+      const action =
+        hasFailureSite && hasWrapper
+          ? "remove the identify() wrapper or the code in the `callsign:failure` comment from each copy"
+          : hasFailureSite
+            ? "remove the code from the `callsign:failure` comment on each copy"
+            : "remove the identify() wrapper from each copy";
+      io.out(`  Fix by hand: ${action} (check \`git log\` to find the newer one), then run generate.`);
+    }
   }
 }
 
@@ -1467,6 +1510,10 @@ function printFailures(io: Io, report: FailureReport, showExpected: boolean, sho
     io.out(`\nExpected outcomes (no code needed):`);
     for (const s of report.sites) if (s.classification === "expected-outcome") show(s);
   } else if (summary.expectedOutcomes > 0) io.out(`  (${summary.expectedOutcomes} expected outcomes not listed; add --expected to see them)`);
+  if (summary.failureCandidates - summary.secondaryCandidates > 0) {
+    const cmd = dir && dir !== "." ? `callsign --cwd ${dir} annotate --plan` : "callsign annotate --plan";
+    io.out(`\nNext: run \`${cmd}\` to create a review plan for these candidates.`);
+  }
 }
 
 function printAmbiguous(io: Io, ambiguous: AmbiguousSite[]): void {
@@ -1484,8 +1531,12 @@ function printExposure(io: Io, r: ExposureReport): void {
     for (const b of r.boundaries) io.out(`  ${b.severity === "ok" ? "OK  " : "NOTE"}  ${b.file}  ${b.status === "reads-code" ? "reads a code" : b.status === "unclear" ? "unclear" : "does not read a code"}${b.severity === "ok" ? "" : `\n      ${b.reason}`}`);
   };
   if (n.failureAnnotations === 0) {
-    io.out("Nothing to check. Mark a failure with `// callsign:failure[user-facing] <label>` to track it.");
+    if (r.problems.length === 0) {
+      io.out("Nothing to check. Mark a failure with `// callsign:failure[user-facing] <label>` to track it, or run `callsign scan --failures` followed by `callsign annotate --plan` to review candidates.");
+    }
     printBoundaries();
+    if (r.problems.length > 0) io.err("\nThis report is incomplete: some files could not be read or parsed.");
+    for (const p of r.problems) io.err(`  ${p.file}: ${p.message}`);
     return;
   }
   io.out(`  code written in its function: ${n.byStatus.referenced}   not found there: ${n.byStatus["not-referenced"]}   unclear: ${n.byStatus.ambiguous}   stale: ${n.byStatus["stale-reference"]}   no code yet: ${n.byStatus.unassigned}`);

@@ -415,6 +415,45 @@ describe("GitHub Action", () => {
     assert.match(ghSummary, /Inline annotations are capped at 10 per step; 14 additional located issues/);
   });
 
+  it("suppresses inline annotations and cap notice when annotations input is false", () => {
+    const { root, outputFile, summaryFile } = sandboxWithStubCli(
+      [
+        'const issues = Array.from({ length: 12 }, (_, i) => ({',
+        '  type: "missing-identifier",',
+        '  file: `src/file-${i + 1}.ts`,',
+        '  line: i + 1,',
+        '  message: `Missing code #${i + 1}`,',
+        '  fix: { action: "generate", command: "callsign generate --json", autoFixable: true, instructions: "Run generate." },',
+        '}));',
+        'process.stdout.write(JSON.stringify({',
+        '  schemaVersion: 1,',
+        '  command: "check",',
+        '  ok: false,',
+        '  autoFixable: true,',
+        '  issues,',
+        '}) + "\\n");',
+        'process.exit(1);',
+      ].join("\n"),
+    );
+
+    const r = run(root, {
+      INPUT_ANNOTATIONS: "false",
+      GITHUB_OUTPUT: outputFile,
+      GITHUB_STEP_SUMMARY: summaryFile,
+    });
+
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    const inlineErrors = r.stdout.split("\n").filter((line) => line.startsWith("::error file="));
+    assert.equal(inlineErrors.length, 0, `expected 0 inline annotations when annotations=false, got ${inlineErrors.length}`);
+    assert.match(r.stdout, /::error::callsign check failed .*Run `callsign generate`/);
+
+    const ghOut = readFileSync(outputFile, "utf8");
+    assert.match(ghOut, /^ok=false$/m);
+    const ghSummary = readFileSync(summaryFile, "utf8");
+    assert.match(ghSummary, /Callsign check: failed/);
+    assert.doesNotMatch(ghSummary, /Inline annotations are capped/);
+  });
+
   it("falls back safely on non-JSON output and reports omitted line counts in Job Summary", () => {
     const { root, outputFile, summaryFile } = sandboxWithStubCli(
       [

@@ -1,4 +1,3 @@
-import { parse } from "@babel/parser";
 import { ancestorsAt, collectMarks } from "./failure-marks.js";
 import { summarizeThrows, type ThrowSummary } from "./throws.js";
 import { existsSync, readFileSync } from "node:fs";
@@ -13,7 +12,7 @@ import type { ErrorIndex } from "./errors.js";
 import { findReuses, retiredHistory } from "./integrity.js";
 import { mintCode, randomHex, type IdSource } from "./ids.js";
 import { findDuplicates, readRegistry, reconcile, RegistryError, registryPath, serializeRegistry, writeRegistry, type ReadRegistry, type RegistryChange } from "./registry.js";
-import { pluginsFor, scanProject, scanSource, type AmbiguousSite, type ErrorSite, type FileScan, type ScanProblem, type ScanResult } from "./scan.js";
+import { parseAst, scanProject, scanSource, type AmbiguousSite, type ErrorSite, type FileScan, type ScanProblem, type ScanResult } from "./scan.js";
 import { splitSites, viewSite, type SiteView } from "./sites.js";
 import { groupBy } from "./util.js";
 import { languageOf } from "./languages/catalog.js";
@@ -227,10 +226,18 @@ function splitCopies(fs: FileScan, copies: ErrorSite[]): { recodable: ErrorSite[
   return { recodable, failed };
 }
 
+export interface SourceEdit {
+  start: number;
+  end: number;
+  newText: string;
+}
+
 interface Rewrite {
   /** Shown codes that could not be updated, with the reason (the recode itself still happened). */
   notes: { site: ErrorSite; reason: string }[];
   text: string;
+  /** Non-overlapping edits in original source coordinates (sorted ascending by offset). */
+  sourceEdits: SourceEdit[];
   assigned: ErrorSite[];
   recoded: { from: ErrorSite; to: ErrorSite }[];
   freshBranches?: ReadonlySet<number>;
@@ -262,14 +269,14 @@ function shownCodeRanges(
   if (languageOf(file)) return none;
   let ast;
   try {
-    ast = parse(source, { sourceType: "unambiguous", plugins: pluginsFor(file), errorRecovery: true });
+    ast = parseAst(file, source);
   } catch {
     return none;
   }
-  const path = ancestorsAt(ast.program as never, markStart) as { type: string; start: number; end: number }[];
+  const path = ancestorsAt(ast.program, markStart) as { type: string; start: number; end: number }[];
   const fn = [...path].reverse().find((n) => FUNCTION_NODES.has(n.type));
   if (!fn) return none;
-  const marks = collectMarks((ast.comments ?? []) as never, source).filter((m) => m.start >= fn.start && m.end <= fn.end);
+  const marks = collectMarks(ast.comments, source).filter((m) => m.start >= fn.start && m.end <= fn.end);
   const re = new RegExp(`(?<![A-Za-z0-9-])${code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9-])`, "g");
   const ranges: { start: number; end: number }[] = [];
   let nested = false;
@@ -387,6 +394,16 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
   const assigned: ErrorSite[] = [];
   const recoded: Rewrite["recoded"] = [];
   const minted = new Map<ErrorSite, string>();
+  const reversedEdits: SourceEdit[] = [];
+  const recordEdit = (start: number, end: number, newText: string): void => {
+    const prev = reversedEdits[reversedEdits.length - 1];
+    if (prev && prev.start === start && prev.end === end && start === end) {
+      // Applying backwards: a later zero-width insertion at the same offset lands in front of the earlier one.
+      prev.newText = newText + prev.newText;
+    } else {
+      reversedEdits.push({ start, end, newText });
+    }
+  };
   const origFresh = fs.freshBranches;
   const shiftedFresh = origFresh?.length ? [...origFresh] : undefined;
   const shiftFresh = (editStart: number, editEnd: number, replacementLength: number) => {
@@ -400,6 +417,7 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
   for (const edit of edits) {
     if ("statement" in edit) {
       text = text.slice(0, edit.start) + edit.statement + text.slice(edit.start);
+      recordEdit(edit.start, edit.start, edit.statement);
       shiftFresh(edit.start, edit.start, edit.statement.length);
       continue;
     }
@@ -407,11 +425,13 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
     minted.set(edit.site, code);
     if (edit.shown) {
       text = `${text.slice(0, edit.start)}${code}${text.slice(edit.end)}`;
+      recordEdit(edit.start, edit.end, code);
       shiftFresh(edit.start, edit.end, code.length);
       continue;
     }
     const replacement = edit.text(code);
     text = `${text.slice(0, edit.start)}${replacement}${text.slice(edit.end)}`;
+    recordEdit(edit.start, edit.end, replacement);
     shiftFresh(edit.start, edit.end, replacement.length);
     if (!edit.track) continue; // a wrap's opener: the closer records the site
     if (edit.site.code === null) assigned.unshift({ ...edit.site, code });
@@ -419,6 +439,7 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
   }
   return {
     text,
+    sourceEdits: reversedEdits.reverse(),
     assigned,
     recoded,
     notes,
@@ -438,6 +459,50 @@ function verifyRewrite(fs: FileScan, out: Rewrite, recodable: ErrorSite[], index
   if (after.sites.length !== fs.sites.length || codesAfter.join() !== expected.join()) {
     throw new Error("instrumented output did not round-trip");
   }
+}
+
+export interface FileRewritePlan {
+  text: string;
+  edits: SourceEdit[];
+  assigned: ErrorSite[];
+  recoded: { from: ErrorSite; to: ErrorSite }[];
+}
+
+/**
+ * Plan and verify source edits for a single file (used by the LSP server for quick fixes and
+ * `source.fixAll`). Returns null when nothing can be safely rewritten.
+ */
+export function planFileRewrite(
+  fs: FileScan,
+  root: string,
+  options: {
+    wrapSites?: ErrorSite[];
+    markSites?: ErrorSite[];
+    recodeSites?: ErrorSite[];
+    mint: () => string;
+    index: ErrorIndex;
+    foreignIndex: ForeignIndex;
+  },
+): FileRewritePlan | null {
+  const fullPlan = planWraps(fs);
+  const wrapFilter = options.wrapSites ? new Set(options.wrapSites) : null;
+  const markFilter = options.markSites ? new Set(options.markSites) : null;
+  const wrappable = wrapFilter ? fullPlan.wrappable.filter((s) => wrapFilter.has(s)) : fullPlan.wrappable;
+  const marks = markFilter ? fullPlan.marks.filter((s) => markFilter.has(s)) : fullPlan.marks;
+  const needsImport = fullPlan.needsImport && wrappable.length > 0;
+  const plan: WrapPlan = { ...fullPlan, wrappable, marks, needsImport };
+
+  const { recodable } = splitCopies(fs, options.recodeSites ?? []);
+  if (plan.wrappable.length === 0 && plan.marks.length === 0 && recodable.length === 0) return null;
+
+  const caches: PackageCaches = { types: new Map(), runtimeModules: new Map() };
+  const out = rewrite(fs, plan, recodable, options.mint, root, caches);
+  try {
+    verifyRewrite(fs, out, recodable, options.index, options.foreignIndex);
+  } catch {
+    return null;
+  }
+  return { text: out.text, edits: out.sourceEdits, assigned: out.assigned, recoded: out.recoded };
 }
 
 // ---------------------------------------------------------------- generate
@@ -635,7 +700,7 @@ function unfixedDuplicates(
       sites: r.sites.map(viewSite),
       original: r.original ? viewSite(r.original) : null,
       copies: r.copies.map(viewSite),
-      fixable: r.original !== null,
+      fixable: r.original !== null && failures.length === 0,
       reason: failures.length ? `${r.reason}. Could not rewrite a copy: ${failures[0]}` : r.reason,
     });
   }

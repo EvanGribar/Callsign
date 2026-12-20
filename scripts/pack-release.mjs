@@ -104,6 +104,7 @@ try {
   await bundle.write({
     file: join(out, cliBundle),
     format: "esm",
+    codeSplitting: false,
   });
 } finally {
   await bundle.close();

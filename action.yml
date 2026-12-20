@@ -24,6 +24,9 @@ inputs:
   diff:
     description: "On pull requests, add `callsign diff` against the base branch to the job summary."
     default: "true"
+  annotations:
+    description: "Emit inline file and line pull request annotations on failed checks."
+    default: "true"
   comment:
     description: "Also post the diff as a pull request comment (updated in place). Needs `pull-requests: write`."
     default: "false"
