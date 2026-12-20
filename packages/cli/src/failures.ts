@@ -20,10 +20,9 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parse } from "@babel/parser";
 import { forEachChild, staticString, unwrapTs, walk, type Node } from "./ast.js";
 import type { LoadedConfig } from "./config.js";
-import { discoverFiles, enclosingSymbol, pluginsFor, RECOVERABLE } from "./scan.js";
+import { discoverFiles, enclosingSymbol, parseAst } from "./scan.js";
 import { languageOf } from "./languages/catalog.js";
 
 export type FailurePattern = "catch-block" | "failed-http-request" | "server-5xx-response";
@@ -430,13 +429,7 @@ interface Comment {
 }
 
 export function scanFailureSource(file: string, source: string): { sites: FailureSite[]; counts: Omit<FailureSummary, "filesAnalyzed" | "failureCandidates" | "secondaryCandidates" | "expectedOutcomes" | "byPattern" | "byConfidence"> } {
-  const ast = parse(source, { sourceType: "unambiguous", plugins: pluginsFor(file), errorRecovery: true }) as unknown as {
-    program: Node;
-    errors?: { reasonCode?: string }[];
-    comments?: { value: string; start: number; end: number; loc: { start: { line: number }; end: { line: number } } }[];
-  };
-  const fatal = (ast.errors ?? []).find((e) => !RECOVERABLE.has(e.reasonCode ?? ""));
-  if (fatal) throw fatal;
+  const ast = parseAst(file, source);
 
   // Consecutive `//` lines are one comment: a sentence can run across them.
   // `callsign-ignore` is read from each raw comment before merging: a comment on the line above it must

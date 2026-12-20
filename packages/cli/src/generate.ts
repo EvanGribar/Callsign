@@ -1,4 +1,3 @@
-import { parse } from "@babel/parser";
 import { ancestorsAt, collectMarks } from "./failure-marks.js";
 import { summarizeThrows, type ThrowSummary } from "./throws.js";
 import { existsSync, readFileSync } from "node:fs";
@@ -11,7 +10,7 @@ import type { ErrorIndex } from "./errors.js";
 import { findReuses, retiredHistory } from "./integrity.js";
 import { mintCode, randomHex, type IdSource } from "./ids.js";
 import { findDuplicates, readRegistry, reconcile, RegistryError, registryPath, serializeRegistry, writeRegistry, type ReadRegistry, type RegistryChange } from "./registry.js";
-import { pluginsFor, scanProject, scanSource, type AmbiguousSite, type ErrorSite, type FileScan, type ScanProblem, type ScanResult } from "./scan.js";
+import { parseAst, scanProject, scanSource, type AmbiguousSite, type ErrorSite, type FileScan, type ScanProblem, type ScanResult } from "./scan.js";
 import { splitSites, viewSite, type SiteView } from "./sites.js";
 import { groupBy } from "./util.js";
 import { languageOf } from "./languages/catalog.js";
@@ -245,14 +244,14 @@ function shownCodeRanges(
   if (languageOf(file)) return none;
   let ast;
   try {
-    ast = parse(source, { sourceType: "unambiguous", plugins: pluginsFor(file), errorRecovery: true });
+    ast = parseAst(file, source);
   } catch {
     return none;
   }
-  const path = ancestorsAt(ast.program as never, markStart) as { type: string; start: number; end: number }[];
+  const path = ancestorsAt(ast.program, markStart) as { type: string; start: number; end: number }[];
   const fn = [...path].reverse().find((n) => FUNCTION_NODES.has(n.type));
   if (!fn) return none;
-  const marks = collectMarks((ast.comments ?? []) as never, source).filter((m) => m.start >= fn.start && m.end <= fn.end);
+  const marks = collectMarks(ast.comments, source).filter((m) => m.start >= fn.start && m.end <= fn.end);
   const re = new RegExp(`(?<![A-Za-z0-9-])${code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9-])`, "g");
   const ranges: { start: number; end: number }[] = [];
   let nested = false;

@@ -19,13 +19,12 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parse } from "@babel/parser";
 import { forEachChild, unwrapTs, type Node } from "./ast.js";
 import type { LoadedConfig } from "./config.js";
 import { ancestorsAt, collectMarks, type FailureIntent, type FailureMark } from "./failure-marks.js";
 import { loadRegistry, registryPath, type Registry } from "./registry.js";
 import { languageOf } from "./languages/catalog.js";
-import { type ScanResult, discoverFiles, enclosingSymbol, pluginsFor, RECOVERABLE } from "./scan.js";
+import { type ScanResult, discoverFiles, enclosingSymbol, parseAst } from "./scan.js";
 
 export type ExposureStatus =
   /** The mark's own code is written in its function (directly or through a constant in the same file). */
@@ -214,10 +213,8 @@ function kindOf(code: string, own: string, registry: Registry | null, namespace:
 
 /** Findings for the marks of one parsed file. */
 export function analyzeSource(file: string, source: string, registry: Registry | null, namespace: string): { findings: ExposureFinding[]; diagnostics: ExposureDiagnostic[] } {
-  const ast = parse(source, { sourceType: "unambiguous", plugins: pluginsFor(file), errorRecovery: true }) as unknown as { program: Node; errors?: { reasonCode?: string }[]; comments?: Node[] };
-  const fatal = (ast.errors ?? []).find((e) => !RECOVERABLE.has(e.reasonCode ?? ""));
-  if (fatal) throw fatal;
-  const marks: FailureMark[] = collectMarks((ast.comments ?? []) as never, source);
+  const ast = parseAst(file, source);
+  const marks: FailureMark[] = collectMarks(ast.comments, source);
   if (marks.length === 0) return { findings: [], diagnostics: [] };
   const consts = moduleConstants(ast.program);
 
@@ -302,9 +299,7 @@ function analyzeBoundary(file: string, source: string): BoundaryFinding | null {
   const unclear = (why: string): BoundaryFinding => ({ ...base, status: "unclear", severity: "info", reason: `Callsign cannot tell whether this error page reads a code: ${why}` });
   let program: Node;
   try {
-    const ast = parse(source, { sourceType: "unambiguous", plugins: pluginsFor(file), errorRecovery: true }) as unknown as { program: Node; errors?: { reasonCode?: string }[] };
-    if ((ast.errors ?? []).some((e) => !RECOVERABLE.has(e.reasonCode ?? ""))) return unclear("the file could not be parsed");
-    program = ast.program;
+    program = parseAst(file, source).program;
   } catch {
     return unclear("the file could not be parsed");
   }
