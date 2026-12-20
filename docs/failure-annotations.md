@@ -89,7 +89,9 @@ It never makes anything fail.
 function, and reports ambiguity instead of guessing. It covers **failure annotations only**, not
 every error Callsign manages, and it cannot prove that a person sees a code (a hidden element, a
 condition or a build step is invisible to it). Every result says `visibility: "unverified"`.
-See [`exposure`](cli.md#exposure).
+`exposure` exits `1` (`ok: false`) on stale-reference violations or parse errors, while warnings
+(`not-referenced` on `[user-facing]` marks), `info` findings, and `invalid-intent` diagnostics
+remain non-blocking (exit `0`, `ok: true`). See [`exposure`](cli.md#exposure).
 
 ## Showing the code to the person who sees the failure
 
@@ -158,11 +160,16 @@ fails closed with older tools. The reasoning, with measurements, is in
 **Experimental.** It is opt-in and nothing runs it for you. How accurate an agent's accept/reject decisions are has **not been measured**: the detector's own candidates are about 60% right for catch blocks, and review may or may not improve on that. Treat the accepted list as something a person can skim, not as verified.
 
 When there are many candidates, `callsign annotate --plan` writes a review file
-(`.callsign/annotation-plan.json`) listing the primary candidates with the code around each. It
+(`.callsign/annotation-plan.json`) listing the primary candidates with the code around each, and
+reports any already-marked, experimental, or unsupported sites omitted from the plan. It
 changes no source. For every entry, you or your agent set `decision` to `accept` or `reject`
-(reasons go in `note`) and may edit `label`. Then `callsign annotate --apply` shows what it would
-add, and `--apply --write` adds one `// callsign:failure <label>` comment per accepted entry,
-inside the `catch` handler or above the statement. `callsign generate` then assigns the codes.
+(reasons go in `note`), may set `intent` to `"user-facing"`, `"internal"`, or `"unspecified"`
+(default `"unspecified"`), and may edit `label`. Then `callsign annotate --apply --dry-run` previews
+what it would add, and `callsign annotate --apply` adds one `// callsign:failure <label>` comment
+(with `[user-facing]` or `[internal]` when `intent` is set) per accepted entry, inside the `catch`
+handler or above the statement (`--write` is accepted as a deprecated no-op alias). `--apply` exits
+`1` (`ok: false`) if any accepted entry is skipped. `callsign generate` then assigns the codes, and
+`callsign exposure` checks code references.
 
 Safety: only accepted entries are written; only comments are added, never code; a file that
 changed since the plan was made is skipped; the result is re-parsed to confirm each new comment is a

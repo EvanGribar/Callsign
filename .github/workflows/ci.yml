@@ -241,9 +241,31 @@ jobs:
       - run: node scripts/verify-next-boundaries.mjs --runtime release --next ${{ matrix.next }} --react ${{ matrix.react }} --browser-required
 
   languages:
-    name: Other languages (runtime libraries + generate, check, compile, run)
+    name: Other languages (${{ matrix.runtime }})
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runtime: python
+            conformance: python
+            e2e: python
+          - runtime: go
+            conformance: go
+            e2e: go
+          - runtime: jvm
+            conformance: java
+            e2e: java kotlin
+          - runtime: dotnet
+            conformance: csharp
+            e2e: csharp
+          - runtime: php
+            conformance: php
+            e2e: php
+          - runtime: ruby
+            conformance: ruby
+            e2e: ruby
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -254,30 +276,48 @@ jobs:
           node-version: 24
           cache: pnpm
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: matrix.runtime == 'python'
         with:
           python-version: "3.12"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: matrix.runtime == 'go'
         with:
           go-version: "1.24"
-          cache: false
+          cache: true
+          cache-dependency-path: runtimes/go/callsign/go.mod
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: matrix.runtime == 'jvm'
         with:
           distribution: temurin
           java-version: "21"
+          cache: maven
+          cache-dependency-path: runtimes/jvm/pom.xml
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: matrix.runtime == 'dotnet'
         with:
           dotnet-version: "8.0.x"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: matrix.runtime == 'dotnet'
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('runtimes/dotnet/**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        if: matrix.runtime == 'php'
         with:
           php-version: "8.3"
           coverage: none
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        if: matrix.runtime == 'ruby'
         with:
           ruby-version: "3.3"
       - run: pnpm install --frozen-lockfile
       # Each runtime library's own tests.
-      - run: python runtimes/python/tests/test_callsign.py
+      - if: matrix.runtime == 'python'
+        run: python runtimes/python/tests/test_callsign.py
       - name: Python source build (setuptools 68 floor + default)
+        if: matrix.runtime == 'python'
         run: |
           set -euo pipefail
           tmp_dir="$(mktemp -d)"
@@ -291,18 +331,24 @@ jobs:
           python -m venv "$tmp_dir/venv-default"
           "$tmp_dir/venv-default/bin/python" -m pip install --no-deps runtimes/python
           "$tmp_dir/venv-default/bin/python" -c "import callsign"
-      - run: go vet ./... && go test ./...
+      - if: matrix.runtime == 'go'
+        run: go vet ./... && go test ./...
         working-directory: runtimes/go/callsign
-      - run: mvn -B -q verify
+      - if: matrix.runtime == 'jvm'
+        run: mvn -B -q verify
         working-directory: runtimes/jvm
-      - run: dotnet test runtimes/dotnet/test/Callsign.Runtime.Tests
-      - run: php runtimes/php/tests/run.php
-      - run: ruby runtimes/ruby/test/test_callsign.rb
+      - if: matrix.runtime == 'dotnet'
+        run: dotnet test runtimes/dotnet/test/Callsign.Runtime.Tests
+      - if: matrix.runtime == 'php'
+        run: php runtimes/php/tests/run.php
+      - if: matrix.runtime == 'ruby'
+        run: ruby runtimes/ruby/test/test_callsign.rb
       # Every native language end to end: generate writes the wrappers, check passes, the program
       # compiles against the runtime library and prints the codes the registry holds. Kotlin uses
       # the kotlinc that ships on the runner image.
-      - run: kotlinc -version
-      - run: pnpm build && node scripts/languages-e2e.mjs --require-all
+      - if: matrix.runtime == 'jvm'
+        run: kotlinc -version
+      - run: pnpm build && node scripts/runtime-conformance.mjs --require-all js ${{ matrix.conformance }} && node scripts/languages-e2e.mjs --require-all ${{ matrix.e2e }}
 
   workflows:
     name: Workflow security checks (pinned actions, least privilege)

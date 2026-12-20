@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"time"
 )
 
@@ -71,14 +72,39 @@ func GetErrorCode(err error) (string, bool) {
 }
 
 // FindErrorCode returns the first code found in err's chain: err itself, then what it wraps
-// (Unwrap() error and Unwrap() []error, as errors.Is walks them), up to maxDepth levels deep.
+// (Unwrap() error and Unwrap() []error, as errors.Is walks them), up to maxDepth levels deep,
+// stopping immediately on cycles and safely handling non-comparable error types.
 func FindErrorCode(err error) (string, bool) {
-	return find(err, 0)
+	return find(err, 0, make(map[any]struct{}))
 }
 
 const maxDepth = 10
 
-func find(err error, depth int) (code string, ok bool) {
+type refKey struct {
+	typ reflect.Type
+	ptr uintptr
+}
+
+func visitedKey(err error) (any, bool) {
+	v := reflect.ValueOf(err)
+	if !v.IsValid() {
+		return nil, false
+	}
+	if v.Comparable() {
+		return err, true
+	}
+	switch v.Kind() {
+	case reflect.Map, reflect.Chan, reflect.Func, reflect.UnsafePointer:
+		return refKey{typ: v.Type(), ptr: v.Pointer()}, true
+	case reflect.Slice:
+		if v.Len() > 0 {
+			return refKey{typ: v.Type(), ptr: v.Pointer()}, true
+		}
+	}
+	return nil, false
+}
+
+func find(err error, depth int, seen map[any]struct{}) (code string, ok bool) {
 	defer func() {
 		if recover() != nil {
 			code, ok = "", false
@@ -87,15 +113,21 @@ func find(err error, depth int) (code string, ok bool) {
 	if err == nil || depth > maxDepth {
 		return "", false
 	}
+	if key, trackable := visitedKey(err); trackable {
+		if _, visited := seen[key]; visited {
+			return "", false
+		}
+		seen[key] = struct{}{}
+	}
 	if c, ok := GetErrorCode(err); ok {
 		return c, true
 	}
 	switch u := err.(type) {
 	case interface{ Unwrap() error }:
-		return find(u.Unwrap(), depth+1)
+		return find(u.Unwrap(), depth+1, seen)
 	case interface{ Unwrap() []error }:
 		for _, inner := range u.Unwrap() {
-			if c, ok := find(inner, depth+1); ok {
+			if c, ok := find(inner, depth+1, seen); ok {
 				return c, true
 			}
 		}

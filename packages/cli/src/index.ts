@@ -1,5 +1,5 @@
 export { run, EXIT, VERSION } from "./cli.js";
-export { loadConfig, ConfigError, CONFIG_FILE, RUNTIME_MODULE, ENFORCEMENT_LEVELS, type CallsignConfig, type Enforcement, type LoadedConfig } from "./config.js";
+export { loadConfig, ConfigError, CONFIG_FILE, EXTENDS_ROOT, RUNTIME_MODULE, ENFORCEMENT_LEVELS, type CallsignConfig, type Enforcement, type LoadedConfig } from "./config.js";
 export { CODE_PATTERN, isValidCode, mintCode } from "./ids.js";
 export { scanProject, scanSource, SUPPORTED_CONSTRUCTORS, type AmbiguousSite, type ErrorSite, type ScanOptions, type ScanResult } from "./scan.js";
 export { ErrorIndex } from "./errors.js";
@@ -28,3 +28,9 @@ export {
   type SarifLocation,
   type SarifPhysicalLocation,
 } from "./sarif.js";
+export {
+  formatGithub,
+  escapeGithubProperty,
+  escapeGithubMessage,
+  type FormatGithubOptions,
+} from "./github.js";

@@ -34,7 +34,7 @@ describe("install-template pure helpers", () => {
   const end = text.indexOf("// installer-pure-helpers:end");
   assert.ok(start !== -1 && end > start, "pure helper markers present");
   const helpers = new Function(
-    `${text.slice(start, end)}\nreturn { isSupportedNodeVersion, quoteWindowsShellArg, prepareSpawn, toPosix, localSpecForms, escapeJsonStringContent, yarnMajorFromVersion, isBerryYarnLockText, workspaceRootFlagFor, runnerForPackageManager, packageJsonSpec, npmLockSpecStrings, npmLockIntegrity, findYarnBerryChecksum, rewriteTextLockfile, detectManualRuntimeIds, manualRuntimeGuidance, inspectGoMod };`,
+    `${text.slice(start, end)}\nreturn { isSupportedNodeVersion, quoteWindowsShellArg, prepareSpawn, toPosix, localSpecForms, escapeJsonStringContent, yarnMajorFromVersion, isBerryYarnLockText, workspaceRootFlagFor, pnpmWorkspaceAddPlan, runnerForPackageManager, packageJsonSpec, npmLockSpecStrings, npmLockIntegrity, npmLockIntegrities, parsePnpmWorkspaceText, stripJsoncComments, matchWorkspaceDirs, findYarnBerryChecksum, rewriteTextLockfile, detectManualRuntimeIds, manualRuntimeGuidance, inspectGoMod };`,
   )();
 
   it("enforces Node.js ^22.18.0 || >=24.11.0", () => {
@@ -200,7 +200,59 @@ describe("install-template pure helpers", () => {
     };
     assert.deepEqual(helpers.npmLockSpecStrings(lock, "@callsign/runtime"), ["file:../x.tgz"]);
     assert.equal(helpers.npmLockIntegrity(lock, "@callsign/runtime"), "sha512-AAA");
+    assert.deepEqual(helpers.npmLockIntegrities(lock, "@callsign/runtime"), ["sha512-AAA"]);
     assert.equal(helpers.packageJsonSpec({ devDependencies: { "@callsign/cli": "file:../y.tgz" } }, "@callsign/cli"), "file:../y.tgz");
+  });
+
+  it("parses workspace manifests and matches workspace directories", () => {
+    assert.deepEqual(helpers.parsePnpmWorkspaceText("packages:\n  - 'apps/*'\n  - \"packages/*\"\n  - '!packages/ignored'\n"), ["apps/*", "packages/*", "!packages/ignored"]);
+    assert.deepEqual(
+      helpers.matchWorkspaceDirs(["apps/web", "packages/api", "packages/ignored", "tools/cli"], ["apps/*", "packages/*", "!packages/ignored"]),
+      ["apps/web", "packages/api"],
+    );
+    const parsedRush = JSON.parse(helpers.stripJsoncComments("// comment\n{ \"projects\": [{ \"projectFolder\": \"apps/api\" },] }\n"));
+    assert.deepEqual(parsedRush.projects, [{ projectFolder: "apps/api" }]);
+  });
+
+  it("plans pnpm workspace runtime installs with package-name filters and per-directory fallbacks", () => {
+    const tgz = "C:\\Users\\My User\\Temp\\callsign-runtime-0.7.0.tgz";
+    const namedPlan = helpers.pnpmWorkspaceAddPlan(
+      [
+        { dir: "packages/api", name: "@acme/api" },
+        { dir: "packages/web", name: "@acme/web" },
+      ],
+      tgz,
+      true,
+    );
+    assert.deepEqual(namedPlan, [
+      { cwd: null, args: ["--filter", "@acme/api", "--filter", "@acme/web", "add", tgz] },
+    ]);
+    const winPrepared = helpers.prepareSpawn("pnpm", namedPlan[0].args, { platform: "win32", windowsShell: true });
+    assert.deepEqual(winPrepared.argv, ["--filter", "@acme/api", "--filter", "@acme/web", "add", `"${tgz}"`]);
+
+    const mixedPlan = helpers.pnpmWorkspaceAddPlan(
+      [
+        { dir: "packages/api", name: "@acme/api" },
+        { dir: "packages/unnamed", name: null },
+        { dir: "packages/dup-a", name: "dup" },
+        { dir: "packages/dup-b", name: "dup" },
+      ],
+      tgz,
+      true,
+    );
+    assert.deepEqual(mixedPlan, [
+      { cwd: null, args: ["--filter", "@acme/api", "add", tgz] },
+      { cwd: "packages/unnamed", args: ["add", tgz] },
+      { cwd: "packages/dup-a", args: ["add", tgz] },
+      { cwd: "packages/dup-b", args: ["add", tgz] },
+    ]);
+
+    const nonPnpmWsPlan = helpers.pnpmWorkspaceAddPlan(
+      [{ dir: "packages/api", name: "@acme/api" }],
+      tgz,
+      false,
+    );
+    assert.deepEqual(nonPnpmWsPlan, [{ cwd: "packages/api", args: ["add", tgz] }]);
   });
 
   it("detects Java, Kotlin, C#, PHP, and Ruby manifests and formats runtime guidance", () => {
@@ -387,6 +439,90 @@ describe("install-template end to end (fake release, local server)", () => {
       assert.ok(lock.includes(`integrity: ${sha512(tarballs[key])}`), `pnpm-lock integrity for ${key}`);
     }
     assert.ok(!/(?<![\w])file:/.test(lock), `pnpm-lock has no file: spec left, got:\n${lock.split("\n").filter((l) => /(?<![\w])file:/.test(l)).join("\n")}`);
+  });
+
+  async function runWorkspaceInstaller(pm) {
+    const urls = renderInstaller();
+    counts.clear();
+    tamperAfterFirst = true;
+    const project = tempDir(`callsign-ws-${pm}-`);
+    const rootPkg = {
+      name: "mono-root",
+      version: "1.0.0",
+      private: true,
+      ...(pm === "npm" ? { workspaces: ["packages/*"] } : {}),
+    };
+    writeFileSync(join(project, "package.json"), JSON.stringify(rootPkg, null, 2) + "\n");
+    if (pm === "pnpm") {
+      writeFileSync(join(project, "pnpm-workspace.yaml"), "packages:\n  - 'packages/*'\n");
+      writeFileSync(join(project, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+    }
+    for (const name of ["api", "web"]) {
+      const dir = join(project, "packages", name);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "package.json"), JSON.stringify({ name: `@acme/${name}`, version: "1.0.0", private: true }, null, 2) + "\n");
+    }
+    const spacedTmp = tempDir("callsign spaced ws tmp-");
+    const r = await spawnAsync(process.execPath, [installer, "--no-setup"], {
+      cwd: project,
+      env: { ...process.env, TEMP: spacedTmp, TMP: spacedTmp, npm_config_audit: "false", npm_config_fund: "false", npm_config_update_notifier: "false" },
+    });
+    tamperAfterFirst = false;
+    assert.equal(r.status, 0, `workspace installer failed (${pm}):\n${r.stdout}\n${r.stderr}`);
+    assert.equal(counts.get(`callsign-runtime-${version}.tgz`), 1, "runtime fetched more than once");
+    assert.equal(counts.get(`callsign-cli-${version}.tgz`), 1, "cli fetched more than once");
+
+    const writtenRoot = JSON.parse(readFileSync(join(project, "package.json"), "utf8"));
+    assert.equal(writtenRoot.devDependencies["@callsign/cli"], urls.cli);
+    assert.equal(writtenRoot.dependencies?.["@callsign/runtime"], undefined, "runtime should not be installed at workspace root");
+
+    for (const name of ["api", "web"]) {
+      const pkg = JSON.parse(readFileSync(join(project, "packages", name, "package.json"), "utf8"));
+      assert.equal(pkg.dependencies["@callsign/runtime"], urls.runtime, `${name} should have @callsign/runtime`);
+    }
+    return { project, urls };
+  }
+
+  it("npm workspace: installs @callsign/cli at root and @callsign/runtime in workspace packages with rewritten URLs and integrity", async () => {
+    const { project, urls } = await runWorkspaceInstaller("npm");
+    const lock = JSON.parse(readFileSync(join(project, "package-lock.json"), "utf8"));
+    for (const [name, key] of [["@callsign/runtime", "runtime"], ["@callsign/cli", "cli"]]) {
+      const entry = lock.packages[`node_modules/${name}`];
+      assert.equal(entry.resolved, urls[key], `${name} resolved`);
+      assert.equal(entry.integrity, sha512(tarballs[key]), `${name} integrity`);
+    }
+  });
+
+  it("pnpm workspace: installs @callsign/cli at root and @callsign/runtime in workspace packages with rewritten URLs and integrity", async (t) => {
+    const check = run("pnpm", ["--version"]);
+    if (check.status !== 0) return t.skip("pnpm not available");
+    const { project, urls } = await runWorkspaceInstaller("pnpm");
+    const lock = readFileSync(join(project, "pnpm-lock.yaml"), "utf8");
+    for (const key of ["runtime", "cli"]) {
+      assert.ok(lock.includes(`tarball: ${urls[key]}`), `pnpm-lock tarball for ${key}`);
+      assert.ok(lock.includes(`integrity: ${sha512(tarballs[key])}`), `pnpm-lock integrity for ${key}`);
+    }
+    assert.ok(!/(?<![\w])file:/.test(lock), `pnpm-lock has no file: spec left, got:\n${lock.split("\n").filter((l) => /(?<![\w])file:/.test(l)).join("\n")}`);
+  });
+
+  it("workspace rollback: restores root and package manifests unchanged when install fails", async () => {
+    renderInstaller();
+    const project = tempDir("callsign-ws-rollback-");
+    const rootPkgText = JSON.stringify({ name: "mono-rb", version: "1.0.0", private: true, workspaces: ["packages/*"] }, null, 2) + "\n";
+    const apiPkgText = JSON.stringify({ name: "@acme/api", version: "1.0.0", private: true }, null, 2) + "\n";
+    writeFileSync(join(project, "package.json"), rootPkgText);
+    // Use bun.lockb (binary lockfile) to force a deterministic post-install rewrite error and trigger rollback.
+    writeFileSync(join(project, "bun.lockb"), Buffer.from("fake-binary-lock"));
+    mkdirSync(join(project, "packages", "api"), { recursive: true });
+    writeFileSync(join(project, "packages", "api", "package.json"), apiPkgText);
+
+    const r = await spawnAsync(process.execPath, [installer, "--no-setup"], {
+      cwd: project,
+      env: { ...process.env, PATH: "" }, // force package manager spawn failure so rollback runs deterministically
+    });
+    assert.notEqual(r.status, 0);
+    assert.equal(readFileSync(join(project, "package.json"), "utf8"), rootPkgText);
+    assert.equal(readFileSync(join(project, "packages", "api", "package.json"), "utf8"), apiPkgText);
   });
 
   it("uv: preserves spaced project, virtualenv, and wheel paths when invoking uv", async () => {

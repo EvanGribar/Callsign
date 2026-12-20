@@ -124,6 +124,120 @@ describe("generate --fix-duplicates", () => {
     const c = await fx.cli("check");
     expect(c.out).toContain("--fix-duplicates");
   });
+
+  it("does not record an unregistered duplicate across consecutive generate --fix-duplicates runs", async () => {
+    const aSrc = copyInto("APP-11111111", "a");
+    const bSrc = copyInto("APP-11111111", "b");
+    fx = fixture({
+      "src/a.ts": aSrc,
+      "src/b.ts": bSrc,
+    });
+
+    const first = await fx.cli("generate", "--fix-duplicates", "--json");
+    expect(first.code).toBe(1);
+    expect(first.json.recoded).toEqual([]);
+    expect(first.json.duplicates[0]).toMatchObject({ code: "APP-11111111", fixable: false, original: null });
+    expect(first.json.duplicates[0].reason).toContain("not in the registry");
+    expect(JSON.parse(fx.read(".callsign/errors.json")).errors["APP-11111111"]).toBeUndefined();
+
+    const second = await fx.cli("generate", "--fix-duplicates", "--json");
+    expect(second.code).toBe(1);
+    expect(second.json.recoded).toEqual([]);
+    expect(second.json.duplicates[0]).toMatchObject({ code: "APP-11111111", fixable: false, original: null });
+    expect(second.json.duplicates[0].reason).toContain("not in the registry");
+    expect(fx.read("src/a.ts")).toBe(aSrc);
+    expect(fx.read("src/b.ts")).toBe(bSrc);
+    expect(JSON.parse(fx.read(".callsign/errors.json")).errors["APP-11111111"]).toBeUndefined();
+
+    const check = await fx.cli("check", "--json");
+    expect(check.code).toBe(1);
+    const types = check.json.issues.map((i: { type: string }) => i.type);
+    expect(types.filter((t: string) => t === "duplicate-identifier")).toHaveLength(2);
+    expect(types).not.toContain("registry-out-of-date");
+  });
+
+  it("clears fixable and stops suggesting --fix-duplicates when a copy cannot be rewritten", async () => {
+    const code = await setup();
+    const escaped = `${code.slice(0, -1)}\\x${code.charCodeAt(code.length - 1).toString(16)}`;
+    fx.write("src/copy.ts", copyInto(escaped, "refund"));
+
+    const r = await fx.cli("generate", "--fix-duplicates", "--json");
+    expect(r.code).toBe(1);
+    expect(r.json.recoded).toEqual([]);
+    expect(r.json.duplicates).toHaveLength(1);
+    expect(r.json.duplicates[0]).toMatchObject({
+      code,
+      fixable: false,
+      original: expect.objectContaining({ file: "src/pay.ts", symbol: "pay" }),
+    });
+    expect(r.json.duplicates[0].reason).toMatch(/Could not rewrite a copy:.*plain string literal/);
+
+    const human = await fx.cli("generate", "--fix-duplicates");
+    expect(human.code).toBe(1);
+    expect(human.out).toContain("Fix by hand:");
+    expect(human.out).toContain("identify()");
+    expect(human.out).not.toContain("--fix-duplicates");
+  });
+
+  it("omits --fix-reused when a reused retired code cannot be rewritten", async () => {
+    const code = await setup();
+    fx.remove("src/pay.ts");
+    await fx.cli("generate");
+
+    const escaped = `${code.slice(0, -1)}\\x${code.charCodeAt(code.length - 1).toString(16)}`;
+    fx.write("src/reused.ts", copyInto(escaped, "refund", "Different error"));
+
+    const plain = await fx.cli("generate");
+    expect(plain.code).toBe(1);
+    expect(plain.out).toContain("callsign generate --fix-reused");
+
+    const failed = await fx.cli("generate", "--fix-reused");
+    expect(failed.code).toBe(1);
+    expect(failed.out).toContain("Could not rewrite it:");
+    expect(failed.out).toContain("plain string literal");
+    expect(failed.out).toContain("by hand");
+    expect(failed.out).not.toContain("--fix-reused");
+  });
+
+  it("tailors manual fix instructions for // callsign:failure comments and check hints", async () => {
+    fx = fixture({
+      "src/a.ts": `export function a() {\n  // callsign:failure APP-11111111 Sync failed\n  return null;\n}\n`,
+      "src/b.ts": `export function b() {\n  // callsign:failure APP-11111111 Sync failed\n  return null;\n}\n`,
+    });
+    const commentOnly = await fx.cli("generate");
+    expect(commentOnly.code).toBe(1);
+    expect(commentOnly.out).toContain("Fix by hand:");
+    expect(commentOnly.out).toContain("callsign:failure");
+    expect(commentOnly.out).not.toContain("identify()");
+
+    fx.write("src/a.ts", copyInto("APP-11111111", "a"));
+    const mixed = await fx.cli("generate");
+    expect(mixed.code).toBe(1);
+    expect(mixed.out).toContain("Fix by hand:");
+    expect(mixed.out).toContain("identify()");
+    expect(mixed.out).toContain("callsign:failure");
+
+    const dupCheck = await fx.cli("check", "--json");
+    const dupIssue = dupCheck.json.issues.find((i: { type: string }) => i.type === "duplicate-identifier");
+    expect(dupIssue.fix.instructions).toContain("identify()");
+    expect(dupIssue.fix.instructions).toContain("callsign:failure");
+
+    fx.write("src/c.ts", `export function c() {\n  // callsign:failure OTHER-11111111 Wrong namespace\n  return null;\n}\n`);
+    const invalidCheck = await fx.cli("check", "--json");
+    const invalidIssue = invalidCheck.json.issues.find((i: { type: string }) => i.type === "invalid-identifier");
+    expect(invalidIssue.fix.instructions).toContain("identify()");
+    expect(invalidIssue.fix.instructions).toContain("callsign:failure");
+
+    fx.cleanup();
+    const code = await setup();
+    fx.remove("src/pay.ts");
+    await fx.cli("generate");
+    fx.write("src/z.ts", `export function z() {\n  // callsign:failure ${code} Something else\n  return null;\n}\n`);
+    const reusedCheck = await fx.cli("check", "--json");
+    const reusedIssue = reusedCheck.json.issues.find((i: { type: string }) => i.type === "retired-code-reused");
+    expect(reusedIssue.fix.instructions).toContain("identify()");
+    expect(reusedIssue.fix.instructions).toContain("callsign:failure");
+  });
 });
 
 describe("inspect --manifest", () => {
