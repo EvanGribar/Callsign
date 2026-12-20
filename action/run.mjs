@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // The Callsign GitHub Action. Installs this release's CLI from its GitHub Release tarball (never
 // npm), checks the SHA-256 against the hash pinned in skills/callsign-setup/SKILL.md (the same
-// table the setup skill uses), installs its dependencies from the shrinkwrap inside it, then runs `callsign check` and, on pull requests, `callsign diff`.
+// table the setup skill uses), unpacks the self-contained CLI (falling back to npm only for older
+// unbundled releases), then runs `callsign check` and, on pull requests, `callsign diff`.
 //
 // The action's version is the release it installs: `uses: EvanGribar/Callsign@v0.3.1` runs CLI 0.3.1.
 // Environment: INPUT_* from action.yml, GITHUB_* from the runner. CALLSIGN_ACTION_TARBALL_DIR
@@ -55,6 +56,11 @@ export function isSupportedNodeVersion(version) {
   const major = Number(match[1]);
   const minor = Number(match[2]);
   return (major === 22 && minor >= 18) || (major === 24 && minor >= 11) || major > 24;
+}
+
+/** Returns whether an unpacked CLI package manifest declares any runtime dependencies. */
+export function hasRuntimeDependencies(pkg) {
+  return Boolean(pkg?.dependencies && Object.keys(pkg.dependencies).length > 0);
 }
 
 /** Resolves symlinks for a path, walking up to the nearest existing ancestor when needed. */
@@ -157,22 +163,23 @@ if (env.CALLSIGN_ACTION_TARBALL_DIR) {
 const actual = createHash("sha256").update(readFileSync(tarball)).digest("hex");
 if (actual !== sha256) fail(`${basename(url)} has SHA-256 ${actual}, expected ${sha256}. Not installing it.`);
 
-// The tarball carries an npm-shrinkwrap.json with the exact version and SHA-512 of every
-// dependency. Unpack it and run `npm ci` in the package folder, so npm enforces that lockfile
-// (installing the tarball as a dependency would ignore it and resolve version ranges). Scripts are
-// off, and the project being checked is never touched.
+// Unpack the verified CLI tarball. Bundled releases declare no runtime dependencies and run
+// directly without querying npm; scripts are off and the project being checked is never touched.
 const pkgDir = join(work, "cli");
 rmSync(pkgDir, { recursive: true, force: true });
 mkdirSync(pkgDir, { recursive: true });
 // Relative names, run from the work folder: GNU tar (Git for Windows on PATH) reads "C:\..." as a remote host.
 const unpack = spawnSync("tar", ["-xzf", basename(tarball), "-C", basename(pkgDir), "--strip-components=1"], { cwd: work, stdio: "inherit" });
 if (unpack.status !== 0) fail("unpacking the Callsign CLI tarball failed");
-// Releases before 0.5.0 have no shrinkwrap; the hash-pinned tarball is still verified, but npm
-// resolves its few dependencies from version ranges.
-const pinned = existsSync(join(pkgDir, "npm-shrinkwrap.json"));
-if (!pinned) warn("this Callsign release has no npm-shrinkwrap.json, so its dependencies are resolved from version ranges (releases from 0.5.0 on pin them)");
-const install = spawnSync("npm", [pinned ? "ci" : "install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: pkgDir, stdio: "inherit", shell: process.platform === "win32" });
-if (install.status !== 0) fail("installing the Callsign CLI's dependencies failed");
+const cliPkg = JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8"));
+if (hasRuntimeDependencies(cliPkg)) {
+  // Older unbundled releases still declare runtime dependencies. Releases before 0.5.0 also lack
+  // an npm-shrinkwrap.json, so npm resolves their dependencies from version ranges.
+  const pinned = existsSync(join(pkgDir, "npm-shrinkwrap.json"));
+  if (!pinned) warn("this Callsign release has no npm-shrinkwrap.json, so its dependencies are resolved from version ranges (releases from 0.5.0 on pin them)");
+  const install = spawnSync("npm", [pinned ? "ci" : "install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: pkgDir, stdio: "inherit", shell: process.platform === "win32" });
+  if (install.status !== 0) fail("installing the Callsign CLI's dependencies failed");
+}
 const bin = join(pkgDir, "dist/bin.js");
 let workspace, project, rel;
 try {
