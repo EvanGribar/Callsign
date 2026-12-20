@@ -1,6 +1,7 @@
 # Callsign plugin
 
-Callsign automates the lifecycle of software error codes in JavaScript and TypeScript projects.
+Callsign automates the lifecycle of software error codes across JavaScript, TypeScript, Python,
+Go, Java, Kotlin, C#, PHP, and Ruby projects (plus comment annotations in many more languages).
 Every error in the source gets a short, permanent code such as `APP-8F29C2A1`, and one command
 turns that code back into the exact file and line where the error lives, even after files are
 renamed or messages reworded.
@@ -29,10 +30,11 @@ Later, paste an error code from a bug report and ask your agent to find out why 
 
 The skills are instructions only. When you ask your agent to set Callsign up, the agent may:
 
-- install the `@callsign/cli` and `@callsign/runtime` packages with your package manager from the
-  tarballs of one pinned release on `github.com/EvanGribar/Callsign/releases` (Callsign is not on
-  the npm registry). The release and its SHA-256 hashes are written in the skill, so the agent does
-  not look up the newest version unless you ask for it;
+- install `@callsign/cli` (and the runtime library for your project's language, such as
+  `@callsign/runtime`, the Python wheel, or the Go module) from one pinned release on
+  `github.com/EvanGribar/Callsign/releases` (Callsign is not on the npm registry). The release and
+  its SHA-256 hashes are written in the skill, so the agent does not look up the newest version
+  unless you ask for it;
 - run the locally installed `callsign` command (`init`, `generate`, `check`, `inspect`) in your
   project, which edits source files to add codes and writes `callsign.config.json` and
   `.callsign/errors.json`;

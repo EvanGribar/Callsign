@@ -45,12 +45,13 @@ commit-SHA pinning, see [Troubleshooting](#troubleshooting).
 | Input | Default | Meaning |
 |---|---|---|
 | `working-directory` | `.` | Project folder, relative to the repository root. Use one step per app in a [monorepo](monorepos.md). |
-| `enforcement` | from `callsign.config.json` | `default`, `strict` or `baseline`: see [Enforcement levels](cli.md#enforcement-levels). |
+| `enforcement` | from `callsign.config.json` | `strict` or `baseline` overrides `callsign.config.json`; empty or `default` defers to `callsign.config.json`. See [Enforcement levels](cli.md#enforcement-levels). |
 | `changed-only` | `false` | On pull requests, report only issues in files the pull request changed (like [`check --changed`](cli.md#checking-only-changed-files)). Pushes always check everything. |
 | `registry-history` | `true` | On pull requests, also run [`check --base`](cli.md#check) against the base branch: fail if a code was removed, a retired record was rewritten or an error's identifier was replaced. `fetch-depth: 0` is the reliable setup; a shallow checkout is deepened automatically, and if the base branch still cannot be found it warns and skips. |
 | `allow-identifier-changes` | `false` | With `registry-history`, accept a deliberate replacement of an error's code. |
 | `diff` | `true` | On pull requests, add `callsign diff` against the base branch to the job summary. |
 | `comment` | `false` | Also post the diff as a pull request comment, updated in place on each push. Needs `pull-requests: write`. Each `working-directory` gets its own comment, so one step per app in a monorepo does not overwrite the others. Accepts `true`, `1` or `yes`. |
+| `github-token` | `${{ github.token }}` | Token used to post the pull request comment. Passed to `action/run.mjs` on every run, read only when `comment` is enabled, and stripped from the environment before running `callsign` or `git`. |
 
 Output: `ok` is `true` when the check passed (useful with `if: always()` steps).
 
@@ -71,7 +72,9 @@ Output: `ok` is `true` when the check passed (useful with `if: always()` steps).
 ```
 
 Permissions: `contents: read` is all the action needs. Add `pull-requests: write` only for
-`comment: true`; the token is passed to the action only then. Everything from your source (messages,
+`comment: true`. `action.yml` passes `INPUT_GITHUB_TOKEN` (defaulting to `${{ github.token }}`) on
+every run, `action/run.mjs` reads it only when `comment` is enabled, and strips it from `childEnv`
+before spawning `callsign` or `git`. Everything from your source (messages,
 file names) is shown in code spans, so a pull request cannot add links or mentions to the comment.
 See [Security](security.md).
 
