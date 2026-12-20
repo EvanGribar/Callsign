@@ -448,28 +448,30 @@ a log with a code in it.
 
 ## Performance
 
-**In short:** tagging an error costs about 0.1 µs on top of the roughly 2 µs it takes JavaScript to
-create and throw one, and the code a typical import adds to a bundle is under 2 KB gzipped. The
-larger numbers below are what a handled error costs inside an error handler, and errors are the
-rare path.
+**In short:** tagging an error adds a median +787 ns (about +0.8 µs) on top of the roughly 4.9 µs
+it takes JavaScript to create, throw and catch one (+301 ns without throwing), and typical imports
+add 0.3 to 2.3 KB gzipped (0.3 KB for core `identify`/`getErrorCode`, 1.9 to 2.0 KB for framework
+error handlers, 2.3 KB for `/next` `withCallsign`). The larger numbers below are what a handled
+error costs inside an error handler, and errors are the rare path.
 
-Measured with [`benchmark/runtime`](../benchmark/runtime/README.md) (Node 22, 4-core x64 server;
-absolute numbers differ by machine, re-run `pnpm bench:runtime` to see yours):
+Measured with [`benchmark/runtime`](../benchmark/runtime/README.md) (`@callsign/runtime` 0.6.0,
+Node 24.13.0, 16-core win32 x64; absolute numbers differ by machine, re-run `pnpm bench:runtime`
+to see yours):
 
 | Operation | Cost |
 |---|---:|
-| `identify(new Error(...), code)` on top of `new Error(...)` | about +0.1 µs |
-| `getErrorCode` / `isIdentified` | about 15 ns |
-| `findErrorCode`, two `cause` levels deep | about 70 ns |
-| `createIncidentId()` | about 0.3 µs |
-| Express, Hono, Fastify `callsignErrorHandler`, one handled error | about 0.8 µs more than a hand-written JSON 500 (Hono: 1.2 µs) |
-| Sentry, Pino, OpenTelemetry helpers, one captured error | 30 to 50 ns |
+| `identify(new Error(...), code)` on top of `new Error(...)`, throw and catch | +787 ns (+301 ns without throw) |
+| `getErrorCode` / `isIdentified` | 15.6 to 33.2 ns |
+| `findErrorCode`, two `cause` levels deep | 142 ns |
+| `createIncidentId()` | 655 ns |
+| Express, Hono, Fastify `callsignErrorHandler`, one handled error | +2.14 to +2.33 µs more than a hand-written JSON 500 (Hono: +3.75 µs) |
+| Sentry, Pino, OpenTelemetry helpers, one captured error | 68.6 to 77.9 ns |
 
 | Import | Gzipped |
 |---|---:|
 | `identify`, `getErrorCode` | 0.3 KB |
-| `/express`, `/hono` or `/fastify` handler | 1.3 KB |
-| `/next` `withCallsign` | 1.6 KB |
+| `/express`, `/hono` or `/fastify` handler | 1.9 to 2.0 KB |
+| `/next` `withCallsign` | 2.3 KB |
 
 Importing a name pulls in only that code (the package is `sideEffects: false`), and the package has
 no dependencies. The full tables are in [`benchmark/runtime/results/report.md`](../benchmark/runtime/results/report.md).
