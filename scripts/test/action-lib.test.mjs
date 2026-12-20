@@ -154,7 +154,17 @@ describe("ensureBase", () => {
 
 describe("failureGuidance", () => {
   it("suggests `callsign generate` only when the CLI says it fixes everything", () => {
-    assert.match(failureGuidance("Callsign check failed.\n\nRun `callsign generate` to fix all of these."), /callsign generate/);
+    for (const cmd of [
+      "callsign generate",
+      "pnpm exec callsign generate",
+      "npx --no -- callsign generate",
+      "yarn callsign generate",
+      "bun run callsign generate",
+      "node .callsign/cli/callsign.js generate",
+      "pnpm exec callsign check --fix",
+    ]) {
+      assert.match(failureGuidance(`Callsign check failed.\n\nRun \`${cmd}\` to fix all of these.`), /Run `callsign generate` to fix what it can/, cmd);
+    }
     const manual = failureGuidance("Callsign check failed.\n  registry-code-removed\n  Fix: restore the code");
     assert.match(manual, /by hand/);
     assert.doesNotMatch(manual, /Run `callsign generate`/);

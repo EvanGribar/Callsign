@@ -10,6 +10,7 @@ import { init, type InitResult } from "./project.js";
 import {
   detectCliRunner,
   detectPackageManager,
+  formatCliCmd,
   readPackageJson,
   suggestNamespace,
   suggestProjectName,
@@ -20,7 +21,7 @@ import { toPosix } from "./util.js";
 import { findWorkspace } from "./workspaces.js";
 import { WorkspaceRootError } from "./workspace-run.js";
 
-export { detectCliRunner, detectPackageManager, suggestNamespace, suggestProjectName, type PackageManager };
+export { detectCliRunner, detectPackageManager, formatCliCmd, suggestNamespace, suggestProjectName, type PackageManager };
 
 /**
  * `callsign setup`: everything between "the CLI is installed" and "`callsign check` passes in CI",
@@ -68,7 +69,7 @@ export async function setup(root: string, version: string, options: SetupOptions
   const pkg = readPackageJson(root);
   const ws = findWorkspace(root);
   if (ws && ws.root === root && ws.packages.length > 0 && !options.singleProject && !existsSync(join(root, CONFIG_FILE))) {
-    const dirs = ws.packages.map((p) => `callsign --cwd ${p.dir} setup --namespace ${suggestNamespace(p.name ?? basename(p.dir)) ?? "APP"}`);
+    const dirs = ws.packages.map((p) => formatCliCmd(root, `--cwd ${p.dir} setup --namespace ${suggestNamespace(p.name ?? basename(p.dir)) ?? "APP"}`));
     throw new WorkspaceRootError(
       `This is a workspace root with ${ws.packages.length} packages. Each package that throws errors gets its own namespace, so set them up one at a time (or pass --single-project to give the whole repository one namespace).`,
       dirs,

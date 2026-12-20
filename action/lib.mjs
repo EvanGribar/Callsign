@@ -67,6 +67,8 @@ export function ensureBase(cwd, base, env = process.env, depth = 1000) {
 /** What to tell the user after a failed check, from what the CLI itself said it can fix. */
 export function failureGuidance(stdout) {
   const text = stdout ?? "";
-  if (text.includes("Run `callsign generate` to fix all of these")) return "callsign check failed (see the log above). Run `callsign generate` to fix what it can, then commit the source and registry together.";
+  if (/Run `[^`]*\bcallsign(?:\.js)? (?:generate|check --fix)`(?: here)? to fix all of these/.test(text)) {
+    return "callsign check failed (see the log above). Run `callsign generate` to fix what it can, then commit the source and registry together.";
+  }
   return "callsign check failed (see the log above). Each problem lists its own fix; these need a change by hand, so `callsign generate` will not resolve them.";
 }

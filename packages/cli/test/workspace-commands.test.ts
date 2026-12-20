@@ -159,7 +159,7 @@ describe("check at a workspace root prints what a single project prints", () => 
     const changed = await fx.cli("check", "--changed");
     expect(changed.code).toBe(1);
     expect(changed.out).toMatch(/Callsign check failed \(2 projects\) \(\d+ changed files since HEAD/);
-    expect(changed.out).toContain("Run `callsign check --fix` here to fix all of these.");
+    expect(changed.out).toContain("Run `npx --no -- callsign check --fix` here to fix all of these.");
 
     await fx.cli("generate");
     const code = Object.keys(JSON.parse(fx.read("apps/web/.callsign/errors.json")).errors)[0]!;

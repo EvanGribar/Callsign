@@ -33,7 +33,7 @@ describe("install-template pure helpers", () => {
   const end = text.indexOf("// installer-pure-helpers:end");
   assert.ok(start !== -1 && end > start, "pure helper markers present");
   const helpers = new Function(
-    `${text.slice(start, end)}\nreturn { toPosix, localSpecForms, escapeJsonStringContent, yarnMajorFromVersion, isBerryYarnLockText, workspaceRootFlagFor, packageJsonSpec, npmLockSpecStrings, npmLockIntegrity, findYarnBerryChecksum, rewriteTextLockfile };`,
+    `${text.slice(start, end)}\nreturn { toPosix, localSpecForms, escapeJsonStringContent, yarnMajorFromVersion, isBerryYarnLockText, workspaceRootFlagFor, runnerForPackageManager, packageJsonSpec, npmLockSpecStrings, npmLockIntegrity, findYarnBerryChecksum, rewriteTextLockfile };`,
   )();
 
   it("detects the Yarn major version", () => {
@@ -58,6 +58,21 @@ describe("install-template pure helpers", () => {
     assert.deepEqual(helpers.workspaceRootFlagFor({ ...base, pm: "yarn", pkgWorkspaces: false }), []);
     assert.deepEqual(helpers.workspaceRootFlagFor({ ...base, pm: "npm" }), []);
     assert.deepEqual(helpers.workspaceRootFlagFor({ ...base, pm: "bun" }), []);
+  });
+
+  it("maps package managers to local CLI runners", () => {
+    assert.equal(helpers.runnerForPackageManager("pnpm"), "pnpm exec callsign");
+    assert.equal(helpers.runnerForPackageManager("yarn"), "yarn callsign");
+    assert.equal(helpers.runnerForPackageManager("bun"), "bun run callsign");
+    assert.equal(helpers.runnerForPackageManager("npm"), "npx --no -- callsign");
+  });
+
+  it("documents all 6 installer flags in --help and exits 0", () => {
+    const r = run(process.execPath, [join(repo, "scripts/install-template.mjs"), "--help"]);
+    assert.equal(r.status, 0, r.stderr);
+    for (const flag of ["--namespace", "--ci", "--no-agents", "--no-setup", "--no-runtime", "--vendor-python"]) {
+      assert.match(r.stdout, new RegExp(`${flag}\\b.+\\S`), `expected description for ${flag}`);
+    }
   });
 
   it("lists local spec forms longest-first, so file: forms win over bare paths", () => {
@@ -215,11 +230,12 @@ describe("install-template end to end (fake release, local server)", () => {
     assert.equal(written.devDependencies["@callsign/cli"], urls.cli);
     const installed = JSON.parse(readFileSync(join(project, "node_modules/@callsign/runtime/package.json"), "utf8"));
     assert.equal(installed.version, version);
-    return { project, urls };
+    return { project, urls, stdout: r.stdout };
   }
 
   it("npm: installs the verified tarballs and pins the URLs with their integrity", async () => {
-    const { project, urls } = await runInstaller("npm");
+    const { project, urls, stdout } = await runInstaller("npm");
+    assert.match(stdout, /run `npx --no -- callsign setup`/);
     const lock = JSON.parse(readFileSync(join(project, "package-lock.json"), "utf8"));
     for (const [name, key] of [["@callsign/runtime", "runtime"], ["@callsign/cli", "cli"]]) {
       const entry = lock.packages[`node_modules/${name}`];
@@ -231,7 +247,8 @@ describe("install-template end to end (fake release, local server)", () => {
   it("pnpm: installs the verified tarballs and pins the URLs with their integrity", async (t) => {
     const check = run("pnpm", ["--version"]);
     if (check.status !== 0) return t.skip("pnpm not available");
-    const { project, urls } = await runInstaller("pnpm");
+    const { project, urls, stdout } = await runInstaller("pnpm");
+    assert.match(stdout, /run `pnpm exec callsign setup`/);
     const lock = readFileSync(join(project, "pnpm-lock.yaml"), "utf8");
     for (const key of ["runtime", "cli"]) {
       assert.ok(lock.includes(`tarball: ${urls[key]}`), `pnpm-lock tarball for ${key}`);
