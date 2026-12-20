@@ -151,26 +151,7 @@ export function withCallsign<Args extends unknown[]>(
  */
 export function exposeErrorCode<T>(error: T): T {
   if (isNextControlError(error)) return error;
-  // Like `attachDigest`: an existing digest (own or inherited, data or accessor) is never read or replaced.
-  try {
-    if (error === null || (typeof error !== "object" && typeof error !== "function") || "digest" in (error as object)) {
-      return error;
-    }
-  } catch {
-    return error;
-  }
-  const code = findErrorCode(error);
-  if (code === undefined || !CANONICAL_CODE.test(code)) return error;
-  try {
-    Object.defineProperty(error as object, "digest", {
-      value: `${code}:${createIncidentId()}`,
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
-  } catch {
-    // Non-extensible: leave as is.
-  }
+  attachDigest(error, findErrorCode);
   return error;
 }
 
@@ -243,16 +224,16 @@ export function createOnRequestError(
  */
 export function identify<T>(error: T, code: string): T {
   const result = identifyCore(error, code);
-  attachDigest(result);
+  attachDigest(result, getErrorCode);
   return result;
 }
 
-function attachDigest(error: unknown): void {
+function attachDigest(error: unknown, resolveCode: (error: unknown) => string | undefined): void {
   try {
     if (error === null || (typeof error !== "object" && typeof error !== "function")) return;
     // Own or inherited, data or accessor: an existing digest is never touched or even read.
     if ("digest" in (error as object)) return;
-    const code = getErrorCode(error);
+    const code = resolveCode(error);
     // Only a canonical Callsign code goes into a digest the user may see; anything else gets none.
     if (code === undefined || !CANONICAL_CODE.test(code)) return;
     Object.defineProperty(error, "digest", { value: `${code}:${createIncidentId()}`, writable: true, enumerable: true, configurable: true });
