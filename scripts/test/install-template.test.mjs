@@ -34,7 +34,7 @@ describe("install-template pure helpers", () => {
   const end = text.indexOf("// installer-pure-helpers:end");
   assert.ok(start !== -1 && end > start, "pure helper markers present");
   const helpers = new Function(
-    `${text.slice(start, end)}\nreturn { isSupportedNodeVersion, quoteWindowsShellArg, prepareSpawn, toPosix, localSpecForms, escapeJsonStringContent, yarnMajorFromVersion, isBerryYarnLockText, workspaceRootFlagFor, pnpmWorkspaceAddPlan, runnerForPackageManager, packageJsonSpec, npmLockSpecStrings, npmLockIntegrity, npmLockIntegrities, parsePnpmWorkspaceText, stripJsoncComments, matchWorkspaceDirs, findYarnBerryChecksum, rewriteTextLockfile, detectManualRuntimeIds, manualRuntimeGuidance, inspectGoMod };`,
+    `${text.slice(start, end)}\nreturn { isSupportedNodeVersion, quoteWindowsShellArg, prepareSpawn, toPosix, localSpecForms, escapeJsonStringContent, yarnMajorFromVersion, isBerryYarnLockText, workspaceRootFlagFor, pnpmWorkspaceAddPlan, runnerForPackageManager, packageJsonSpec, npmLockSpecStrings, npmLockIntegrity, npmLockIntegrities, parsePnpmWorkspaceText, stripJsoncComments, matchWorkspaceDirs, findYarnBerryChecksum, rewriteTextLockfile, pnpmFileSpecPattern, detectManualRuntimeIds, manualRuntimeGuidance, inspectGoMod };`,
   )();
 
   it("enforces Node.js ^22.18.0 || >=24.11.0", () => {
@@ -189,6 +189,26 @@ describe("install-template pure helpers", () => {
     assert.ok(classic.includes(`resolved "${url}#${sha1(Buffer.from("x"))}"`));
     const bun = helpers.rewriteTextLockfile('"@callsign/runtime": "C:/tmp/x.tgz",\n"@callsign/runtime@C:/tmp/x.tgz"\n', "bun", { name: "@callsign/runtime", url }, forms);
     assert.ok(!bun.includes("C:/tmp") && bun.includes(url));
+  });
+
+  it("rewrites pnpm file: paths that reach the tarball through another spelling (Windows short names)", () => {
+    const url = "https://example.test/callsign-runtime-0.6.0.tgz";
+    const localPath = "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\spaced tmp\\callsign-runtime-0.6.0.tgz";
+    const p = "file:../../../../../RUNNER~1/AppData/Local/Temp/spaced tmp/callsign-runtime-0.6.0.tgz";
+    const other = "file:../../tmp/callsign-runtime-0.6.0.tgz.bak";
+    const lock = [
+      `        version: ${p}`,
+      `  '@callsign/runtime@${p}':`,
+      `    resolution: {integrity: sha512-AAA==, tarball: ${p}}`,
+      `  '@callsign/runtime@${p}': {}`,
+      `        version: ${other}`,
+      "",
+    ].join("\n");
+    const out = helpers.rewriteTextLockfile(lock, "pnpm", { name: "@callsign/runtime", url, localPath }, []);
+    assert.ok(out.includes(`tarball: ${url}}`), out);
+    assert.ok(out.includes(`'@callsign/runtime@${url}':`), out);
+    assert.ok(out.includes(other), "a different file name is left alone");
+    assert.ok(!helpers.pnpmFileSpecPattern(localPath).test(out));
   });
 
   it("collects npm lockfile specs and integrity", () => {
@@ -499,7 +519,7 @@ describe("install-template end to end (fake release, local server)", () => {
     const { project, urls } = await runWorkspaceInstaller("pnpm");
     const lock = readFileSync(join(project, "pnpm-lock.yaml"), "utf8");
     for (const key of ["runtime", "cli"]) {
-      assert.ok(lock.includes(`tarball: ${urls[key]}`), `pnpm-lock tarball for ${key}`);
+      assert.ok(lock.includes(`tarball: ${urls[key]}`), `pnpm-lock tarball for ${key}, got:\n${lock}`);
       assert.ok(lock.includes(`integrity: ${sha512(tarballs[key])}`), `pnpm-lock integrity for ${key}`);
     }
     assert.ok(!/(?<![\w])file:/.test(lock), `pnpm-lock has no file: spec left, got:\n${lock.split("\n").filter((l) => /(?<![\w])file:/.test(l)).join("\n")}`);

@@ -523,7 +523,15 @@ function rewriteTextLockfile(text, kind, item, forms) {
     return out;
   }
   for (const form of forms) out = replaceAllText(out, form, item.url);
+  // pnpm can record the tarball under a path none of the forms spell, such as a Windows 8.3 short
+  // name (C:\Users\RUNNER~1) reached from the project's long name. Rewrite any file: path that ends
+  // in this tarball's own file name; the lockfile's integrity check still has to match afterwards.
+  if (kind === "pnpm" && item.localPath) out = out.replace(pnpmFileSpecPattern(item.localPath), item.url);
   return out;
+}
+/** A pnpm-lock.yaml `file:` path, quoted or not, that ends in the tarball's own file name. */
+function pnpmFileSpecPattern(localPath) {
+  return new RegExp(`file:[^'"\\n{},]*?(?<=^|[/\\\\:])${escapeRegExp(String(localPath).split(/[\\/]/).pop())}(?=['"\\s},]|$)`, "gm");
 }
 function detectManualRuntimeIds(files) {
   const names = files.map((f) => f.split("/").pop());
@@ -796,6 +804,9 @@ function rewriteRecordedSpecs(dir, pm, items) {
     for (const form of item.forms) {
       if (lockText.includes(form)) throw new Error(`${lockName}: local tarball path for ${item.name} remains after rewriting (${form})`);
     }
+    if (kind === "pnpm" && pnpmFileSpecPattern(item.localPath).test(lockText)) {
+      throw new Error(`${lockName}: a file: path for ${item.name} remains after rewriting`);
+    }
     if (kind === "yarn-berry") {
       if (new RegExp(`"${escapeRegExp(item.name)}@file:`).test(lockText)) throw new Error(`${lockName}: a file: descriptor for ${item.name} remains after rewriting`);
       const after = findYarnBerryChecksum(lockText, `"${item.name}@${item.url}"`);
@@ -894,6 +905,9 @@ function rewriteRecordedWorkspaceSpecs(dir, pm, wsPackages, cliItem, runtimeItem
     if (!lockText.includes(item.url)) throw new Error(`${lockName}: ${item.name} was not rewritten to its release URL`);
     for (const form of item.forms) {
       if (lockText.includes(form)) throw new Error(`${lockName}: local tarball path for ${item.name} remains after rewriting (${form})`);
+    }
+    if (kind === "pnpm" && pnpmFileSpecPattern(item.localPath).test(lockText)) {
+      throw new Error(`${lockName}: a file: path for ${item.name} remains after rewriting`);
     }
     if (kind === "yarn-berry") {
       if (new RegExp(`"${escapeRegExp(item.name)}@file:`).test(lockText)) throw new Error(`${lockName}: a file: descriptor for ${item.name} remains after rewriting`);
