@@ -7,6 +7,7 @@ import { isValidCode } from "./ids.js";
 import { recover, type RecoverResult } from "./recover.js";
 import { BaselineError, updateBaseline, type BaselineEntry, type BaselineResult } from "./baseline.js";
 import { check, checkAndFix, type CheckFixPreview, type CheckResult } from "./check.js";
+import { formatSarif } from "./sarif.js";
 import { generate, type GenerateResult } from "./generate.js";
 import { doctor, docsUrl, type DoctorCheck, type DoctorResult } from "./doctor.js";
 import { CURRENT, DiffSourceError, diff, formatMarkdown, formatText, formatWorkspaceMarkdown } from "./diff.js";
@@ -24,7 +25,7 @@ import { applyPlan, DEFAULT_PLAN, planAnnotations, readPlan, writePlan } from ".
 import { existsSync } from "node:fs";
 import { describeSite as describe, stripControls } from "./util.js";
 import { checkWorkspace, checkWorkspaceAndFix, describeProject, diffWorkspace, fromRoot, loadProjects, WorkspaceRootError, type LoadedProject, type WorkspaceCheckResult } from "./workspace-run.js";
-import { clearWorkspaceCache, listProjects } from "./workspaces.js";
+import { listProjects, withWorkspaceCache } from "./workspaces.js";
 
 /** The CLI version, from its package.json (release-please bumps it there). */
 export const VERSION: string = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
@@ -61,6 +62,28 @@ function errorType(err: unknown): string {
   if (err instanceof DiffSourceError) return err.type;
   if (err instanceof WorkspaceRootError) return "workspace-root";
   return "internal";
+}
+
+function isFormatJsonArg(argv: string[]): boolean {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === "--format=json") return true;
+    if (arg === "--format" && argv[i + 1] === "json") return true;
+  }
+  return false;
+}
+
+type CheckFormat = "text" | "json" | "sarif";
+
+function resolveCheckFormat(opts: { json?: boolean; format?: string }): CheckFormat {
+  if (opts.format !== undefined && opts.format !== "text" && opts.format !== "json" && opts.format !== "sarif") {
+    throw new ConfigError('--format must be "text", "json" or "sarif"');
+  }
+  if (opts.json && opts.format !== undefined && opts.format !== "json") {
+    throw new ConfigError(`--json cannot be used together with --format ${opts.format}`);
+  }
+  if (opts.format !== undefined) return opts.format;
+  return opts.json ? "json" : "text";
 }
 
 /** Actionable recovery hint and release-pinned docs URL for a fatal CLI error (exit code 2). */
@@ -120,10 +143,10 @@ function errorAdvice(err: unknown, version: string): { hint: string; docs: strin
 }
 
 export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
+  return withWorkspaceCache(async () => {
   let exitCode: number = EXIT.ok;
-  clearWorkspaceCache();
   const program = new Command();
-  const jsonRequested = argv.includes("--json");
+  const jsonRequested = argv.includes("--json") || isFormatJsonArg(argv);
   program
     .name("callsign")
     .description("Automatic, persistent error identifiers for humans and agents.")
@@ -152,7 +175,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     <A extends unknown[]>(command: string, fn: (...args: A) => Promise<number>) =>
     async (...args: A) => {
       const opts = args.find((a) => a && typeof a === "object" && !Array.isArray(a) && !(a instanceof Command)) as
-        | { json?: boolean }
+        | { json?: boolean; format?: string }
         | undefined;
       try {
         exitCode = await fn(...args);
@@ -160,7 +183,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         const type = errorType(err);
         const details = (err as { details?: string[] }).details ?? [];
         const { hint, docs } = errorAdvice(err, VERSION);
-        if (opts?.json) {
+        if (opts?.json || opts?.format === "json") {
           emitJson(io, command, false, { error: { type, message: (err as Error).message, details, hint, docs } });
         } else {
           io.err(`Callsign: ${(err as Error).message}`);
@@ -203,11 +226,18 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .option("--ci <mode>", "auto (GitHub Actions workflow for a GitHub repository) or none", "auto")
     .option("--no-agents", "do not touch AGENTS.md or CLAUDE.md")
     .option("--single-project", "at a workspace root, treat the whole repository as one project")
+    .option("--allow-unverified-runtime", "run generate even when a detected native language runtime is not verified")
     .option("--json", "machine-readable output")
     .action(
-      guard("setup", async (opts: { namespace?: string; ci: string; agents: boolean; singleProject?: boolean; json?: boolean }) => {
+      guard("setup", async (opts: { namespace?: string; ci: string; agents: boolean; singleProject?: boolean; allowUnverifiedRuntime?: boolean; json?: boolean }) => {
         if (opts.ci !== "auto" && opts.ci !== "none") throw new ConfigError('--ci must be "auto" or "none"');
-        const r = await setup(root(), VERSION, { namespace: opts.namespace, ci: opts.ci, agents: opts.agents, singleProject: opts.singleProject });
+        const r = await setup(root(), VERSION, {
+          namespace: opts.namespace,
+          ci: opts.ci,
+          agents: opts.agents,
+          singleProject: opts.singleProject,
+          allowUnverifiedRuntime: opts.allowUnverifiedRuntime,
+        });
         if (opts.json) emitJson(io, "setup", r.ok, r);
         else printSetup(io, r);
         return r.ok ? EXIT.ok : EXIT.failed;
@@ -350,7 +380,9 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .option("--write", "alias for --fix")
     .option("--unsafe", "with --fix: also replace fixable duplicate identifiers and reused retired codes")
     .option("--dry-run", "with --fix: preview planned fixes without writing files (codes shown are provisional previews)")
-    .option("--json", "machine-readable output")
+    .option("--format <format>", "output format: text, json or sarif")
+    .option("--sarif-file <path>", "also write a SARIF 2.1.0 report to a project-relative file")
+    .option("--json", "machine-readable output (alias for --format json)")
     .action(
       guard(
         "check",
@@ -364,6 +396,8 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           write?: boolean;
           unsafe?: boolean;
           dryRun?: boolean;
+          format?: string;
+          sarifFile?: string;
           json?: boolean;
         }) => {
           const fix = Boolean(opts.fix || opts.write);
@@ -372,22 +406,37 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           if (opts.unsafe && !fix) throw new ConfigError("--unsafe needs --fix");
           if (opts.dryRun && !fix) throw new ConfigError("--dry-run needs --fix");
           if (fix && opts.changed !== undefined) throw new ConfigError("--fix cannot be used with --changed");
+          const format = resolveCheckFormat(opts);
+          let sarifPath: string | undefined;
+          if (opts.sarifFile !== undefined) {
+            if (!opts.sarifFile.trim()) throw new ConfigError("--sarif-file must not be empty");
+            sarifPath = resolveInside(root(), opts.sarifFile, "--sarif-file");
+            if (sarifPath === root()) throw new BoundaryError(`--sarif-file must be a file path inside the project root, got ${opts.sarifFile}`);
+          }
           const enforcement = opts.strict ? "strict" : opts.baseline ? "baseline" : undefined;
+          const emitCheckOutput = (r: CheckResult | WorkspaceCheckResult, printText: () => void): number => {
+            const sarifJson =
+              format === "sarif" || sarifPath !== undefined ? JSON.stringify(formatSarif(r, { version: VERSION }), null, 2) : undefined;
+            if (sarifPath !== undefined && sarifJson !== undefined) {
+              mkdirSync(dirname(sarifPath), { recursive: true });
+              writeFileSync(sarifPath, `${sarifJson}\n`);
+            }
+            if (format === "json") emitJson(io, "check", r.ok, r);
+            else if (format === "sarif") io.out(sarifJson!);
+            else printText();
+            return r.ok ? EXIT.ok : EXIT.failed;
+          };
           const ws = workspace();
           if (ws) {
             const r = fix
               ? await checkWorkspaceAndFix(ws, { enforcement, base: opts.base, allowIdentifierChanges: opts.allowIdentifierChanges, unsafe: opts.unsafe, dryRun: opts.dryRun })
               : await checkWorkspace(ws, { changed: opts.changed, enforcement, base: opts.base, allowIdentifierChanges: opts.allowIdentifierChanges });
-            if (opts.json) emitJson(io, "check", r.ok, r);
-            else printWorkspaceCheck(io, r);
-            return r.ok ? EXIT.ok : EXIT.failed;
+            return emitCheckOutput(r, () => printWorkspaceCheck(io, r));
           }
           const r = fix
             ? await checkAndFix(loadConfig(root()), { enforcement, base: opts.base, allowIdentifierChanges: opts.allowIdentifierChanges, unsafe: opts.unsafe, dryRun: opts.dryRun })
             : await check(loadConfig(root()), { changed: opts.changed, enforcement, base: opts.base, allowIdentifierChanges: opts.allowIdentifierChanges });
-          if (opts.json) emitJson(io, "check", r.ok, r);
-          else printCheck(io, r);
-          return r.ok ? EXIT.ok : EXIT.failed;
+          return emitCheckOutput(r, () => printCheck(io, r));
         },
       ),
     );
@@ -838,6 +887,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     throw err;
   }
   return exitCode;
+  });
 }
 
 function printSummary(io: Io, s: ScanSummary): void {
@@ -871,7 +921,11 @@ function printSetup(io: Io, r: SetupResult): void {
     for (const [i, step] of r.nextSteps.entries()) io.out(`  ${i + 1}. ${step.replace(/\n[\s\S]*$/, "")}`);
     io.out("Run `callsign doctor` for the full list.");
   }
-  io.out("\nReview the changes with git diff, then commit callsign.config.json, .callsign/errors.json and the source changes together.");
+  if (r.generate === null) {
+    io.out(`\nNo source files were modified. Install the runtime library, then run \`${r.runner} generate\` and \`${r.runner} check\`.`);
+  } else {
+    io.out("\nReview the changes with git diff, then commit callsign.config.json, .callsign/errors.json and the source changes together.");
+  }
 }
 
 function printLanguages(io: Io, languages: LanguageUse[]): void {
@@ -1163,7 +1217,7 @@ function printFailures(io: Io, report: FailureReport, showExpected: boolean, sho
 
 function printAmbiguous(io: Io, ambiguous: AmbiguousSite[]): void {
   if (ambiguous.length === 0) return;
-  io.out(`\nAmbiguous (not transformed; wrap with identify() by hand if they should have identifiers):`);
+  io.out(`\nAmbiguous (not transformed; make provable, add // callsign-track and run generate, or add // callsign-ignore):`);
   for (const a of ambiguous) io.out(`  ${a.file}:${a.line}:${a.column}  ${a.expression}\n      ${a.reason}`);
 }
 

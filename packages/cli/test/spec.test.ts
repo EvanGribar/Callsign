@@ -245,9 +245,26 @@ describe("runtime validators agree with the schemas", () => {
   });
 
   it("registry rejects what the schema rejects", () => {
-    for (const extra of [{ namespace: "app" }, { namespace: "A" }, { namespace: "ABCDEFGHIJK" }, { extra: 1 }]) {
+    const entry = { status: "active", file: "a.ts", symbol: null, kind: null, message: null };
+    for (const extra of [{ namespace: "app" }, { namespace: "A" }, { namespace: "ABCDEFGHIJK" }, { extra: 1 }, { errors: { "APP-AAAAAAAA": { ...entry, extra: 1 } } }]) {
       expect(validators.registry(JSON.parse(registry(extra))), JSON.stringify(extra)).toBe(false);
       expect(() => parseRegistryText(registry(extra)), JSON.stringify(extra)).toThrow();
+    }
+  });
+
+  it("baseline rejects what the schema rejects", () => {
+    fx = fixture({}, null);
+    const baselineDoc = (extra: object = {}) => ({ version: 1, entries: [], ...extra });
+    const readBaselineDoc = (doc: object) => {
+      fx.write("b.json", JSON.stringify(doc));
+      return () => readBaseline(join(fx.root, "b.json"));
+    };
+    const entry = { file: "a.ts", symbol: null, expression: "x.make()" };
+    expectValid("baseline", baselineDoc({ entries: [entry] }));
+    expect(readBaselineDoc(baselineDoc({ entries: [entry] }))()).toEqual(baselineDoc({ entries: [entry] }));
+    for (const extra of [{ extra: 1 }, { entries: [{ ...entry, extra: 1 }] }]) {
+      expect(validators.baseline(baselineDoc(extra)), JSON.stringify(extra)).toBe(false);
+      expect(readBaselineDoc(baselineDoc(extra)), JSON.stringify(extra)).toThrow();
     }
   });
 

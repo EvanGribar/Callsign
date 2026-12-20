@@ -11,9 +11,9 @@ import { detectCliRunner, readPackageJson, suggestNamespace, suggestProjectName,
 import { codeOnly, importsModule, usesName } from "./wiring.js";
 import type { ScanResult } from "./scan.js";
 import { toPosix } from "./util.js";
-import { findWorkspace, listProjects, type Workspace } from "./workspaces.js";
+import { findWorkspace, listProjects, withWorkspaceCache, type Workspace } from "./workspaces.js";
 
-export { readPackageJson, upToRepoRoot, type PackageJson };
+export { readPackageJson, type PackageJson };
 
 /**
  * `callsign doctor`: a health report on a project's whole Callsign setup, so an
@@ -112,14 +112,16 @@ const FRAMEWORKS = [
 ] as const;
 
 export async function doctor(root: string, version: string, options: { fix?: boolean } = {}): Promise<DoctorResult> {
-  const fixed: DoctorResult["fixed"] = [];
-  if (options.fix) {
-    const first = await diagnose(root, version);
-    fixed.push(...(await applyFixes(first.loaded, first.checkResult, first.scan)));
-    if (fixed.length === 0) return result(first.checks, version, fixed);
-  }
-  const { checks } = await diagnose(root, version);
-  return result(checks, version, fixed);
+  return withWorkspaceCache(async () => {
+    const fixed: DoctorResult["fixed"] = [];
+    if (options.fix) {
+      const first = await diagnose(root, version);
+      fixed.push(...(await applyFixes(first.loaded, first.checkResult, first.scan)));
+      if (fixed.length === 0) return result(first.checks, version, fixed);
+    }
+    const { checks } = await diagnose(root, version);
+    return result(checks, version, fixed);
+  });
 }
 
 function result(checks: DoctorCheck[], version: string, fixed: DoctorResult["fixed"]): DoctorResult {
@@ -179,7 +181,7 @@ async function diagnose(root: string, version: string): Promise<{ loaded: Loaded
   const foreignNative = [
     ...new Set(
       scanFiles
-        .filter((f) => f.language !== undefined && f.instrument && f.sites.some((s) => s.code !== null && s.type !== "failure-site"))
+        .filter((f) => f.language !== undefined && f.instrument && f.sites.some((s) => s.type !== "failure-site"))
         .map((f) => f.language!),
     ),
   ];
@@ -405,7 +407,15 @@ function goRuntimeStatus(root: string): string | null {
   return null;
 }
 
-function foreignRuntimeDetails(root: string, version: string, foreignIds: string[]): {
+const MANUAL_RUNTIME_STEPS: Record<string, string> = {
+  java: "Java: add the JVM runtime from `runtimes/jvm` in the Callsign repository (`mvn install` in `runtimes/jvm` or copy the single source file; see `runtimes/examples`).",
+  kotlin: "Kotlin: add the JVM runtime from `runtimes/jvm` in the Callsign repository (`mvn install` in `runtimes/jvm` or copy the single source file; see `runtimes/examples`).",
+  csharp: "C#: add the .NET runtime from `runtimes/dotnet` in the Callsign repository (a `ProjectReference` or copy the single source file; see `runtimes/examples`).",
+  php: "PHP: add the PHP runtime from `runtimes/php` in the Callsign repository (a Composer `path` repository or copy the single source file; see `runtimes/examples`).",
+  ruby: "Ruby: add the Ruby runtime from `runtimes/ruby` in the Callsign repository (`gem build` in `runtimes/ruby` or copy the single source file; see `runtimes/examples`).",
+};
+
+export function foreignRuntimeDetails(root: string, version: string, foreignIds: string[]): {
   verified: string[];
   missingIds: string[];
   unverifiedNames: string[];
@@ -434,10 +444,10 @@ function foreignRuntimeDetails(root: string, version: string, foreignIds: string
     } else {
       const name = languageById(id)?.name ?? id;
       unverifiedNames.push(name);
+      const manual = MANUAL_RUNTIME_STEPS[id];
+      if (manual) steps.push(manual);
+      else steps.push(`Make sure the ${name} runtime library from runtimes/ in the Callsign repository is added to the project.`);
     }
-  }
-  if (unverifiedNames.length > 0) {
-    steps.push(`Make sure the ${unverifiedNames.join(", ")} runtime library from runtimes/ in the Callsign repository is added to the project.`);
   }
   return { verified, missingIds, unverifiedNames, instructions: steps.join(" ") };
 }
@@ -624,7 +634,7 @@ function checkAmbiguous(r: CheckResult): DoctorCheck {
         command: null,
         autoFixable: false,
         instructions:
-          'Make them provable or wrap them with identify() by hand, or ask the project owner whether to set "enforcement": "strict" or "baseline" (then run callsign baseline) in callsign.config.json.',
+          'Make them provable (import the class or factory directly, or add the package to packageErrors), add `// callsign-track` on the line above and run `callsign generate`, or mark them `// callsign-ignore`; or ask the project owner whether to set "enforcement": "strict" or "baseline" (then run callsign baseline) in callsign.config.json.',
       },
     };
   }
@@ -734,7 +744,7 @@ export function checkAgents(root: string, version: string, namespace?: string): 
       action: "add-agent-instructions",
       command: null,
       autoFixable: false,
-      instructions: `Run \`${runner} setup --ci none\` to add the \`## Error codes (Callsign)\` section to ${target} (namespace ${ns}), or add it by hand so agents use \`${runner} context <code> --json\` (or \`inspect\` on CLI <=0.5.0) to look up codes, never hand-write \`identify()\` codes, and run \`${runner} check --json\` (and \`generate --json\` if needed) before finishing.`,
+      instructions: `Run \`${runner} setup --ci none\` to add the \`## Error codes (Callsign)\` section to ${target} (namespace ${ns}), or add it by hand so agents use \`${runner} context <code> --json\` (or \`inspect\` on CLI <=0.5.0) to look up codes, never hand-write Callsign error codes, and run \`${runner} check --json\` (and \`generate --json\` if needed) before finishing.`,
       docs: docsUrl(version, "agents.md"),
     },
   };

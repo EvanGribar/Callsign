@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 import { productionTree, sbomForPackage } from "./sbom.mjs";
 import { buildShrinkwrap, lockfileIntegrity, readManifest } from "./shrinkwrap.mjs";
 import { buildPythonWheel, wheelFilename } from "./python-wheel.mjs";
+import { validateTarballSourceMaps } from "./tarball-sourcemaps.mjs";
 
 const repoRoot = resolve(import.meta.dirname, "..");
 const out = join(repoRoot, "release");
@@ -60,6 +61,7 @@ const expected = packages.map((p) => `callsign-${p}-${version}.tgz`).sort();
 if (JSON.stringify(files) !== JSON.stringify(expected)) {
   throw new Error(`Expected ${expected.join(", ")}, got ${files.join(", ")}`);
 }
+for (const f of files) validateTarballSourceMaps(join(out, f));
 const sha = (f) => createHash("sha256").update(readFileSync(join(out, f))).digest("hex");
 
 // Python runtime wheel (pure Python, deterministic zip).

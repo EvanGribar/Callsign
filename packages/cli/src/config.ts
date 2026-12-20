@@ -23,7 +23,6 @@ export const RUNTIME_MODULE = "@callsign/runtime";
 export const ENFORCEMENT_LEVELS = ["default", "strict", "baseline"] as const;
 export type Enforcement = (typeof ENFORCEMENT_LEVELS)[number];
 export const EXPOSURE_LEVELS = ["report", "strict"] as const;
-export type ExposureLevel = (typeof EXPOSURE_LEVELS)[number];
 
 const DEFAULT_EXCLUDE = [
   "**/.callsign/**",
@@ -78,7 +77,7 @@ export interface CallsignConfig {
    * changes nothing; `strict` fails only on a provably stale reference: a function that shows a
    * retired code and not its own.
    */
-  exposure: ExposureLevel;
+  exposure: (typeof EXPOSURE_LEVELS)[number];
   /** Where `callsign baseline` records existing ambiguous locations. */
   baseline: string;
   /**
