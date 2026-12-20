@@ -117,22 +117,38 @@ describe("identify from @callsign/runtime/next: the digest", () => {
 });
 
 describe("readErrorReport", () => {
-  it("reads code and reference from a server digest", () => {
+  it("reads code, incidentId, and deprecated reference alias from a server digest", () => {
     const e = Object.assign(new Error("Minified React error #441"), { digest: `${CODE}:01M9HQN008CAYR3G26A1` });
-    expect(readErrorReport(e)).toEqual({ code: CODE, reference: "01M9HQN008CAYR3G26A1", digest: null });
+    expect(readErrorReport(e)).toEqual({
+      code: CODE,
+      incidentId: "01M9HQN008CAYR3G26A1",
+      reference: "01M9HQN008CAYR3G26A1",
+      digest: null,
+    });
   });
 
   it("reads the code from the error itself when it was thrown in the browser", () => {
-    expect(readErrorReport(identifyCore(new Error("x"), CODE))).toEqual({ code: CODE, reference: null, digest: null });
+    expect(readErrorReport(identifyCore(new Error("x"), CODE))).toEqual({
+      code: CODE,
+      incidentId: null,
+      reference: null,
+      digest: null,
+    });
   });
 
   it("never invents a code: a Next.js hash stays a digest and the code is null", () => {
     expect(readErrorReport(Object.assign(new Error("x"), { digest: "4064711912" }))).toEqual({
       code: null,
+      incidentId: null,
       reference: null,
       digest: "4064711912",
     });
-    expect(readErrorReport(new Error("x"))).toEqual({ code: null, reference: null, digest: null });
+    expect(readErrorReport(new Error("x"))).toEqual({
+      code: null,
+      incidentId: null,
+      reference: null,
+      digest: null,
+    });
   });
 
   it("does not report a code without the Callsign format, and rejects non-Crockford incident ids", () => {
@@ -156,6 +172,7 @@ describe("readErrorReport", () => {
     }
     expect(readErrorReport(Object.assign(new Error("x"), { digest: 123 }))).toEqual({
       code: null,
+      incidentId: null,
       reference: null,
       digest: null,
     });
@@ -179,7 +196,7 @@ describe("readErrorReport", () => {
         throw new Error("getter");
       },
     });
-    expect(readErrorReport(throwing)).toEqual({ code: null, reference: null, digest: null });
+    expect(readErrorReport(throwing)).toEqual({ code: null, incidentId: null, reference: null, digest: null });
   });
 
   it("follows the cause chain for the code, like findErrorCode", () => {
@@ -227,21 +244,27 @@ describe("only a canonical code goes into a digest", () => {
   });
 });
 
-describe("readErrorReport: the code and the reference must belong together", () => {
-  it("an error whose own code differs from the digest's code gets no reference and no digest", () => {
+describe("readErrorReport: the code and the incidentId must belong together", () => {
+  it("an error whose own code differs from the digest's code gets no incidentId, reference, or digest", () => {
     const e = Object.assign(identifyCore(new Error("x"), "APP-11111111"), { digest: `${CODE}:01M9HQN008CAYR3G26A1` });
-    expect(readErrorReport(e)).toEqual({ code: "APP-11111111", reference: null, digest: null });
+    expect(readErrorReport(e)).toEqual({ code: "APP-11111111", incidentId: null, reference: null, digest: null });
   });
 
-  it("the same code in both pairs the reference with it", () => {
+  it("the same code in both pairs the incidentId and reference alias with it", () => {
     const e = Object.assign(identifyCore(new Error("x"), CODE), { digest: `${CODE}:01M9HQN008CAYR3G26A1` });
-    expect(readErrorReport(e)).toEqual({ code: CODE, reference: "01M9HQN008CAYR3G26A1", digest: null });
+    expect(readErrorReport(e)).toEqual({
+      code: CODE,
+      incidentId: "01M9HQN008CAYR3G26A1",
+      reference: "01M9HQN008CAYR3G26A1",
+      digest: null,
+    });
   });
 
   it("returns an arbitrary digest as is, and says nothing about it being safe to show", () => {
     const hostile = "<img src=x onerror=alert(1)>";
     expect(readErrorReport(Object.assign(new Error("x"), { digest: hostile }))).toEqual({
       code: null,
+      incidentId: null,
       reference: null,
       digest: hostile,
     });

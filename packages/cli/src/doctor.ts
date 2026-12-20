@@ -272,8 +272,17 @@ async function diagnose(
   checks.push(checkCi(root, pkg));
   checks.push(checkAgents(root, version));
   if (checked) {
-    checks.push(checkMonitoring(pkg, checked.scan, version));
-    checks.push(checkFramework(pkg, checked.scan, version));
+    const stripped = new Map<ScanResult["files"][number], string>();
+    const strip = (file: ScanResult["files"][number]): string => {
+      let code = stripped.get(file);
+      if (code === undefined) {
+        code = codeOnly(file.source);
+        stripped.set(file, code);
+      }
+      return code;
+    };
+    checks.push(checkMonitoring(pkg, checked.scan, version, strip));
+    checks.push(checkFramework(pkg, checked.scan, version, strip));
   } else {
     checks.push(skipped("monitoring", "Skipped: the configuration is invalid"));
     checks.push(skipped("framework", "Skipped: the configuration is invalid"));
@@ -993,7 +1002,12 @@ export function checkAgents(root: string, version: string): DoctorCheck {
 
 // ---------------------------------------------------------------- monitoring
 
-function checkMonitoring(pkg: PackageJson | null, scan: ScanResult, version: string): DoctorCheck {
+function checkMonitoring(
+  pkg: PackageJson | null,
+  scan: ScanResult,
+  version: string,
+  strip: (file: ScanResult["files"][number]) => string = (f) => codeOnly(f.source),
+): DoctorCheck {
   const deps = Object.keys({ ...pkg?.dependencies, ...pkg?.devDependencies, ...pkg?.optionalDependencies });
   const used = MONITORING.filter((m) => deps.some(m.match));
   if (used.length === 0) {
@@ -1005,9 +1019,11 @@ function checkMonitoring(pkg: PackageJson | null, scan: ScanResult, version: str
       fix: null,
     };
   }
+  const observabilityModule = `${RUNTIME_MODULE}/observability`;
   const sources = scan.files
-    .map((f) => codeOnly(f.source))
-    .filter((s) => importsModule(s, `${RUNTIME_MODULE}/observability`));
+    .filter((f) => f.source.includes(observabilityModule))
+    .map(strip)
+    .filter((s) => importsModule(s, observabilityModule));
   const wired = used.filter((m) => sources.some((s) => usesName(s, m.helper)));
   const missing = used.filter((m) => !wired.includes(m));
   const details = used.map(
@@ -1039,7 +1055,12 @@ function checkMonitoring(pkg: PackageJson | null, scan: ScanResult, version: str
 
 // ---------------------------------------------------------------- framework
 
-function checkFramework(pkg: PackageJson | null, scan: ScanResult, version: string): DoctorCheck {
+function checkFramework(
+  pkg: PackageJson | null,
+  scan: ScanResult,
+  version: string,
+  strip: (file: ScanResult["files"][number]) => string = (f) => codeOnly(f.source),
+): DoctorCheck {
   const deps = new Set(Object.keys({ ...pkg?.dependencies, ...pkg?.devDependencies, ...pkg?.optionalDependencies }));
   const used = FRAMEWORKS.filter((f) => deps.has(f.dep));
   if (used.length === 0) {
@@ -1054,7 +1075,8 @@ function checkFramework(pkg: PackageJson | null, scan: ScanResult, version: stri
   // The adapter itself has to be used. Importing something else from the same entry (`identify` from
   // `@callsign/runtime/next`, which `generate` adds) does not wire an error response, and neither does a
   // mention in a comment or a string.
-  const sources = scan.files.map((f) => codeOnly(f.source));
+  const modules = used.map((f) => `${RUNTIME_MODULE}/${f.module}`);
+  const sources = scan.files.filter((f) => modules.some((m) => f.source.includes(m))).map(strip);
   const wired = used.filter((f) =>
     sources.some((s) => importsModule(s, `${RUNTIME_MODULE}/${f.module}`) && f.helpers.some((h) => usesName(s, h))),
   );

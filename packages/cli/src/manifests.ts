@@ -2,6 +2,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve as resolvePath } from "node:path";
 import { z } from "zod";
+import { BoundaryError, isInsideRoot, isSymlink } from "./boundary.js";
 import { git } from "./changed.js";
 import { checkProject, type CheckIssue } from "./check.js";
 import type { LoadedConfig } from "./config.js";
@@ -101,7 +102,8 @@ function manifestCandidates(release: string): string[] {
   ]);
 }
 
-function isFile(path: string): boolean {
+function isProjectFile(root: string, path: string): boolean {
+  if (!isInsideRoot(root, path) || isSymlink(path)) return false;
   try {
     return statSync(path).isFile();
   } catch {
@@ -111,7 +113,7 @@ function isFile(path: string): boolean {
 
 /**
  * Find a manifest from a file path or a release version. A value that names an
- * existing file (relative to the project root, or absolute) is read directly.
+ * existing file inside the project root is read directly.
  * Otherwise it is treated as a release and looked up in the usual places.
  */
 export function locateManifest(root: string, value: string, options: { versionOnly?: boolean } = {}): string {
@@ -124,12 +126,15 @@ export function locateManifest(root: string, value: string, options: { versionOn
     }
   } else {
     const direct = isAbsolute(value) ? value : resolvePath(root, value);
-    if (isFile(direct)) return direct;
+    if (!isInsideRoot(root, direct)) {
+      throw new BoundaryError(`Manifest path resolves outside the project root: ${value}`);
+    }
+    if (isProjectFile(root, direct)) return direct;
   }
   const tried = manifestCandidates(value);
   for (const rel of tried) {
     const path = join(root, rel);
-    if (isFile(path)) return path;
+    if (isProjectFile(root, path)) return path;
   }
   throw new ManifestFileError("manifest-not-found", `No manifest found for "${value}"`, [
     `Not a file, and none of these exist: ${tried.join(", ")}`,
@@ -137,7 +142,13 @@ export function locateManifest(root: string, value: string, options: { versionOn
   ]);
 }
 
-export function readManifest(path: string): ManifestFile {
+export function readManifest(path: string, root?: string): ManifestFile {
+  if (root !== undefined && !isInsideRoot(root, path)) {
+    throw new BoundaryError(`Manifest path resolves outside the project root: ${path}`);
+  }
+  if (isSymlink(path)) {
+    throw new BoundaryError(`Manifest path cannot be a symbolic link: ${path}`);
+  }
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(path, "utf8"));

@@ -171,8 +171,11 @@ try {
     let r = await get("/t/next");
     let b = await seen("/t/next");
     check(
-      "server error from identify (/next): the page gets the code and an occurrence reference",
-      b.status === 500 && b.info?.code === "APP-AAAAAAA3" && REF.test(b.info?.reference ?? ""),
+      "server error from identify (/next): the page gets the code and an incident id",
+      b.status === 500 &&
+        b.info?.code === "APP-AAAAAAA3" &&
+        REF.test(b.info?.incidentId ?? "") &&
+        b.info?.reference === b.info?.incidentId,
       JSON.stringify(b.info),
     );
     check(
@@ -184,8 +187,8 @@ try {
     r = await get("/t/cause");
     b = await seen("/t/cause");
     check(
-      "server error with the code only in its cause, wrapped by withExposedErrorCode: code and reference",
-      b.info?.code === "APP-AAAAAAA4" && REF.test(b.info?.reference ?? ""),
+      "server error with the code only in its cause, wrapped by withExposedErrorCode: code and incident id",
+      b.info?.code === "APP-AAAAAAA4" && REF.test(b.info?.incidentId ?? "") && b.info?.reference === b.info?.incidentId,
       JSON.stringify(b.info),
     );
     check(
@@ -197,7 +200,10 @@ try {
     b = await seen("/t/uncoded");
     check(
       "server error with no code: no code is invented, only Next.js's own digest",
-      b.info?.code === null && b.info?.reference === null && /^\d+$/.test(b.info?.digest ?? ""),
+      b.info?.code === null &&
+        b.info?.incidentId === null &&
+        b.info?.reference === null &&
+        /^\d+$/.test(b.info?.digest ?? ""),
       JSON.stringify(b.info),
     );
     check(
@@ -222,7 +228,10 @@ try {
     b = await seen("/t/badcode");
     check(
       "a value that is not a canonical code is never published as one (Next.js hash only)",
-      b.info?.code === null && b.info?.reference === null && /^\d+$/.test(b.info?.digest ?? ""),
+      b.info?.code === null &&
+        b.info?.incidentId === null &&
+        b.info?.reference === null &&
+        /^\d+$/.test(b.info?.digest ?? ""),
       JSON.stringify(b.info),
     );
   }
@@ -243,8 +252,8 @@ try {
   if (browser) {
     const b = await seen("/t/uncoded", { "x-fail-layout": "1" });
     check(
-      "root layout failure rendered by global-error.js: code and reference",
-      b.info?.code === "APP-AAAAAAA1" && REF.test(b.info?.reference ?? ""),
+      "root layout failure rendered by global-error.js: code and incident id",
+      b.info?.code === "APP-AAAAAAA1" && REF.test(b.info?.incidentId ?? "") && b.info?.reference === b.info?.incidentId,
       JSON.stringify(b.info),
     );
   }
@@ -256,9 +265,9 @@ try {
   // -- deduplication, logging --------------------------------------------------------------------
   const refs = [];
   const reps = browser ? 3 : 0;
-  for (let i = 0; i < reps; i++) refs.push((await seen("/t/next")).info?.reference);
+  for (let i = 0; i < reps; i++) refs.push((await seen("/t/next")).info?.incidentId);
   check(
-    "every occurrence gets its own reference, with the same code",
+    "every occurrence gets its own incident id, with the same code",
     browser === null || (new Set(refs).size === 3 && refs.every((x) => REF.test(x ?? ""))),
     refs.join(", "),
   );
@@ -270,10 +279,10 @@ try {
   );
   if (Number(args.next.split(".")[0]) >= 15) {
     // onRequestError exists from Next.js 15.
-    const logged = [...serverLog.matchAll(/\[callsign\] (APP-AAAAAAA3) digest=(\S+)/g)].map((m) => m[2]);
+    const logged = [...serverLog.matchAll(/\[callsign\] (APP-AAAAAAA3) incident=(\S+)/g)].map((m) => m[2]);
     check(
-      "the onRequestError hook logs each occurrence once, by its digest, with the code",
-      refs.every((x) => logged.some((d) => d === `APP-AAAAAAA3:${x}`)) && new Set(logged).size === logged.length,
+      "the onRequestError hook logs each occurrence once, by its incident id, with the code",
+      refs.every((x) => logged.includes(x)) && new Set(logged).size === logged.length,
       `${logged.length} log lines`,
     );
   }
@@ -302,8 +311,11 @@ try {
     await page.click("#go");
     let i = await show();
     check(
-      "browser: server action that throws, submitted by a form: boundary gets code and reference",
-      i.code === "APP-AAAAAAA7" && REF.test(i.reference ?? "") && !i.message.includes("secret"),
+      "browser: server action that throws, submitted by a form: boundary gets code and incident id",
+      i.code === "APP-AAAAAAA7" &&
+        REF.test(i.incidentId ?? "") &&
+        i.reference === i.incidentId &&
+        !i.message.includes("secret"),
       JSON.stringify(i),
     );
 
@@ -311,8 +323,11 @@ try {
     await page.click("#go");
     i = await show();
     check(
-      "browser: the same action awaited in try/catch: the caught error carries code and reference",
-      i.code === "APP-AAAAAAA7" && REF.test(i.reference ?? "") && !i.message.includes("secret"),
+      "browser: the same action awaited in try/catch: the caught error carries code and incident id",
+      i.code === "APP-AAAAAAA7" &&
+        REF.test(i.incidentId ?? "") &&
+        i.reference === i.incidentId &&
+        !i.message.includes("secret"),
       JSON.stringify(i),
     );
 
@@ -321,7 +336,7 @@ try {
     i = await show();
     check(
       "browser: an error thrown in the browser keeps its code on the error object",
-      i.code === "APP-AAAAAAA8" && i.reference === null,
+      i.code === "APP-AAAAAAA8" && i.incidentId === null && i.reference === null,
       JSON.stringify(i),
     );
     await browser.close();

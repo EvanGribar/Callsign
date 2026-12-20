@@ -197,7 +197,7 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
   for (const file of manifestFiles(root)) {
     try {
       if (!isInsideRoot(root, join(root, file))) throw new Error("resolves outside the project root");
-      const m = readManifest(join(root, file));
+      const m = readManifest(join(root, file), root);
       if (m.namespace !== namespace) throw new Error(`its namespace is ${m.namespace}, not ${namespace}`);
       const registry = emptyRegistry(namespace);
       for (const [code, e] of Object.entries(m.errors)) {
