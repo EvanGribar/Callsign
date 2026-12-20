@@ -1,0 +1,8 @@
+{
+  "namespace": "APP",
+  "packageErrors": {
+    "commander": {
+      "class": ["InvalidArgumentError"]
+    }
+  }
+}

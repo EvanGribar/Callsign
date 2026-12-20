@@ -37,6 +37,7 @@ Latest release this table knows: 0.6.0
 | `callsign context --event` | 0.6.0 |
 | `callsign context --json` | 0.6.0 |
 | `callsign context --lines` | 0.6.0 |
+| `callsign context --manifest` | unreleased |
 | `callsign context --release` | 0.6.0 |
 | `callsign diff` | 0.3.0 |
 | `callsign diff --json` | 0.3.0 |
@@ -57,10 +58,16 @@ Latest release this table knows: 0.6.0
 | `callsign inspect` | 0.2.0 |
 | `callsign inspect --json` | 0.2.0 |
 | `callsign inspect --manifest` | 0.2.0 |
+| `callsign inspect --release` | unreleased |
 | `callsign list` | 0.2.0 |
 | `callsign list --file` | 0.2.0 |
 | `callsign list --json` | 0.2.0 |
+| `callsign list --kind` | unreleased |
+| `callsign list --limit` | unreleased |
+| `callsign list --search` | unreleased |
 | `callsign list --status` | 0.2.0 |
+| `callsign list --symbol` | unreleased |
+| `callsign list --verbose` | unreleased |
 | `callsign manifest` | 0.2.0 |
 | `callsign manifest --json` | 0.2.0 |
 | `callsign manifest --out` | 0.2.0 |

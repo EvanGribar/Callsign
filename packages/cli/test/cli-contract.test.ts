@@ -192,3 +192,139 @@ describe("non-canonical registry paths", () => {
     }
   });
 });
+
+describe("callsign list filters and --verbose", () => {
+  it("filters by --search, --symbol, --kind, and --limit and formats --verbose without changing default text output", async () => {
+    fx = fixture({
+      "src/pay.ts": [
+        `class PaymentDeclined extends Error {}`,
+        `class InventoryEmpty extends Error {}`,
+        `export function chargeCard() {`,
+        `  throw new PaymentDeclined("Card declined by issuer");`,
+        `}`,
+        `export function reserveStock() {`,
+        `  throw new InventoryEmpty("Out of stock");`,
+        `}`,
+      ].join("\n"),
+      "src/auth.ts": `export function verifyToken() {\n  throw new TypeError("Token expired");\n}\n`,
+    });
+    await fx.cli("generate");
+
+    const all = await fx.cli("list", "--json");
+    expect(all.code).toBe(0);
+    expect(all.json).toMatchObject({ schemaVersion: 1, command: "list", ok: true, count: 3 });
+
+    // --search across message, kind, symbol, file, code (case-insensitive)
+    const byMsg = await fx.cli("list", "--search", "DECLINED", "--json");
+    expect(byMsg.code).toBe(0);
+    expect(byMsg.json.count).toBe(1);
+    expect(byMsg.json.errors[0].symbol).toBe("chargeCard");
+
+    const byCode = await fx.cli("list", "--search", all.json.errors[0].code.toLowerCase(), "--json");
+    expect(byCode.json.count).toBe(1);
+
+    // --symbol substring match (case-insensitive)
+    const bySymbol = await fx.cli("list", "--symbol", "STOCK", "--json");
+    expect(bySymbol.code).toBe(0);
+    expect(bySymbol.json.count).toBe(1);
+    expect(bySymbol.json.errors[0].symbol).toBe("reserveStock");
+
+    // --kind exact case-insensitive match
+    const byKind = await fx.cli("list", "--kind", "paymentdeclined", "--json");
+    expect(byKind.code).toBe(0);
+    expect(byKind.json.count).toBe(1);
+    expect(byKind.json.errors[0].kind).toBe("PaymentDeclined");
+
+    const partialKind = await fx.cli("list", "--kind", "Payment", "--json");
+    expect(partialKind.code).toBe(0);
+    expect(partialKind.json.count).toBe(0);
+
+    // --limit positive integer cap
+    const limited = await fx.cli("list", "--limit", "2", "--json");
+    expect(limited.code).toBe(0);
+    expect(limited.json.count).toBe(2);
+    expect(limited.json.errors).toHaveLength(2);
+
+    // Invalid --limit exits 2
+    for (const bad of ["0", "-1", "1.5", "abc"]) {
+      const r = await fx.cli("list", "--limit", bad, "--json");
+      expect(r.code, bad).toBe(2);
+      expect(r.json.error.type, bad).toBe("config-invalid");
+    }
+
+    // Default text output omits kind and message; --verbose appends them
+    const plain = await fx.cli("list", "--kind", "PaymentDeclined");
+    expect(plain.code).toBe(0);
+    expect(plain.out).toContain("src/pay.ts (chargeCard)");
+    expect(plain.out).not.toContain("PaymentDeclined");
+    expect(plain.out).not.toContain("Card declined by issuer");
+
+    const verbose = await fx.cli("list", "--kind", "PaymentDeclined", "--verbose");
+    expect(verbose.code).toBe(0);
+    expect(verbose.out).toContain("src/pay.ts (chargeCard)");
+    expect(verbose.out).toContain("PaymentDeclined");
+    expect(verbose.out).toContain("Card declined by issuer");
+  });
+
+  it("applies all list filters and --limit consistently in monorepo workspace mode", async () => {
+    fx = fixture({}, null);
+    fx.write("package.json", JSON.stringify({ name: "root", private: true }));
+    fx.write("pnpm-workspace.yaml", "packages:\n  - 'apps/*'\n");
+    fx.write("apps/web/package.json", JSON.stringify({ name: "web" }));
+    fx.write("apps/web/callsign.config.json", JSON.stringify({ namespace: "WEB", include: ["src/**/*.ts"] }));
+    fx.write("apps/web/src/checkout.ts", `class PaymentDeclined extends Error {}\nexport function checkout() {\n  throw new PaymentDeclined("card declined");\n}\n`);
+    fx.write("apps/api/package.json", JSON.stringify({ name: "api" }));
+    fx.write("apps/api/callsign.config.json", JSON.stringify({ namespace: "API", include: ["src/**/*.ts"] }));
+    fx.write("apps/api/src/billing.ts", `class PaymentDeclined extends Error {}\nexport function charge() {\n  throw new PaymentDeclined("issuer declined");\n}\n`);
+
+    await fx.cli("generate");
+
+    const byKind = await fx.cli("list", "--kind", "paymentdeclined", "--json");
+    expect(byKind.code).toBe(0);
+    expect(byKind.json.count).toBe(2);
+
+    const bySearch = await fx.cli("list", "--search", "issuer", "--json");
+    expect(bySearch.code).toBe(0);
+    expect(bySearch.json.count).toBe(1);
+    expect(bySearch.json.errors[0].workspace).toBe("apps/api");
+
+    const bySymbol = await fx.cli("list", "--symbol", "check", "--json");
+    expect(bySymbol.code).toBe(0);
+    expect(bySymbol.json.count).toBe(1);
+    expect(bySymbol.json.errors[0].workspace).toBe("apps/web");
+
+    // --limit caps across the combined workspace entries
+    const limited = await fx.cli("list", "--kind", "PaymentDeclined", "--limit", "1", "--json");
+    expect(limited.code).toBe(0);
+    expect(limited.json.count).toBe(1);
+    expect(limited.json.errors).toHaveLength(1);
+
+    const verbose = await fx.cli("list", "--search", "issuer", "--verbose");
+    expect(verbose.code).toBe(0);
+    expect(verbose.out).toContain("apps/api/src/billing.ts (charge)");
+    expect(verbose.out).toContain("PaymentDeclined");
+    expect(verbose.out).toContain("issuer declined");
+  });
+});
+
+describe("inspect --release alias", () => {
+  it("resolves manifests identically to --manifest and rejects conflicting values with exit 2", async () => {
+    fx = fixture({ "src/a.ts": throwing("APP-0000000A", "alpha", "alpha") });
+    await fx.cli("generate");
+    await fx.cli("manifest", "--release", "1.0.0", "--out", "callsign-manifest-1.0.0.json");
+
+    const viaManifest = await fx.cli("inspect", "APP-0000000A", "--manifest", "1.0.0", "--json");
+    const viaRelease = await fx.cli("inspect", "APP-0000000A", "--release", "1.0.0", "--json");
+    expect(viaManifest.code).toBe(0);
+    expect(viaRelease.code).toBe(0);
+    expect(viaRelease.json).toEqual(viaManifest.json);
+
+    const viaFile = await fx.cli("inspect", "APP-0000000A", "--release", "callsign-manifest-1.0.0.json", "--json");
+    expect(viaFile.code).toBe(0);
+    expect(viaFile.json.manifest.release).toBe("1.0.0");
+
+    const conflict = await fx.cli("inspect", "APP-0000000A", "--manifest", "1.0.0", "--release", "2.0.0", "--json");
+    expect(conflict.code).toBe(2);
+    expect(conflict.json.error.type).toBe("config-invalid");
+  });
+});
