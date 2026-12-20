@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { codeOnly, importsModule } from "../src/wiring.js";
 import { fixture, type Fixture } from "./helpers.js";
 
 let fx: Fixture;
@@ -178,5 +179,71 @@ describe("doctor: CI in a monorepo", () => {
     const c = byId(r.json);
     expect(c.ci.status).toBe("warn");
     expect(c.agents.status).toBe("warn");
+  });
+});
+
+describe("wiring: codeOnly", () => {
+  it("preserves module specifiers for from, require(, import(, and bare import", () => {
+    const src = [
+      `import { sentryIntegration } from "@callsign/runtime/observability";`,
+      `import { callsignErrorHandler } from '@callsign/runtime/express';`,
+      `const obs = require("@callsign/runtime/observability");`,
+      `const dyn = import('@callsign/runtime/next');`,
+      `import "@callsign/runtime/hono";`,
+      `const msg = "not a specifier: @callsign/runtime/fastify";`,
+    ].join("\n");
+    const stripped = codeOnly(src);
+    expect(importsModule(stripped, "@callsign/runtime/observability")).toBe(true);
+    expect(importsModule(stripped, "@callsign/runtime/express")).toBe(true);
+    expect(importsModule(stripped, "@callsign/runtime/next")).toBe(true);
+    expect(importsModule(stripped, "@callsign/runtime/hono")).toBe(true);
+    expect(stripped).not.toContain("@callsign/runtime/fastify");
+  });
+
+  it("preserves specifiers across comments and newlines between keywords, parens, and quotes", () => {
+    const src = [
+      `import { a } from /* block */ "@callsign/runtime/observability";`,
+      `import { b } from // line comment\n  "@callsign/runtime/express";`,
+      `const c = require /* c1 */ ( /* c2 */ "@callsign/runtime/next" );`,
+      `const d = import\n  (\n    // comment\n    '@callsign/runtime/hono'\n  );`,
+      `import\n  /* side-effect */\n  "@callsign/runtime/fastify";`,
+    ].join("\n");
+    const stripped = codeOnly(src);
+    expect(importsModule(stripped, "@callsign/runtime/observability")).toBe(true);
+    expect(importsModule(stripped, "@callsign/runtime/express")).toBe(true);
+    expect(importsModule(stripped, "@callsign/runtime/next")).toBe(true);
+    expect(importsModule(stripped, "@callsign/runtime/hono")).toBe(true);
+    expect(importsModule(stripped, "@callsign/runtime/fastify")).toBe(true);
+  });
+
+  it("handles escaped quotes and always blanks template literals", () => {
+    const src = [
+      `const s = "escaped \\"quote\\" sentryIntegration()";`,
+      `const s2 = 'escaped \\'quote\\' callsignErrorHandler()';`,
+      `const t1 = from \`@callsign/runtime/observability\`;`,
+      `const t2 = require(\`@callsign/runtime/express\`);`,
+      `const t3 = import \`@callsign/runtime/next\`;`,
+      `const t4 = \`multi\nline\nsentryIntegration()\`;`,
+      `const ok = from "esc\\"mod";`,
+    ].join("\n");
+    const stripped = codeOnly(src);
+    expect(stripped).not.toContain("sentryIntegration");
+    expect(stripped).not.toContain("callsignErrorHandler");
+    expect(stripped).not.toContain("@callsign/runtime/observability");
+    expect(stripped).not.toContain("@callsign/runtime/express");
+    expect(stripped).not.toContain("@callsign/runtime/next");
+    expect(stripped).toContain(`from "esc\\"mod"`);
+    // Line count is preserved across multiline template literals.
+    expect(stripped.split("\n").length).toBe(src.split("\n").length);
+  });
+
+  it("matches JS word boundaries and blanks non-specifier consecutive or split forms", () => {
+    expect(codeOnly(`$from "kept"`)).toBe(`$from "kept"`);
+    expect(codeOnly(`$require("kept")`)).toBe(`$require("kept")`);
+    expect(codeOnly(`foo_from "blanked"`)).toBe(`foo_from "       "`);
+    expect(codeOnly(`my_require("blanked")`)).toBe(`my_require("       ")`);
+    expect(codeOnly(`my_import("blanked")`)).toBe(`my_import("       ")`);
+    expect(codeOnly(`import "first" "second"`)).toBe(`import "first" "      "`);
+    expect(codeOnly(`fr/* */om "blanked"`)).toBe(`fr     om "       "`);
   });
 });
