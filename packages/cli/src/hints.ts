@@ -34,7 +34,10 @@ export interface FixHint {
 
 const GENERATE = "callsign generate --json";
 
-export function fixHint(issue: Omit<CheckIssue, "fix">, { registryFile, baselineFile, base }: { registryFile: string; baselineFile: string; base?: string }): FixHint {
+export function fixHint(
+  issue: Omit<CheckIssue, "fix">,
+  { registryFile, baselineFile, configFile = "callsign.config.json", base }: { registryFile: string; baselineFile: string; configFile?: string; base?: string },
+): FixHint {
   switch (issue.type) {
     case "retired-code-reused":
       return {
@@ -75,7 +78,7 @@ export function fixHint(issue: Omit<CheckIssue, "fix">, { registryFile, baseline
         action: "update-shown-code",
         command: null,
         autoFixable: false,
-        instructions: "The message this failure shows names a retired code. Replace that string, in the same function, with the code written in the callsign:failure comment (named in the message), then run check again. If the retired code is shown on purpose, move it out of this function or set \"exposure\": \"report\" in callsign.config.json.",
+        instructions: `The message this failure shows names a retired code. Replace that string, in the same function, with the code written in the callsign:failure comment (named in the message), then run check again. If the retired code is shown on purpose, move it out of this function or set "exposure": "report" in ${configFile}.`,
       };
     case "baseline-stale":
       return {
@@ -133,22 +136,22 @@ export function fixHint(issue: Omit<CheckIssue, "fix">, { registryFile, baseline
         action: "replace-invalid-identifier",
         command: GENERATE,
         autoFixable: false,
-        instructions: "Remove this identify() wrapper by hand (never invent a code), then run generate to assign a valid one.",
+        instructions:
+          "Remove this identify() wrapper by hand (never invent a code). If the error is ambiguous, add `// callsign-track` on the line above it. Then run generate to assign a valid code.",
       };
     case "unresolved-error":
       return {
         action: "resolve-unresolved-error",
         command: null,
         autoFixable: false,
-        instructions:
-          "Make the error provable (import the class or factory directly, or list the package's error in packageErrors in callsign.config.json), wrap it by hand with identify() and a new code, or put a `// callsign-ignore` comment on the line above if it should not get a code. Then check again. Never add it to the baseline to make check pass.",
+        instructions: `Make the error provable (import the class or factory directly, or list the package's error in packageErrors in ${configFile}), add \`// callsign-track\` on the line above and run \`callsign generate\` to assign a code, or add \`// callsign-ignore\` on the line above if it should not get a code. Then check again. Never invent a code by hand or add the location to the baseline to make check pass.`,
       };
     case "parse-error":
       return {
         action: "fix-syntax-or-exclude",
         command: null,
         autoFixable: false,
-        instructions: "Fix the syntax error, or add the file to exclude in callsign.config.json if it is not project source, then check again.",
+        instructions: `Fix the syntax error, or add the file to exclude in ${configFile} if it is not project source, then check again.`,
       };
     case "registry-invalid":
       return /namespace .* does not match/.test(issue.message)
@@ -156,7 +159,7 @@ export function fixHint(issue: Omit<CheckIssue, "fix">, { registryFile, baseline
             action: "fix-registry-namespace",
             command: null,
             autoFixable: false,
-            instructions: `Make the namespace in ${registryFile} and callsign.config.json agree (restore the one that changed from git), then run generate.`,
+            instructions: `Make the namespace in ${registryFile} and ${configFile} agree (restore the one that changed from git), then run generate.`,
           }
         : {
             action: "restore-registry",

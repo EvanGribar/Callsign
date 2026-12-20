@@ -10,7 +10,7 @@ import { resolveDuplicate, type DuplicateResolution } from "./duplicates.js";
 import type { ErrorIndex } from "./errors.js";
 import { findReuses, retiredHistory } from "./integrity.js";
 import { mintCode, randomHex, type IdSource } from "./ids.js";
-import { findDuplicates, readRegistry, reconcile, RegistryError, registryPath, serializeRegistry, writeRegistry, type RegistryChange } from "./registry.js";
+import { findDuplicates, readRegistry, reconcile, RegistryError, registryPath, serializeRegistry, writeRegistry, type ReadRegistry, type RegistryChange } from "./registry.js";
 import { pluginsFor, scanProject, scanSource, type AmbiguousSite, type ErrorSite, type FileScan, type ScanProblem, type ScanResult } from "./scan.js";
 import { splitSites, viewSite, type SiteView } from "./sites.js";
 import { groupBy } from "./util.js";
@@ -233,7 +233,13 @@ const FUNCTION_NODES = new Set(["FunctionDeclaration", "FunctionExpression", "Ar
  * never end up half-updated: several marks in one function, or the code appearing inside a nested
  * function. The reason is returned so `generate` can report it.
  */
-function shownCodeRanges(file: string, source: string, markStart: number, code: string): { ranges: { start: number; end: number }[]; refused: string | null } {
+function shownCodeRanges(
+  file: string,
+  source: string,
+  markStart: number,
+  code: string,
+  excluded: { start: number; end: number }[] = [],
+): { ranges: { start: number; end: number }[]; refused: string | null } {
   const none = { ranges: [], refused: null };
   // Other languages: the mark's code is rewritten, any copy of it shown in a message is not.
   if (languageOf(file)) return none;
@@ -255,6 +261,7 @@ function shownCodeRanges(file: string, source: string, markStart: number, code: 
     if (Array.isArray(n)) return n.forEach((c) => walk(c, inNested));
     const node = n as { type?: string; start?: number; end?: number; [k: string]: unknown };
     if (node.type === "StringLiteral" || node.type === "TemplateElement" || node.type === "JSXText") {
+      if (excluded.some((span) => node.start! < span.end && node.end! > span.start)) return;
       const text = source.slice(node.start!, node.end!);
       for (const m of text.matchAll(re)) {
         if (inNested) nested = true;
@@ -304,6 +311,9 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
         { start: site.start, end: site.start, rank: 1, site, text: () => `${plan.local}(` },
         { start: site.end, end: site.end, rank: 3, site, text: (code: string) => `, "${code}")`, track: true },
       ]);
+  const identifiedCodeSpans = fs.sites
+    .filter((site) => site.type !== "failure-site" && site.codeStart !== null && site.codeEnd !== null)
+    .map((site) => ({ start: site.codeStart!, end: site.codeEnd! }));
   const edits: (Edit | { start: number; statement: string })[] = [
     ...wraps,
     ...plan.marks.map((site) => {
@@ -332,7 +342,7 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
     ...recodable
       .filter((site) => site.type === "failure-site")
       .flatMap((site) => {
-        const shown = shownCodeRanges(fs.file, fs.source, site.start, site.code!);
+        const shown = shownCodeRanges(fs.file, fs.source, site.start, site.code!, identifiedCodeSpans);
         if (shown.refused) notes.push({ site, reason: shown.refused });
         return shown.ranges.map((r) => ({ ...r, rank: 0, site, text: (code: string) => code, shown: true }));
       }),
@@ -395,22 +405,34 @@ function verifyRewrite(fs: FileScan, out: Rewrite, recodable: ErrorSite[], index
 
 // ---------------------------------------------------------------- generate
 
+/** Read and verify a project's registry before writing any files (parseability, boundary, namespace). */
+export function validateGenerateRegistry(loaded: LoadedConfig): { regPath: string; read: ReadRegistry } {
+  const { namespace } = loaded.config;
+  const regPath = registryPath(loaded.root, loaded.config.registry);
+  const read = readRegistry(regPath);
+  if (read.registry && read.registry.namespace !== namespace) {
+    throw new RegistryError(
+      `Registry namespace ${read.registry.namespace} does not match config namespace ${namespace}`,
+      [`Restore the intended namespace in ${loaded.config.registry} or callsign.config.json, then run generate`],
+    );
+  }
+  return { regPath, read };
+}
+
 export async function generate(loaded: LoadedConfig, options: GenerateOptions = {}): Promise<GenerateResult> {
   return generateFromScan(loaded, options);
 }
 
-/** Internal to doctor. A snapshot is valid for one diagnosis, never across writes. */
-export async function generateFromScan(loaded: LoadedConfig, options: GenerateOptions, snapshot?: ScanResult): Promise<GenerateResult> {
+/** Internal to doctor and workspace pre-flight. A snapshot is valid for one run, never across writes. */
+export async function generateFromScan(
+  loaded: LoadedConfig,
+  options: GenerateOptions,
+  snapshot?: ScanResult,
+  validated?: { regPath: string; read: ReadRegistry },
+): Promise<GenerateResult> {
   const dryRun = options.dryRun ?? false;
   const { namespace } = loaded.config;
-  const regPath = registryPath(loaded.root, loaded.config.registry);
-  const { registry: previous, conflicted } = readRegistry(regPath);
-  if (previous && previous.namespace !== namespace) {
-    throw new RegistryError(
-      `Registry namespace ${previous.namespace} does not match config namespace ${namespace}`,
-      [`Restore the intended namespace in ${loaded.config.registry} or callsign.config.json, then run generate`],
-    );
-  }
+  const { regPath, read: { registry: previous, conflicted } } = validated ?? validateGenerateRegistry(loaded);
   const scan = snapshot ?? await scanProject(loaded);
 
   const result: GenerateResult = {

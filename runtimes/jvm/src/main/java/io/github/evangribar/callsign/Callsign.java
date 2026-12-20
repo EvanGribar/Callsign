@@ -109,10 +109,10 @@ public final class Callsign {
 
   /**
    * Attach a Callsign code to {@code error} and return the same object. Never throws: a null error
-   * is returned as is, and an error that already has a code keeps the first one.
+   * or null/empty code is returned as is, and an error that already has a code keeps the first one.
    */
   public static <T extends Throwable> T identify(T error, String code) {
-    if (error == null || code == null) return error;
+    if (error == null || code == null || code.isEmpty()) return error;
     try {
       expunge();
       CODES.putIfAbsent(new WeakKey(error, QUEUE), code);
@@ -125,7 +125,8 @@ public final class Callsign {
   /** The code attached directly to {@code error}, or null. Never invents one. */
   public static String getErrorCode(Throwable error) {
     if (error == null) return null;
-    return CODES.get(new ProbeKey(error));
+    String code = CODES.get(new ProbeKey(error));
+    return (code == null || code.isEmpty()) ? null : code;
   }
 
   /** True when {@code error} carries a code. */

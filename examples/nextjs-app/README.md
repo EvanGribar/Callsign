@@ -80,12 +80,12 @@ $ pnpm callsign inspect SHOP-140FC1D9 --json
   "status": "active",
   "kind": "Error",
   "message": "Payment provider unavailable",
-  "source": { "file": "lib/payments.ts", "line": 20, "column": 11, "symbol": "processPayment" },
+  "source": { "file": "lib/payments.ts", "line": 24, "column": 11, "symbol": "processPayment" },
   "sourceVerified": true
 }
 ```
 
-[lib/payments.ts](lib/payments.ts) line 20 is the planted bug: every test card starting
+[lib/payments.ts](lib/payments.ts) line 24 is the planted bug: every test card starting
 with `4000` is treated as a provider outage. The agent can then fix it, run the tests, and
 run `callsign check` before finishing (see [the agent skill](../../skills/callsign/SKILL.md)).
 

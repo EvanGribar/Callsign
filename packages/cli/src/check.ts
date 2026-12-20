@@ -291,7 +291,7 @@ export async function checkProject(
       ? { reported: issues, scope: FULL }
       : limitToChanged(loaded, issues, options.changed, registryFile, baselineFile, options.changedResult);
 
-  const withFixes = reported.map((i) => ({ ...i, fix: fixHint(i, { registryFile, baselineFile, base: options.base }) }));
+  const withFixes = reported.map((i) => ({ ...i, fix: fixHint(i, { registryFile, baselineFile, configFile: CONFIG_FILE, base: options.base }) }));
   const result: CheckResult = {
     ok: withFixes.length === 0,
     autoFixable: withFixes.length > 0 && withFixes.every((i) => i.fix.autoFixable),
@@ -368,7 +368,7 @@ function sourceIssues(scan: ScanResult, { valid, invalid, missing }: ReturnType<
       file: s.file,
       line: s.line,
       code: s.code!,
-      message: `Invalid identifier ${s.code} (expected ${namespace}-XXXXXXXX)`,
+      message: s.code ? `Invalid identifier ${s.code} (expected ${namespace}-XXXXXXXX)` : `Invalid identifier (expected a static ${namespace}-XXXXXXXX string literal)`,
     });
   }
   for (const d of findDuplicates(valid)) {
