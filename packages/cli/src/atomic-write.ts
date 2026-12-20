@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { closeSync, fchmodSync, lstatSync, openSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, fchmodSync, lstatSync, openSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { replaceFileSync, safeUnlinkSync } from "./platform.js";
 
 /** Replace a single file on its own filesystem after the complete write succeeds. */
 export function atomicWrite(path: string, text: string): void {
@@ -15,10 +16,10 @@ export function atomicWrite(path: string, text: string): void {
     } finally {
       closeSync(fd);
     }
-    renameSync(temp, path);
+    replaceFileSync(temp, path);
   } catch (error) {
     try {
-      unlinkSync(temp);
+      safeUnlinkSync(temp);
     } catch {
       // Preserve the original failure even if cleanup is blocked.
     }

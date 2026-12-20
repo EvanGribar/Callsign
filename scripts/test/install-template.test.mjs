@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
 
 const repo = resolve(import.meta.dirname, "../..");
@@ -33,8 +33,55 @@ describe("install-template pure helpers", () => {
   const end = text.indexOf("// installer-pure-helpers:end");
   assert.ok(start !== -1 && end > start, "pure helper markers present");
   const helpers = new Function(
-    `${text.slice(start, end)}\nreturn { toPosix, localSpecForms, escapeJsonStringContent, yarnMajorFromVersion, isBerryYarnLockText, workspaceRootFlagFor, runnerForPackageManager, packageJsonSpec, npmLockSpecStrings, npmLockIntegrity, findYarnBerryChecksum, rewriteTextLockfile, detectManualRuntimeIds, manualRuntimeGuidance };`,
+    `${text.slice(start, end)}\nreturn { quoteWindowsShellArg, prepareSpawn, toPosix, localSpecForms, escapeJsonStringContent, yarnMajorFromVersion, isBerryYarnLockText, workspaceRootFlagFor, runnerForPackageManager, packageJsonSpec, npmLockSpecStrings, npmLockIntegrity, findYarnBerryChecksum, rewriteTextLockfile, detectManualRuntimeIds, manualRuntimeGuidance };`,
   )();
+
+  it("quotes Windows shell arguments with spaces, quotes, trailing backslashes, and metacharacters", () => {
+    assert.equal(helpers.quoteWindowsShellArg("install"), "install");
+    assert.equal(helpers.quoteWindowsShellArg("--no-deps"), "--no-deps");
+    assert.equal(helpers.quoteWindowsShellArg(""), '""');
+    assert.equal(
+      helpers.quoteWindowsShellArg("C:\\Users\\My User\\.venv\\Scripts\\python.exe"),
+      '"C:\\Users\\My User\\.venv\\Scripts\\python.exe"',
+    );
+    assert.equal(helpers.quoteWindowsShellArg("C:\\My Dir\\"), '"C:\\My Dir\\\\"');
+    assert.equal(helpers.quoteWindowsShellArg('a"b'), '"a\\"b"');
+    assert.equal(helpers.quoteWindowsShellArg('a\\"b'), '"a\\\\\\"b"');
+    assert.equal(helpers.quoteWindowsShellArg("C:\\tmp\\a&b\\pkg.whl"), '"C:\\tmp\\a&b\\pkg.whl"');
+  });
+
+  it("prepares Windows shell spawns with quoted commands/args and keeps non-shell/POSIX spawns unquoted", () => {
+    const argv = ["pip", "install", "--no-deps", "--python", "C:\\My Project\\.venv\\Scripts\\python.exe", "C:\\My Tmp\\pkg.whl"];
+    const winUv = helpers.prepareSpawn("uv", argv, { platform: "win32", windowsShell: true, cwd: "C:\\My Project" });
+    assert.equal(winUv.cmd, "uv");
+    assert.deepEqual(winUv.argv, [
+      "pip",
+      "install",
+      "--no-deps",
+      "--python",
+      '"C:\\My Project\\.venv\\Scripts\\python.exe"',
+      '"C:\\My Tmp\\pkg.whl"',
+    ]);
+    assert.deepEqual(winUv.options, { cwd: "C:\\My Project", shell: true });
+
+    const posixUv = helpers.prepareSpawn("uv", argv, { platform: "linux", windowsShell: true, cwd: "/tmp/my project" });
+    assert.equal(posixUv.cmd, "uv");
+    assert.deepEqual(posixUv.argv, argv);
+    assert.deepEqual(posixUv.options, { cwd: "/tmp/my project", shell: false });
+
+    const directWin = helpers.prepareSpawn("C:\\My Project\\.venv\\Scripts\\python.exe", ["-m", "pip", "install", "C:\\My Tmp\\pkg.whl"], {
+      platform: "win32",
+      windowsShell: false,
+    });
+    assert.equal(directWin.cmd, "C:\\My Project\\.venv\\Scripts\\python.exe");
+    assert.deepEqual(directWin.argv, ["-m", "pip", "install", "C:\\My Tmp\\pkg.whl"]);
+    assert.deepEqual(directWin.options, { shell: false });
+  });
+
+  it("routes all spawnSync calls in install-template.mjs through the single unified helper", () => {
+    const matches = text.match(/\bspawnSync\s*\(/g) ?? [];
+    assert.equal(matches.length, 1, `expected exactly one spawnSync( call, found ${matches.length}`);
+  });
 
   it("detects the Yarn major version", () => {
     assert.equal(helpers.yarnMajorFromVersion("1.22.22"), 1);
@@ -165,11 +212,18 @@ describe("install-template end to end (fake release, local server)", () => {
       "index.js": "export const y = 2;\n",
       "dist/bin.js": "#!/usr/bin/env node\nconsole.log('fake callsign setup');\n",
     });
+    tarballs.python = Buffer.from("fake-callsign-python-wheel-bytes");
     server = createServer((req, res) => {
       const file = decodeURIComponent(new URL(req.url, "http://x").pathname).split("/").pop();
       const n = (counts.get(file) ?? 0) + 1;
       counts.set(file, n);
-      const good = Object.values(tarballs).find((b, i) => (i === 0 ? file.includes("runtime") : file.includes("cli")));
+      const good = file.includes("runtime") && file.endsWith(".tgz")
+        ? tarballs.runtime
+        : file.includes("cli") && file.endsWith(".tgz")
+          ? tarballs.cli
+          : file.endsWith(".whl")
+            ? tarballs.python
+            : null;
       if (!good) return res.writeHead(404).end();
       const body = tamperAfterFirst && n > 1 ? Buffer.alloc(10, 88) : good;
       res.writeHead(200, { "content-type": "application/octet-stream", "content-length": body.length });
@@ -193,7 +247,7 @@ describe("install-template end to end (fake release, local server)", () => {
       .replaceAll("__RUNTIME_SHA__", sha256(tarballs.runtime))
       .replaceAll("__CLI_SHA__", sha256(tarballs.cli))
       .replaceAll("__PYTHON_WHEEL__", `callsign_runtime-${version}-py3-none-any.whl`)
-      .replaceAll("__PYTHON_WHEEL_SHA__", "0".repeat(64));
+      .replaceAll("__PYTHON_WHEEL_SHA__", sha256(tarballs.python));
     installer = join(tempDir("callsign-installer-"), "callsign-install.mjs");
     writeFileSync(installer, rendered);
     return {
@@ -272,6 +326,72 @@ describe("install-template end to end (fake release, local server)", () => {
       assert.ok(lock.includes(`integrity: ${sha512(tarballs[key])}`), `pnpm-lock integrity for ${key}`);
     }
     assert.ok(!/(?<![\w])file:/.test(lock), `pnpm-lock has no file: spec left, got:\n${lock.split("\n").filter((l) => /(?<![\w])file:/.test(l)).join("\n")}`);
+  });
+
+  it("uv: preserves spaced project, virtualenv, and wheel paths when invoking uv", async () => {
+    renderInstaller();
+    counts.clear();
+    const project = tempDir("callsign spaced project-");
+    const spacedTmp = tempDir("callsign spaced tmp-");
+    const binDir = tempDir("callsign spaced bin-");
+    const logFile = join(binDir, "uv-args.json");
+
+    writeFileSync(join(project, "package.json"), JSON.stringify({ name: "spaced-py", version: "1.0.0", private: true }, null, 2) + "\n");
+    writeFileSync(join(project, "pyproject.toml"), '[project]\nname = "spaced-py"\nversion = "0.1.0"\n');
+
+    const venvSub = process.platform === "win32" ? ["Scripts", "python.exe"] : ["bin", "python"];
+    const venvPy = join(project, ".venv", ...venvSub);
+    mkdirSync(dirname(venvPy), { recursive: true });
+    writeFileSync(venvPy, "");
+
+    const uvScript = join(binDir, "fake-uv.mjs");
+    writeFileSync(
+      uvScript,
+      [
+        'import { writeFileSync } from "node:fs";',
+        'const args = process.argv.slice(2);',
+        'if (args[0] === "--version") { console.log("uv 0.5.0"); process.exit(0); }',
+        'writeFileSync(process.env.FAKE_UV_LOG, JSON.stringify(args));',
+        'process.exit(0);',
+      ].join("\n") + "\n",
+    );
+
+    if (process.platform === "win32") {
+      writeFileSync(join(binDir, "uv.cmd"), `@echo off\r\n"${process.execPath}" "${uvScript}" %*\r\n`);
+    } else {
+      const uvBin = join(binDir, "uv");
+      writeFileSync(uvBin, `#!/bin/sh\nexec "${process.execPath}" "${uvScript}" "$@"\n`);
+      chmodSync(uvBin, 0o755);
+    }
+
+    const uvEnv = { ...process.env };
+    for (const k of Object.keys(uvEnv)) {
+      if (k.toUpperCase() === "PATH") delete uvEnv[k];
+    }
+    const r = await spawnAsync(process.execPath, [installer, "--no-setup"], {
+      cwd: project,
+      env: {
+        ...uvEnv,
+        PATH: `${binDir}${delimiter}${process.env.PATH ?? ""}`,
+        FAKE_UV_LOG: logFile,
+        TEMP: spacedTmp,
+        TMP: spacedTmp,
+        TMPDIR: spacedTmp,
+        npm_config_audit: "false",
+        npm_config_fund: "false",
+        npm_config_update_notifier: "false",
+      },
+    });
+    assert.equal(r.status, 0, `installer failed in spaced directory:\n${r.stdout}\n${r.stderr}`);
+    const uvArgs = JSON.parse(readFileSync(logFile, "utf8"));
+    assert.equal(uvArgs[0], "pip");
+    assert.equal(uvArgs[1], "install");
+    assert.equal(uvArgs[2], "--no-deps");
+    assert.equal(uvArgs[3], "--python");
+    assert.equal(uvArgs[4], venvPy);
+    assert.ok(uvArgs[4].includes(" "), "venvPy should contain spaces");
+    assert.ok(uvArgs[5].endsWith(`callsign_runtime-${version}-py3-none-any.whl`), `unexpected wheel arg: ${uvArgs[5]}`);
+    assert.ok(uvArgs[5].includes(" "), "wheelPath should contain spaces");
   });
 
   it("non-JS (Java): installs @callsign/cli into .callsign/cli/ and prints manual runtime guidance", async () => {
