@@ -246,6 +246,73 @@ class ConformanceTest(unittest.TestCase):
         self.assertRegex(body["code"], r"^[A-Z][A-Z0-9]{1,9}-[0-9A-F]{8}$")
         self.assertTrue(re.match(r"^[0-9A-HJKMNP-TV-Z]{20}$", body["incidentId"]))
 
+    def test_empty_stored_code_is_ignored_and_does_not_block(self):
+        inner = identify(ValueError("inner"), "APP-11111111")
+        outer = RuntimeError("outer")
+        outer.__cause__ = inner
+        outer.__callsign_code__ = ""
+        self.assertFalse(is_identified(outer))
+        self.assertIsNone(get_error_code(outer))
+        self.assertEqual(find_error_code(outer), "APP-11111111")
+        identify(outer, "APP-22222222")
+        self.assertEqual(get_error_code(outer), "APP-22222222")
+
+    def test_shared_runtime_contract_vectors(self):
+        contract_path = Path(__file__).resolve().parents[3] / "spec" / "conformance" / "runtime-contract.json"
+        contract = json.loads(contract_path.read_text(encoding="utf-8"))
+        capabilities = {"cause-cycle"}
+        if sys.version_info >= (3, 11):
+            capabilities.update({"multi-error", "cause-and-children", "multi-error-cycle"})
+
+        for tc in contract["identifyCases"]:
+            with self.subTest(identify_case=tc["id"]):
+                err = ValueError(tc["id"])
+                for step in tc["steps"]:
+                    self.assertIs(identify(err, step["code"]), err)
+                    self.assertEqual(is_identified(err), step["expectIdentified"])
+                    self.assertEqual(get_error_code(err), step["expectCode"])
+
+        def build_node(spec):
+            if "children" in spec:
+                err = ExceptionGroup("group", [build_node(c) for c in spec["children"]])
+            else:
+                err = ValueError("err")
+            if "cause" in spec:
+                err.__cause__ = build_node(spec["cause"])
+            if "code" in spec:
+                identify(err, spec["code"])
+            return err
+
+        executed = 0
+        for tc in contract["findCases"]:
+            if not set(tc.get("requires", [])).issubset(capabilities):
+                continue
+            executed += 1
+            with self.subTest(find_case=tc["id"]):
+                kind = tc["kind"]
+                if kind == "node":
+                    err = build_node(tc["node"])
+                    self.assertEqual(get_error_code(err), tc.get("expectGetCode"))
+                    self.assertEqual(find_error_code(err), tc["expectFindCode"])
+                elif kind == "depth-chain":
+                    cur = identify(ValueError("leaf"), tc["leafCode"])
+                    for i in range(tc["depth"]):
+                        nxt = RuntimeError(f"wrap-{i}")
+                        nxt.__cause__ = cur
+                        cur = nxt
+                    self.assertEqual(find_error_code(cur), tc["expectFindCode"])
+                elif kind == "cycle":
+                    if tc["cycleType"] == "cause":
+                        a, b = ValueError("a"), ValueError("b")
+                        a.__cause__, b.__cause__ = b, a
+                        self.assertEqual(find_error_code(a), tc["expectFindCode"])
+                    else:
+                        leaf = ValueError("leaf")
+                        group = ExceptionGroup("cycle", [leaf])
+                        leaf.__cause__ = group
+                        self.assertEqual(find_error_code(group), tc["expectFindCode"])
+        self.assertGreater(executed, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

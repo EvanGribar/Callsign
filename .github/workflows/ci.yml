@@ -202,9 +202,11 @@ jobs:
       # The reviewer's workflow against the packaged CLI in a clean TypeScript project: version
       # agreement, skill commands exist in the installed CLI, init/generate/check/inspect/doctor.
       - run: node scripts/verify-packaged-workflow.mjs release
+        if: matrix.pm == 'npm'
       # Real Express, Hono and Fastify with the packaged runtime, the Next.js handlers, the Sentry,
       # OpenTelemetry and Pino helpers, and a two-package monorepo, all from the tarballs.
       - run: node scripts/verify-packaged-integrations.mjs release
+        if: matrix.pm == 'npm'
       # Upgrade safety, with the published previous release: no existing code changes, and the old
       # CLI refuses (and changes nothing in) a project that uses failure annotations.
       - run: node scripts/verify-upgrade.mjs --new release

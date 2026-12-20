@@ -125,7 +125,7 @@ When the folder Callsign runs in is a workspace root and at least one workspace 
 | `recover` | Runs in every project; results are grouped by project |
 | `context [code]` | Goes to the project whose namespace the code has, like `inspect` |
 | `setup` | Creates a shared root `callsign.config.json`, thin per-package configs with `"extends": "//"` and unique namespaces, generates error codes, writes one root CI workflow and `AGENTS.md` section, and runs `check`; pass `--single-project` to give the whole repository one namespace |
-| `annotate` | Stops with exit code 2: run it inside one package (`callsign --cwd apps/web annotate`) |
+| `annotate` | Stops with exit code 2 (`workspace-root`): run it inside one package (`callsign --cwd apps/web annotate --plan`) |
 | `manifest` | Stops with exit code 2 (`workspace-root`): a manifest is one project's release, so run it in the package being released (`callsign --cwd apps/web manifest --release 1.4.0 --out callsign-manifest-1.4.0.json`) |
 | `init` | Unchanged: creates a config in the folder it runs in |
 

@@ -28,7 +28,8 @@ import { ancestorsAt, collectMarks, markToSite } from "./failure-marks.js";
 import { toPosix } from "./util.js";
 import { subpathImportResolver, withWorkspaceCache, workspaceModules } from "./workspaces.js";
 import { languageOf } from "./languages/catalog.js";
-import { buildForeignIndex, foreignFacts, scanForeign, type ForeignFacts, type ForeignIndex } from "./languages/foreign.js";
+import { buildForeignIndex, collectForeignFacts, scanForeign, type ForeignFacts, type ForeignIndex } from "./languages/foreign.js";
+import type { Lexed } from "./languages/lexer.js";
 import type { Instrument } from "./languages/native/common.js";
 
 export { SUPPORTED_CONSTRUCTORS };
@@ -275,7 +276,9 @@ export async function scanProject(loaded: LoadedConfig, options: ScanOptions = {
       if (starts?.size) addFreshBranches(f, extracted[i]!, index, starts);
     }
     const foreignFiles = foreign.map((f) => {
-      const scan = scanForeign(f.file, f.source, languageOf(f.file)!, foreignIndex);
+      const lx = f.lx;
+      f.lx = undefined;
+      const scan = scanForeign(f.file, f.source, languageOf(f.file)!, foreignIndex, lx);
       if (!includeSource) scan.source = "";
       return scan;
     });
@@ -341,6 +344,7 @@ function indexProjectFrom(
   const factsByFile = new Map<string, FileFacts>();
   const foreign: ForeignFile[] = [];
   const problems: ScanProblem[] = [];
+  let cachedLexed = 0;
   for (let i = 0; i < fileNames.length; i++) {
     const file = fileNames[i]!;
     const read = reads[i]!;
@@ -354,7 +358,13 @@ function indexProjectFrom(
     const lang = languageOf(file);
     if (lang) {
       // Any other language: read by the lexer, which never fails.
-      foreign.push({ file, source, facts: foreignFacts(source, lang) });
+      const { facts, lx } = collectForeignFacts(source, lang);
+      const entry: ForeignFile = { file, source, facts };
+      if (options.extract && lx && cachedLexed < MAX_CACHED_LEXED) {
+        entry.lx = lx;
+        cachedLexed++;
+      }
+      foreign.push(entry);
       continue;
     }
     try {
@@ -378,11 +388,15 @@ function indexProjectFrom(
   return { extracted, foreign, problems, index };
 }
 
+/** Cap retained Pass 1 Lexed objects between passes so huge foreign repos stay memory-bounded. */
+const MAX_CACHED_LEXED = 512;
+
 /** A file in a language other than JavaScript, read but not yet classified. */
 interface ForeignFile {
   file: string;
   source: string;
   facts: ForeignFacts;
+  lx?: Lexed;
 }
 
 /**
