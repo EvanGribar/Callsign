@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { languageById, languageOf } from "../src/languages/catalog.js";
+import { detectLanguages } from "../src/languages/detect.js";
 import { lex } from "../src/languages/lexer.js";
 import { identifiersIn, isIdentStart, lastSegment } from "../src/languages/text.js";
 import { scanSource } from "../src/scan.js";
@@ -59,6 +60,13 @@ describe("lexer", () => {
 
     const unterminatedHeredoc = lexed("php", `<?php\n$s = <<<EOT\nDon't close`);
     expect(unterminatedHeredoc.mask).toHaveLength(unterminatedHeredoc.source.length);
+
+    const unterminatedRubyHeredoc = lexed("ruby", `a, b = <<~FIRST, <<~SECOND\n  raise "fake"\n  Don't close`);
+    expect(unterminatedRubyHeredoc.mask).toHaveLength(unterminatedRubyHeredoc.source.length);
+    expect(unterminatedRubyHeredoc.mask).not.toContain(`raise`);
+
+    const rubyHeredocAtEof = lexed("ruby", `x = <<EOF`);
+    expect(rubyHeredocAtEof.mask).toHaveLength(rubyHeredocAtEof.source.length);
   });
 
   it("handles Ruby regex literals with apostrophes without misclassifying division", () => {
@@ -90,25 +98,102 @@ describe("lexer", () => {
     expect(divLex.mask).toContain(`raise StandardError,`);
   });
 
-  it("handles PHP heredocs and nowdocs with apostrophes and indented closing markers", () => {
+  it("handles Ruby heredocs (<<, <<-, <<~, quoted, multiple per line) without misreading shift/append", () => {
+    const src = [
+      `def load(arr, item)`,
+      `  arr << item`,
+      `  arr<<item`,
+      `  bits = 1 << 2`,
+      `  class << self; end`,
+      `  class <<self; end`,
+      `  out = foo() << bar`,
+      `  plain = <<EOF`,
+      `  EOF`,
+      `  raise StandardError, "fake in unindented"`,
+      `  don't panic`,
+      `EOF`,
+      `  dashed = <<-DASH.strip # callsign:failure opener line comment`,
+      `    raise StandardError, "fake in dashed"`,
+      `    # callsign:failure fake comment`,
+      `    DASH`,
+      `  squiggly = <<~SQL`,
+      `    SELECT * FROM users WHERE note = "don't"`,
+      `    SQL_NOT_END`,
+      `    raise StandardError, "fake in squiggly"`,
+      `  SQL`,
+      `  pair = [<<'SQ', <<"DQ", <<\`CMD\`]`,
+      `raise "fake in sq"`,
+      `SQ`,
+      `raise "fake in dq"`,
+      `DQ`,
+      `raise "fake in cmd"`,
+      `CMD`,
+      `  raise StandardError, "real after heredocs"`,
+      `end`,
+    ].join("\n") + "\n";
+
+    const l = lexed("ruby", src);
+    expect(l.mask).toHaveLength(src.length);
+    for (let idx = 0; idx < src.length; idx++) {
+      if (src[idx] === "\n" || src[idx] === "\r") expect(l.mask[idx]).toBe(src[idx]);
+    }
+    const maskLines = l.mask.split("\n");
+    expect(maskLines[1]).toBe("  arr << item");
+    expect(maskLines[2]).toBe("  arr<<item");
+    expect(maskLines[3]).toBe("  bits = 1 << 2");
+    expect(maskLines[4]).toBe("  class << self; end");
+    expect(maskLines[5]).toBe("  class <<self; end");
+    expect(maskLines[6]).toBe("  out = foo() << bar");
+    expect(l.mask).not.toContain("fake in unindented");
+    expect(l.mask).not.toContain("fake in dashed");
+    expect(l.mask).not.toContain("fake in squiggly");
+    expect(l.mask).not.toContain("fake in sq");
+    expect(l.mask).not.toContain("fake in dq");
+    expect(l.mask).not.toContain("fake in cmd");
+    expect(l.mask).toContain("raise StandardError,");
+    expect(l.comments.map((c) => c.value)).toEqual([" callsign:failure opener line comment"]);
+
+    const scan = scanSource("service.rb", src);
+    expect(scan.sites.map((s) => [s.kind, s.message])).toEqual([
+      ["annotation", "opener line comment"],
+      ["StandardError", "real after heredocs"],
+    ]);
+
+    const crlfSrc = `sql = <<~SQL\r\n  don't\r\n  raise "fake"\r\n  SQL\r\nraise StandardError, "real"\r\n`;
+    const crlfLex = lexed("ruby", crlfSrc);
+    expect(crlfLex.mask).toHaveLength(crlfSrc.length);
+    for (let idx = 0; idx < crlfSrc.length; idx++) {
+      if (crlfSrc[idx] === "\r" || crlfSrc[idx] === "\n") expect(crlfLex.mask[idx]).toBe(crlfSrc[idx]);
+    }
+    expect(scanSource("crlf.rb", crlfSrc).sites.map((s) => [s.kind, s.message])).toEqual([["StandardError", "real"]]);
+  });
+
+  it("handles PHP heredocs and nowdocs with apostrophes, fake throws, and indented closing markers", () => {
     const heredocSrc = [
       `<?php`,
       `$a = <<<EOT`,
       `Don't panic`,
       `'leading quote`,
+      `throw new RuntimeException("fake in heredoc");`,
+      `// callsign:failure fake comment`,
       `EOT_NOT_END`,
       `EOT;`,
       `$b = <<<"DOC"`,
       `    'indented heredoc`,
+      `    throw new RuntimeException("fake in dq heredoc");`,
       `    DOC;`,
       `$c = <<<'NOW'`,
       `    Don't interpolate 'here`,
+      `    throw new RuntimeException("fake in nowdoc");`,
       `    NOW;`,
       `// callsign:failure heredoc did not mask this`,
       `throw new RuntimeException("boom");`,
     ].join("\n") + "\n";
     const l = lexed("php", heredocSrc);
     expect(l.mask).toHaveLength(heredocSrc.length);
+    expect(l.mask).not.toContain("fake in heredoc");
+    expect(l.mask).not.toContain("fake in dq heredoc");
+    expect(l.mask).not.toContain("fake in nowdoc");
     expect(l.mask).toContain(`throw new RuntimeException(`);
     expect(l.comments.map((c) => c.value)).toEqual([" callsign:failure heredoc did not mask this"]);
 
@@ -526,18 +611,20 @@ describe("Java, Kotlin, C# and PHP", () => {
     const multiple = `// license\n@file:JvmName("Helpers")\n\n// suppress unused\n@file:Suppress("UNUSED_PARAMETER")\n\nfun helper(x: Int) {\n    throw IllegalArgumentException("bad")\n}\n`;
     const multiline = `@file:Suppress(\n    "UNUSED_PARAMETER",\n    "NOTHING_TO_INLINE",\n)\n@file:[\n    JvmName("Multi")\n    JvmMultifileClass\n]\n\nfun multi(x: Int) {\n    throw IllegalArgumentException("bad")\n}\n`;
     const withDoc = `@file:Suppress("UNUSED_PARAMETER")\n/** Greets someone. */\nfun documented(name: String) {\n    throw IllegalArgumentException("bad")\n}\n`;
+    const crlf = `@file:Suppress("UNUSED_PARAMETER")\r\n\r\nfun win(name: String) {\r\n    throw IllegalArgumentException("bad")\r\n}\r\n`;
     fx = fixture(
       {
         "src/Single.kt": single,
         "src/Multiple.kt": multiple,
         "src/Multiline.kt": multiline,
         "src/WithDoc.kt": withDoc,
+        "src/Crlf.kt": crlf,
       },
       config(["**/*.kt"]),
     );
     const gen = await fx.cli("generate", "--json");
     expect(gen.code).toBe(0);
-    expect(gen.json.assigned).toHaveLength(4);
+    expect(gen.json.assigned).toHaveLength(5);
     expect(blind(fx.read("src/Single.kt"))).toBe(
       `@file:Suppress("UNUSED_PARAMETER")\n\nimport io.github.evangribar.callsign.Callsign\n\nfun greet(name: String) {\n    throw Callsign.identify(IllegalArgumentException("bad"), "CODE")\n}\n`,
     );
@@ -549,6 +636,9 @@ describe("Java, Kotlin, C# and PHP", () => {
     );
     expect(blind(fx.read("src/WithDoc.kt"))).toBe(
       `@file:Suppress("UNUSED_PARAMETER")\n\nimport io.github.evangribar.callsign.Callsign\n/** Greets someone. */\nfun documented(name: String) {\n    throw Callsign.identify(IllegalArgumentException("bad"), "CODE")\n}\n`,
+    );
+    expect(blind(fx.read("src/Crlf.kt"))).toBe(
+      `@file:Suppress("UNUSED_PARAMETER")\r\n\r\nimport io.github.evangribar.callsign.Callsign\r\n\r\nfun win(name: String) {\r\n    throw Callsign.identify(IllegalArgumentException("bad"), "CODE")\r\n}\r\n`,
     );
     expect((await fx.cli("check")).code).toBe(0);
   });
@@ -570,6 +660,48 @@ describe("Java, Kotlin, C# and PHP", () => {
     expect((await fx.cli("check")).code).toBe(0);
   });
 
+  it("C#: places using directives outside #if preprocessor blocks", async () => {
+    const afterTop = `using System;\n#if DEBUG\nusing System.Diagnostics;\n#endif\n\npublic class AfterTop\n{\n    public void Run() { throw new InvalidOperationException("bad"); }\n}\n`;
+    const onlyConditional = `// license\n#if DEBUG\nusing System.Diagnostics;\n#endif\n\npublic class OnlyConditional\n{\n    public void Run() { throw new InvalidOperationException("bad"); }\n}\n`;
+    const nested = `using System;\n#if NET8_0_OR_GREATER\n#if DEBUG\nusing System.Diagnostics;\n#endif\nusing System.Runtime.CompilerServices;\n#else\nusing System.Text;\n#endif\n\npublic class Nested\n{\n    public void Run() { throw new InvalidOperationException("bad"); }\n}\n`;
+    const conditionalCallsign = `using System;\n#if DEBUG\nusing CallsignRuntime;\n#endif\n\npublic class ConditionalCallsign\n{\n    public void Run() { throw new InvalidOperationException("bad"); }\n}\n`;
+    const regionAndUnmatchedEndif = `#endif\n#region Imports\nusing System;\n#endregion\n#if DEBUG\nusing System.Diagnostics;\n#endif\n\npublic class RegionCase\n{\n    public void Run() { throw new InvalidOperationException("bad"); }\n}\n`;
+    const crlfConditional = `using System;\r\n#if DEBUG\r\nusing System.Diagnostics;\r\n#endif\r\n\r\npublic class CrlfCase\r\n{\r\n    public void Run() { throw new InvalidOperationException("bad"); }\r\n}\r\n`;
+    fx = fixture(
+      {
+        "src/AfterTop.cs": afterTop,
+        "src/OnlyConditional.cs": onlyConditional,
+        "src/Nested.cs": nested,
+        "src/ConditionalCallsign.cs": conditionalCallsign,
+        "src/RegionCase.cs": regionAndUnmatchedEndif,
+        "src/CrlfCase.cs": crlfConditional,
+      },
+      config(["**/*.cs"]),
+    );
+    const gen = await fx.cli("generate", "--json");
+    expect(gen.code).toBe(0);
+    expect(gen.json.assigned).toHaveLength(6);
+    expect(blind(fx.read("src/AfterTop.cs"))).toBe(
+      `using System;\nusing CallsignRuntime;\n#if DEBUG\nusing System.Diagnostics;\n#endif\n\npublic class AfterTop\n{\n    public void Run() { throw Callsign.Identify(new InvalidOperationException("bad"), "CODE"); }\n}\n`,
+    );
+    expect(blind(fx.read("src/OnlyConditional.cs"))).toBe(
+      `// license\nusing CallsignRuntime;\n\n#if DEBUG\nusing System.Diagnostics;\n#endif\n\npublic class OnlyConditional\n{\n    public void Run() { throw Callsign.Identify(new InvalidOperationException("bad"), "CODE"); }\n}\n`,
+    );
+    expect(blind(fx.read("src/Nested.cs"))).toBe(
+      `using System;\nusing CallsignRuntime;\n#if NET8_0_OR_GREATER\n#if DEBUG\nusing System.Diagnostics;\n#endif\nusing System.Runtime.CompilerServices;\n#else\nusing System.Text;\n#endif\n\npublic class Nested\n{\n    public void Run() { throw Callsign.Identify(new InvalidOperationException("bad"), "CODE"); }\n}\n`,
+    );
+    expect(blind(fx.read("src/ConditionalCallsign.cs"))).toBe(
+      `using System;\nusing CallsignRuntime;\n#if DEBUG\nusing CallsignRuntime;\n#endif\n\npublic class ConditionalCallsign\n{\n    public void Run() { throw Callsign.Identify(new InvalidOperationException("bad"), "CODE"); }\n}\n`,
+    );
+    expect(blind(fx.read("src/RegionCase.cs"))).toBe(
+      `#endif\n#region Imports\nusing System;\nusing CallsignRuntime;\n#endregion\n#if DEBUG\nusing System.Diagnostics;\n#endif\n\npublic class RegionCase\n{\n    public void Run() { throw Callsign.Identify(new InvalidOperationException("bad"), "CODE"); }\n}\n`,
+    );
+    expect(blind(fx.read("src/CrlfCase.cs"))).toBe(
+      `using System;\r\nusing CallsignRuntime;\r\n#if DEBUG\r\nusing System.Diagnostics;\r\n#endif\r\n\r\npublic class CrlfCase\r\n{\r\n    public void Run() { throw Callsign.Identify(new InvalidOperationException("bad"), "CODE"); }\r\n}\r\n`,
+    );
+    expect((await fx.cli("check")).code).toBe(0);
+  });
+
   it("PHP: fully qualified identify, no import, attributes are not comments", async () => {
     const src = `<?php\nnamespace App;\n\n#[Route('/orders')]\nclass Orders\n{\n    public function load(int $id): string\n    {\n        if ($id === 1) throw new \\InvalidArgumentException('id must be positive');\n        if ($id === 2) throw new OrderNotFound("order {$id} missing");\n        throw $this->error;\n    }\n}\n`;
     fx = fixture({ "src/Orders.php": src }, config(["**/*.php"]));
@@ -581,6 +713,38 @@ describe("Java, Kotlin, C# and PHP", () => {
     const out = blind(fx.read("src/Orders.php"));
     expect(out).toContain(`throw \\Callsign\\identify(new \\InvalidArgumentException('id must be positive'), 'CODE');`);
     expect(out.startsWith(`<?php\nnamespace App;\n\n#[Route('/orders')]`)).toBe(true);
+    expect((await fx.cli("check")).code).toBe(0);
+  });
+
+  it("PHP: callsign generate instruments throws after heredocs/nowdocs and ignores fake throws inside them", async () => {
+    const src = [
+      `<?php`,
+      `class Reports`,
+      `{`,
+      `    public function build(): string`,
+      `    {`,
+      `        $html = <<<HTML`,
+      `            <p>Don't touch</p>`,
+      `            throw new RuntimeException("fake html");`,
+      `        HTML;`,
+      `        $sql = <<<'SQL'`,
+      `            SELECT 'it'`,
+      `            throw new InvalidArgumentException("fake sql");`,
+      `        SQL;`,
+      `        throw new RuntimeException("real after php heredoc");`,
+      `    }`,
+      `}`,
+    ].join("\n") + "\n";
+    fx = fixture({ "src/Reports.php": src }, config(["**/*.php"]));
+    const gen = await fx.cli("generate", "--json");
+    expect(gen.code).toBe(0);
+    expect(gen.json.assigned.map((s: any) => [s.kind, s.symbol, s.message])).toEqual([
+      ["RuntimeException", "Reports.build", "real after php heredoc"],
+    ]);
+    const out = blind(fx.read("src/Reports.php"));
+    expect(out).toContain(`throw new RuntimeException("fake html");`);
+    expect(out).toContain(`throw new InvalidArgumentException("fake sql");`);
+    expect(out).toContain(`throw \\Callsign\\identify(new RuntimeException("real after php heredoc"), 'CODE');`);
     expect((await fx.cli("check")).code).toBe(0);
   });
 });
@@ -630,6 +794,32 @@ describe("Ruby", () => {
     expect(blind(fx.read("lib/existing.rb"))).toBe(
       `require "callsign"\nrequire "json"\n\ndef fail_now\n  raise Callsign.identify(RuntimeError.new("boom"), "CODE")\nend\n`,
     );
+    expect((await fx.cli("check")).code).toBe(0);
+  });
+
+  it("callsign generate instruments raises after Ruby regexes and heredocs without rewriting fake raises in heredocs", async () => {
+    const src = [
+      `class Queries`,
+      `  def run(input)`,
+      `    return if input =~ /don't\\/match[/'a]/i`,
+      `    ratio = 10 / 2 / 5`,
+      `    sql = <<~SQL.strip`,
+      `      SELECT * FROM orders WHERE note = "don't"`,
+      `      raise StandardError, "fake inside heredoc"`,
+      `    SQL`,
+      `    raise StandardError, "real after regex and heredoc"`,
+      `  end`,
+      `end`,
+    ].join("\n") + "\n";
+    fx = fixture({ "lib/queries.rb": src }, config(["**/*.rb"]));
+    const gen = await fx.cli("generate", "--json");
+    expect(gen.code).toBe(0);
+    expect(gen.json.assigned.map((s: any) => [s.kind, s.symbol, s.message])).toEqual([
+      ["StandardError", "Queries.run", "real after regex and heredoc"],
+    ]);
+    const out = blind(fx.read("lib/queries.rb"));
+    expect(out).toContain(`      raise StandardError, "fake inside heredoc"\n`);
+    expect(out).toContain(`    raise Callsign.identify(StandardError.new("real after regex and heredoc"), "CODE")\n`);
     expect((await fx.cli("check")).code).toBe(0);
   });
 });
@@ -888,5 +1078,36 @@ describe("Python and Go simplified setup and doctor", () => {
     fx.write("requirements.txt", "callsign-runtime\n");
     doc = (await fx.cli("doctor", "--json")).json;
     expect(doc.checks.find((c: any) => c.id === "runtime").status).toBe("pass");
+  });
+});
+
+describe("detectLanguages", () => {
+  it("excludes .d.ts, .d.mts, and .d.cts from file counts while keeping .ts, .mts, and .cts", () => {
+    fx = fixture(
+      {
+        "package.json": JSON.stringify({ name: "pkg" }),
+        "src/types.d.ts": "export const A: string;\n",
+        "src/types.d.mts": "export const B: string;\n",
+        "src/types.d.cts": "export const C: string;\n",
+        "src/index.ts": "export const a = 1;\n",
+        "src/index.mts": "export const b = 2;\n",
+        "src/utils.cts": "export const c = 3;\n",
+      },
+      null,
+    );
+    const langs = detectLanguages(fx.root);
+    expect(langs).toHaveLength(1);
+    expect(langs[0]).toMatchObject({ id: "javascript", files: 3, included: true });
+
+    fx.cleanup();
+    fx = fixture(
+      {
+        "src/types.d.ts": "export const A: string;\n",
+        "src/types.d.mts": "export const B: string;\n",
+        "src/types.d.cts": "export const C: string;\n",
+      },
+      null,
+    );
+    expect(detectLanguages(fx.root)).toEqual([]);
   });
 });

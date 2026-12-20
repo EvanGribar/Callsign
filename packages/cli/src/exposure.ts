@@ -361,7 +361,7 @@ export async function exposureReport(loaded: LoadedConfig, options: { registry?:
   const inputs = snapshot ?? (await discoverFiles(loaded)).map(file => ({ file, source: undefined }));
   for (const { file, source: cached } of inputs) {
     // Exposure reads JavaScript's functions and error pages; marks in other languages are only registered.
-    if (file.endsWith(".d.ts") || languageOf(file) !== null) continue;
+    if (/\.d\.(?:m|c)?ts$/.test(file) || languageOf(file) !== null) continue;
     let source: string;
     try {
       source = cached ?? readFileSync(join(loaded.root, file), "utf8");
