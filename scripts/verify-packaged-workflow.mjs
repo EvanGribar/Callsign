@@ -135,16 +135,52 @@ try {
   const sums = readFileSync(join(releaseDir, "SHA256SUMS"), "utf8");
   eq(sums.includes("callsign-install.mjs"), true, "SHA256SUMS lists the installer");
 
-  // Supply chain: SBOMs ship and are hashed, and the CLI tarball pins its dependencies.
-  step("SBOMs and the dependency shrinkwrap");
+  // Supply chain: SBOMs ship and are hashed, and the CLI tarball is self-contained (zero runtime dependencies).
+  step("SBOMs and self-contained CLI tarball");
   const cliTgz = readdirSync(releaseDir).find((f) => /^callsign-cli-.*\.tgz$/.test(f));
   for (const f of readdirSync(releaseDir).filter((f) => f.endsWith(".cdx.json"))) {
     eq(sums.includes(f), true, `SHA256SUMS lists ${f}`);
     eq(JSON.parse(readFileSync(join(releaseDir, f), "utf8")).bomFormat, "CycloneDX", `${f} is a CycloneDX document`);
   }
   eq(readdirSync(releaseDir).filter((f) => f.endsWith(".cdx.json")).length, 2, "one SBOM per package");
-  const shrink = JSON.parse(execFileSync("tar", ["-xzOf", join(releaseDir, cliTgz), "package/npm-shrinkwrap.json"], { encoding: "utf8" }));
-  eq(Object.entries(shrink.packages).every(([k, v]) => k === "" || /^sha512-/.test(v.integrity)), true, "every locked dependency has a SHA-512 integrity hash");
+  const cliSbom = JSON.parse(readFileSync(join(releaseDir, `callsign-cli-${version}.cdx.json`), "utf8"));
+  for (const dep of ["@babel/parser", "commander", "ignore", "tinyglobby", "zod"]) {
+    eq(cliSbom.components.some((c) => c.name === dep), true, `CLI SBOM lists bundled dependency ${dep}`);
+  }
+  eq(cliSbom.components.every((c) => c.hashes?.some((h) => h.alg === "SHA-512" && /^[0-9a-f]{128}$/.test(h.content))), true, "every CLI SBOM component has a SHA-512 hash");
+
+  const cliEntries = execFileSync("tar", ["-tzf", join(releaseDir, cliTgz)], { encoding: "utf8" }).trim().split(/\r?\n/);
+  eq(cliEntries.includes("package/npm-shrinkwrap.json"), false, "CLI tarball does not include npm-shrinkwrap.json");
+  eq(cliEntries.includes("package/THIRD-PARTY-LICENSES.txt"), true, "CLI tarball includes THIRD-PARTY-LICENSES.txt");
+  eq(cliEntries.includes("package/dist/index.d.ts"), true, "CLI tarball includes dist/index.d.ts");
+  const packedCliPkg = JSON.parse(execFileSync("tar", ["-xzOf", join(releaseDir, cliTgz), "package/package.json"], { encoding: "utf8" }));
+  eq(Object.keys(packedCliPkg.dependencies ?? {}).length, 0, "packed CLI package.json declares zero runtime dependencies");
+  const licenseNotices = execFileSync("tar", ["-xzOf", join(releaseDir, cliTgz), "package/THIRD-PARTY-LICENSES.txt"], { encoding: "utf8" });
+  for (const dep of ["@babel/parser", "commander", "ignore", "tinyglobby", "zod"]) {
+    eq(licenseNotices.includes(`${dep}@`), true, `THIRD-PARTY-LICENSES.txt includes ${dep}`);
+  }
+
+  // Offline install in an empty directory with an empty npm cache must succeed without touching the registry.
+  const offlineDir = join(work, "offline-cli");
+  const emptyCache = join(work, "offline-npm-cache");
+  mkdirSync(offlineDir, { recursive: true });
+  mkdirSync(emptyCache, { recursive: true });
+  writeFileSync(join(offlineDir, "package.json"), JSON.stringify({ name: "offline-check", version: "1.0.0", private: true, type: "module" }, null, 2));
+  execFileSync("npm", ["install", "--offline", "--cache", emptyCache, "--no-audit", "--no-fund", "--ignore-scripts", join(releaseDir, cliTgz)], {
+    cwd: offlineDir,
+    stdio: ["ignore", "inherit", "inherit"],
+    shell: process.platform === "win32",
+  });
+  const offlineBin = join(offlineDir, "node_modules/@callsign/cli/dist/bin.js");
+  eq(spawnSync(process.execPath, [offlineBin, "--help"], { cwd: offlineDir, encoding: "utf8" }).status, 0, "offline-installed CLI runs --help");
+  eq(spawnSync(process.execPath, [offlineBin, "init", "--namespace", "OFF", "--json"], { cwd: offlineDir, encoding: "utf8" }).status, 0, "offline-installed CLI runs init");
+  eq(spawnSync(process.execPath, [offlineBin, "check", "--json"], { cwd: offlineDir, encoding: "utf8" }).status, 0, "offline-installed CLI runs check");
+  const libCheck = spawnSync(process.execPath, ["--input-type=module", "-e", 'import * as cli from "@callsign/cli"; console.log(cli.VERSION);'], {
+    cwd: offlineDir,
+    encoding: "utf8",
+  });
+  eq(libCheck.status, 0, "offline-installed @callsign/cli library export imports cleanly");
+  eq(libCheck.stdout.trim(), version, "library export VERSION matches release version");
   const fresh = join(work, "fresh");
   mkdirSync(join(fresh, "src"), { recursive: true });
   mkdirSync(join(fresh, ".github"), { recursive: true });

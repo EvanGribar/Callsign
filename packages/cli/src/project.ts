@@ -6,6 +6,7 @@ import { CONFIG_FILE, loadConfig, writeDefaultConfig, type Enforcement as Enforc
 import { locateManifest, readManifest } from "./manifests.js";
 import { emptyRegistry, findDuplicates, loadRegistry, registryPath, type Registry, type RegistryEntry } from "./registry.js";
 import { scanProject, scanSource, type AmbiguousSite, type ErrorSite, type ScanProblem, type ScanResult } from "./scan.js";
+import type { FailureReport } from "./failures.js";
 import { languageOf } from "./languages/catalog.js";
 import { buildForeignIndex } from "./languages/foreign.js";
 import { splitSites, viewSite, type SiteView } from "./sites.js";
@@ -83,6 +84,15 @@ function adviseEnforcement(summary: ScanSummary, current: EnforcementLevel): Ini
 }
 
 export async function init(root: string, namespace = "APP"): Promise<InitResult> {
+  return (await initWithScan(root, namespace, { includeSource: false })).result;
+}
+
+/** Internal to setup: also returns the loaded config and initial scan snapshot. */
+export async function initWithScan(
+  root: string,
+  namespace = "APP",
+  options: { includeSource?: boolean } = {},
+): Promise<{ result: InitResult; loaded: LoadedConfig; scan: ScanResult }> {
   let configCreated = false;
   let languages = detectLanguages(root);
   if (!existsSync(join(root, CONFIG_FILE))) {
@@ -90,7 +100,7 @@ export async function init(root: string, namespace = "APP"): Promise<InitResult>
     configCreated = true;
   }
   const loaded = loadConfig(root);
-  const scan = await scanProject(loaded, { includeSource: false });
+  const scan = await scanProject(loaded, { includeSource: options.includeSource ?? true });
   if (!configCreated) {
     // An existing config decides what is covered: report that, not what a new one would do.
     const covered = new Set<string>();
@@ -101,9 +111,13 @@ export async function init(root: string, namespace = "APP"): Promise<InitResult>
       return included === l.included ? l : { ...l, included, reason: included ? "covered by include in the config" : `not covered by include in the config (${l.reason})` };
     });
   }
-  const summary = summarizeScan(scan, loaded.config.namespace);
+  const summary = summarizeScan(loaded, scan);
   const advice = adviseEnforcement(summary, loaded.config.enforcement);
-  return { configPath: CONFIG_FILE, configCreated, namespace: loaded.config.namespace, summary, advice, languages };
+  return {
+    result: { configPath: CONFIG_FILE, configCreated, namespace: loaded.config.namespace, summary, advice, languages },
+    loaded,
+    scan,
+  };
 }
 
 // ---------------------------------------------------------------- scan
@@ -124,8 +138,8 @@ export interface ScanSummary {
   problems: ScanProblem[];
 }
 
-function summarizeScan(scan: ScanResult, namespace: string): ScanSummary {
-  const { identified, invalid, missing } = splitSites(scan, namespace);
+function summarizeScan(loaded: LoadedConfig, scan: ScanResult): ScanSummary {
+  const { identified, invalid, missing } = splitSites(scan, loaded.config.namespace);
   return {
     filesAnalyzed: scan.files.length,
     errorLocations: scan.sites.length,
@@ -142,8 +156,12 @@ function summarizeScan(scan: ScanResult, namespace: string): ScanSummary {
 }
 
 export async function scanSummary(loaded: LoadedConfig): Promise<ScanSummary> {
-  const scan = await scanProject(loaded, { includeSource: false });
-  return summarizeScan(scan, loaded.config.namespace);
+  return summarizeScan(loaded, await scanProject(loaded, { includeSource: false }));
+}
+
+export async function scanWithFailures(loaded: LoadedConfig): Promise<{ summary: ScanSummary; failures: FailureReport }> {
+  const scan = await scanProject(loaded, { failures: true, includeSource: false });
+  return { summary: summarizeScan(loaded, scan), failures: scan.failures! };
 }
 
 // ---------------------------------------------------------------- inspect / list

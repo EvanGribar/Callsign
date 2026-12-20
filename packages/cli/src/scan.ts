@@ -25,10 +25,12 @@ import {
 } from "./errors.js";
 import { packageErrors } from "./packages.js";
 import { ancestorsAt, collectMarks, markToSite } from "./failure-marks.js";
+import { createFailureCollector, isFailureFile, scanFailureAst, type FailureCollector, type FailureReport, type RawComment } from "./failures.js";
 import { toPosix } from "./util.js";
 import { subpathImportResolver, withWorkspaceCache, workspaceModules } from "./workspaces.js";
 import { languageOf } from "./languages/catalog.js";
-import { buildForeignIndex, foreignFacts, scanForeign, type ForeignFacts, type ForeignIndex } from "./languages/foreign.js";
+import { buildForeignIndex, collectForeignFacts, scanForeign, type ForeignFacts, type ForeignIndex } from "./languages/foreign.js";
+import type { Lexed } from "./languages/lexer.js";
 import type { Instrument } from "./languages/native/common.js";
 
 export { SUPPORTED_CONSTRUCTORS };
@@ -111,11 +113,20 @@ export interface FileScan {
    * null when the language has annotations only.
    */
   instrument?: Instrument | null;
+  /** Start offsets of fresh error branches requested by callers (including other files). */
+  freshBranches?: number[];
 }
 
 export interface ScanProblem {
   file: string;
   message: string;
+}
+
+export interface ScanOptions {
+  /** Retain each file's full source string on `FileScan.source` (default: `true`). Pass `false` for read-only scans. */
+  includeSource?: boolean;
+  /** Also analyze shipped JavaScript/TypeScript ASTs for failure candidates in the same pass. */
+  failures?: boolean;
 }
 
 export interface ScanResult {
@@ -129,6 +140,8 @@ export interface ScanResult {
   index: ErrorIndex;
   /** Exception classes known across the scanned files in other languages. */
   foreignIndex: ForeignIndex;
+  /** Populated when `scanProject(loaded, { failures: true })` is called. */
+  failures?: FailureReport;
 }
 
 export async function discoverFiles(loaded: LoadedConfig): Promise<string[]> {
@@ -279,17 +292,20 @@ function applyGitignore(
   });
 }
 
-export interface ScanOptions {
-  /** Retain each file's full source string on `FileScan.source` (default: `true`). Pass `false` for read-only scans. */
-  includeSource?: boolean;
-}
-
 export async function scanProject(loaded: LoadedConfig, options: ScanOptions = {}): Promise<ScanResult> {
   return withWorkspaceCache(async () => {
     const includeSource = options.includeSource ?? true;
     const { files: fileNames, nested } = discoverProjectFilesSync(loaded);
     const reads = await readSources(loaded.root, fileNames);
-    const { extracted, foreign, problems, index } = indexProjectFrom(loaded, fileNames, reads, new Map(), { extract: true, includeSource }, nested);
+    const failureCollector = options.failures ? createFailureCollector() : undefined;
+    const { extracted, foreign, problems, index } = indexProjectFrom(
+      loaded,
+      fileNames,
+      reads,
+      new Map(),
+      { extract: true, includeSource, failureCollector },
+      nested,
+    );
     const foreignIndex = buildForeignIndex(foreign.map((f) => f.facts), loaded.config.errorClasses);
     const branches = new Map<string, Set<number>>();
     const jsFiles = extracted.map((ext) => resolveFile(ext, index, branches));
@@ -297,17 +313,31 @@ export async function scanProject(loaded: LoadedConfig, options: ScanOptions = {
     for (let i = 0; i < jsFiles.length; i++) {
       const f = jsFiles[i]!;
       const starts = branches.get(f.file);
-      if (starts?.size) addFreshBranches(f, extracted[i]!, index, starts);
+      if (starts?.size) {
+        f.freshBranches = [...starts];
+        addFreshBranches(f, extracted[i]!, index, starts);
+      }
     }
     const foreignFiles = foreign.map((f) => {
-      const scan = scanForeign(f.file, f.source, languageOf(f.file)!, foreignIndex);
+      const lx = f.lx;
+      f.lx = undefined;
+      const scan = scanForeign(f.file, f.source, languageOf(f.file)!, foreignIndex, lx);
       if (!includeSource) scan.source = "";
       return scan;
     });
     const files = [...jsFiles, ...foreignFiles].sort((a, b) =>
       a.file < b.file ? -1 : a.file > b.file ? 1 : 0,
     );
-    return { files, problems, sites: files.flatMap((f) => f.sites), ambiguous: files.flatMap((f) => f.ambiguous), throws: files.flatMap((f) => f.throws), index, foreignIndex };
+    return {
+      files,
+      problems,
+      sites: files.flatMap((f) => f.sites),
+      ambiguous: files.flatMap((f) => f.ambiguous),
+      throws: files.flatMap((f) => f.throws),
+      index,
+      foreignIndex,
+      ...(failureCollector ? { failures: failureCollector.finalize() } : {}),
+    };
   });
 }
 
@@ -360,39 +390,51 @@ function indexProjectFrom(
   fileNames: string[],
   reads: SourceRead[],
   cache: IndexCache,
-  options: { extract: boolean; includeSource: boolean },
+  options: { extract: boolean; includeSource: boolean; failureCollector?: FailureCollector },
   nested?: string[],
 ): { extracted: ExtractedFile[]; foreign: ForeignFile[]; problems: ScanProblem[]; index: ErrorIndex } {
   const extracted: ExtractedFile[] = [];
   const factsByFile = new Map<string, FileFacts>();
   const foreign: ForeignFile[] = [];
   const problems: ScanProblem[] = [];
+  let cachedLexed = 0;
   for (let i = 0; i < fileNames.length; i++) {
     const file = fileNames[i]!;
     const read = reads[i]!;
+    const trackFailure = options.failureCollector !== undefined && isFailureFile(file);
     // Release the source slot as soon as it is consumed so read-only scans can GC raw source text during Pass 1.
     reads[i] = undefined as unknown as SourceRead;
     if (read.error !== undefined) {
-      problems.push({ file, message: `Unreadable file: ${read.error}` });
+      const message = `Unreadable file: ${read.error}`;
+      problems.push({ file, message });
+      if (trackFailure) options.failureCollector!.recordProblem(file, message);
       continue;
     }
     const source = read.source;
     const lang = languageOf(file);
     if (lang) {
       // Any other language: read by the lexer, which never fails.
-      foreign.push({ file, source, facts: foreignFacts(source, lang) });
+      const { facts, lx } = collectForeignFacts(source, lang);
+      const entry: ForeignFile = { file, source, facts };
+      if (options.extract && lx && cachedLexed < MAX_CACHED_LEXED) {
+        entry.lx = lx;
+        cachedLexed++;
+      }
+      foreign.push(entry);
       continue;
     }
     try {
       if (options.extract) {
-        const res = parseAndExtract(file, source, options.includeSource);
+        const res = parseAndExtract(file, source, options.includeSource, trackFailure ? options.failureCollector : undefined);
         factsByFile.set(file, res.facts);
         extracted.push(res.extracted);
       } else {
         factsByFile.set(file, parseFactsOnly(file, source));
       }
     } catch (err) {
-      problems.push({ file, message: `Parse error: ${(err as Error).message}` });
+      const message = `Parse error: ${(err as Error).message}`;
+      problems.push({ file, message });
+      if (trackFailure) options.failureCollector!.recordProblem(file, message);
     }
   }
   const index = new ErrorIndex(factsByFile, {
@@ -404,11 +446,15 @@ function indexProjectFrom(
   return { extracted, foreign, problems, index };
 }
 
+/** Cap retained Pass 1 Lexed objects between passes so huge foreign repos stay memory-bounded. */
+const MAX_CACHED_LEXED = 512;
+
 /** A file in a language other than JavaScript, read but not yet classified. */
 interface ForeignFile {
   file: string;
   source: string;
   facts: ForeignFacts;
+  lx?: Lexed;
 }
 
 /**
@@ -713,8 +759,16 @@ function throwFallbackSkip(e: Node | null): { skipKind: SkipKind; reason: string
  * Parse a JS/TS file once, extract cross-file `FileFacts` and compact AST-free
  * candidate descriptors, and immediately drop the Babel AST, `ScopeIndex`, and `constInits`.
  */
-function parseAndExtract(file: string, source: string, includeSource: boolean): { facts: FileFacts; extracted: ExtractedFile } {
+function parseAndExtract(
+  file: string,
+  source: string,
+  includeSource: boolean,
+  failureCollector?: FailureCollector,
+): { facts: FileFacts; extracted: ExtractedFile } {
   const { program, comments } = parseAst(file, source);
+  if (failureCollector) {
+    failureCollector.record(scanFailureAst(file, source, program, comments as unknown as RawComment[]));
+  }
   const ignoreLines = new Set<number>();
   const trackLines = new Set<number>();
   for (const c of comments) {
@@ -1012,7 +1066,13 @@ function parseAndExtract(file: string, source: string, includeSource: boolean): 
  * imported from other scanned files are recognized; without it, only
  * declarations in this file are known.
  */
-export function scanSource(file: string, source: string, index?: ErrorIndex, foreignIndex?: ForeignIndex): FileScan {
+export function scanSource(
+  file: string,
+  source: string,
+  index?: ErrorIndex,
+  foreignIndex?: ForeignIndex,
+  fresh?: ReadonlySet<number>,
+): FileScan {
   const lang = languageOf(file);
   if (lang) return scanForeign(file, source, lang, foreignIndex);
   const { facts, extracted } = parseAndExtract(file, source, true);
@@ -1020,7 +1080,13 @@ export function scanSource(file: string, source: string, index?: ErrorIndex, for
   const branches = new Map<string, Set<number>>();
   const result = resolveFile(extracted, own, branches);
   const starts = branches.get(file);
-  if (starts) addFreshBranches(result, extracted, own, starts);
+  if (starts?.size || fresh?.size) {
+    const merged = new Set<number>(starts);
+    if (fresh) {
+      for (const s of fresh) merged.add(s);
+    }
+    addFreshBranches(result, extracted, own, merged);
+  }
   return result;
 }
 
@@ -1120,13 +1186,13 @@ function attachedCommentsStart(statement: Node, source: string): number {
 
 const PRIMITIVE_NODES = new Set(["StringLiteral", "NumericLiteral", "BooleanLiteral", "NullLiteral", "BigIntLiteral", "TemplateLiteral", "BinaryExpression", "RegExpLiteral"]);
 
-function addFreshBranches(result: FileScan, extracted: ExtractedFile, index: ErrorIndex, starts: Set<number>): void {
+function addFreshBranches(result: FileScan, extracted: ExtractedFile, index: ErrorIndex, starts: ReadonlySet<number>): void {
   const extra = resolveFile(extracted, index, undefined, starts);
   result.sites = extra.sites;
   result.throws = extra.throws;
 }
 
-function resolveFile(extracted: ExtractedFile, index: ErrorIndex, requests?: Map<string, Set<number>>, fresh?: Set<number>): FileScan {
+function resolveFile(extracted: ExtractedFile, index: ErrorIndex, requests?: Map<string, Set<number>>, fresh?: ReadonlySet<number>): FileScan {
   const { file, source, identifyLocal, namesUsed, ignoreLines, identified, values, throws: throwCands, constCandidates, freshBranches, markSites } = extracted;
 
   /** A `new` whose constructor is one of several: an error site only when every one is a known error class. */
