@@ -3,7 +3,14 @@
  * so it works with any Next.js version that uses Web `Request`/`Response`
  * route handlers, and adds nothing to client bundles unless imported there.
  */
-import { createIncidentId, findErrorCode, getErrorCode, identify as identifyCore } from "./index.js";
+import {
+  attachIncidentId,
+  createIncidentId,
+  findErrorCode,
+  findIncidentId,
+  getErrorCode,
+  identify as identifyCore,
+} from "./index.js";
 import { CANONICAL_CODE, parseErrorDigest, readDigest, readErrorReport, type ErrorReport } from "./next-client.js";
 import { defaultLog, errorStatus, mergeProblemOptions } from "./adapter.js";
 import { problemResponse, toProblemDetails, type ProblemOptions } from "./http.js";
@@ -101,11 +108,6 @@ function asRequest(value: unknown): Request | undefined {
   }
 }
 
-function digestIncidentId(digest: string | undefined, code: string | undefined): string | undefined {
-  const parsed = parseErrorDigest(digest);
-  return parsed?.incidentId && (code === undefined || code === parsed.code) ? parsed.incidentId : undefined;
-}
-
 function defaultRethrow(error: unknown): void {
   if (isNextControlError(error)) throw error;
 }
@@ -131,7 +133,8 @@ export function withCallsign<Args extends unknown[]>(
       rethrow(error);
       const request = asRequest(args[0]);
       const code = findErrorCode(error);
-      const incidentId = digestIncidentId(readDigest(error), code) ?? createIncidentId();
+      const incidentId = findIncidentId(error) ?? createIncidentId();
+      attachIncidentId(error, incidentId);
       const info: CallsignErrorInfo = { code, incidentId, request };
       logSafely(() => onError(error, info));
       let custom: ProblemOptions | undefined;
@@ -214,7 +217,8 @@ export function createOnRequestError(
     logSafely(() => {
       const code = findErrorCode(error);
       const digest = readDigest(error);
-      const incidentId = digestIncidentId(digest, code);
+      const incidentId = findIncidentId(error);
+      if (incidentId !== undefined) attachIncidentId(error, incidentId);
       return log({
         code,
         incidentId,
@@ -259,7 +263,9 @@ function attachDigest(error: unknown, resolveCode: (error: unknown) => string | 
     const code = resolveCode(error);
     // Only a canonical Callsign code goes into a digest the user may see; anything else gets none.
     if (code === undefined || !CANONICAL_CODE.test(code)) return;
-    Object.defineProperty(error, "digest", { value: `${code}:${createIncidentId()}`, writable: true, enumerable: true, configurable: true });
+    const incidentId = findIncidentId(error) ?? createIncidentId();
+    attachIncidentId(error, incidentId);
+    Object.defineProperty(error, "digest", { value: `${code}:${incidentId}`, writable: true, enumerable: true, configurable: true });
   } catch {
     // Frozen, sealed, a throwing Proxy trap: leave the error as it is.
   }
