@@ -39,8 +39,14 @@ export interface StringRule {
   rawHashes?: boolean;
   /** Lua-style long brackets: `[[...]]`, `[==[...]==]`. */
   longBracket?: boolean;
-  /** PHP-style heredoc and nowdoc literals: `<<<ID`, `<<<"ID"`, `<<<'ID'`. */
-  heredoc?: boolean;
+  /**
+   * Heredoc / nowdoc literals:
+   * - `true` or `"php"`: PHP-style `<<<ID`, `<<<"ID"`, `<<<'ID'` (PHP 7.3+ indented closing markers).
+   * - `"ruby"`: Ruby-style `<<ID`, `<<-ID`, `<<~ID` with unquoted, `'...'`, `"..."`, or `` `...` ``
+   *   delimiters; code remaining on the opener line is lexed normally and queued bodies are masked
+   *   starting on the next line.
+   */
+  heredoc?: boolean | "php" | "ruby";
   /** Ruby-style regex literals: `/.../` in expression positions. */
   regex?: boolean;
 }
@@ -137,7 +143,7 @@ export const LANGUAGES: LanguageSpec[] = [
     line: ["//", "#"],
     block: [{ open: "/*", close: "*/" }],
     lineNotBefore: { "#": ["["] },
-    strings: [{ open: "<<<", heredoc: true }, { ...DQ, multiline: true }, { ...SQ, multiline: true }],
+    strings: [{ open: "<<<", heredoc: "php" }, { ...DQ, multiline: true }, { ...SQ, multiline: true }],
     native: "php",
   },
   {
@@ -146,7 +152,7 @@ export const LANGUAGES: LanguageSpec[] = [
     extensions: [".rb", ".rake", ".gemspec"],
     line: ["#"],
     block: [{ open: "=begin", close: "=end", lineStart: true }],
-    strings: [{ ...DQ, multiline: true }, { ...SQ, multiline: true }, { open: "`", escapes: true }, { open: "/", regex: true }],
+    strings: [{ open: "<<", heredoc: "ruby" }, { ...DQ, multiline: true }, { ...SQ, multiline: true }, { open: "`", escapes: true }, { open: "/", regex: true }],
     native: "ruby",
   },
 
