@@ -84,6 +84,7 @@ Latest release this table knows: 0.6.0
 | `callsign scan --json` | 0.2.0 |
 | `callsign scan --secondary` | 0.6.0 |
 | `callsign setup` | 0.4.0 |
+| `callsign setup --allow-unverified-runtime` | unreleased |
 | `callsign setup --ci` | 0.4.0 |
 | `callsign setup --json` | 0.4.0 |
 | `callsign setup --namespace` | 0.4.0 |

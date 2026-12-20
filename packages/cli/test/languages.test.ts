@@ -724,7 +724,7 @@ describe("edge cases and cross-command integration", () => {
 
   it("lets doctor and setup pass on non-JavaScript projects instead of demanding @callsign/runtime", async () => {
     fx = fixture({ "pyproject.toml": "[project]\nname='x'\n", "app/a.py": `def f():\n    raise ValueError("x")\n` }, null);
-    const setupRes = await fx.cli("setup", "--json");
+    const setupRes = await fx.cli("setup", "--allow-unverified-runtime", "--json");
     expect(setupRes.code).toBe(0);
     expect(setupRes.json.ok).toBe(true);
     const doc = await fx.cli("doctor", "--json");
