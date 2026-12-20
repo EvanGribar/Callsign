@@ -209,3 +209,211 @@ describe("check --changed", () => {
     expect(json.issues.map((i: any) => i.file)).toEqual(["src/new.ts"]);
   });
 });
+
+describe("--compact and --max-issues", () => {
+  it("emits single-line JSON with deduplicated fixes and fixKey on check --json --compact", async () => {
+    fx = fixture({
+      "src/a.ts": `export function a() {\n  throw new Error("one");\n}\nexport function b() {\n  throw new Error("two");\n}\n`,
+    });
+    const compact = await fx.cli("check", "--json", "--compact");
+    expect(compact.code).toBe(1);
+    // Single-line JSON (only the trailing newline from Io).
+    expect(compact.out.trimEnd()).not.toContain("\n");
+    expect(compact.json.ok).toBe(false);
+    expect(compact.json.autoFixable).toBe(true);
+    expect(compact.json.issues).toHaveLength(2);
+    expect(Object.keys(compact.json.fixes)).toEqual(["generate"]);
+    for (const issue of compact.json.issues) {
+      expect(issue.fix).toBeUndefined();
+      expect(issue.fixKey).toBe("generate");
+      expect(compact.json.fixes[issue.fixKey]).toMatchObject({ action: "generate", autoFixable: true });
+    }
+
+    // Passing --compact before the subcommand produces identical output.
+    const beforeSub = await fx.cli("--compact", "check", "--json");
+    expect(beforeSub.code).toBe(1);
+    expect(beforeSub.out).toBe(compact.out);
+
+    // Passing check emits empty fixes map.
+    await fx.cli("generate");
+    const okRes = await fx.cli("check", "--json", "--compact");
+    expect(okRes.code).toBe(0);
+    expect(okRes.out.trimEnd()).not.toContain("\n");
+    expect(okRes.json).toMatchObject({ ok: true, issues: [], fixes: {} });
+  });
+
+  it("cuts 100 missing-identifier issues to under 13,000 bytes (at least 65% smaller)", async () => {
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 100; i++) {
+      const name = String(i).padStart(3, "0");
+      files[`src/f${name}.ts`] = `export function f${name}() {\n  throw new Error("err ${name}");\n}\n`;
+    }
+    fx = fixture(files);
+    const full = await fx.cli("check", "--json");
+    const compact = await fx.cli("check", "--json", "--compact");
+    expect(full.code).toBe(1);
+    expect(compact.code).toBe(1);
+    expect(compact.json.issues).toHaveLength(100);
+    expect(compact.out.trimEnd()).not.toContain("\n");
+
+    const fullBytes = Buffer.byteLength(full.out, "utf8");
+    const compactBytes = Buffer.byteLength(compact.out, "utf8");
+    expect(compactBytes).toBeLessThan(13_000);
+    expect(compactBytes / fullBytes).toBeLessThan(0.35);
+  });
+
+  it("assigns deterministic non-colliding fixKeys when multiple fixes share an action", async () => {
+    fx = fixture({
+      "src/a.ts": `export function a() {\n  throw new Error("a");\n}\n`,
+    });
+    await fx.cli("generate");
+    // Now add a missing-identifier AND make registry out-of-date (both have action: "generate" with different instructions).
+    fx.write("src/a.ts", fx.read("src/a.ts").replace(`"a"`, `"a-changed"`));
+    fx.write("src/b.ts", `export function b() {\n  throw new Error("b");\n}\n`);
+
+    const r1 = await fx.cli("check", "--json", "--compact");
+    const r2 = await fx.cli("check", "--json", "--compact");
+    expect(r1.code).toBe(1);
+    expect(r1.out).toBe(r2.out);
+    const keys = Object.keys(r1.json.fixes);
+    expect(keys).toHaveLength(2);
+    for (const k of keys) expect(k).toMatch(/^generate#[0-9a-f]{8}$/);
+    for (const issue of r1.json.issues) {
+      expect(r1.json.fixes[issue.fixKey]).toBeDefined();
+    }
+    const missingIssue = r1.json.issues.find((i: any) => i.type === "missing-identifier");
+    const staleIssue = r1.json.issues.find((i: any) => i.type === "registry-out-of-date");
+    expect(missingIssue.fixKey).not.toBe(staleIssue.fixKey);
+    expect(r1.json.fixes[missingIssue.fixKey].instructions).not.toBe(r1.json.fixes[staleIssue.fixKey].instructions);
+  });
+
+  it("omits workspaces[].issues[], sets issueCount, and avoids fix key collisions across workspace projects", async () => {
+    fx = fixture(
+      {
+        "package.json": JSON.stringify({ name: "acme", private: true }),
+        "pnpm-workspace.yaml": "packages:\n  - 'apps/*'\n",
+        "apps/web/package.json": JSON.stringify({ name: "web" }),
+        "apps/web/callsign.config.json": JSON.stringify({ namespace: "WEB", include: ["src/**/*.ts"], registry: ".callsign/web-errors.json" }),
+        "apps/web/src/a.ts": `export function a() {\n  throw new Error("one");\n}\n`,
+        "apps/api/package.json": JSON.stringify({ name: "api" }),
+        "apps/api/callsign.config.json": JSON.stringify({ namespace: "API", include: ["src/**/*.ts"], registry: ".callsign/api-errors.json" }),
+        "apps/api/src/b.ts": `export function b() {\n  throw new Error("two");\n}\nexport function c() {\n  throw new Error("three");\n}\n`,
+      },
+      null,
+    );
+    await fx.cli("generate");
+    // Cause registry-out-of-date in both projects so their FixHints differ by registryFile path.
+    fx.write("apps/web/src/a.ts", fx.read("apps/web/src/a.ts").replace(`"one"`, `"one-mod"`));
+    fx.write("apps/api/src/b.ts", fx.read("apps/api/src/b.ts").replace(`"two"`, `"two-mod"`).replace(`"three"`, `"three-mod"`));
+
+    const r = await fx.cli("check", "--json", "--compact");
+    expect(r.code).toBe(1);
+    expect(r.out.trimEnd()).not.toContain("\n");
+    expect(r.json.issues).toHaveLength(3);
+    expect(r.json.workspaces).toHaveLength(2);
+
+    const byDir = Object.fromEntries(r.json.workspaces.map((w: any) => [w.dir, w]));
+    expect(byDir["apps/web"].issues).toBeUndefined();
+    expect(byDir["apps/web"].issueCount).toBe(1);
+    expect(byDir["apps/api"].issues).toBeUndefined();
+    expect(byDir["apps/api"].issueCount).toBe(2);
+
+    // Distinct registryFile paths produce distinct entries in fixes.
+    const webIssue = r.json.issues.find((i: any) => i.workspace === "apps/web");
+    const apiIssue = r.json.issues.find((i: any) => i.workspace === "apps/api");
+    expect(webIssue.fix).toBeUndefined();
+    expect(apiIssue.fix).toBeUndefined();
+    expect(webIssue.fixKey).not.toBe(apiIssue.fixKey);
+    expect(r.json.fixes[webIssue.fixKey].instructions).toContain(".callsign/web-errors.json");
+    expect(r.json.fixes[apiIssue.fixKey].instructions).toContain(".callsign/api-errors.json");
+  });
+
+  it("truncates issues with --max-issues while computing ok, autoFixable, and summary on the full list", async () => {
+    const lines = Array.from({ length: 50 }, (_, i) => `export function f${i}() { throw new Error("e${i}"); }`).join("\n") + "\n";
+    fx = fixture({ "src/many.ts": lines });
+
+    const r = await fx.cli("check", "--json", "--max-issues", "10");
+    expect(r.code).toBe(1);
+    expect(r.json.ok).toBe(false);
+    expect(r.json.autoFixable).toBe(true);
+    expect(r.json.summary.errorLocations).toBe(50);
+    expect(r.json.issues).toHaveLength(10);
+    expect(r.json.truncated).toEqual({
+      totalIssues: 50,
+      omittedIssues: 40,
+      countsByType: { "missing-identifier": 40 },
+    });
+
+    // When --max-issues >= total issues, truncated is omitted.
+    const notTruncated = await fx.cli("check", "--json", "--max-issues", "50");
+    expect(notTruncated.json.issues).toHaveLength(50);
+    expect(notTruncated.json.truncated).toBeUndefined();
+
+    // Combining --compact and --max-issues preserves all referenced fix entries.
+    const compactTrunc = await fx.cli("check", "--json", "--compact", "--max-issues", "5");
+    expect(compactTrunc.code).toBe(1);
+    expect(compactTrunc.out.trimEnd()).not.toContain("\n");
+    expect(compactTrunc.json.issues).toHaveLength(5);
+    expect(compactTrunc.json.truncated).toEqual({
+      totalIssues: 50,
+      omittedIssues: 45,
+      countsByType: { "missing-identifier": 45 },
+    });
+    for (const issue of compactTrunc.json.issues) {
+      expect(compactTrunc.json.fixes[issue.fixKey]).toBeDefined();
+    }
+  });
+
+  it("keeps autoFixable false when a non-auto-fixable issue is omitted by --max-issues", async () => {
+    fx = fixture({
+      "src/a.ts": `export function a() {\n  throw new Error("one");\n}\nexport function b() {\n  throw new Error("two");\n}\n`,
+      "src/z.ts": `${RUNTIME}export function z() {\n  throw identify(new Error("bad"), "OTHER-1");\n}\n`,
+    });
+    const r = await fx.cli("check", "--json", "--max-issues", "1");
+    expect(r.code).toBe(1);
+    expect(r.json.ok).toBe(false);
+    expect(r.json.autoFixable).toBe(false);
+    expect(r.json.issues).toHaveLength(1);
+    expect(r.json.truncated).toEqual({
+      totalIssues: 3,
+      omittedIssues: 2,
+      countsByType: { "invalid-identifier": 1, "missing-identifier": 1 },
+    });
+  });
+
+  it("rejects non-positive or non-integer --max-issues with exit code 2 and usage", async () => {
+    fx = fixture({ "src/a.ts": `export const a = 1;\n` });
+    for (const bad of ["0", "-1", "1.5", "abc", ""]) {
+      const r = await fx.cli("check", "--json", "--max-issues", bad);
+      expect(r.code, bad).toBe(2);
+      expect(r.err, bad).toBe("");
+      expect(r.json.ok, bad).toBe(false);
+      expect(r.json.error.type, bad).toBe("usage");
+      expect(r.json.error.details, bad).toEqual([]);
+    }
+
+    const compactErr = await fx.cli("--json", "--compact", "check", "--max-issues", "0");
+    expect(compactErr.code).toBe(2);
+    expect(compactErr.err).toBe("");
+    expect(compactErr.out.trimEnd()).not.toContain("\n");
+    expect(compactErr.json).toMatchObject({
+      schemaVersion: 1,
+      command: "check",
+      ok: false,
+      error: { type: "usage", details: [] },
+    });
+  });
+
+  it("emits single-line JSON on scan --json --compact and leaves text output unchanged", async () => {
+    fx = fixture({ "src/a.ts": `export function a() {\n  throw new Error("one");\n}\n` });
+    const scanCompact = await fx.cli("scan", "--json", "--compact");
+    expect(scanCompact.code).toBe(0);
+    expect(scanCompact.out.trimEnd()).not.toContain("\n");
+    expect(scanCompact.json).toMatchObject({ schemaVersion: 1, command: "scan", ok: true });
+
+    const textNormal = await fx.cli("check");
+    const textWithCompact = await fx.cli("check", "--compact");
+    expect(textWithCompact.code).toBe(textNormal.code);
+    expect(textWithCompact.out).toBe(textNormal.out);
+  });
+});

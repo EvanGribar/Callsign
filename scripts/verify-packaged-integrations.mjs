@@ -290,7 +290,10 @@ try {
   eq(ms("generate", "--json").code, 0, "generate repairs it");
   const manifest = spawnSync(process.execPath, [monoBin, "manifest", "--release", "1.0.0", "--json", "--cwd", join(mono, "packages/api")], { cwd: mono, encoding: "utf8" });
   eq(manifest.status, 0, "manifest runs in one package");
-  eq(Object.keys(JSON.parse(manifest.stdout).errors).every((c) => c.startsWith("API-")), true, "the manifest holds only that package's codes");
+  const manifestBody = JSON.parse(manifest.stdout);
+  eq(manifestBody.ok, true, "manifest --json reports ok");
+  eq(manifestBody.command, "manifest", "manifest --json names its command");
+  eq(Object.keys(manifestBody.manifest.errors).every((c) => c.startsWith("API-")), true, "the manifest holds only that package's codes");
 
   ok = true;
   console.log(`[integrations] OK: packaged Callsign ${version} works with Express, Hono, Fastify, Next.js, the observability helpers and a monorepo.`);

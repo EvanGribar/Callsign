@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Builds the release artifacts that GitHub Releases serves instead of the npm registry:
 //   release/callsign-cli-<version>.tgz
+//   release/callsign-cli-bundle-<version>.mjs (standalone ESM bundle for the GitHub Action)
 //   release/callsign-runtime-<version>.tgz
 //   release/callsign_runtime-<version>-py3-none-any.whl
 //   release/callsign-install.mjs (installs both, then runs `callsign setup`)
@@ -13,6 +14,7 @@ import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { rolldown } from "rolldown";
 import { bundleCli, collectThirdPartyLicenses, stripRuntimeDependencies } from "./bundle-cli.mjs";
 import { productionTree, sbomForPackage, sbomForPythonWheel } from "./sbom.mjs";
 import { buildPythonWheel, wheelFilename } from "./python-wheel.mjs";
@@ -87,6 +89,27 @@ if (JSON.stringify(files) !== JSON.stringify(expected)) {
 for (const f of files) validateTarballSourceMaps(join(out, f));
 const sha = (f) => createHash("sha256").update(readFileSync(join(out, f))).digest("hex");
 
+// Standalone CLI bundle for the native node24 GitHub Action (inlines VERSION and pure-JS deps).
+const cliBundle = `callsign-cli-bundle-${version}.mjs`;
+const bundle = await rolldown({
+  input: join(repoRoot, "packages/cli/dist/bin.js"),
+  platform: "node",
+  transform: {
+    define: {
+      __CALLSIGN_VERSION__: JSON.stringify(version),
+    },
+  },
+});
+try {
+  await bundle.write({
+    file: join(out, cliBundle),
+    format: "esm",
+    codeSplitting: false,
+  });
+} finally {
+  await bundle.close();
+}
+
 // Python runtime wheel (pure Python, deterministic zip).
 const pyWheel = wheelFilename(version);
 writeFileSync(join(out, pyWheel), buildPythonWheel(repoRoot, version));
@@ -114,6 +137,6 @@ const sboms = packages.map((p) => {
 const pySbom = pyWheel.replace(/\.whl$/, ".cdx.json");
 writeFileSync(join(out, pySbom), JSON.stringify(sbomForPythonWheel(repoRoot, join(out, pyWheel)), null, 2) + "\n");
 sboms.push(pySbom);
-const sums = [...files, pyWheel, installer, ...sboms.sort()].map((f) => `${sha(f)}  ${f}`);
+const sums = [...files, cliBundle, pyWheel, installer, ...sboms.sort()].map((f) => `${sha(f)}  ${f}`);
 writeFileSync(join(out, "SHA256SUMS"), sums.join("\n") + "\n");
 console.log(`Callsign ${version}\n${sums.join("\n")}`);

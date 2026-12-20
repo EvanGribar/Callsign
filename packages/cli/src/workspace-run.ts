@@ -10,7 +10,7 @@ import { resolve } from "node:path";
 import { BoundaryError, isInsideRoot, isSymlink } from "./boundary.js";
 import { applyBaseline, prepareBaseline, type BaselineResult } from "./baseline.js";
 import { changedFilesFor, stagedFilesFor } from "./changed.js";
-import { check, checkAndFix, type AppliedFix, type CheckFixOptions, type CheckIssue, type CheckOptions, type CheckResult } from "./check.js";
+import { check, checkAndFix, deduplicateFixes, truncateIssues, type AppliedFix, type CheckFixOptions, type CheckIssue, type CheckOptions, type CheckResult, type CheckTruncated } from "./check.js";
 import { CONFIG_FILE, ConfigError } from "./config.js";
 import { CURRENT, DiffSourceError, diff, type DiffResult } from "./diff.js";
 import { generateFromScan, PROVISIONAL_NOTICE, validateGenerateRegistry, type GenerateOptions, type GenerateResult } from "./generate.js";
@@ -28,7 +28,7 @@ import {
   type LoadedProject,
 } from "./workspace-helpers.js";
 
-export { fromRoot, loadProjects, type LoadedProject };
+export { describeProject, fromRoot, loadProjects, runInWorkspace, type LoadedProject };
 
 /** Namespaces used by more than one project: their codes could not be told apart in logs. */
 function namespaceConflicts(projects: LoadedProject[]): { namespace: string; dirs: string[] }[] {
@@ -63,6 +63,42 @@ export interface WorkspaceCheckResult {
   provisional?: boolean;
   /** Present with `--fix --dry-run` when any project would mint provisional preview codes. */
   provisionalNotice?: string | null;
+}
+
+export type CompactWorkspaceIssue = Omit<WorkspaceIssue, "fix"> & {
+  fixKey: string;
+};
+
+export type CompactWorkspaceProjectSummary = Omit<WorkspaceCheckResult["workspaces"][number], "issues"> & {
+  issueCount: number;
+};
+
+export type CompactWorkspaceCheckResult = Omit<WorkspaceCheckResult, "issues" | "workspaces"> & {
+  issues: CompactWorkspaceIssue[];
+  fixes: Record<string, WorkspaceIssue["fix"]>;
+  workspaces: CompactWorkspaceProjectSummary[];
+  truncated?: CheckTruncated;
+};
+
+/**
+ * Format a `WorkspaceCheckResult` for `--json` output with optional `--compact` and `--max-issues`.
+ * Under `--compact`, each issue appears only in top-level `issues[]` with a `fixKey` reference,
+ * and each `workspaces[]` entry omits `issues` in favor of `issueCount`.
+ */
+export function formatWorkspaceCheckJson(
+  result: WorkspaceCheckResult,
+  options: { compact?: boolean; maxIssues?: number } = {},
+): (WorkspaceCheckResult & { truncated?: CheckTruncated }) | CompactWorkspaceCheckResult {
+  const { issues: kept, truncated } = truncateIssues(result.issues, options.maxIssues);
+  if (options.compact) {
+    const { issues, fixes } = deduplicateFixes(kept);
+    const workspaces = result.workspaces.map(({ issues: wsIssues, ...rest }) => ({
+      ...rest,
+      issueCount: wsIssues.length,
+    }));
+    return { ...result, issues, fixes, workspaces, ...(truncated ? { truncated } : {}) };
+  }
+  return { ...result, issues: kept, ...(truncated ? { truncated } : {}) };
 }
 
 export type WorkspaceGenerateEntry = { dir: string; name: string | null; namespace: string; ok: boolean } & GenerateResult;
