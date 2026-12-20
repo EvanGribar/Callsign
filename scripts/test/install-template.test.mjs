@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
+import { buildPythonWheel } from "../python-wheel.mjs";
 
 const repo = resolve(import.meta.dirname, "../..");
 const version = JSON.parse(readFileSync(join(repo, "packages/cli/package.json"), "utf8")).version;
@@ -33,7 +34,7 @@ describe("install-template pure helpers", () => {
   const end = text.indexOf("// installer-pure-helpers:end");
   assert.ok(start !== -1 && end > start, "pure helper markers present");
   const helpers = new Function(
-    `${text.slice(start, end)}\nreturn { isSupportedNodeVersion, quoteWindowsShellArg, prepareSpawn, toPosix, localSpecForms, escapeJsonStringContent, yarnMajorFromVersion, isBerryYarnLockText, workspaceRootFlagFor, pnpmWorkspaceAddPlan, runnerForPackageManager, packageJsonSpec, npmLockSpecStrings, npmLockIntegrity, npmLockIntegrities, parsePnpmWorkspaceText, stripJsoncComments, matchWorkspaceDirs, findYarnBerryChecksum, rewriteTextLockfile, detectManualRuntimeIds, manualRuntimeGuidance };`,
+    `${text.slice(start, end)}\nreturn { isSupportedNodeVersion, quoteWindowsShellArg, prepareSpawn, toPosix, localSpecForms, escapeJsonStringContent, yarnMajorFromVersion, isBerryYarnLockText, workspaceRootFlagFor, pnpmWorkspaceAddPlan, runnerForPackageManager, packageJsonSpec, npmLockSpecStrings, npmLockIntegrity, npmLockIntegrities, parsePnpmWorkspaceText, stripJsoncComments, matchWorkspaceDirs, findYarnBerryChecksum, rewriteTextLockfile, detectManualRuntimeIds, manualRuntimeGuidance, inspectGoMod };`,
   )();
 
   it("enforces Node.js ^22.18.0 || >=24.11.0", () => {
@@ -98,6 +99,21 @@ describe("install-template pure helpers", () => {
     assert.equal(directWin.cmd, "C:\\My Project\\.venv\\Scripts\\python.exe");
     assert.deepEqual(directWin.argv, ["-m", "pip", "install", "C:\\My Tmp\\pkg.whl"]);
     assert.deepEqual(directWin.options, { shell: false });
+
+    const winCmdShim = helpers.prepareSpawn("C:\\My Tmp\\go.cmd", ["get", "github.com/EvanGribar/Callsign/runtimes/go/callsign@v0.6.1"], {
+      platform: "win32",
+    });
+    assert.equal(winCmdShim.cmd, '"C:\\My Tmp\\go.cmd"');
+    assert.deepEqual(winCmdShim.argv, ["get", "github.com/EvanGribar/Callsign/runtimes/go/callsign@v0.6.1"]);
+    assert.deepEqual(winCmdShim.options, { shell: true });
+  });
+
+  it("enables windowsShell for all goBin spawnCommand calls in installGoRuntime", () => {
+    const goCalls = text.match(/spawnCommand\(goBin,[^\n]+/g) ?? [];
+    assert.ok(goCalls.length >= 3, `expected at least 3 goBin spawnCommand calls, found ${goCalls.length}`);
+    for (const call of goCalls) {
+      assert.ok(call.includes("windowsShell: true"), `expected windowsShell: true in: ${call}`);
+    }
   });
 
   it("routes all spawnSync calls in install-template.mjs through the single unified helper", () => {
@@ -255,6 +271,29 @@ describe("install-template pure helpers", () => {
     assert.ok(guidance.includes("runtimes/ruby") && guidance.includes("gem build"));
     assert.ok(guidance.includes("node .callsign/cli/callsign.js generate"));
   });
+
+  it("inspects go.mod require and replace directives across single-line and block forms", () => {
+    const mod = "github.com/EvanGribar/Callsign/runtimes/go/callsign";
+    assert.deepEqual(helpers.inspectGoMod("module app\n\ngo 1.24\n", mod), {
+      requiredVersion: null,
+      replaceTarget: null,
+    });
+    assert.deepEqual(
+      helpers.inspectGoMod(`module app\n\nrequire ${mod} v0.5.0 // indirect\n`, mod),
+      { requiredVersion: "v0.5.0", replaceTarget: null },
+    );
+    assert.deepEqual(
+      helpers.inspectGoMod(
+        `module app\n\nrequire (\n\tgithub.com/other/pkg v1.0.0\n\t${mod} v0.6.0\n)\n\nreplace (\n\t${mod} v0.0.0 => "../local callsign"\n)\n`,
+        mod,
+      ),
+      { requiredVersion: "v0.6.0", replaceTarget: "../local callsign" },
+    );
+    assert.deepEqual(
+      helpers.inspectGoMod(`module app\n\nreplace ${mod} => /opt/callsign\n`, mod),
+      { requiredVersion: null, replaceTarget: "/opt/callsign" },
+    );
+  });
 });
 
 describe("install-template end to end (fake release, local server)", () => {
@@ -286,7 +325,7 @@ describe("install-template end to end (fake release, local server)", () => {
       "index.js": "export const y = 2;\n",
       "dist/bin.js": "#!/usr/bin/env node\nconsole.log('fake callsign setup');\n",
     });
-    tarballs.python = Buffer.from("fake-callsign-python-wheel-bytes");
+    tarballs.python = buildPythonWheel(repo, version);
     server = createServer((req, res) => {
       const file = decodeURIComponent(new URL(req.url, "http://x").pathname).split("/").pop();
       const n = (counts.get(file) ?? 0) + 1;
@@ -567,5 +606,180 @@ describe("install-template end to end (fake release, local server)", () => {
     assert.ok(r.stdout.includes("Installed @callsign/cli into .callsign/cli/"));
     assert.ok(r.stdout.includes("Java runtime:") && r.stdout.includes("runtimes/jvm"));
     assert.ok(r.stdout.includes("node .callsign/cli/callsign.js generate"));
+  });
+
+  it("non-JS (.callsign/cli): failed upgrade preserves existing working CLI and cleans up staging dir", async () => {
+    renderInstaller();
+    counts.clear();
+    const project = tempDir("callsign-cli-rollback-");
+    writeFileSync(join(project, "pom.xml"), "<project></project>\n");
+    mkdirSync(join(project, "src"), { recursive: true });
+    writeFileSync(join(project, "src/Main.java"), 'public class Main { void f() { throw new RuntimeException("x"); } }\n');
+
+    const baseEnv = { ...process.env, npm_config_audit: "false", npm_config_fund: "false", npm_config_update_notifier: "false" };
+    const first = await spawnAsync(process.execPath, [installer, "--no-setup"], { cwd: project, env: baseEnv });
+    assert.equal(first.status, 0, `initial install failed:\n${first.stdout}\n${first.stderr}`);
+
+    // Mark the existing .callsign/cli installation so we can verify it survived untouched.
+    const markerPath = join(project, ".callsign/cli/prior-install.txt");
+    writeFileSync(markerPath, "prior-ok\n");
+    const runPrior = run(process.execPath, [join(project, ".callsign/cli/callsign.js")], { cwd: project, shell: false });
+    assert.equal(runPrior.status, 0);
+    assert.ok(runPrior.stdout.includes("fake callsign setup"));
+
+    // Put a failing npm shim first on PATH to force an error inside installLocalCli.
+    const binDir = tempDir("callsign-fail-npm-");
+    if (process.platform === "win32") {
+      writeFileSync(join(binDir, "npm.cmd"), "@echo off\r\necho simulated npm failure 1>&2\r\nexit /b 1\r\n");
+    } else {
+      const npmShim = join(binDir, "npm");
+      writeFileSync(npmShim, "#!/bin/sh\necho simulated npm failure >&2\nexit 1\n");
+      chmodSync(npmShim, 0o755);
+    }
+    const failEnv = { ...baseEnv };
+    for (const k of Object.keys(failEnv)) {
+      if (k.toUpperCase() === "PATH") delete failEnv[k];
+    }
+    const second = await spawnAsync(process.execPath, [installer, "--no-setup"], {
+      cwd: project,
+      env: { ...failEnv, PATH: `${binDir}${delimiter}${process.env.PATH ?? ""}` },
+    });
+    assert.notEqual(second.status, 0, "expected installer to fail when npm fails");
+
+    // Existing .callsign/cli must still be intact, runnable, and free of staging/backup leftovers.
+    assert.equal(readFileSync(markerPath, "utf8"), "prior-ok\n");
+    const runAfter = run(process.execPath, [join(project, ".callsign/cli/callsign.js")], { cwd: project, shell: false });
+    assert.equal(runAfter.status, 0);
+    assert.ok(runAfter.stdout.includes("fake callsign setup"));
+    const callsignEntries = readdirSync(join(project, ".callsign"));
+    assert.deepEqual(callsignEntries, ["cli"]);
+
+    // Now re-run with real npm: atomic swap replaces the old .callsign/cli cleanly.
+    const third = await spawnAsync(process.execPath, [installer, "--no-setup"], { cwd: project, env: baseEnv });
+    assert.equal(third.status, 0, `upgrade install failed:\n${third.stdout}\n${third.stderr}`);
+    assert.equal(existsSync(markerPath), false, "stale marker from prior install should be replaced");
+    assert.deepEqual(readdirSync(join(project, ".callsign")), ["cli"]);
+    const runUpgraded = run(process.execPath, [join(project, ".callsign/cli/callsign.js")], { cwd: project, shell: false });
+    assert.equal(runUpgraded.status, 0);
+  });
+
+  it("Go: upgrades older go.mod pin, skips when already current, and restores snapshot on failure", async () => {
+    renderInstaller();
+    counts.clear();
+    const goMod = "github.com/EvanGribar/Callsign/runtimes/go/callsign";
+    const project = tempDir("callsign-go-upgrade-");
+    const binDir = tempDir("callsign-fake-go-");
+    const logFile = join(binDir, "go-calls.json");
+
+    const fakeGoScript = join(binDir, "fake-go.mjs");
+    writeFileSync(
+      fakeGoScript,
+      [
+        'import { existsSync, readFileSync, writeFileSync } from "node:fs";',
+        'const args = process.argv.slice(2);',
+        'if (args[0] === "version") { console.log("go version go1.24.0"); process.exit(0); }',
+        'const logPath = process.env.FAKE_GO_LOG;',
+        'const calls = existsSync(logPath) ? JSON.parse(readFileSync(logPath, "utf8")) : [];',
+        'calls.push(args);',
+        'writeFileSync(logPath, JSON.stringify(calls));',
+        'if (process.env.FAKE_GO_FAIL === "1") {',
+        '  writeFileSync("go.mod", "CORRUPTED\\n");',
+        '  writeFileSync("go.sum", "CORRUPTED-SUM\\n");',
+        '  process.exit(1);',
+        '}',
+        'if (args[0] === "get" && args[1]) {',
+        '  const [mod, ver] = args[1].split("@");',
+        '  const cur = readFileSync("go.mod", "utf8");',
+        '  const next = cur.includes(mod) ? cur.replace(new RegExp(mod.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&") + "\\\\s+\\\\S+"), `${mod} ${ver}`) : `${cur}\\nrequire ${mod} ${ver}\\n`;',
+        '  writeFileSync("go.mod", next);',
+        '  process.exit(0);',
+        '}',
+        'process.exit(0);',
+      ].join("\n") + "\n",
+    );
+    let fakeGoBin;
+    if (process.platform === "win32") {
+      fakeGoBin = join(binDir, "go.cmd");
+      writeFileSync(fakeGoBin, `@echo off\r\n"${process.execPath}" "${fakeGoScript}" %*\r\n`);
+    } else {
+      fakeGoBin = join(binDir, "go");
+      writeFileSync(fakeGoBin, `#!/bin/sh\nexec "${process.execPath}" "${fakeGoScript}" "$@"\n`);
+      chmodSync(fakeGoBin, 0o755);
+    }
+
+    const oldMod = `module example.com/app\n\ngo 1.24\n\nrequire ${goMod} v0.5.0\n`;
+    const oldSum = `${goMod} v0.5.0 h1:old=\n`;
+    writeFileSync(join(project, "go.mod"), oldMod);
+    writeFileSync(join(project, "go.sum"), oldSum);
+
+    const baseEnv = {
+      ...process.env,
+      CALLSIGN_GO: fakeGoBin,
+      FAKE_GO_LOG: logFile,
+      npm_config_audit: "false",
+      npm_config_fund: "false",
+      npm_config_update_notifier: "false",
+    };
+
+    // 1. Failing `go get` must restore go.mod and go.sum unchanged.
+    const failRun = await spawnAsync(process.execPath, [installer, "--no-setup"], {
+      cwd: project,
+      env: { ...baseEnv, FAKE_GO_FAIL: "1" },
+    });
+    assert.equal(failRun.status, 0, `installer failed:\n${failRun.stdout}\n${failRun.stderr}`);
+    assert.equal(readFileSync(join(project, "go.mod"), "utf8"), oldMod);
+    assert.equal(readFileSync(join(project, "go.sum"), "utf8"), oldSum);
+    assert.ok(failRun.stdout.includes("restored go.mod and go.sum unchanged"));
+
+    // 2. Successful re-run upgrades go.mod from v0.5.0 to v${version}.
+    const upgradeRun = await spawnAsync(process.execPath, [installer, "--no-setup"], {
+      cwd: project,
+      env: baseEnv,
+    });
+    assert.equal(upgradeRun.status, 0, `installer failed:\n${upgradeRun.stdout}\n${upgradeRun.stderr}`);
+    assert.ok(readFileSync(join(project, "go.mod"), "utf8").includes(`${goMod} v${version}`));
+    const callsAfterUpgrade = JSON.parse(readFileSync(logFile, "utf8"));
+    assert.deepEqual(callsAfterUpgrade.at(-1), ["get", `${goMod}@v${version}`]);
+
+    // 3. Re-running when already pinned to v${version} skips `go get`.
+    const skipRun = await spawnAsync(process.execPath, [installer, "--no-setup"], {
+      cwd: project,
+      env: baseEnv,
+    });
+    assert.equal(skipRun.status, 0, `installer failed:\n${skipRun.stdout}\n${skipRun.stderr}`);
+    assert.ok(skipRun.stdout.includes(`Go runtime already at ${goMod}@v${version}`));
+    assert.equal(JSON.parse(readFileSync(logFile, "utf8")).length, callsAfterUpgrade.length);
+  });
+
+  it("Python: atomically updates vendored callsign/__init__.py and leaves custom callsign.py untouched", async () => {
+    renderInstaller();
+    counts.clear();
+    const expectedInit = readFileSync(join(repo, "runtimes/python/src/callsign/__init__.py"), "utf8").replace(/\r\n/g, "\n");
+    const baseEnv = { ...process.env, npm_config_audit: "false", npm_config_fund: "false", npm_config_update_notifier: "false" };
+
+    // 1. Vendored callsign/__init__.py with stale content is updated automatically on re-run.
+    const vendoredProj = tempDir("callsign-py-vendor-");
+    mkdirSync(join(vendoredProj, "callsign"), { recursive: true });
+    writeFileSync(join(vendoredProj, "callsign/__init__.py"), '__version__ = "0.5.0"\n');
+
+    const first = await spawnAsync(process.execPath, [installer, "--no-setup"], { cwd: vendoredProj, env: baseEnv });
+    assert.equal(first.status, 0, `installer failed:\n${first.stdout}\n${first.stderr}`);
+    assert.equal(readFileSync(join(vendoredProj, "callsign/__init__.py"), "utf8"), expectedInit);
+    assert.ok(first.stdout.includes(`Updated vendored Python runtime at callsign/__init__.py to ${version}.`));
+    assert.deepEqual(readdirSync(join(vendoredProj, "callsign")), ["__init__.py"]);
+
+    // 2. Re-running when already up to date reports up-to-date.
+    const second = await spawnAsync(process.execPath, [installer, "--no-setup"], { cwd: vendoredProj, env: baseEnv });
+    assert.equal(second.status, 0, `installer failed:\n${second.stdout}\n${second.stderr}`);
+    assert.ok(second.stdout.includes(`Vendored Python runtime at callsign/__init__.py is already up to date (${version}).`));
+
+    // 3. Custom top-level callsign.py is never overwritten without explicit opt-in.
+    const customProj = tempDir("callsign-py-custom-");
+    const customContent = "# custom user module\nCUSTOM = True\n";
+    writeFileSync(join(customProj, "callsign.py"), customContent);
+    const third = await spawnAsync(process.execPath, [installer, "--no-setup"], { cwd: customProj, env: baseEnv });
+    assert.equal(third.status, 0, `installer failed:\n${third.stdout}\n${third.stderr}`);
+    assert.equal(readFileSync(join(customProj, "callsign.py"), "utf8"), customContent);
+    assert.ok(third.stdout.includes("Local callsign.py detected; leaving it unchanged."));
   });
 });
