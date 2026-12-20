@@ -7,11 +7,10 @@
 //      (script injection): pass it through `env:` instead.
 // The checks are line-based so the script needs no YAML dependency. `--root <dir>` is for tests.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 
 const argRoot = process.argv.indexOf("--root");
-const root = argRoot > 0 ? resolve(process.argv[argRoot + 1]) : resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const root = argRoot > 0 ? resolve(process.argv[argRoot + 1]) : resolve(import.meta.dirname, "..");
 
 /** Returns a list of problem strings for one workflow file's text. */
 export function checkWorkflow(name, text) {
@@ -88,7 +87,7 @@ export function checkAll(dir) {
   return { files: files.length, problems };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   const { files, problems } = checkAll(root);
   if (files === 0) problems.push("no workflows found");
   if (problems.length) {

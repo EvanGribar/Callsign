@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
 import { checkAll, checkWorkflow } from "../check-workflows.mjs";
 import { buildPythonWheel, readPythonVersion, wheelFilename } from "../python-wheel.mjs";
@@ -65,7 +65,7 @@ describe("workflow checks", () => {
     assert.match(checkWorkflow("w.yml", block).join("\n"), /untrusted expression/);
   });
   it("passes on this repository's workflows", () => {
-    const { files, problems } = checkAll(fileURLToPath(new URL("../..", import.meta.url)));
+    const { files, problems } = checkAll(resolve(import.meta.dirname, "../.."));
     assert.ok(files >= 4);
     assert.deepEqual(problems, []);
   });
@@ -123,7 +123,7 @@ describe("npm-shrinkwrap.json", () => {
 
 describe("python wheel", () => {
   it("builds a deterministic PEP 427 wheel matching the package version and valid RECORD hashes", () => {
-    const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
+    const repoRoot = resolve(import.meta.dirname, "../..");
     const version = JSON.parse(readFileSync(new URL("../../packages/cli/package.json", import.meta.url), "utf8")).version;
     assert.equal(readPythonVersion(repoRoot), version);
     assert.equal(wheelFilename(version), `callsign_runtime-${version}-py3-none-any.whl`);
