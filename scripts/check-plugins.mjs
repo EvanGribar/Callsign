@@ -14,14 +14,18 @@
 // runs this script with --write on the release PR, which rewrites the versioned URLs and re-syncs
 // the plugin's copy of the skills.
 //
-// Usage: node scripts/check-plugins.mjs          (check; exit 1 on drift)
-//        node scripts/check-plugins.mjs --write  (copy the skills into the plugin first)
+// Usage: node scripts/check-plugins.mjs                    (check; exit 1 on drift)
+//        node scripts/check-plugins.mjs --write            (copy the skills into the plugin first)
+//        node scripts/check-plugins.mjs --check-published  (also verify release URLs and Go tags are live)
 import { cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { extractReleaseReferences, verifyPublishedReleaseReferences } from "./release-urls.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const write = process.argv.includes("--write");
+const checkPublished = process.argv.includes("--check-published");
 const problems = [];
+const publishedProblems = [];
 const json = (p) => JSON.parse(readFileSync(join(root, p), "utf8"));
 const expect = (cond, msg) => cond || problems.push(msg);
 
@@ -39,14 +43,17 @@ const versionPatterns = [
   new RegExp(String.raw`(\bfor \x60?v)(${SEMVER})(\b)`, "g"),
   new RegExp(String.raw`(gh release download v)(${SEMVER})(\b)`, "g"),
 ];
+const docContents = [];
 for (const doc of versionedDocs) {
   const path = join(root, doc);
   const before = readFileSync(path, "utf8");
   let after = before;
   for (const re of versionPatterns) after = after.replace(re, (_, a, _v, b) => `${a}${version}${b}`);
   if (write && after !== before) writeFileSync(path, after);
+  const currentText = write ? after : before;
+  docContents.push({ file: doc, text: currentText });
   const stale = new Set();
-  for (const re of versionPatterns) for (const m of (write ? after : before).matchAll(re)) if (m[2] !== version) stale.add(m[2]);
+  for (const re of versionPatterns) for (const m of currentText.matchAll(re)) if (m[2] !== version) stale.add(m[2]);
   expect(stale.size === 0, `${doc} shows release ${[...stale].join(", ")}, expected ${version}`);
 }
 
@@ -115,9 +122,22 @@ expect(
   ".agents/plugins/marketplace.json must list callsign at ./plugins/callsign with policy and category",
 );
 
-if (problems.length) {
-  console.error(problems.map((p) => `✗ ${p}`).join("\n"));
-  console.error("\nRun `pnpm plugins:sync` to update the versioned URLs and copy the skills into the plugin.");
+let publishedSummary = "";
+if (checkPublished) {
+  const refs = extractReleaseReferences(docContents);
+  const result = await verifyPublishedReleaseReferences(refs);
+  publishedProblems.push(...result.problems);
+  publishedSummary = ` (${result.checkedAssets} release asset(s), ${result.checkedGoTags} Go tag(s) verified)`;
+}
+
+if (problems.length || publishedProblems.length) {
+  console.error([...problems, ...publishedProblems].map((p) => `✗ ${p}`).join("\n"));
+  if (problems.length) {
+    console.error("\nRun `pnpm plugins:sync` to update the versioned URLs and copy the skills into the plugin.");
+  }
+  if (publishedProblems.length) {
+    console.error("\nOne or more documented release assets or Go submodule tags are not published yet. Cut the release or defer the doc URL update.");
+  }
   process.exit(1);
 }
-console.log(`Plugins OK: callsign ${version}, skills ${skills.join(", ")}`);
+console.log(`Plugins OK: callsign ${version}, skills ${skills.join(", ")}${publishedSummary}`);

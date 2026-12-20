@@ -321,4 +321,14 @@ jobs:
       - run: node scripts/skill-compat.mjs
       # The setup skill pins one release by URL and SHA-256: well-formed, and for this version.
       - run: node scripts/pinned-release.mjs
+      # Verify documented release asset URLs, Go submodule tags, and pinned hashes against the
+      # live published release. Skipped on release-please PRs and release merge commits because
+      # those releases are not published until the Release workflow finishes.
+      - name: Check published release URLs and hashes
+        if: "${{ !startsWith(github.head_ref, 'release-please--') && !startsWith(github.event.head_commit.message, 'chore(main): release') }}"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/check-plugins.mjs --check-published
+          node scripts/pinned-release.mjs --published
       - run: node --test "scripts/test/*.test.mjs"

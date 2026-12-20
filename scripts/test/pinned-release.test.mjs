@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, describe, it } from "node:test";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 
 const repo = resolve(import.meta.dirname, "../..");
 const dirs = [];
@@ -21,6 +25,14 @@ function sandbox() {
   return root;
 }
 const run = (root, ...args) => spawnSync(process.execPath, [join(root, "scripts/pinned-release.mjs"), ...args], { encoding: "utf8" });
+const runAsync = async (root, ...args) => {
+  try {
+    const { stdout, stderr } = await execFileAsync(process.execPath, [join(root, "scripts/pinned-release.mjs"), ...args], { encoding: "utf8" });
+    return { status: 0, stdout, stderr };
+  } catch (err) {
+    return { status: err.code ?? 1, stdout: err.stdout ?? "", stderr: err.stderr ?? "" };
+  }
+};
 const skill = (root) => join(root, "skills/callsign-setup/SKILL.md");
 after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
@@ -146,5 +158,56 @@ describe("pinned release in the setup skill", () => {
     const missing = run(root, "--write", "--built", join(root, "built"));
     assert.equal(missing.status, 1);
     assert.match(missing.stderr, new RegExp(`no SHA-256 for callsign-cli-${version}\\.tgz`));
+  });
+
+  it("--published fails when docs/skills reference the Python wheel or multi-language flags but published SHA256SUMS omits the wheel", async () => {
+    const root = sandbox();
+    mkdirSync(join(root, "docs"), { recursive: true });
+    cpSync(join(repo, "docs/languages.md"), join(root, "docs/languages.md"));
+    const version = JSON.parse(readFileSync(join(root, "packages/cli/package.json"), "utf8")).version;
+    const sumsWithoutWheel = `${"a".repeat(64)}  callsign-cli-${version}.tgz\n${"b".repeat(64)}  callsign-runtime-${version}.tgz\n${"c".repeat(64)}  callsign-install.mjs\n`;
+    const sumsWithWheel = `${sumsWithoutWheel}${"d".repeat(64)}  callsign_runtime-${version}-py3-none-any.whl\n`;
+
+    mkdirSync(join(root, "built"));
+    writeFileSync(join(root, "built/SHA256SUMS"), sumsWithoutWheel);
+    assert.equal(run(root, "--write", "--built", join(root, "built")).status, 0);
+
+    let body = sumsWithoutWheel;
+    let failFirst = false;
+    const server = createServer((req, res) => {
+      if (req.url === "/SHA256SUMS") {
+        if (failFirst) {
+          failFirst = false;
+          res.writeHead(503, { "Retry-After": "0" });
+          res.end("Service Unavailable");
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "text/plain" });
+        res.end(body);
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    const { port } = server.address();
+    const baseUrl = `http://127.0.0.1:${port}`;
+    try {
+      const missingWheel = await runAsync(root, "--published", "--base-url", baseUrl);
+      assert.equal(missingWheel.status, 1);
+      assert.match(missingWheel.stderr, new RegExp(`SHA256SUMS is missing callsign_runtime-${version}-py3-none-any\\.whl`));
+      assert.match(missingWheel.stderr, /no python row/);
+
+      // Once the release publishes the wheel and the skill pins it, --published passes (even after a transient 503).
+      writeFileSync(join(root, "built/SHA256SUMS"), sumsWithWheel);
+      assert.equal(run(root, "--write", "--built", join(root, "built")).status, 0);
+      body = sumsWithWheel;
+      failFirst = true;
+      const ok = await runAsync(root, "--published", "--base-url", baseUrl);
+      assert.equal(ok.status, 0, ok.stderr);
+      assert.match(ok.stdout, /matches the published release/);
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
   });
 });

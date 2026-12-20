@@ -17,7 +17,7 @@
 //
 // The release workflow runs --built before it publishes and --published after, and the release-please
 // sync job runs --write on the release PR, so the skill can never ship hashes of the wrong files.
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
@@ -40,12 +40,51 @@ const files = {
 // The installer and Python wheel exist from the releases that first built them; older releases have none.
 const OPTIONAL = new Set(["installer", "python"]);
 
-const parseSums = (text) => Object.fromEntries(text.split("\n").filter(Boolean).map((l) => l.trim().split(/\s+/).reverse()));
-const fetchSums = async () => {
-  const res = await fetch(`${base}/SHA256SUMS`);
-  if (!res.ok) throw new Error(`${base}/SHA256SUMS answered ${res.status}`);
-  return parseSums(await res.text());
+const parseSums = (text) => Object.fromEntries(text.replace(/\r\n/g, "\n").split("\n").filter(Boolean).map((l) => l.trim().split(/\s+/).reverse()));
+const isRetryable = (res) =>
+  res.status >= 500 ||
+  res.status === 429 ||
+  (res.status === 403 && (res.headers.get("x-ratelimit-remaining") === "0" || res.headers.has("retry-after")));
+
+const fetchSums = async (fetchBase = base) => {
+  const maxAttempts = 4;
+  let lastErr;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const res = await fetch(`${fetchBase}/SHA256SUMS`, { headers: { "User-Agent": "callsign-ci" } });
+      if (res.ok) return parseSums(await res.text());
+      if (!isRetryable(res) || attempt === maxAttempts) {
+        throw new Error(`${fetchBase}/SHA256SUMS answered ${res.status}`);
+      }
+      const retryAfter = Number(res.headers.get("retry-after"));
+      const delay = Number.isFinite(retryAfter) && retryAfter >= 0 ? Math.min(retryAfter * 1000, 10_000) : 500 * 2 ** (attempt - 1);
+      await new Promise((r) => setTimeout(r, delay));
+    } catch (err) {
+      lastErr = err;
+      if (attempt === maxAttempts || /answered \d{3}$/.test(err.message)) throw err;
+      await new Promise((r) => setTimeout(r, 500 * 2 ** (attempt - 1)));
+    }
+  }
+  throw lastErr;
 };
+
+/**
+ * When docs/languages.md or skills/callsign-setup/SKILL.md advertises the Python wheel
+ * or multi-language installer flags, the published release must include those assets.
+ */
+function docsRequireMultiLanguageAssets() {
+  const docFiles = [SKILL, join(root, "docs/languages.md")];
+  const combined = docFiles
+    .filter((p) => existsSync(p))
+    .map((p) => readFileSync(p, "utf8"))
+    .join("\n");
+  const refsPythonWheel = /callsign_runtime-[^\s`"')]+-py3-none-any\.whl|--vendor-python/.test(combined);
+  const refsMultiLangInstaller = /--vendor-python|\.callsign\/cli\//.test(combined);
+  return {
+    python: refsPythonWheel || refsMultiLangInstaller,
+    installer: refsMultiLangInstaller,
+  };
+}
 
 const raw = readFileSync(SKILL, "utf8");
 // A core.autocrlf checkout has CRLF here: work on LF and write back the file's own line endings.
@@ -62,9 +101,10 @@ const pinnedVersion = /Pinned release: \*\*v([^*]+)\*\*/.exec(block)?.[1];
 
 let sums = null;
 const builtDir = value("--built");
+const fetchBase = (value("--base-url") || base).replace(/\/+$/, "");
 if (builtDir) sums = parseSums(readFileSync(join(builtDir, "SHA256SUMS"), "utf8"));
-else if (flag("--published")) sums = await fetchSums();
-else if (flag("--write") && pinnedVersion !== version) sums = await fetchSums();
+else if (flag("--published")) sums = await fetchSums(fetchBase);
+else if (flag("--write") && pinnedVersion !== version) sums = await fetchSums(fetchBase);
 
 if (flag("--write")) {
   const keep = (k) => (pinnedVersion === version ? current[k]?.sha : undefined);
@@ -81,10 +121,15 @@ if (flag("--write")) {
 }
 
 const problems = [];
+const requiredByDocs = flag("--published") ? docsRequireMultiLanguageAssets() : {};
 if (pinnedVersion !== version) problems.push(`the skill pins v${pinnedVersion}, but the packages are ${version}`);
 for (const k of Object.keys(files)) {
   const e = current[k];
-  if (!e && OPTIONAL.has(k) && !sums?.[files[k]]) continue;
+  const required = !OPTIONAL.has(k) || Boolean(requiredByDocs[k]);
+  if (flag("--published") && required && !sums?.[files[k]]) {
+    problems.push(`published release v${version} SHA256SUMS is missing ${files[k]}`);
+  }
+  if (!e && !required && !sums?.[files[k]]) continue;
   if (!e) problems.push(`the pinned block has no ${k} row with a 64-character SHA-256`);
   else if (e.url !== `${base}/${files[k]}`) problems.push(`${k} URL is ${e.url}, expected ${base}/${files[k]}`);
   else if (sums && sums[files[k]] !== e.sha) problems.push(`${k} SHA-256 ${e.sha} does not match ${sums[files[k]] ?? "(missing)"} for ${files[k]}`);
