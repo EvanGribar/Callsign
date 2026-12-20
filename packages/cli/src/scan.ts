@@ -26,7 +26,7 @@ import {
 import { packageErrors } from "./packages.js";
 import { ancestorsAt, collectMarks, markToSite } from "./failure-marks.js";
 import { toPosix } from "./util.js";
-import { workspaceModules } from "./workspaces.js";
+import { subpathImportResolver, workspaceModules } from "./workspaces.js";
 import { languageOf } from "./languages/catalog.js";
 import { buildForeignIndex, foreignFacts, scanForeign, type ForeignFacts, type ForeignIndex } from "./languages/foreign.js";
 import type { Instrument } from "./languages/native/common.js";
@@ -369,6 +369,7 @@ function indexProjectFrom(
   }
   const index = new ErrorIndex(factsByFile, {
     aliases: aliasResolver(loaded.root, loaded.config.tsconfig),
+    subpathImports: subpathImportResolver(loaded.root),
     packages: packageErrors(loaded.config.packageErrors),
     workspace: workspaceHook(loaded, cache),
   });
