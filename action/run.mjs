@@ -49,10 +49,13 @@ const warn = (msg) => console.log(`::warning::${escapeWorkflowMessage(msg)}`);
 const out = (key, value) => env.GITHUB_OUTPUT && appendFileSync(env.GITHUB_OUTPUT, `${key}=${value}\n`);
 const summary = (text) => env.GITHUB_STEP_SUMMARY && appendFileSync(env.GITHUB_STEP_SUMMARY, `${text}\n`);
 
-/** Returns whether a Node.js version string meets the >=22.12 requirement. */
+/** Returns whether a Node.js version string meets the ^22.18.0 || >=24.11.0 requirement. */
 export function isSupportedNodeVersion(version) {
-  const [major, minor = 0] = String(version).split(".").map(Number);
-  return major > 22 || (major === 22 && minor >= 12);
+  const match = /^\s*v?(\d+)\.(\d+)(?:\.\d+)?(?:[-+].*)?$/.exec(String(version ?? ""));
+  if (!match) return false;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  return (major === 22 && minor >= 18) || (major === 24 && minor >= 11) || major > 24;
 }
 
 /** Returns whether an unpacked CLI package manifest declares any runtime dependencies. */
@@ -121,7 +124,7 @@ if (isMain) {
 async function main() {
 // ---- 1. the pinned CLI
 if (!isSupportedNodeVersion(process.versions.node)) {
-  fail(`Callsign needs Node.js 22.12 or newer (this runner has ${process.versions.node}). Add actions/setup-node with node-version: 22 before this step.`);
+  fail(`Callsign needs Node.js ^22.18.0 or >=24.11.0 (this runner has ${process.versions.node}). Add actions/setup-node with node-version: 22 or 24 before this step.`);
 }
 
 const pinText = readFileSync(join(root, "skills/callsign-setup/SKILL.md"), "utf8");
