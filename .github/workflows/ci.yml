@@ -207,8 +207,8 @@ jobs:
       # OpenTelemetry and Pino helpers, and a two-package monorepo, all from the tarballs.
       - run: node scripts/verify-packaged-integrations.mjs release
         if: matrix.pm == 'npm'
-      # Upgrade safety, with the published previous release: no existing code changes, and the old
-      # CLI refuses (and changes nothing in) a project that uses failure annotations.
+      # Upgrade safety across published base releases (0.5.0 schema v1 -> v2 migration + old-CLI
+      # refusal, and 0.6.0 schema v2 preservation for throws and failure marks).
       - run: node scripts/verify-upgrade.mjs --new release
         if: matrix.pm == 'npm'
 

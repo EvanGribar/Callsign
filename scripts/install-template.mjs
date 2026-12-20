@@ -23,7 +23,7 @@
 // It changes nothing outside the project except a temporary download folder.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { inflateRawSync } from "node:zlib";
@@ -157,23 +157,67 @@ function run(cmd, argv, cwd = project) {
   if (r.status !== 0) throw new Error(`\`${cmd} ${argv[0]}\` failed (exit ${r.status}).`);
 }
 
-function installLocalCli(dir, cliUrl, cliFile) {
-  const cliDir = join(dir, ".callsign", "cli");
-  mkdirSync(cliDir, { recursive: true });
-  writeFileSync(join(cliDir, ".gitignore"), "node_modules/\n");
-  // Record the verified local tarball first (see step 2): npm installs it without a second,
-  // unverified download, then the recorded spec is rewritten to the release URL.
-  writeFileSync(
-    join(cliDir, "package.json"),
-    JSON.stringify({ name: "callsign-cli-local", private: true, type: "module", dependencies: { "@callsign/cli": cliFile.path } }, null, 2) + "\n",
-  );
-  writeFileSync(join(cliDir, "callsign.js"), '#!/usr/bin/env node\nimport "./node_modules/@callsign/cli/dist/bin.js";\n');
+function renameWithRetry(from, to) {
+  const retryable = new Set(["EPERM", "EBUSY", "EACCES"]);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      renameSync(from, to);
+      return;
+    } catch (e) {
+      if (!retryable.has(e?.code) || attempt >= 5) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50 * (attempt + 1));
+    }
+  }
+}
+
+function writeFileAtomic(targetPath, bytes) {
+  const parent = dirname(targetPath);
+  mkdirSync(parent, { recursive: true });
+  const tmpPath = join(parent, `.callsign-tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`);
   try {
-    run("npm", ["install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], cliDir);
-    rewriteRecordedSpecs(cliDir, "npm", [{ name: "@callsign/cli", url: cliUrl, localPath: cliFile.path, ...cliFile }]);
+    writeFileSync(tmpPath, bytes);
+    renameWithRetry(tmpPath, targetPath);
   } catch (e) {
-    rmSync(cliDir, { recursive: true, force: true });
+    rmSync(tmpPath, { force: true, maxRetries: 3, retryDelay: 50 });
     throw e;
+  }
+}
+
+function installLocalCli(dir, cliUrl, cliFile) {
+  const callsignDir = join(dir, ".callsign");
+  const cliDir = join(callsignDir, "cli");
+  mkdirSync(callsignDir, { recursive: true });
+  const stageDir = mkdtempSync(join(callsignDir, "cli-stage-"));
+  const backupDir = join(callsignDir, `cli-backup-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`);
+  let movedToBackup = false;
+  try {
+    writeFileSync(join(stageDir, ".gitignore"), "node_modules/\n");
+    // Record the verified local tarball first (see step 2): npm installs it without a second,
+    // unverified download, then the recorded spec is rewritten to the release URL.
+    writeFileSync(
+      join(stageDir, "package.json"),
+      JSON.stringify({ name: "callsign-cli-local", private: true, type: "module", dependencies: { "@callsign/cli": cliFile.path } }, null, 2) + "\n",
+    );
+    writeFileSync(join(stageDir, "callsign.js"), '#!/usr/bin/env node\nimport "./node_modules/@callsign/cli/dist/bin.js";\n');
+    run("npm", ["install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], stageDir);
+    rewriteRecordedSpecs(stageDir, "npm", [{ name: "@callsign/cli", url: cliUrl, localPath: cliFile.path, ...cliFile }]);
+
+    if (existsSync(cliDir)) {
+      renameWithRetry(cliDir, backupDir);
+      movedToBackup = true;
+    }
+    renameWithRetry(stageDir, cliDir);
+  } catch (e) {
+    rmSync(stageDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+    if (movedToBackup && existsSync(backupDir) && !existsSync(cliDir)) {
+      try {
+        renameWithRetry(backupDir, cliDir);
+      } catch {}
+    }
+    throw e;
+  }
+  if (movedToBackup) {
+    rmSync(backupDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
   }
   console.log("Installed @callsign/cli into .callsign/cli/ (run with `node .callsign/cli/callsign.js`).");
 }
@@ -309,23 +353,98 @@ function manualRuntimeGuidance(ids, runnerCmd = "node .callsign/cli/callsign.js"
   }
   return lines;
 }
+function tokenizeGoModLine(line) {
+  const tokens = [];
+  let i = 0;
+  while (i < line.length) {
+    while (i < line.length && /\s/.test(line[i])) i++;
+    if (i >= line.length) break;
+    if (line[i] === "/" && line[i + 1] === "/") break;
+    if (line[i] === '"' || line[i] === "`") {
+      const q = line[i++];
+      let tok = "";
+      while (i < line.length && line[i] !== q) {
+        if (q === '"' && line[i] === "\\" && i + 1 < line.length) i++;
+        tok += line[i++];
+      }
+      if (i < line.length && line[i] === q) i++;
+      tokens.push(tok);
+    } else if (line[i] === "=" && line[i + 1] === ">") {
+      tokens.push("=>");
+      i += 2;
+    } else if (line[i] === "(" || line[i] === ")") {
+      tokens.push(line[i++]);
+    } else {
+      let tok = "";
+      while (i < line.length && !/[\s()"`]/.test(line[i]) && !(line[i] === "/" && line[i + 1] === "/") && !(line[i] === "=" && line[i + 1] === ">")) {
+        tok += line[i++];
+      }
+      tokens.push(tok);
+    }
+  }
+  return tokens;
+}
+function inspectGoMod(text, modulePath) {
+  let requiredVersion = null;
+  let replaceTarget = null;
+  let block = null;
+  for (const raw of (text || "").split(/\r?\n/)) {
+    const tokens = tokenizeGoModLine(raw);
+    if (tokens.length === 0) continue;
+    if (block) {
+      if (tokens[0] === ")") {
+        block = null;
+        continue;
+      }
+      if (block === "require" && tokens[0] === modulePath && tokens[1]) {
+        requiredVersion = tokens[1];
+      } else if (block === "replace" && tokens[0] === modulePath) {
+        const arrow = tokens.indexOf("=>");
+        if (arrow !== -1 && tokens[arrow + 1]) replaceTarget = tokens[arrow + 1];
+      }
+      continue;
+    }
+    if (tokens[0] === "require" || tokens[0] === "replace") {
+      const kind = tokens[0];
+      if (tokens[1] === "(") {
+        if (!tokens.includes(")")) block = kind;
+        continue;
+      }
+      if (kind === "require" && tokens[1] === modulePath && tokens[2]) {
+        requiredVersion = tokens[2];
+      } else if (kind === "replace" && tokens[1] === modulePath) {
+        const arrow = tokens.indexOf("=>");
+        if (arrow !== -1 && tokens[arrow + 1]) replaceTarget = tokens[arrow + 1];
+      }
+    }
+  }
+  return { requiredVersion, replaceTarget };
+}
 // installer-pure-helpers:end
 
-function snapshotProjectFiles(dir) {
+function snapshotFiles(dir, files) {
   const snapshot = {};
-  for (const f of PROJECT_FILES) {
+  for (const f of files) {
     const p = join(dir, f);
     snapshot[f] = existsSync(p) ? readFileSync(p) : null;
   }
   return snapshot;
 }
 
-function restoreProjectFiles(dir, snapshot) {
-  for (const f of PROJECT_FILES) {
+function restoreFiles(dir, snapshot) {
+  for (const [f, data] of Object.entries(snapshot)) {
     const p = join(dir, f);
-    if (snapshot[f]) writeFileSync(p, snapshot[f]);
+    if (data !== null) writeFileSync(p, data);
     else rmSync(p, { force: true });
   }
+}
+
+function snapshotProjectFiles(dir) {
+  return snapshotFiles(dir, PROJECT_FILES);
+}
+
+function restoreProjectFiles(dir, snapshot) {
+  restoreFiles(dir, snapshot);
 }
 
 function isBerryYarn(dir) {
@@ -476,15 +595,39 @@ function findVenvPython(dir) {
 }
 
 function installPythonRuntime(dir, wheelPath, wheelUrl, vendor) {
-  if (vendor && wheelPath) {
+  const vendoredPath = join(dir, "callsign", "__init__.py");
+  const topLevelPath = join(dir, "callsign.py");
+  const isVendored = existsSync(vendoredPath);
+
+  if (vendor || isVendored) {
+    if (!wheelPath) {
+      console.log(
+        `Vendored Python runtime detected at callsign/__init__.py, but no wheel was downloaded.\n` +
+          `  Update it manually from runtimes/python/src/callsign/__init__.py (v${VERSION}).`,
+      );
+      return;
+    }
     const bytes = extractZipEntry(readFileSync(wheelPath), "callsign/__init__.py");
-    mkdirSync(join(dir, "callsign"), { recursive: true });
-    writeFileSync(join(dir, "callsign", "__init__.py"), bytes);
+    if (isVendored) {
+      const existing = readFileSync(vendoredPath);
+      if (existing.equals(bytes)) {
+        console.log(`Vendored Python runtime at callsign/__init__.py is already up to date (${VERSION}).`);
+        return;
+      }
+      writeFileAtomic(vendoredPath, bytes);
+      console.log(`Updated vendored Python runtime at callsign/__init__.py to ${VERSION}.`);
+      return;
+    }
+    writeFileAtomic(vendoredPath, bytes);
     console.log("Vendored Python runtime at callsign/__init__.py.");
     return;
   }
-  if (existsSync(join(dir, "callsign.py")) || existsSync(join(dir, "callsign", "__init__.py"))) {
-    console.log("Python runtime already present locally.");
+  if (existsSync(topLevelPath)) {
+    console.log(
+      `Local callsign.py detected; leaving it unchanged.\n` +
+        `  To update it to Callsign ${VERSION}, replace callsign.py manually from runtimes/python/src/callsign/__init__.py\n` +
+        `  or re-run with --vendor-python to vendor callsign/__init__.py instead.`,
+    );
     return;
   }
   if (!wheelPath) {
@@ -520,25 +663,49 @@ function installGoRuntime(dir) {
     console.log(`Go runtime: initialize a module (\`go mod init ...\`), then run \`go get ${GO_MODULE}@v${VERSION}\`.`);
     return;
   }
-  if (readFileSync(modPath, "utf8").includes(GO_MODULE)) {
-    console.log("Go runtime already declared in go.mod.");
+  const targetVersion = `v${VERSION}`;
+  const replaceDir = process.env.CALLSIGN_GO_REPLACE;
+  const state = inspectGoMod(readFileSync(modPath, "utf8"), GO_MODULE);
+  const hasMatchingReplace = Boolean(
+    replaceDir &&
+      state.requiredVersion &&
+      state.replaceTarget &&
+      (state.replaceTarget === replaceDir || resolve(dir, state.replaceTarget) === resolve(dir, replaceDir)),
+  );
+  if (replaceDir ? hasMatchingReplace : state.requiredVersion === targetVersion && !state.replaceTarget) {
+    console.log(
+      replaceDir
+        ? `Go runtime already wired in go.mod (${replaceDir}).`
+        : `Go runtime already at ${GO_MODULE}@${targetVersion} in go.mod.`,
+    );
     return;
   }
   const goBin = process.env.CALLSIGN_GO || "go";
   if (spawnCommand(goBin, ["version"], { stdio: "ignore" }).status === 0) {
-    const replaceDir = process.env.CALLSIGN_GO_REPLACE;
-    if (replaceDir) {
-      const r = spawnCommand(goBin, ["mod", "edit", `-require=${GO_MODULE}@v0.0.0`, `-replace=${GO_MODULE}=${replaceDir}`], { cwd: dir, stdio: "inherit" });
-      if (r.status === 0) {
-        console.log(`Wired Go runtime in go.mod (${replaceDir}).`);
-        return;
+    const snapshot = snapshotFiles(dir, ["go.mod", "go.sum"]);
+    try {
+      if (replaceDir) {
+        const r = spawnCommand(goBin, ["mod", "edit", `-require=${GO_MODULE}@v0.0.0`, `-replace=${GO_MODULE}=${replaceDir}`], { cwd: dir, stdio: "inherit" });
+        if (r.status === 0) {
+          console.log(`Wired Go runtime in go.mod (${replaceDir}).`);
+          return;
+        }
+      } else {
+        const r = spawnCommand(goBin, ["get", `${GO_MODULE}@${targetVersion}`], { cwd: dir, stdio: "inherit" });
+        if (r.status === 0) {
+          console.log(`${state.requiredVersion ? "Updated" : "Added"} ${GO_MODULE}@${targetVersion} in go.mod.`);
+          return;
+        }
       }
-    } else if (spawnCommand(goBin, ["get", `${GO_MODULE}@v${VERSION}`], { cwd: dir, stdio: "inherit" }).status === 0) {
-      console.log(`Added ${GO_MODULE}@v${VERSION} to go.mod.`);
-      return;
+      restoreFiles(dir, snapshot);
+    } catch (e) {
+      restoreFiles(dir, snapshot);
+      throw e;
     }
+    console.log(`Go runtime update failed; restored go.mod and go.sum unchanged. Run manually:\n  go get ${GO_MODULE}@${targetVersion}`);
+    return;
   }
-  console.log(`Go runtime: add it to go.mod with:\n  go get ${GO_MODULE}@v${VERSION}`);
+  console.log(`Go runtime: ${state.requiredVersion ? "update" : "add it to"} go.mod with:\n  go get ${GO_MODULE}@${targetVersion}`);
 }
 
 /** Extract one entry from a ZIP archive via its central directory (used for --vendor-python). */
