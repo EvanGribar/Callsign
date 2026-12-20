@@ -35,7 +35,8 @@ final class Codes
 
 /**
  * Attach a Callsign code to $error and return the same object. Never throws; anything that is not
- * an exception is returned unchanged, and an exception that already has a code keeps the first one.
+ * an exception or an empty $code is returned unchanged, and an exception that already has a code
+ * keeps the first one.
  *
  * @template T
  * @param T $error
@@ -43,7 +44,7 @@ final class Codes
  */
 function identify(mixed $error, string $code): mixed
 {
-    if ($error instanceof \Throwable) {
+    if ($error instanceof \Throwable && $code !== '') {
         $map = Codes::map();
         if (!isset($map[$error])) {
             $map[$error] = $code;
@@ -59,7 +60,8 @@ function get_error_code(mixed $error): ?string
         return null;
     }
     $map = Codes::map();
-    return $map[$error] ?? null;
+    $code = $map[$error] ?? null;
+    return ($code === null || $code === '') ? null : $code;
 }
 
 /** True when $error carries a code. */

@@ -1,4 +1,6 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fixture, type Fixture } from "./helpers.js";
 
@@ -119,6 +121,124 @@ describe("workspace diff", () => {
     expect(r.code).toBe(2);
     expect(r.json.error.type).toBe("diff-source-not-found");
   });
+
+  it("exits with code 2 and names the failing package when a manifest is invalid", async () => {
+    fx = workspace();
+    await fx.cli("generate");
+    await fx.cli("--cwd", `${fx.root}/apps/web`, "manifest", "--release", "1.0.0", "--out", "callsign-manifest-1.0.0.json");
+    fx.write("apps/api/callsign-manifest-1.0.0.json", "{ corrupt json");
+
+    const r = await fx.cli("diff", "1.0.0", "current", "--json");
+    expect(r.code).toBe(2);
+    expect(r.json.error).toMatchObject({ type: "manifest-invalid", workspace: "apps/api" });
+    expect(r.json.error.message).toContain("apps/api");
+
+    const text = await fx.cli("diff", "1.0.0", "current");
+    expect(text.code).toBe(2);
+    expect(text.err).toContain("apps/api");
+  });
+
+  it("exits with code 2 and names the failing package when a registry is invalid", async () => {
+    fx = workspace();
+    await fx.cli("generate");
+    git(fx, "init", "-q", "-b", "main");
+    fx.write("apps/api/.callsign/errors.json", "{ corrupt");
+    git(fx, "add", ".");
+    git(fx, "commit", "-qm", "corrupt api registry");
+    fx.remove("apps/api/.callsign/errors.json");
+
+    const gitBad = await fx.cli("diff", "HEAD", "current", "--json");
+    expect(gitBad.code).toBe(2);
+    expect(gitBad.json.error).toMatchObject({ type: "registry-invalid", workspace: "apps/api" });
+    expect(gitBad.json.error.message).toContain("apps/api");
+
+    // Corrupt working-tree registry also fails with attribution.
+    fx.write("apps/web/.callsign/errors.json", "{ corrupt");
+    const curBad = await fx.cli("diff", "current", "current", "--json");
+    expect(curBad.code).toBe(2);
+    expect(curBad.json.error).toMatchObject({ type: "registry-invalid", workspace: "apps/web" });
+    expect(curBad.json.error.message).toContain("apps/web");
+  });
+});
+
+describe("workspace pre-flight validation and fail-fast attribution", () => {
+  it("generate validates all registries before writing any package (corrupt registry)", async () => {
+    fx = workspace();
+    const apiBefore = fx.read("apps/api/src/x.ts");
+    fx.write("apps/web/.callsign/errors.json", "{ corrupt");
+
+    const r = await fx.cli("generate", "--json");
+    expect(r.code).toBe(2);
+    expect(r.json.error).toMatchObject({ type: "registry-invalid", workspace: "apps/web" });
+    expect(r.json.error.message).toContain("apps/web");
+    expect(fx.read("apps/api/src/x.ts")).toBe(apiBefore);
+    expect(existsSync(join(fx.root, "apps/api/.callsign/errors.json"))).toBe(false);
+
+    const text = await fx.cli("generate");
+    expect(text.code).toBe(2);
+    expect(text.err).toContain("apps/web");
+  });
+
+  it("generate validates all registries before writing any package (namespace mismatch)", async () => {
+    fx = workspace();
+    const apiBefore = fx.read("apps/api/src/x.ts");
+    fx.write("apps/web/.callsign/errors.json", JSON.stringify({ schemaVersion: 1, namespace: "OTHER", errors: {} }));
+
+    const r = await fx.cli("generate", "--json");
+    expect(r.code).toBe(2);
+    expect(r.json.error).toMatchObject({ type: "registry-invalid", workspace: "apps/web" });
+    expect(r.json.error.message).toContain("apps/web");
+    expect(fx.read("apps/api/src/x.ts")).toBe(apiBefore);
+    expect(existsSync(join(fx.root, "apps/api/.callsign/errors.json"))).toBe(false);
+  });
+
+  it("baseline validates all packages before writing any baseline file", async () => {
+    fx = workspace();
+    fx.write("apps/api/src/x.ts", "export function f(x: any) {\n  throw x.makeError();\n}\n");
+    fx.write("apps/web/.callsign/baseline.json", "{ corrupt");
+
+    const r = await fx.cli("baseline", "--json");
+    expect(r.code).toBe(2);
+    expect(r.json.error).toMatchObject({ type: "baseline-invalid", workspace: "apps/web" });
+    expect(r.json.error.message).toContain("apps/web");
+    expect(existsSync(join(fx.root, "apps/api/.callsign/baseline.json"))).toBe(false);
+
+    // Parse error in a later package also aborts before writing the first package.
+    fx.remove("apps/web/.callsign/baseline.json");
+    fx.write("apps/web/src/x.ts", "export function broken( {\n");
+    const parseFail = await fx.cli("baseline", "--json");
+    expect(parseFail.code).toBe(2);
+    expect(parseFail.json.error).toMatchObject({ type: "baseline-invalid", workspace: "apps/web" });
+    expect(existsSync(join(fx.root, "apps/api/.callsign/baseline.json"))).toBe(false);
+  });
+
+  it("baseline --prune updates existing baselines and never creates empty ones in other packages", async () => {
+    fx = workspace();
+    fx.write("apps/api/src/x.ts", "export function f(x: any) {\n  throw x.makeError();\n}\n");
+    await fx.cli("--cwd", `${fx.root}/apps/api`, "baseline");
+    // Fix the ambiguous location in apps/api so the baseline entry becomes stale.
+    fx.write("apps/api/src/x.ts", throws("fixed"));
+
+    const r = await fx.cli("baseline", "--prune", "--json");
+    expect(r.code).toBe(0);
+    const byDir = Object.fromEntries(r.json.workspaces.map((w: any) => [w.dir, w]));
+    expect(byDir["apps/api"]).toMatchObject({ changed: true, entries: 0, removed: [expect.objectContaining({ file: "src/x.ts" })] });
+    expect(byDir["apps/web"]).toMatchObject({ changed: false, entries: 0, added: [], removed: [] });
+    expect(existsSync(join(fx.root, "apps/web/.callsign/baseline.json"))).toBe(false);
+  });
+
+  it("attributes config and list errors to the failing package in --json output", async () => {
+    fx = workspace();
+    fx.write("apps/web/.callsign/errors.json", "{ corrupt");
+    const l = await fx.cli("list", "--json");
+    expect(l.code).toBe(2);
+    expect(l.json.error).toMatchObject({ type: "registry-invalid", workspace: "apps/web" });
+
+    fx.write("apps/web/callsign.config.json", "{ bad");
+    const c = await fx.cli("scan", "--json");
+    expect(c.code).toBe(2);
+    expect(c.json.error).toMatchObject({ type: "config-invalid", workspace: "apps/web" });
+  });
 });
 
 describe("inspect and context with a shared namespace", () => {
@@ -167,5 +287,50 @@ describe("check at a workspace root prints what a single project prints", () => 
     const dup = await fx.cli("check");
     expect(dup.code).toBe(1);
     expect(dup.out).toContain("callsign check --fix --unsafe --dry-run");
+  });
+
+  it("prints throw summaries, default-mode ambiguous warnings, and baseline coverage counts on passing runs", async () => {
+    fx = workspace();
+    fx.write("apps/api/src/x.ts", `export function f(x: any) {\n  if (x) throw x.makeError();\n  throw new Error("api");\n}\n`);
+    fx.write("apps/web/src/x.ts", `export function g(y: any) {\n  if (y) throw y.makeError();\n  throw new Error("web");\n}\n`);
+    await fx.cli("generate");
+
+    const defaultPass = await fx.cli("check");
+    expect(defaultPass.code).toBe(0);
+    expect(defaultPass.out).toContain("4 throw statements scanned: 2 registered, 0 without a code, 2 ambiguous, 0 skipped");
+    expect(defaultPass.out).toContain("2 ambiguous locations were not checked");
+
+    // Enable baseline enforcement on apps/web only.
+    fx.write("apps/web/callsign.config.json", JSON.stringify({ namespace: "WEB", include: ["src/**/*.ts"], enforcement: "baseline" }));
+    await fx.cli("--cwd", `${fx.root}/apps/web`, "baseline");
+
+    const baselinePass = await fx.cli("check");
+    expect(baselinePass.code).toBe(0);
+    expect(baselinePass.out).toContain("1 ambiguous locations were not checked");
+    expect(baselinePass.out).toContain("1 ambiguous locations allowed by the baseline (apps/web/.callsign/baseline.json).");
+  });
+
+  it("formats registry, baseline, and config paths relative to the workspace root in fix hints", async () => {
+    fx = workspace();
+    await fx.cli("generate");
+
+    // Corrupt registry in apps/api + baseline-invalid and parse-error in apps/web.
+    fx.write("apps/api/.callsign/errors.json", JSON.stringify({ schemaVersion: 1, namespace: "WRONG", errors: {} }));
+    fx.write("apps/web/callsign.config.json", JSON.stringify({ namespace: "WEB", include: ["src/**/*.ts"], enforcement: "baseline" }));
+    fx.write("apps/web/.callsign/baseline.json", "{ invalid");
+    fx.write("apps/web/src/bad.ts", "export function broken( {\n");
+
+    const r = await fx.cli("check", "--json");
+    expect(r.code).toBe(1);
+    const byType = Object.fromEntries(r.json.issues.map((i: any) => [i.type, i]));
+    expect(byType["registry-invalid"].fix.instructions).toContain("apps/api/.callsign/errors.json");
+    expect(byType["registry-invalid"].fix.instructions).toContain("apps/api/callsign.config.json");
+    expect(byType["baseline-invalid"].fix.instructions).toContain("apps/web/.callsign/baseline.json");
+    expect(byType["parse-error"].fix.instructions).toContain("apps/web/callsign.config.json");
+
+    const text = await fx.cli("check");
+    expect(text.out).toContain("apps/api/.callsign/errors.json");
+    expect(text.out).toContain("apps/api/callsign.config.json");
+    expect(text.out).toContain("apps/web/.callsign/baseline.json");
   });
 });

@@ -58,6 +58,63 @@ unset($tmp);
 gc_collect_cycles();
 check(count(\Callsign\Codes::map()) === $before - 1, 'collected exceptions are forgotten');
 
+// shared runtime conformance vectors
+$contractPath = __DIR__ . '/../../../spec/conformance/runtime-contract.json';
+$contract = json_decode(file_get_contents($contractPath), true, 512, JSON_THROW_ON_ERROR);
+$capabilities = ['cause-cycle' => true];
+
+foreach ($contract['identifyCases'] as $tc) {
+    $err = new RuntimeException($tc['id']);
+    foreach ($tc['steps'] as $step) {
+        check(identify($err, $step['code']) === $err, "contract identify {$tc['id']} returns same");
+        check(is_identified($err) === $step['expectIdentified'], "contract identify {$tc['id']} is_identified");
+        check(get_error_code($err) === $step['expectCode'], "contract identify {$tc['id']} get_error_code");
+    }
+}
+
+$buildNode = function (array $node) use (&$buildNode): RuntimeException {
+    $cause = isset($node['cause']) ? $buildNode($node['cause']) : null;
+    $err = new RuntimeException('err', 0, $cause);
+    if (array_key_exists('code', $node)) {
+        identify($err, $node['code']);
+    }
+    return $err;
+};
+
+$executed = 0;
+foreach ($contract['findCases'] as $tc) {
+    $supported = true;
+    foreach ($tc['requires'] ?? [] as $req) {
+        if (!isset($capabilities[$req])) {
+            $supported = false;
+            break;
+        }
+    }
+    if (!$supported) {
+        continue;
+    }
+    $executed++;
+    $kind = $tc['kind'];
+    if ($kind === 'node') {
+        $err = $buildNode($tc['node']);
+        check(get_error_code($err) === ($tc['expectGetCode'] ?? null), "contract find {$tc['id']} get_error_code");
+        check(find_error_code($err) === $tc['expectFindCode'], "contract find {$tc['id']} find_error_code");
+    } elseif ($kind === 'depth-chain') {
+        $cur = identify(new RuntimeException('leaf'), $tc['leafCode']);
+        for ($i = 0; $i < $tc['depth']; $i++) {
+            $cur = new RuntimeException("wrap-$i", 0, $cur);
+        }
+        check(find_error_code($cur) === $tc['expectFindCode'], "contract find {$tc['id']} depth-chain");
+    } elseif ($kind === 'cycle') {
+        $a = new RuntimeException('a');
+        $b = new RuntimeException('b', 0, $a);
+        $prev = new ReflectionProperty(Exception::class, 'previous');
+        $prev->setValue($a, $b);
+        check(find_error_code($a) === $tc['expectFindCode'], "contract find {$tc['id']} cycle");
+    }
+}
+check($executed > 0, 'at least one conformance findCase ran');
+
 if ($failures > 0) {
     exit(1);
 }

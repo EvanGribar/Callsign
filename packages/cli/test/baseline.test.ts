@@ -68,6 +68,14 @@ describe("baseline enforcement", () => {
     expect(after.json.issues.map((i: any) => [i.type, i.file])).toEqual([["unresolved-error", "src/c.ts"]]);
   });
 
+  it("--prune does not create a baseline file when none exists", async () => {
+    fx = fixture({ "src/a.ts": OLD }, CONFIG);
+    const r = await fx.cli("baseline", "--prune", "--json");
+    expect(r.code).toBe(0);
+    expect(r.json).toMatchObject({ ok: true, prune: true, changed: false, entries: 0, added: [], removed: [] });
+    expect(() => fx!.read(".callsign/baseline.json")).toThrow();
+  });
+
   it("--dry-run writes nothing", async () => {
     fx = fixture({ "src/a.ts": OLD }, CONFIG);
     const r = await fx.cli("baseline", "--dry-run", "--json");

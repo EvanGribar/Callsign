@@ -10,7 +10,7 @@ import { resolveDuplicate, type DuplicateResolution } from "./duplicates.js";
 import type { ErrorIndex } from "./errors.js";
 import { findReuses, retiredHistory } from "./integrity.js";
 import { mintCode, randomHex, type IdSource } from "./ids.js";
-import { findDuplicates, readRegistry, reconcile, RegistryError, registryPath, serializeRegistry, writeRegistry, type RegistryChange } from "./registry.js";
+import { findDuplicates, readRegistry, reconcile, RegistryError, registryPath, serializeRegistry, writeRegistry, type ReadRegistry, type RegistryChange } from "./registry.js";
 import { pluginsFor, scanProject, scanSource, type AmbiguousSite, type ErrorSite, type FileScan, type ScanProblem, type ScanResult } from "./scan.js";
 import { splitSites, viewSite, type SiteView } from "./sites.js";
 import { groupBy } from "./util.js";
@@ -405,22 +405,34 @@ function verifyRewrite(fs: FileScan, out: Rewrite, recodable: ErrorSite[], index
 
 // ---------------------------------------------------------------- generate
 
+/** Read and verify a project's registry before writing any files (parseability, boundary, namespace). */
+export function validateGenerateRegistry(loaded: LoadedConfig): { regPath: string; read: ReadRegistry } {
+  const { namespace } = loaded.config;
+  const regPath = registryPath(loaded.root, loaded.config.registry);
+  const read = readRegistry(regPath);
+  if (read.registry && read.registry.namespace !== namespace) {
+    throw new RegistryError(
+      `Registry namespace ${read.registry.namespace} does not match config namespace ${namespace}`,
+      [`Restore the intended namespace in ${loaded.config.registry} or callsign.config.json, then run generate`],
+    );
+  }
+  return { regPath, read };
+}
+
 export async function generate(loaded: LoadedConfig, options: GenerateOptions = {}): Promise<GenerateResult> {
   return generateFromScan(loaded, options);
 }
 
-/** Internal to doctor. A snapshot is valid for one diagnosis, never across writes. */
-export async function generateFromScan(loaded: LoadedConfig, options: GenerateOptions, snapshot?: ScanResult): Promise<GenerateResult> {
+/** Internal to doctor and workspace pre-flight. A snapshot is valid for one run, never across writes. */
+export async function generateFromScan(
+  loaded: LoadedConfig,
+  options: GenerateOptions,
+  snapshot?: ScanResult,
+  validated?: { regPath: string; read: ReadRegistry },
+): Promise<GenerateResult> {
   const dryRun = options.dryRun ?? false;
   const { namespace } = loaded.config;
-  const regPath = registryPath(loaded.root, loaded.config.registry);
-  const { registry: previous, conflicted } = readRegistry(regPath);
-  if (previous && previous.namespace !== namespace) {
-    throw new RegistryError(
-      `Registry namespace ${previous.namespace} does not match config namespace ${namespace}`,
-      [`Restore the intended namespace in ${loaded.config.registry} or callsign.config.json, then run generate`],
-    );
-  }
+  const { regPath, read: { registry: previous, conflicted } } = validated ?? validateGenerateRegistry(loaded);
   const scan = snapshot ?? await scanProject(loaded);
 
   const result: GenerateResult = {

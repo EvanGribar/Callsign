@@ -32,11 +32,12 @@ namespace CallsignRuntime
 
         /// <summary>
         /// Attach a Callsign code to <paramref name="error"/> and return the same object. Never
-        /// throws; an exception that already has a code keeps the first one.
+        /// throws; null or empty codes are ignored, and an exception that already has a code keeps
+        /// the first one.
         /// </summary>
         public static T Identify<T>(T error, string code) where T : Exception
         {
-            if (error == null || code == null) return error;
+            if (error == null || string.IsNullOrEmpty(code)) return error;
             try
             {
                 lock (Gate)
@@ -55,7 +56,7 @@ namespace CallsignRuntime
         public static string GetErrorCode(Exception error)
         {
             if (error == null) return null;
-            return Codes.TryGetValue(error, out var code) ? code : null;
+            return Codes.TryGetValue(error, out var code) && !string.IsNullOrEmpty(code) ? code : null;
         }
 
         /// <summary>True when <paramref name="error"/> carries a code.</summary>
