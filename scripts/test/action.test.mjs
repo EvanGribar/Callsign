@@ -58,6 +58,20 @@ describe("GitHub Action", () => {
     }
   });
 
+  it("documents every action.yml input in docs/github-action.md and skills/callsign-setup/SKILL.md", () => {
+    const yml = readFileSync(join(repo, "action.yml"), "utf8").replace(/\r\n/g, "\n");
+    const inputsBlock = /^inputs:\n([\s\S]*?)(?=^\S|\s*$)/m.exec(yml)?.[1] ?? "";
+    const inputs = [...inputsBlock.matchAll(/^  ([a-z0-9-]+):/gm)].map((m) => m[1]);
+    assert.ok(inputs.length > 0, "expected to parse inputs from action.yml");
+
+    const docs = readFileSync(join(repo, "docs/github-action.md"), "utf8");
+    const skill = readFileSync(join(repo, "skills/callsign-setup/SKILL.md"), "utf8");
+    for (const name of inputs) {
+      assert.ok(docs.includes(`| \`${name}\` |`), `docs/github-action.md Inputs table is missing \`${name}\``);
+      assert.ok(skill.includes(`\`${name}\``), `skills/callsign-setup/SKILL.md is missing \`${name}\``);
+    }
+  });
+
   it("enforces Node.js >=22.12 (#147)", () => {
     assert.equal(isSupportedNodeVersion("21.7.3"), false);
     assert.equal(isSupportedNodeVersion("22.11.0"), false);
