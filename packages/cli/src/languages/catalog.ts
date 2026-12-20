@@ -39,6 +39,10 @@ export interface StringRule {
   rawHashes?: boolean;
   /** Lua-style long brackets: `[[...]]`, `[==[...]==]`. */
   longBracket?: boolean;
+  /** PHP-style heredoc and nowdoc literals: `<<<ID`, `<<<"ID"`, `<<<'ID'`. */
+  heredoc?: boolean;
+  /** Ruby-style regex literals: `/.../` in expression positions. */
+  regex?: boolean;
 }
 
 export interface BlockComment {
@@ -133,7 +137,7 @@ export const LANGUAGES: LanguageSpec[] = [
     line: ["//", "#"],
     block: [{ open: "/*", close: "*/" }],
     lineNotBefore: { "#": ["["] },
-    strings: [{ ...DQ, multiline: true }, { ...SQ, multiline: true }],
+    strings: [{ open: "<<<", heredoc: true }, { ...DQ, multiline: true }, { ...SQ, multiline: true }],
     native: "php",
   },
   {
@@ -142,7 +146,7 @@ export const LANGUAGES: LanguageSpec[] = [
     extensions: [".rb", ".rake", ".gemspec"],
     line: ["#"],
     block: [{ open: "=begin", close: "=end", lineStart: true }],
-    strings: [{ ...DQ, multiline: true }, { ...SQ, multiline: true }, { open: "`", escapes: true }],
+    strings: [{ ...DQ, multiline: true }, { ...SQ, multiline: true }, { open: "`", escapes: true }, { open: "/", regex: true }],
     native: "ruby",
   },
 

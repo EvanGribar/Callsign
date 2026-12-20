@@ -1,6 +1,6 @@
 {
   "name": "callsign",
-  "description": "Callsign: automate the lifecycle of error codes in JavaScript and TypeScript.",
+  "description": "Callsign: automate the lifecycle of error codes across JavaScript, TypeScript, Python, Go, Java, Kotlin, C#, PHP, and Ruby.",
   "owner": {
     "name": "Evan Gribar",
     "url": "https://github.com/EvanGribar"

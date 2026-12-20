@@ -7,7 +7,7 @@ import ignore, { type Ignore } from "ignore";
 import { globSync } from "tinyglobby";
 import { insideRootChecker, isInsideRoot } from "./boundary.js";
 import { CONFIG_FILE, ConfigError, loadConfig, RUNTIME_MODULE, type LoadedConfig } from "./config.js";
-import { messagePattern, staticString, unwrapTs, type Node } from "./ast.js";
+import { forEachChild, messagePattern, staticString, unwrapTs, type Node } from "./ast.js";
 import { collectBindings, isRuntimeSource, ScopeIndex } from "./scope.js";
 import { aliasResolver } from "./aliases.js";
 import {
@@ -24,9 +24,9 @@ import {
   type WorkspaceHook,
 } from "./errors.js";
 import { packageErrors } from "./packages.js";
-import { ancestorsAt, collectMarks, FAILURE_SITE, MARK_KIND } from "./failure-marks.js";
+import { ancestorsAt, collectMarks, markToSite } from "./failure-marks.js";
 import { toPosix } from "./util.js";
-import { workspaceModules } from "./workspaces.js";
+import { subpathImportResolver, workspaceModules } from "./workspaces.js";
 import { languageOf } from "./languages/catalog.js";
 import { buildForeignIndex, foreignFacts, scanForeign, type ForeignFacts, type ForeignIndex } from "./languages/foreign.js";
 import type { Instrument } from "./languages/native/common.js";
@@ -369,6 +369,7 @@ function indexProjectFrom(
   }
   const index = new ErrorIndex(factsByFile, {
     aliases: aliasResolver(loaded.root, loaded.config.tsconfig),
+    subpathImports: subpathImportResolver(loaded.root),
     packages: packageErrors(loaded.config.packageErrors),
     workspace: workspaceHook(loaded, cache),
   });
@@ -904,33 +905,7 @@ function parseAndExtract(file: string, source: string, includeSource: boolean): 
     }
 
     ancestors.push(node);
-    for (const key in node) {
-      if (!Object.hasOwn(node, key)) continue;
-      switch (key) {
-        case "loc":
-        case "start":
-        case "end":
-        case "type":
-        case "extra":
-        case "range":
-        case "leadingComments":
-        case "trailingComments":
-        case "innerComments":
-        case "tokens":
-          continue;
-        default:
-          break;
-      }
-      const value = node[key];
-      if (Array.isArray(value)) {
-        for (let i = 0; i < value.length; i++) {
-          const child = value[i];
-          if (child !== null && typeof child === "object" && typeof child.type === "string") visitNode(child);
-        }
-      } else if (value !== null && typeof value === "object" && typeof value.type === "string") {
-        visitNode(value);
-      }
-    }
+    forEachChild(node, visitNode);
     ancestors.pop();
   };
   visitNode(program);
@@ -964,22 +939,7 @@ function parseAndExtract(file: string, source: string, includeSource: boolean): 
   else if (hasEsmSyntax) moduleKind = "esm";
   else if (hasRequire) moduleKind = "cjs";
 
-  const markSites: ErrorSite[] = marks.map((m) => ({
-    file,
-    line: m.line,
-    column: m.column,
-    kind: MARK_KIND,
-    type: FAILURE_SITE,
-    symbol: enclosingSymbol(ancestorsAt(program, m.anchor)),
-    message: m.label,
-    messagePattern: null,
-    code: m.code,
-    start: m.start,
-    end: m.end,
-    identifyUsable: true,
-    codeStart: m.codeStart,
-    codeEnd: m.codeEnd,
-  }));
+  const markSites: ErrorSite[] = marks.map((m) => markToSite(file, m, enclosingSymbol(ancestorsAt(program, m.anchor))));
 
   const insertion = importInsertion(program, source);
 

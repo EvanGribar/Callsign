@@ -189,13 +189,32 @@ export function replaceInterpolations(raw: string, open: string, doubledEscape: 
   return out;
 }
 
-/** Where a new line can go after the line holding `offset`. */
-export function afterLine(text: string, offset: number): number {
-  const nl = text.indexOf("\n", offset);
-  return nl < 0 ? text.length : nl + 1;
-}
-
 /** Line ending used by a file. */
 export function eolOf(text: string): string {
   return text.includes("\r\n") ? "\r\n" : "\n";
+}
+
+/** After the last line matching `re` (at column 0), else after the line matching `fallback`, else at the top. */
+export function insertAfter(lx: Lexed, re: RegExp, fallback: RegExp | null, line: string): { at: number; text: string } {
+  const { mask, source } = lx;
+  const eol = eolOf(source);
+  let at = -1;
+  for (const m of mask.matchAll(re)) at = m.index! + m[0].length;
+  if (at >= 0) {
+    const nl = source.indexOf("\n", at);
+    return nl < 0 ? { at: source.length, text: `${eol}${line}${eol}` } : { at: nl + 1, text: `${line}${eol}` };
+  }
+  const f = fallback ? fallback.exec(mask) : null;
+  if (f) {
+    const nl = source.indexOf("\n", f.index + f[0].length);
+    return nl < 0 ? { at: source.length, text: `${eol}${eol}${line}${eol}` } : { at: nl + 1, text: `${eol}${line}${eol}` };
+  }
+  // At the top, after leading comments and blank lines.
+  let k = 0;
+  while (k < source.length) {
+    const nl = source.indexOf("\n", k);
+    if (mask.slice(k, nl < 0 ? mask.length : nl).trim() !== "") break;
+    k = nl < 0 ? source.length : nl + 1;
+  }
+  return { at: k, text: `${line}${eol}${eol}` };
 }

@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { FAILURE_SITE, MARK_KIND, markToSite, type FailureMark } from "../src/failure-marks.js";
 import { fixture, type Fixture } from "./helpers.js";
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -318,5 +319,81 @@ describe("version rules for failure sites", () => {
     expect(check.json.issues.map((i: any) => i.type)).toContain("registry-out-of-date");
     await fx.cli("generate");
     expect(registry().errors[code].type).toBe("failure-site");
+  });
+});
+
+describe("markToSite", () => {
+  const baseMark = (overrides: Partial<FailureMark> = {}): FailureMark => ({
+    start: 10,
+    end: 72,
+    line: 4,
+    column: 5,
+    code: "APP-1A2B3C4D",
+    codeStart: 30,
+    codeEnd: 42,
+    insertAt: 29,
+    label: "Invoice sync could not reach Stripe",
+    anchor: 10,
+    intent: "unspecified",
+    invalidIntent: null,
+    ...overrides,
+  });
+
+  it("maps a labeled mark with code and symbol to a 14-field ErrorSite", () => {
+    const site = markToSite("src/billing.ts", baseMark(), "sync");
+    expect(site).toEqual({
+      file: "src/billing.ts",
+      line: 4,
+      column: 5,
+      kind: MARK_KIND,
+      type: FAILURE_SITE,
+      symbol: "sync",
+      message: "Invoice sync could not reach Stripe",
+      messagePattern: null,
+      code: "APP-1A2B3C4D",
+      start: 10,
+      end: 72,
+      identifyUsable: true,
+      codeStart: 30,
+      codeEnd: 42,
+    });
+  });
+
+  it("preserves null label as message: null for unlabeled marks", () => {
+    const site = markToSite("src/a.ts", baseMark({ label: null }), "f");
+    expect(site.message).toBeNull();
+    expect(site.messagePattern).toBeNull();
+    expect(site.code).toBe("APP-1A2B3C4D");
+    expect(site.symbol).toBe("f");
+  });
+
+  it("preserves null code, codeStart, and codeEnd for unassigned marks", () => {
+    const site = markToSite("src/a.py", baseMark({ code: null, codeStart: null, codeEnd: null }), "handle");
+    expect(site.code).toBeNull();
+    expect(site.codeStart).toBeNull();
+    expect(site.codeEnd).toBeNull();
+    expect(site.identifyUsable).toBe(true);
+    expect(site.type).toBe(FAILURE_SITE);
+    expect(site.kind).toBe(MARK_KIND);
+  });
+
+  it("preserves null symbol when no enclosing symbol exists", () => {
+    const site = markToSite("src/top.ts", baseMark({ label: null, code: null, codeStart: null, codeEnd: null }), null);
+    expect(site).toEqual({
+      file: "src/top.ts",
+      line: 4,
+      column: 5,
+      kind: MARK_KIND,
+      type: FAILURE_SITE,
+      symbol: null,
+      message: null,
+      messagePattern: null,
+      code: null,
+      start: 10,
+      end: 72,
+      identifyUsable: true,
+      codeStart: null,
+      codeEnd: null,
+    });
   });
 });

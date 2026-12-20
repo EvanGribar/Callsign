@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/EvanGribar/Callsign/main/spec/schemas/config.schema.json",
+  "namespace": "APP",
+  "include": ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+  "exclude": ["**/*.test.*", "**/*.spec.*"],
+  "registry": ".callsign/errors.json"
+}
