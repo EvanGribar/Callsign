@@ -51,7 +51,20 @@ const noRuntime = args.includes("--no-runtime");
 const vendorPython = args.includes("--vendor-python");
 const setupArgs = args.filter((a) => a !== "--no-setup" && a !== "--no-runtime" && a !== "--vendor-python");
 if (setupArgs.some((a) => a === "-h" || a === "--help")) {
-  console.log("Usage: node callsign-install.mjs [--namespace APP] [--ci none] [--no-agents] [--no-setup] [--no-runtime] [--vendor-python]");
+  console.log(
+    [
+      "Usage: node callsign-install.mjs [options]",
+      "",
+      "Options:",
+      "  --namespace <ns>  Error code namespace passed to setup (default: derived from project name or APP)",
+      "  --ci <mode>       CI setup mode passed to setup: auto (default) or none",
+      "  --no-agents       Do not create or edit AGENTS.md or CLAUDE.md during setup",
+      "  --no-setup        Install Callsign packages only; skip running setup afterwards",
+      "  --no-runtime      Skip installing Python and Go runtime libraries",
+      "  --vendor-python   Copy callsign/__init__.py into the project instead of installing the Python wheel",
+      "  -h, --help        Display this help message",
+    ].join("\n"),
+  );
   process.exit(0);
 }
 
@@ -127,9 +140,10 @@ try {
   }
 
   // 3. Install Python and Go runtimes when detected, and print manual runtime steps for Java, Kotlin, C#, PHP, and Ruby.
+  const runnerCmdForHints = hasJs ? runnerForPackageManager(detectPackageManager(project)) : "node .callsign/cli/callsign.js";
   if (hasPython) installPythonRuntime(project, downloaded.python?.path, urls.python, vendorPython);
   if (hasGo) installGoRuntime(project);
-  if (manualRuntimes.length > 0) printManualRuntimeGuidance(manualRuntimes, hasJs ? "callsign" : "node .callsign/cli/callsign.js");
+  if (manualRuntimes.length > 0) printManualRuntimeGuidance(manualRuntimes, runnerCmdForHints);
 } catch (e) {
   fail(e.message);
 } finally {
@@ -137,13 +151,13 @@ try {
 }
 
 // 4. Set up.
-const runnerCmd = hasJs ? "callsign" : "node .callsign/cli/callsign.js";
+const runnerCmd = hasJs ? runnerForPackageManager(detectPackageManager(project)) : "node .callsign/cli/callsign.js";
 if (noSetup) {
   console.log(`Installed. Next: run \`${runnerCmd} setup\` (see https://github.com/EvanGribar/Callsign/blob/v${VERSION}/docs/cli.md).`);
   process.exit(0);
 }
 const bin = findCli(project);
-if (!bin) fail("installed, but could not find @callsign/cli in node_modules. Run `callsign setup` yourself.");
+if (!bin) fail(`installed, but could not find @callsign/cli in node_modules. Run \`${runnerCmd} setup\` yourself.`);
 const r = spawnCommand(process.execPath, [bin, "setup", ...setupArgs], { cwd: project, stdio: "inherit" });
 process.exit(r.status ?? 1);
 
@@ -233,6 +247,12 @@ function workspaceRootFlagFor({ pm, berry, hasPnpmWorkspace, pkgWorkspaces }) {
   if (pm === "pnpm") return hasPnpmWorkspace ? ["-w"] : [];
   if (pm === "yarn" && !berry) return pkgWorkspaces ? ["-W"] : [];
   return [];
+}
+function runnerForPackageManager(pm) {
+  if (pm === "pnpm") return "pnpm exec callsign";
+  if (pm === "yarn") return "yarn callsign";
+  if (pm === "bun") return "bun run callsign";
+  return "npx --no -- callsign";
 }
 function packageJsonSpec(pkg, name) {
   for (const field of ["dependencies", "devDependencies", "optionalDependencies"]) {

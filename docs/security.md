@@ -12,7 +12,7 @@ of materials, and can be verified with one command. To report a vulnerability, s
 |---|---|---|---|
 | CLI (`callsign ...`) | Source files that match `include`, `callsign.config.json`, the registry, the baseline, release manifests, git history (for `--changed` and `diff`) | Only: source files, when you run `generate` (adds or changes the code in an error); the registry; the baseline; `callsign.config.json` (`init`); `manifest --out`; and CI and `AGENTS.md` files (`setup`) | None |
 | Runtime (`@callsign/runtime`) | Nothing | Nothing | None. It has no dependencies. |
-| GitHub Action | Your checkout | The job summary, and a pull request comment only if you turn `comment` on | Downloads the pinned CLI release from GitHub, and its few dependencies from the npm registry (see below) |
+| GitHub Action | Your checkout | The job summary, and a pull request comment only if you turn `comment` on | Downloads the pinned, self-contained CLI release tarball from GitHub (zero npm registry calls for bundled releases; see below) |
 | Installer (`callsign-install.mjs`) | `package.json` (and lockfiles), plus Python (`pyproject.toml`, `requirements*.txt`, `*.py`, virtualenv) and Go (`go.mod`, `*.go`) project markers | For JS/TS: what your package manager writes (restored on failure); without `package.json`: `.callsign/cli/`; for Python: installs the verified wheel into an active or project virtualenv (or writes `callsign/__init__.py` with `--vendor-python`); for Go: updates `go.mod` via `go get`; plus `callsign setup`'s files | Downloads the needed GitHub release assets (CLI tarball, JS runtime tarball when `package.json` is present, and Python wheel when Python is detected), checks every SHA-256 before installing (recording the release URL and the integrity computed from those verified copies for JS/TS, and restoring `package.json` and lockfiles on failure), and runs `go get` for Go projects |
 
 Callsign **parses** your code with Babel. It does not run, import or evaluate it, so a malicious
@@ -63,9 +63,11 @@ npm scripts disabled.
 Pin the Action to a release tag, or to the full commit SHA of that tag if your organization requires
 SHA pinning. The CLI it installs is fixed by the Action's own version: the Action checks the
 tarball's SHA-256 against the hash committed in this repository before installing anything.
-From 0.5.0 the CLI tarball also contains an `npm-shrinkwrap.json` with the exact version and SHA-512
-of every dependency, and the Action installs it with `npm ci`, so those dependencies cannot change
-between runs.
+The CLI tarball bundles all of its pure-JavaScript runtime dependencies into `dist/` and declares no
+runtime `dependencies` in its packed `package.json`, so direct tarball installs (`npm`, `pnpm`,
+`yarn`, `bun`), `callsign-install.mjs`, and the Action run offline without querying the npm
+registry. Every bundled package and its SHA-512 hash remain recorded in `callsign-cli-X.Y.Z.cdx.json`,
+and third-party license notices ship inside the tarball as `THIRD-PARTY-LICENSES.txt`.
 
 ## How releases are built
 
