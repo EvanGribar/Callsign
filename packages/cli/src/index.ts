@@ -5,7 +5,7 @@ export { scanProject, scanSource, SUPPORTED_CONSTRUCTORS, type AmbiguousSite, ty
 export { ErrorIndex } from "./errors.js";
 export { loadRegistry, readRegistry, serializeRegistry, reconcile, findDuplicates, RegistryError, type Registry } from "./registry.js";
 export { init, scanSummary, inspect, inspectRelease, list, type ListFilter } from "./project.js";
-export { generate, type GenerateResult } from "./generate.js";
+export { generate, type GenerateOptions, type GenerateResult, type GenerateScope } from "./generate.js";
 export { check, checkAndFix, type AppliedFix, type CheckFixOptions, type CheckFixPreview, type CheckResult, type CheckIssue, type CheckIssueType, type CheckScope } from "./check.js";
 export { updateBaseline, readBaseline, compareBaseline, BaselineError, type Baseline, type BaselineEntry, type BaselineResult } from "./baseline.js";
 export { resolveDuplicate, type DuplicateResolution } from "./duplicates.js";
