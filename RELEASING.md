@@ -28,17 +28,17 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
    job in the same workflow updates the versioned install URLs in `README.md`, `docs/install.md`
    and the setup skill, and re-syncs the plugin's copy of the skills.
 3. **Merging the release PR is the release.** release-please creates the tag `vX.Y.Z` and the GitHub
-   release, then calls the Release workflow, which builds, verifies and attaches the tarballs and
-   `SHA256SUMS`, adds install instructions to the release notes, and re-verifies from the public
-   URLs.
+   release using the GitHub App token, which triggers the Release workflow on the pushed tag. That
+   workflow builds, verifies and attaches the tarballs and `SHA256SUMS`, adds install instructions
+   to the release notes, and re-verifies from the public URLs.
 
 Claude Code keeps users on a plugin version until it changes, so the plugin version bump in the
 release PR is what delivers skill updates to them.
 
 ### Supply-chain notes
 
-The Release workflow signs build provenance for every asset (`actions/attest-build-provenance`; it needs
-`id-token: write` and `attestations: write`, which `release-please.yml` grants to its call) and then
+The Release workflow signs build provenance for every asset (`actions/attest-build-provenance`,
+using its `publish` job permissions `id-token: write` and `attestations: write`) and then
 verifies each attestation with `gh attestation verify` against the published files. The CLI tarball
 contains an `npm-shrinkwrap.json` generated from `pnpm-lock.yaml` by `scripts/shrinkwrap.mjs`, and
 `scripts/sbom.mjs` writes the SBOMs; both run inside `pnpm pack:release`. Actions are pinned by full
@@ -47,12 +47,27 @@ See [docs/security.md](docs/security.md).
 
 ### One-time setup
 
-- Settings, Actions, General: turn on **Allow GitHub Actions to create and approve pull requests**,
-  so release-please can open its PR.
-- Optional: add a fine-grained personal access token for this repository (Contents and Pull
-  requests: read and write) as the secret `RELEASE_PLEASE_TOKEN`. Without it, release-please uses
-  the default `GITHUB_TOKEN`, and GitHub doesn't run CI on PRs that token opens. The release PR
-  then shows no checks; the Release workflow still runs the full verification before publishing.
+Create and install a dedicated GitHub App so `.github/workflows/release-please.yml` can mint
+short-lived installation tokens instead of falling back to `GITHUB_TOKEN` (which does not trigger
+required CI and CodeQL checks on release PRs):
+
+1. **Create a GitHub App** (Settings -> Developer settings -> GitHub Apps -> New GitHub App):
+   - Disable **Webhook -> Active** (the app does not need to receive webhooks).
+   - Set **Repository permissions**:
+     - **Contents**: `Read and write`
+     - **Pull requests**: `Read and write`
+     - Leave all other permissions unset (`No access`).
+   - Set **Where can this GitHub App be installed?** to **Only on this account**.
+2. **Generate a private key** on the app's settings page (downloads a `.pem` file).
+3. **Install the GitHub App** on `EvanGribar/Callsign` only (**Only select repositories** ->
+   `EvanGribar/Callsign`).
+4. **Add repository secrets** (Settings -> Secrets and variables -> Actions -> New repository secret):
+   - `RELEASE_PLEASE_APP_ID`: the GitHub App's **Client ID** (recommended; numeric App ID is also
+     accepted).
+   - `RELEASE_PLEASE_APP_PRIVATE_KEY`: the full contents of the generated `.pem` private key.
+
+If either secret is missing, `release-please.yml` fails fast during its preflight check instead of
+opening an unmergeable PR with `GITHUB_TOKEN`.
 
 ## First release (v0.1.0)
 

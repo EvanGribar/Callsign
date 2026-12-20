@@ -87,6 +87,16 @@ describe("workflow checks", () => {
     assert.ok(files >= 4);
     assert.deepEqual(problems, []);
   });
+  it("mints short-lived GitHub App tokens in release-please.yml without GITHUB_TOKEN fallback", () => {
+    const text = readFileSync(resolve(import.meta.dirname, "../../.github/workflows/release-please.yml"), "utf8");
+    assert.doesNotMatch(text, /secrets\.GITHUB_TOKEN/);
+    assert.doesNotMatch(text, /secrets\.RELEASE_PLEASE_TOKEN/);
+    assert.equal((text.match(/uses:\s*actions\/create-github-app-token@[0-9a-f]{40}\b/g) ?? []).length, 2);
+    assert.match(text, /RELEASE_PLEASE_APP_ID/);
+    assert.match(text, /RELEASE_PLEASE_APP_PRIVATE_KEY/);
+    assert.match(text, /RELEASING\.md/);
+    assert.doesNotMatch(text, /uses:\s*\.\/\.github\/workflows\/release\.yml/);
+  });
 });
 
 describe("SBOM", () => {

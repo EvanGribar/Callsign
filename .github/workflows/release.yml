@@ -8,9 +8,9 @@ name: Release
 # job installs the demo app again from the real release URLs.
 #
 # It runs in three ways:
-#   - called by release-please.yml when a release-please release PR is merged (the usual path);
-#     release-please has already created the tag and the release, so this only adds the assets;
-#   - on a pushed vX.Y.Z tag (manual releases, such as v0.1.0);
+#   - on a pushed vX.Y.Z tag (the usual path when release-please merges a release PR using its
+#     GitHub App token, and also manual releases such as v0.1.0);
+#   - via workflow_call with an explicit tag input;
 #   - by hand (workflow_dispatch) as a dry run: it builds and verifies the tarballs and uploads
 #     them as a workflow artifact, without touching any release.
 
@@ -68,7 +68,7 @@ jobs:
         run: node scripts/verify-packaged-workflow.mjs release
       - name: Packaged adapters (Express, Hono, Fastify, Next.js), observability helpers and a monorepo
         run: node scripts/verify-packaged-integrations.mjs release
-      # CI does not run on release PRs without RELEASE_PLEASE_TOKEN, so these CI checks run here too.
+      # Verify upgrade safety and Next.js error boundaries against the packed release tarballs before publishing.
       - name: Upgrade safety (the previous published release, then these tarballs)
         run: node scripts/verify-upgrade.mjs --new release
       - name: Next.js error pages (production build with the packed runtime)
