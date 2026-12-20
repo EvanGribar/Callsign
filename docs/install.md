@@ -5,7 +5,7 @@ set Callsign up. Without an agent, one command installs Callsign from a GitHub r
 your project. You can also do each step yourself. Callsign is
 **not** on the npm registry, so `npm install @callsign/cli` will not work.
 
-Requires Node.js 22.12 or newer.
+Requires Node.js ^22.18.0 or >=24.11.0.
 
 ## What gets installed
 
@@ -38,7 +38,7 @@ agent uses Callsign after that.
 ## Option 2: one command
 
 From your project folder (JavaScript/TypeScript with `package.json`, or Python/Go without one),
-with Node.js 22.12 or newer. Every release attaches `callsign-install.mjs`. Take the version from
+with Node.js ^22.18.0 or >=24.11.0. Every release attaches `callsign-install.mjs`. Take the version from
 the [releases page](https://github.com/EvanGribar/Callsign/releases), where `SHA256SUMS` also lists
 the installer's hash.
 
