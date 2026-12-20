@@ -14,10 +14,11 @@
 //      SHA-256 check would fetch the tarballs a second, unverified time; installing the local files
 //      avoids that, and rewriting the recorded `file:` specs restores the URL pinning.) Without
 //      package.json it installs @callsign/cli into .callsign/cli/ so no package.json or node_modules
-//      pollutes a Python or Go repository,
+//      pollutes a non-JavaScript repository,
 //   3. for Python or Go: installs the SHA-256-verified Python wheel into a project virtualenv (or
 //      vendors callsign/__init__.py with --vendor-python) and adds the Go module with `go get`, or
-//      prints the exact dependency line if no toolchain/venv is active,
+//      prints the exact dependency line if no toolchain/venv is active; for Java, Kotlin, C#, PHP,
+//      and Ruby: prints the manual runtime setup steps from `runtimes/`,
 //   4. runs `callsign setup` with the arguments you gave.
 // It changes nothing outside the project except a temporary download folder.
 import { spawnSync } from "node:child_process";
@@ -99,6 +100,7 @@ const installRuntimeInPackage = hasJs && pkgDir !== null;
 const needsRuntimeTarball = installRuntimeAtRoot || installRuntimeInPackage;
 const hasPython = !noRuntime && detectPython(project);
 const hasGo = !noRuntime && detectGo(project);
+const manualRuntimes = !noRuntime ? detectManualRuntimes(project) : [];
 const hasPythonWheel = /^[0-9a-f]{64}$/.test(FILES.python.sha256);
 const jsPm = hasJs ? detectPackageManager(project) : null;
 
@@ -183,9 +185,10 @@ try {
     installLocalCli(project, urls.cli, downloaded.cli);
   }
 
-  // 3. Install Python and Go runtimes when detected.
+  // 3. Install Python and Go runtimes when detected, and print manual runtime steps for Java, Kotlin, C#, PHP, and Ruby.
   if (hasPython) installPythonRuntime(project, downloaded.python?.path, urls.python, vendorPython);
   if (hasGo) installGoRuntime(project);
+  if (manualRuntimes.length > 0) printManualRuntimeGuidance(manualRuntimes, hasJs ? "callsign" : "node .callsign/cli/callsign.js");
 } catch (e) {
   fail(e.message);
 } finally {
@@ -371,6 +374,39 @@ function rewriteTextLockfile(text, kind, item, forms) {
   }
   for (const form of forms) out = replaceAllText(out, form, item.url);
   return out;
+}
+function detectManualRuntimeIds(files) {
+  const names = files.map((f) => f.split("/").pop());
+  const hasPomOrGroovyGradle = names.some((n) => n === "pom.xml" || n === "build.gradle");
+  const hasKotlinGradle = names.some((n) => n === "build.gradle.kts");
+  const hasJavaSource = files.some((f) => /\.java$/i.test(f));
+  const hasKotlinSource = files.some((f) => /\.kts?$/i.test(f) && !/build\.gradle\.kts$/i.test(f));
+  const ids = [];
+  if ((hasPomOrGroovyGradle && (hasJavaSource || !hasKotlinSource)) || (hasKotlinGradle && hasJavaSource)) ids.push("java");
+  if ((hasKotlinGradle && (hasKotlinSource || !hasJavaSource)) || (hasPomOrGroovyGradle && hasKotlinSource)) ids.push("kotlin");
+  if (names.some((n) => /\.(?:csproj|slnx?)$/i.test(n))) ids.push("csharp");
+  if (names.some((n) => n === "composer.json")) ids.push("php");
+  if (names.some((n) => n === "Gemfile" || /\.gemspec$/i.test(n))) ids.push("ruby");
+  return ids;
+}
+function manualRuntimeGuidance(ids, runnerCmd = "node .callsign/cli/callsign.js") {
+  const specs = {
+    java: { label: "Java", dir: "runtimes/jvm", how: "`mvn install` in `runtimes/jvm` or copy the single source file" },
+    kotlin: { label: "Kotlin", dir: "runtimes/jvm", how: "`mvn install` in `runtimes/jvm` or copy the single source file" },
+    csharp: { label: "C#", dir: "runtimes/dotnet", how: "a `ProjectReference` to `runtimes/dotnet` or copy the single source file" },
+    php: { label: "PHP", dir: "runtimes/php", how: "a Composer `path` repository pointing to `runtimes/php` or copy the single source file" },
+    ruby: { label: "Ruby", dir: "runtimes/ruby", how: "`gem build` in `runtimes/ruby` or copy the single source file" },
+  };
+  const lines = [];
+  for (const id of ids) {
+    const s = specs[id];
+    if (!s) continue;
+    lines.push(`${s.label} runtime: not yet published to a package registry; add it from \`${s.dir}\` in the Callsign repository (${s.how}; see \`runtimes/examples\` and \`docs/languages.md\`).`);
+  }
+  if (lines.length > 0) {
+    lines.push(`\`callsign setup\` will skip rewriting source files until the runtime is added; once added, run \`${runnerCmd} generate\` and \`${runnerCmd} check\`.`);
+  }
+  return lines;
 }
 // installer-pure-helpers:end
 
@@ -558,6 +594,32 @@ function detectGo(dir) {
   } catch {
     return false;
   }
+}
+
+function collectProjectFiles(dir, depth = 0, prefix = "") {
+  const out = [];
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const e of entries) {
+    const rel = prefix ? `${prefix}/${e.name}` : e.name;
+    if (e.isFile()) out.push(rel);
+    else if (e.isDirectory() && depth < 2 && !e.name.startsWith(".") && !/^(node_modules|venv|__pycache__|dist|build|target|vendor|bin|obj)$/.test(e.name)) {
+      out.push(...collectProjectFiles(join(dir, e.name), depth + 1, rel));
+    }
+  }
+  return out;
+}
+
+function detectManualRuntimes(dir) {
+  return detectManualRuntimeIds(collectProjectFiles(dir));
+}
+
+function printManualRuntimeGuidance(ids, runnerCmd) {
+  for (const line of manualRuntimeGuidance(ids, runnerCmd)) console.log(line);
 }
 
 function findVenvPython(dir) {

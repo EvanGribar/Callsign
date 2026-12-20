@@ -12,3 +12,19 @@ export { resolveDuplicate, type DuplicateResolution } from "./duplicates.js";
 export { manifest, locateManifest, readManifest, ManifestFileError, type ManifestFile } from "./manifests.js";
 export { diff, formatMarkdown, formatWorkspaceMarkdown, formatText, DiffSourceError, CURRENT, type DiffResult, type DiffSource, type DiffEntry, type ChangedCode, type WorkspaceMarkdownEntry } from "./diff.js";
 export { recover, type RecoverResult, type RecoverOptions } from "./recover.js";
+export {
+  formatSarif,
+  SARIF_RULES,
+  SARIF_RULE_IDS,
+  SARIF_SCHEMA,
+  SARIF_VERSION,
+  type SarifLog,
+  type SarifRun,
+  type SarifResult,
+  type SarifReportingDescriptor,
+  type SarifRuleId,
+  type SarifLevel,
+  type SarifInvocation,
+  type SarifLocation,
+  type SarifPhysicalLocation,
+} from "./sarif.js";

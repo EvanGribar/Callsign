@@ -33,7 +33,7 @@ describe("install-template pure helpers", () => {
   const end = text.indexOf("// installer-pure-helpers:end");
   assert.ok(start !== -1 && end > start, "pure helper markers present");
   const helpers = new Function(
-    `${text.slice(start, end)}\nreturn { toPosix, localSpecForms, escapeJsonStringContent, yarnMajorFromVersion, isBerryYarnLockText, workspaceRootFlagFor, packageJsonSpec, npmLockSpecStrings, npmLockIntegrity, parsePnpmWorkspacePatterns, workspacePatternsFromPackageJson, globToRegExp, findYarnBerryChecksum, rewriteTextLockfile };`,
+    `${text.slice(start, end)}\nreturn { toPosix, localSpecForms, escapeJsonStringContent, yarnMajorFromVersion, isBerryYarnLockText, workspaceRootFlagFor, packageJsonSpec, npmLockSpecStrings, npmLockIntegrity, parsePnpmWorkspacePatterns, workspacePatternsFromPackageJson, globToRegExp, findYarnBerryChecksum, rewriteTextLockfile, detectManualRuntimeIds, manualRuntimeGuidance };`,
   )();
 
   it("detects the Yarn major version", () => {
@@ -122,6 +122,23 @@ describe("install-template pure helpers", () => {
     assert.equal(re.test("apps/web/sub"), false);
     const deep = helpers.globToRegExp("packages/**");
     assert.equal(deep.test("packages/a/b"), true);
+  });
+
+  it("detects Java, Kotlin, C#, PHP, and Ruby manifests and formats runtime guidance", () => {
+    assert.deepEqual(helpers.detectManualRuntimeIds(["pom.xml", "src/Main.java"]), ["java"]);
+    assert.deepEqual(helpers.detectManualRuntimeIds(["build.gradle.kts", "src/Main.kt"]), ["kotlin"]);
+    assert.deepEqual(helpers.detectManualRuntimeIds(["build.gradle.kts", "src/Main.java", "src/Extra.kt"]), ["java", "kotlin"]);
+    assert.deepEqual(helpers.detectManualRuntimeIds(["App/App.csproj", "App/Program.cs"]), ["csharp"]);
+    assert.deepEqual(helpers.detectManualRuntimeIds(["composer.json", "src/app.php"]), ["php"]);
+    assert.deepEqual(helpers.detectManualRuntimeIds(["Gemfile", "lib/app.rb"]), ["ruby"]);
+    assert.deepEqual(helpers.detectManualRuntimeIds(["package.json", "src/index.ts"]), []);
+
+    const guidance = helpers.manualRuntimeGuidance(["java", "csharp", "php", "ruby"]).join("\n");
+    assert.ok(guidance.includes("runtimes/jvm") && guidance.includes("mvn install"));
+    assert.ok(guidance.includes("runtimes/dotnet") && guidance.includes("ProjectReference"));
+    assert.ok(guidance.includes("runtimes/php") && guidance.includes("Composer `path` repository"));
+    assert.ok(guidance.includes("runtimes/ruby") && guidance.includes("gem build"));
+    assert.ok(guidance.includes("node .callsign/cli/callsign.js generate"));
   });
 });
 
@@ -351,5 +368,22 @@ describe("install-template end to end (fake release, local server)", () => {
     assert.ok(lock.includes(`tarball: ${urls.cli}`), "pnpm-lock cli tarball");
     assert.ok(!/(?<![\w])file:/.test(lock), "pnpm-lock has no file: spec left");
     assert.ok(r2.stdout.includes('fake callsign argv=["--cwd","apps/web","setup"]'));
+  });
+
+  it("non-JS (Java): installs @callsign/cli into .callsign/cli/ and prints manual runtime guidance", async () => {
+    renderInstaller();
+    counts.clear();
+    const project = tempDir("callsign-java-project-");
+    writeFileSync(join(project, "pom.xml"), "<project></project>\n");
+    mkdirSync(join(project, "src"), { recursive: true });
+    writeFileSync(join(project, "src/Main.java"), 'public class Main { void f() { throw new RuntimeException("x"); } }\n');
+    const r = await spawnAsync(process.execPath, [installer, "--no-setup"], {
+      cwd: project,
+      env: { ...process.env, npm_config_audit: "false", npm_config_fund: "false", npm_config_update_notifier: "false" },
+    });
+    assert.equal(r.status, 0, `installer failed:\n${r.stdout}\n${r.stderr}`);
+    assert.ok(r.stdout.includes("Installed @callsign/cli into .callsign/cli/"));
+    assert.ok(r.stdout.includes("Java runtime:") && r.stdout.includes("runtimes/jvm"));
+    assert.ok(r.stdout.includes("node .callsign/cli/callsign.js generate"));
   });
 });
