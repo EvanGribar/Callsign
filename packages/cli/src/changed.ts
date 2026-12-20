@@ -9,6 +9,14 @@ export type ChangedFiles =
   | { ok: true; base: string; files: string[] }
   | { ok: false; base: string; reason: string };
 
+/**
+ * Files staged in the git index, for `check --staged` and `generate --staged`.
+ * Never throws: when git cannot answer, it returns a reason.
+ */
+export type StagedFiles =
+  | { ok: true; files: string[] }
+  | { ok: false; reason: string };
+
 /** Run git in `root` and return its stdout. Throws when git fails or is missing. */
 export function git(root: string, args: string[]): string {
   return execFileSync("git", args, { cwd: root, stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 }).toString();
@@ -16,6 +24,27 @@ export function git(root: string, args: string[]): string {
 
 function split(out: string): string[] {
   return out.split("\0").filter((p) => p.length > 0);
+}
+
+interface RepoMember {
+  root: string;
+  prefix: string;
+}
+
+/** Group project roots by their containing git repository top-level. */
+function groupByRepo(roots: string[]): { repos: Map<string, RepoMember[]>; failed: string[] } {
+  const repos = new Map<string, RepoMember[]>();
+  const failed: string[] = [];
+  for (const root of roots) {
+    try {
+      const [top, prefix = ""] = git(root, ["rev-parse", "--show-toplevel", "--show-prefix"]).split(/\r?\n/);
+      if (!top) throw new Error("no top level");
+      repos.set(top, [...(repos.get(top) ?? []), { root, prefix }]);
+    } catch {
+      failed.push(root);
+    }
+  }
+  return { repos, failed };
 }
 
 /**
@@ -41,15 +70,9 @@ export function changedFilesFor(roots: string[], base?: string): Map<string, Cha
     for (const r of roots) out.set(r, { ok: false, base: ref, reason: `"${ref}" is not a git revision` });
     return out;
   }
-  const repos = new Map<string, { root: string; prefix: string }[]>();
-  for (const root of roots) {
-    try {
-      const [top, prefix = ""] = git(root, ["rev-parse", "--show-toplevel", "--show-prefix"]).split(/\r?\n/);
-      if (!top) throw new Error("no top level");
-      repos.set(top, [...(repos.get(top) ?? []), { root, prefix }]);
-    } catch {
-      out.set(root, { ok: false, base: ref, reason: "not a git repository (or git is not installed)" });
-    }
+  const { repos, failed } = groupByRepo(roots);
+  for (const root of failed) {
+    out.set(root, { ok: false, base: ref, reason: "not a git repository (or git is not installed)" });
   }
   for (const [top, members] of repos) {
     const answer = repoChanges(top, ref, base !== undefined);
@@ -63,6 +86,50 @@ export function changedFilesFor(roots: string[], base?: string): Map<string, Cha
     }
   }
   return out;
+}
+
+/**
+ * Paths staged in the git index, relative to `root` and using `/`.
+ * Excludes unstaged working-tree edits and untracked files; includes staged additions,
+ * modifications, and deletions (by old path).
+ */
+export function stagedFiles(root: string): StagedFiles {
+  return stagedFilesFor([root]).get(root)!;
+}
+
+/**
+ * `stagedFiles` for several project roots at once (a workspace). Queries the git index
+ * once per repository top-level and partitions staged paths per root.
+ */
+export function stagedFilesFor(roots: string[]): Map<string, StagedFiles> {
+  const out = new Map<string, StagedFiles>();
+  const { repos, failed } = groupByRepo(roots);
+  for (const root of failed) {
+    out.set(root, { ok: false, reason: "not a git repository (or git is not installed)" });
+  }
+  for (const [top, members] of repos) {
+    const answer = repoStaged(top);
+    for (const { root, prefix } of members) {
+      if (!answer.ok) {
+        out.set(root, answer);
+        continue;
+      }
+      const files = answer.files.filter((f) => f.startsWith(prefix)).map((f) => f.slice(prefix.length));
+      out.set(root, { ok: true, files });
+    }
+  }
+  return out;
+}
+
+/** Staged paths in the git index at `top`, relative to it, sorted and deduplicated. */
+function repoStaged(top: string): StagedFiles {
+  try {
+    const staged = split(git(top, ["-c", "core.quotePath=false", "diff", "--cached", "--name-only", "-z", "--no-renames", "--"]));
+    const files = [...new Set(staged.map((f) => f.replace(/\\/g, "/")))].sort();
+    return { ok: true, files };
+  } catch {
+    return { ok: false, reason: "git diff --cached failed" };
+  }
 }
 
 /** Changed paths of the whole repository at `top`, relative to it, sorted and deduplicated. */

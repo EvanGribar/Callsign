@@ -243,6 +243,90 @@ export async function loadAll() {
     const again = await fx.cli("annotate", "--plan", "--json");
     expect(again.json.alreadyMarked).toBe(2);
   });
+
+  it("annotates an unmarked .catch() sibling when another .catch() in Promise.all is already marked", async () => {
+    fx = fixture({
+      "src/a.ts": `import Stripe from "stripe";
+const stripe = new Stripe("k");
+
+export async function loadAll() {
+  const both = await Promise.all([
+    stripe.invoices.list().catch(/* callsign:failure invoice list failed */ (e) => { console.log(e); return []; }),
+    stripe.customers.list().catch((e) => { console.log(e); return []; }),
+  ]);
+  return both;
+}
+`,
+    });
+    const planned = await fx.cli("annotate", "--plan", "--json");
+    expect(planned.code).toBe(0);
+    expect(planned.json).toMatchObject({ entries: 1, alreadyMarked: 1 });
+    const entries = plan().entries;
+    expect(entries).toHaveLength(1);
+    expect(entries[0].guarded).toBe("stripe.customers.list");
+    decide((e) => {
+      e.decision = "accept";
+      e.label = "customer list failed";
+    });
+    const w = await fx.cli("annotate", "--apply", "--write", "--json");
+    expect(w.json.outcomes.map((o: any) => o.status)).toEqual(["annotated"]);
+    const out = fx.read("src/a.ts");
+    expect(out).toContain(".catch(/* callsign:failure invoice list failed */ (e)");
+    expect(out).toContain(".catch(/* callsign:failure customer list failed */ (e)");
+    const again = await fx.cli("annotate", "--plan", "--json");
+    expect(again.json).toMatchObject({ entries: 0, alreadyMarked: 2 });
+  });
+
+  it("annotates statement-start chained .catch() calls inline", async () => {
+    const { locate } = await import("../src/annotate.js");
+    const expr = 'fetch("/a").catch(() => {}).then(() => fetch("/b").catch(() => {}));\n';
+    const first = locate("src/a.ts", expr, 1, 1);
+    expect(first).toMatchObject({ kind: "insert", inline: true, offset: expr.indexOf("() => {}") });
+
+    const src = `export function loadChained() {
+  fetch("/a").catch((e) => { console.log(e); }).then(() => fetch("/b").catch((e) => { console.log(e); }));
+}
+`;
+    fx = fixture({ "src/a.ts": src });
+    const planned = await fx.cli("annotate", "--plan", "--json");
+    expect(planned.code).toBe(0);
+    expect(planned.json).toMatchObject({ entries: 2, alreadyMarked: 0 });
+    const labels = ["first fetch failed", "second fetch failed"];
+    decide((e) => {
+      e.decision = "accept";
+      e.label = labels.shift()!;
+    });
+    const w = await fx.cli("annotate", "--apply", "--write", "--json");
+    expect(w.json.outcomes.map((o: any) => o.status)).toEqual(["annotated", "annotated"]);
+    const out = fx.read("src/a.ts");
+    expect(out).toContain('fetch("/a").catch(/* callsign:failure first fetch failed */ (e) => { console.log(e); })');
+    expect(out).toContain('fetch("/b").catch(/* callsign:failure second fetch failed */ (e) => { console.log(e); })');
+    const again = await fx.cli("annotate", "--plan", "--json");
+    expect(again.json).toMatchObject({ entries: 0, alreadyMarked: 2 });
+  });
+
+  it("treats a mark above a statement-start .catch() as marking only that call", async () => {
+    const src = `export function loadChained() {
+  // callsign:failure first fetch failed
+  fetch("/a").catch((e) => { console.log(e); }).then(() => fetch("/b").catch((e) => { console.log(e); }));
+}
+`;
+    fx = fixture({ "src/a.ts": src });
+    const planned = await fx.cli("annotate", "--plan", "--json");
+    expect(planned.code).toBe(0);
+    expect(planned.json).toMatchObject({ entries: 1, alreadyMarked: 1 });
+    decide((e) => {
+      e.decision = "accept";
+      e.label = "second fetch failed";
+    });
+    const w = await fx.cli("annotate", "--apply", "--write", "--json");
+    expect(w.json.outcomes.map((o: any) => o.status)).toEqual(["annotated"]);
+    const out = fx.read("src/a.ts");
+    expect(out).toContain('// callsign:failure first fetch failed\n  fetch("/a").catch((e) => { console.log(e); })');
+    expect(out).toContain('fetch("/b").catch(/* callsign:failure second fetch failed */ (e) => { console.log(e); })');
+    const again = await fx.cli("annotate", "--plan", "--json");
+    expect(again.json).toMatchObject({ entries: 0, alreadyMarked: 2 });
+  });
 });
 
 describe("annotate parses each file once", () => {

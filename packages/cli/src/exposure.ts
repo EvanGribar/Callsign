@@ -107,6 +107,8 @@ export interface ExposureReport {
 }
 
 const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression", "ObjectMethod", "ClassMethod", "ClassPrivateMethod"]);
+const TYPE_ONLY_NODES = new Set(["TSTypeAliasDeclaration", "TSInterfaceDeclaration", "TSDeclareFunction", "TSDeclareMethod"]);
+const TYPE_ONLY_KEYS = new Set(["typeAnnotation", "returnType", "typeParameters", "superTypeParameters", "superTypeArguments", "typeArguments", "implements"]);
 const CODE_IN_TEXT = /(?<![A-Za-z0-9-])([A-Z][A-Z0-9]{1,9}-[0-9A-F]{8})(?![A-Za-z0-9-])/g;
 const GENERATED_TAG = /@generated\b/;
 
@@ -188,16 +190,20 @@ function codesIn(fn: Node, consts: Map<string, string>, enclosing: Node[]): Foun
     for (const m of text.matchAll(CODE_IN_TEXT)) found.push({ code: m[1]!, line, via, nested });
   };
   const visit = (n: Node, nested: boolean, parent: Node | null, key: string | null): void => {
+    if (TYPE_ONLY_NODES.has(n.type)) return;
     const t = textOf(n);
     if (t !== null) scan(t, n.loc.start.line, "literal", nested);
     else if (n.type === "Identifier" && consts.has(n.name) && !locals.has(n.name)) {
       // A reference, not a declaration, property name or member name.
-      const isKey = parent && (((parent.type === "ObjectProperty" || parent.type === "ClassProperty" || parent.type === "ObjectMethod") && key === "key" && !parent.computed) || (parent.type === "MemberExpression" && key === "property" && !parent.computed));
+      const isKey =
+        parent &&
+        (((parent.type === "ObjectProperty" || parent.type === "ClassProperty" || parent.type === "ObjectMethod" || parent.type === "ClassMethod") && key === "key" && !parent.computed) ||
+          ((parent.type === "MemberExpression" || parent.type === "OptionalMemberExpression") && key === "property" && !parent.computed));
       if (!isKey) scan(consts.get(n.name)!, n.loc.start.line, "constant", nested);
     }
     const entering = n !== fn && FUNCTIONS.has(n.type);
     for (const k of Object.keys(n)) {
-      if (k === "loc" || k === "extra" || k.endsWith("Comments") || k === "tokens") continue;
+      if (k === "loc" || k === "extra" || k.endsWith("Comments") || k === "tokens" || TYPE_ONLY_KEYS.has(k)) continue;
       const v = n[k];
       for (const c of Array.isArray(v) ? v : [v]) if (c && typeof c === "object" && typeof c.type === "string") visit(c as Node, nested || entering, n, k);
     }
@@ -357,7 +363,7 @@ export async function exposureReport(loaded: LoadedConfig, options: { registry?:
   const inputs = snapshot ?? (await discoverFiles(loaded)).map(file => ({ file, source: undefined }));
   for (const { file, source: cached } of inputs) {
     // Exposure reads JavaScript's functions and error pages; marks in other languages are only registered.
-    if (file.endsWith(".d.ts") || languageOf(file) !== null) continue;
+    if (/\.d\.(?:m|c)?ts$/.test(file) || languageOf(file) !== null) continue;
     let source: string;
     try {
       source = cached ?? readFileSync(join(loaded.root, file), "utf8");

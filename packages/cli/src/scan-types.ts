@@ -1,4 +1,5 @@
 import type { ErrorIndex } from "./errors.js";
+import type { FailureReport } from "./failures.js";
 import type { Instrument } from "./languages/native/common.js";
 import type { ThrowAccount } from "./throws.js";
 
@@ -106,4 +107,6 @@ export interface ScanResult {
   index: ErrorIndex;
   /** Exception classes known across the scanned files in other languages. */
   foreignIndex: ForeignIndex;
+  /** Populated when `scanProject(loaded, { failures: true })` is called. */
+  failures?: FailureReport;
 }

@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { readBaseline } from "../src/baseline.js";
+import { VERSION } from "../src/cli.js";
 import { CONFIG_KEYS, CONFIG_SCHEMA_URL, ENFORCEMENT_LEVELS, EXPOSURE_LEVELS, PACKAGE_ERROR_KEYS, configSchema } from "../src/config.js";
 import { isValidCode } from "../src/ids.js";
 import { readManifest } from "../src/manifests.js";
@@ -67,13 +68,16 @@ describe("real output matches the schemas", () => {
     );
     const failing = await fx.cli("check", "--json");
     expectValid("check-result", failing.json);
+    expect(failing.json.cliVersion).toBe(VERSION);
     expect(failing.json.issues.length).toBeGreaterThan(0);
 
     await fx.cli("generate");
     await fx.cli("baseline");
     expectValid("registry", readJson(join(fx.root, ".callsign/errors.json")));
     expectValid("baseline", readJson(join(fx.root, ".callsign/baseline.json")));
-    expectValid("check-result", (await fx.cli("check", "--json")).json);
+    const passing = await fx.cli("check", "--json");
+    expectValid("check-result", passing.json);
+    expect(passing.json.cliVersion).toBe(VERSION);
 
     const m = await fx.cli("manifest", "--release", "1.0.0", "--out", "m1.json");
     expect(m.code).toBe(0);
@@ -83,6 +87,7 @@ describe("real output matches the schemas", () => {
     await fx.cli("generate");
     const diff = await fx.cli("diff", "m1.json", "current", "--json");
     expectValid("diff-result", diff.json);
+    expect(diff.json.cliVersion).toBe(VERSION);
     expect(diff.json.summary.added).toBe(1);
   });
 
@@ -91,6 +96,7 @@ describe("real output matches the schemas", () => {
     await fx.cli("generate");
     const r = await fx.cli("exposure", "--json");
     expectValid("exposure-result", r.json);
+    expect(r.json.cliVersion).toBe(VERSION);
     expect(r.json.findings).toHaveLength(1);
   });
 

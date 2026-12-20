@@ -10,4 +10,4 @@
 | `--version` prints a different version than the pin | The two packages may be on different versions; reinstall both from the pinned release. |
 | Scan finds test files or fixtures | Add them to `exclude` in `callsign.config.json` before the real `generate`. |
 | Scan finds too few errors | Run `callsign scan --json`: read `ambiguous` and `throws[]` (every `throw` and why it was skipped). |
-| Node is older than 22.12 | The CLI needs 22.12 or newer. Tell the user. |
+| Node is unsupported (not `^22.18.0` or `>=24.11.0`) | The CLI needs Node.js ^22.18.0 or >=24.11.0. Tell the user. |

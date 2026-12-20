@@ -1,5 +1,5 @@
 // The block `setup` adds to AGENTS.md or CLAUDE.md. It is a copy of the snippet in
-// docs/agents.md and skills/callsign-setup/SKILL.md; scripts/check-agent-docs.mjs fails CI if
+// docs/agents.md and skills/callsign-setup/references/manual-setup.md; scripts/check-agent-docs.mjs fails CI if
 // the three differ. It is here so the advice is complete for someone who has only the installed
 // package, not a checkout of the repository.
 const AGENTS_SNIPPET = `## Error codes (Callsign)

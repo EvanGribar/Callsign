@@ -5,7 +5,7 @@
   "type": "module",
   "packageManager": "pnpm@10.28.0",
   "engines": {
-    "node": ">=22.12"
+    "node": "^22.18.0 || >=24.11.0"
   },
   "scripts": {
     "prepare": "node scripts/setup-git-hooks.mjs",
@@ -13,7 +13,7 @@
     "test": "pnpm build && vitest run",
     "typecheck": "pnpm --filter \"./packages/*\" typecheck",
     "verify": "pnpm typecheck && pnpm test && node --test \"scripts/test/*.test.mjs\" && pnpm skills:check && node scripts/check-workflows.mjs && node scripts/check-benchmark-docs.mjs && node scripts/check-internal-exports.mjs",
-    "verify:full": "pnpm verify && pnpm bench:cli-scale:check && pnpm bench:maintenance:check && node --test \"benchmark/runtime/test/*.test.mjs\" && node benchmark/runtime/run.mjs --check && pnpm lifecycle:e2e && pnpm demo:test",
+    "verify:full": "pnpm verify && pnpm bench:cli-scale:check && pnpm bench:maintenance:check && node --test \"benchmark/compat/test/*.test.mjs\" && node --test \"benchmark/runtime/test/*.test.mjs\" && node benchmark/runtime/run.mjs --check && pnpm lifecycle:e2e && pnpm demo:test",
     "project:changes": "node scripts/project-changes.mjs",
     "example:build": "pnpm build && pnpm --filter callsign-example-nextjs build",
     "example:e2e": "pnpm --filter callsign-example-nextjs e2e",
@@ -25,7 +25,7 @@
     "plugins:sync": "node scripts/check-plugins.mjs --write",
     "plugins:check": "node scripts/check-plugins.mjs",
     "skills:sync": "pnpm build && node scripts/skill-compat.mjs --write && node scripts/check-plugins.mjs --write",
-    "skills:check": "pnpm build && node scripts/skill-compat.mjs && node scripts/check-plugins.mjs && node scripts/check-agent-docs.mjs",
+    "skills:check": "pnpm build && node scripts/skill-compat.mjs && node scripts/check-plugins.mjs && node scripts/check-agent-docs.mjs && node scripts/pinned-release.mjs",
     "verify:workflow": "node scripts/verify-packaged-workflow.mjs",
     "verify:integrations": "node scripts/verify-packaged-integrations.mjs",
     "bench": "node benchmark/bench.mjs",
