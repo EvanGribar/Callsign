@@ -24,8 +24,8 @@ and pnpm.
 
 ```bash
 pnpm install
-pnpm verify         # fast local gate: typecheck, test, skills:check, script unit tests, workflow security check
-pnpm verify:full    # broader local gate: verify + bench:cli-scale:check, maintenance bench, runtime size/zero-dep check, lifecycle e2e, public demo test
+pnpm verify         # fast local gate: typecheck, test, skills:check (including pinned release check), script unit tests, workflow security check
+pnpm verify:full    # broader local gate: verify + bench:cli-scale:check, maintenance bench, compat benchmark tests, runtime size/zero-dep check, lifecycle e2e, public demo test
 pnpm project:changes --base main  # deterministic risk & verification projection for current branch
 pnpm test           # builds the packages, then runs vitest
 pnpm typecheck
@@ -37,7 +37,7 @@ pnpm verify:tarball --serve release  # install the demo from those tarballs by U
 pnpm plugins:sync   # copy skills/ into the agent plugin after editing a skill
 pnpm plugins:check  # fail if the plugin's skills or versions are out of step (runs in CI)
 pnpm skills:sync    # build, sync skill-compat/versioned URLs and plugins/callsign/skills/
-pnpm skills:check   # build, check skill compat, plugin sync and agent docs (runs in CI)
+pnpm skills:check   # build, check skill compat, plugin sync, agent docs and pinned release (runs in CI)
 node scripts/check-workflows.mjs  # check GitHub Actions SHA pinning, permissions and injection safety
 pnpm bench:maintenance:check      # deterministic maintenance benchmark regression check
 pnpm bench:runtime:check          # runtime size budgets and zero-dependency check

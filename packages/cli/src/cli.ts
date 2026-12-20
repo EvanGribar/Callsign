@@ -65,7 +65,7 @@ const defaultIo: Io = {
 };
 
 function emitJson(io: Io, command: string, ok: boolean, data: object): void {
-  io.out(JSON.stringify({ schemaVersion: 1, command, ok, ...data }, null, 2));
+  io.out(JSON.stringify({ schemaVersion: 1, cliVersion: VERSION, command, ok, ...data }, null, 2));
 }
 
 function loc(s: { file: string; line: number | null }): string {
