@@ -1,5 +1,5 @@
 import type { Duplicate, RegistryEntry } from "./registry.js";
-import type { ErrorSite } from "./scan.js";
+import type { ErrorSite } from "./scan-types.js";
 import { describeSite } from "./util.js";
 
 /**

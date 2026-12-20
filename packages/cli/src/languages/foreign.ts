@@ -9,7 +9,8 @@
  */
 import { collectMarks, markToSite } from "../failure-marks.js";
 import type { Node } from "../ast.js";
-import type { AmbiguousSite, ErrorSite, FileScan } from "../scan.js";
+import type { AmbiguousSite, ErrorSite, FileScan, ForeignIndex } from "../scan-types.js";
+export type { ForeignIndex } from "../scan-types.js";
 import type { SkipKind, ThrowAccount } from "../throws.js";
 import { languageById, type LanguageSpec } from "./catalog.js";
 import { lex, type Lexed } from "./lexer.js";
@@ -29,12 +30,6 @@ function keywordFunction(header: string): string | null | undefined {
 }
 
 const DETECTORS: Record<string, NativeDetector> = { python, go, java, kotlin, csharp, php, ruby };
-
-/** Exception classes known across the project, per language. */
-export interface ForeignIndex {
-  /** `builtins: false` when the file imports the name, so a built-in of the same name does not count. */
-  isErrorClass(language: string, name: string, options?: { builtins?: boolean }): boolean;
-}
 
 export interface ForeignFacts {
   language: string;

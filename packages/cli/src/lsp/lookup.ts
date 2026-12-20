@@ -1,6 +1,6 @@
 import { resolveInside } from "../boundary.js";
 import { inspect, type InspectResult } from "../project.js";
-import type { ErrorSite } from "../scan.js";
+import type { ErrorSite } from "../scan-types.js";
 import { LineIndex, pathToUri, type Hover, type Location, type Position, type Range } from "./protocol.js";
 import type { LspWorkspace, ProjectState } from "./workspace.js";
 
