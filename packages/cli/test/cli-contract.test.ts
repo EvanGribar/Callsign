@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { VERSION } from "../src/cli.js";
 import { fixture, type Fixture } from "./helpers.js";
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -30,6 +31,7 @@ describe("context --event", () => {
     await fx.cli("generate");
     const missing = await fx.cli("context", "--event", "missing.json", "--json");
     expect(missing.code).toBe(2);
+    expect(missing.json.cliVersion).toBe(VERSION);
     expect(missing.json.error.type).toBe("event-invalid");
     expect(missing.json.error.message).toContain("does not exist");
 
@@ -64,16 +66,17 @@ describe("usage errors with --json", () => {
     const missingOption = await fx.cli("manifest", "--json");
     expect(missingOption.code).toBe(2);
     expect(missingOption.err).toBe("");
-    expect(missingOption.json).toMatchObject({ schemaVersion: 1, command: "manifest", ok: false, error: { type: "usage" } });
+    expect(missingOption.json).toMatchObject({ schemaVersion: 1, cliVersion: VERSION, command: "manifest", ok: false, error: { type: "usage" } });
     expect(missingOption.json.error.message).toContain("--release");
 
     const unknown = await fx.cli("check", "--bad", "--json");
     expect(unknown.code).toBe(2);
-    expect(unknown.json).toMatchObject({ command: "check", ok: false, error: { type: "usage" } });
+    expect(unknown.json).toMatchObject({ cliVersion: VERSION, command: "check", ok: false, error: { type: "usage" } });
     expect(unknown.json.error.message).toContain("--bad");
 
     const missingArg = await fx.cli("inspect", "--json");
     expect(missingArg.code).toBe(2);
+    expect(missingArg.json.cliVersion).toBe(VERSION);
     expect(missingArg.json.command).toBe("inspect");
   });
 
@@ -212,7 +215,7 @@ describe("callsign list filters and --verbose", () => {
 
     const all = await fx.cli("list", "--json");
     expect(all.code).toBe(0);
-    expect(all.json).toMatchObject({ schemaVersion: 1, command: "list", ok: true, count: 3 });
+    expect(all.json).toMatchObject({ schemaVersion: 1, cliVersion: VERSION, command: "list", ok: true, count: 3 });
 
     // --search across message, kind, symbol, file, code (case-insensitive)
     const byMsg = await fx.cli("list", "--search", "DECLINED", "--json");

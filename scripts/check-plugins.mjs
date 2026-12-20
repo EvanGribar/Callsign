@@ -28,7 +28,7 @@ const expect = (cond, msg) => cond || problems.push(msg);
 // Versioned release URLs in docs. release-please's generic updater replaces only the first version
 // on a line, and these lines carry two (the tag and the file name), so this script owns them.
 const version = json("packages/runtime/package.json").version;
-const versionedDocs = ["README.md", "docs/install.md", "docs/languages.md", "docs/github-action.md", "docs/security.md", "skills/callsign-setup/SKILL.md", "runtimes/python/README.md"];
+const versionedDocs = ["README.md", "docs/install.md", "docs/languages.md", "docs/github-action.md", "docs/security.md", "skills/callsign-setup/SKILL.md", "skills/callsign-setup/references/manual-setup.md", "runtimes/python/README.md"];
 const SEMVER = String.raw`\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?`;
 const versionPatterns = [
   new RegExp(String.raw`(releases/download/v)(${SEMVER})(/)`, "g"),
