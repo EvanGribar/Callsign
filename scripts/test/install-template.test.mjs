@@ -435,7 +435,7 @@ describe("install-template end to end (fake release, local server)", () => {
     assert.match(stdout, /run `pnpm exec callsign setup`/);
     const lock = readFileSync(join(project, "pnpm-lock.yaml"), "utf8");
     for (const key of ["runtime", "cli"]) {
-      assert.ok(lock.includes(`tarball: ${urls[key]}`), `pnpm-lock tarball for ${key}, got:\n${lock}`);
+      assert.ok(lock.includes(`tarball: ${urls[key]}`), `pnpm-lock tarball for ${key}`);
       assert.ok(lock.includes(`integrity: ${sha512(tarballs[key])}`), `pnpm-lock integrity for ${key}`);
     }
     assert.ok(!/(?<![\w])file:/.test(lock), `pnpm-lock has no file: spec left, got:\n${lock.split("\n").filter((l) => /(?<![\w])file:/.test(l)).join("\n")}`);
@@ -499,7 +499,7 @@ describe("install-template end to end (fake release, local server)", () => {
     const { project, urls } = await runWorkspaceInstaller("pnpm");
     const lock = readFileSync(join(project, "pnpm-lock.yaml"), "utf8");
     for (const key of ["runtime", "cli"]) {
-      assert.ok(lock.includes(`tarball: ${urls[key]}`), `pnpm-lock tarball for ${key}`);
+      assert.ok(lock.includes(`tarball: ${urls[key]}`), `pnpm-lock tarball for ${key}, got:\n${lock}`);
       assert.ok(lock.includes(`integrity: ${sha512(tarballs[key])}`), `pnpm-lock integrity for ${key}`);
     }
     assert.ok(!/(?<![\w])file:/.test(lock), `pnpm-lock has no file: spec left, got:\n${lock.split("\n").filter((l) => /(?<![\w])file:/.test(l)).join("\n")}`);
