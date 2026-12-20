@@ -19,7 +19,7 @@ import type { LoadedConfig } from "./config.js";
 import { ConfigError } from "./config.js";
 import { collectMarks } from "./failure-marks.js";
 import { scanFailures, type FailureSite } from "./failures.js";
-import { pluginsFor, RECOVERABLE } from "./scan.js";
+import { pluginsFor, RECOVERABLE } from "./parse-options.js";
 import { languageOf } from "./languages/catalog.js";
 
 export const PLAN_KIND = "callsign-annotation-plan";

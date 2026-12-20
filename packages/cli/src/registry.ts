@@ -5,7 +5,7 @@ import { z } from "zod";
 import { resolveInside } from "./boundary.js";
 import { compareSites, formatIssues, groupBy, versionProblem } from "./util.js";
 import { CODE_PATTERN, NAMESPACE_PATTERN } from "./ids.js";
-import type { ErrorSite } from "./scan.js";
+import type { ErrorSite } from "./scan-types.js";
 
 /** What a registry without failure sites is written as: byte-identical to every earlier release. */
 const BASE_VERSION = 1;

@@ -1,5 +1,5 @@
 import { isValidCode } from "./ids.js";
-import type { ErrorSite, ScanResult } from "./scan.js";
+import type { ErrorSite, ScanResult } from "./scan-types.js";
 
 /** Public, JSON-friendly view of a site (no byte offsets). */
 export interface SiteView {

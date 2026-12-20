@@ -1,36 +1,6 @@
-import type { CheckIssue } from "./check.js";
+import type { CheckIssue, FixHint } from "./check-types.js";
 
-/**
- * A machine-readable fix for one `check` issue, so an agent can act on it
- * without parsing the message.
- *
- * - `action` names the fix and is stable across releases.
- * - `command` is the Callsign command that applies it, or null when a person
- *   (or agent) has to edit a file first.
- * - `autoFixable` is true when running `command` alone fixes the issue.
- * - `instructions` says the same thing in one sentence.
- */
-export interface FixHint {
-  action:
-    | "generate"
-    | "remove-duplicate-identifier"
-    | "replace-invalid-identifier"
-    | "fix-syntax-or-exclude"
-    | "restore-registry"
-    | "fix-registry-namespace"
-    | "resolve-unresolved-error"
-    | "record-baseline"
-    | "restore-baseline"
-    | "prune-baseline"
-    | "replace-reused-identifier"
-    | "restore-registry-history"
-    | "revert-identifier-change"
-    | "fetch-base-history"
-    | "update-shown-code";
-  command: string | null;
-  autoFixable: boolean;
-  instructions: string;
-}
+export type { FixHint } from "./check-types.js";
 
 const GENERATE = "callsign generate --json";
 

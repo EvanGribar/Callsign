@@ -23,7 +23,8 @@ import { join } from "node:path";
 import { parse } from "@babel/parser";
 import { forEachChild, staticString, unwrapTs, walk, type Node } from "./ast.js";
 import type { LoadedConfig } from "./config.js";
-import { discoverFiles, enclosingSymbol, pluginsFor, RECOVERABLE } from "./scan.js";
+import { discoverFiles } from "./discover.js";
+import { enclosingSymbol, pluginsFor, RECOVERABLE } from "./parse-options.js";
 import { languageOf } from "./languages/catalog.js";
 
 export type FailurePattern = "catch-block" | "failed-http-request" | "server-5xx-response";

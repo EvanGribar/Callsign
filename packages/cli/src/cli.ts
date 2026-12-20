@@ -17,7 +17,7 @@ import { init, inspect, type InitAdvice, inspectRelease, list, scanSummary, type
 import { describeThrowSummary, notableSkips } from "./throws.js";
 import { RegistryError, loadRegistry, registryPath } from "./registry.js";
 import { setup, type SetupResult } from "./setup.js";
-import type { AmbiguousSite } from "./scan.js";
+import type { AmbiguousSite } from "./scan-types.js";
 import { exposureReport, type ExposureReport } from "./exposure.js";
 import { scanFailures, type FailureReport } from "./failures.js";
 import { applyPlan, DEFAULT_PLAN, planAnnotations, readPlan, writePlan } from "./annotate.js";
