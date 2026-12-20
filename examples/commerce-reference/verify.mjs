@@ -63,9 +63,10 @@ try {
   sh("git", ["clone", "-q", PIN.url, app], tmp);
   sh("git", ["checkout", "-q", PIN.commit], app);
   sh("pnpm", ["install", "--frozen-lockfile", "--ignore-scripts"], app);
+  const runtimeVersion = JSON.parse(readFileSync(join(REPO, "packages/runtime/package.json"), "utf8")).version;
   const packs = join(tmp, "packs");
   sh("pnpm", ["--filter", "@callsign/runtime", "pack", "--pack-destination", packs], REPO);
-  sh("pnpm", ["add", join(packs, "callsign-runtime-0.5.0.tgz"), "--ignore-scripts"], app);
+  sh("pnpm", ["add", join(packs, `callsign-runtime-${runtimeVersion}.tgz`), "--ignore-scripts"], app);
   sh("pnpm", ["add", "-D", "--save-exact", "--ignore-scripts", `vitest@${DEV.vitest}`, `playwright-core@${DEV["playwright-core"]}`], app);
   sh("git", ["add", "-A"], app);
   sh("git", ["-c", "user.name=ref", "-c", "user.email=ref@example.com", "commit", "-qm", "baseline"], app);
