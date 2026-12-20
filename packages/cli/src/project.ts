@@ -15,8 +15,6 @@ import { clearWorkspaceCache, findWorkspace } from "./workspaces.js";
 import { WorkspaceRootError } from "./workspace-run.js";
 import { suggestNamespace, suggestProjectName } from "./runner.js";
 
-export { suggestNamespace, suggestProjectName };
-
 // ---------------------------------------------------------------- init
 
 /** Throws Callsign could not prove create an error, and how strictly to enforce them. */
@@ -52,7 +50,7 @@ export interface InitResult {
 const STRICT_MAX = 5;
 const EXAMPLES = 5;
 
-export function adviseEnforcement(summary: ScanSummary, current: EnforcementLevel): InitAdvice {
+function adviseEnforcement(summary: ScanSummary, current: EnforcementLevel): InitAdvice {
   const unproven = summary.throws.filter((t) => t.outcome === "ambiguous");
   const base = {
     unprovenThrows: unproven.length,
