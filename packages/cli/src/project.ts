@@ -5,7 +5,7 @@ import { isSymlink, resolveInside } from "./boundary.js";
 import { CONFIG_FILE, loadConfig, writeDefaultConfig, type Enforcement as EnforcementLevel, type LoadedConfig } from "./config.js";
 import { locateManifest, readManifest } from "./manifests.js";
 import { emptyRegistry, findDuplicates, loadRegistry, registryPath, type Registry, type RegistryEntry } from "./registry.js";
-import { discoverFiles, scanProject, scanSource, type AmbiguousSite, type ErrorSite, type ScanProblem } from "./scan.js";
+import { scanProject, scanSource, type AmbiguousSite, type ErrorSite, type ScanProblem, type ScanResult } from "./scan.js";
 import { languageOf } from "./languages/catalog.js";
 import { buildForeignIndex } from "./languages/foreign.js";
 import { splitSites, viewSite, type SiteView } from "./sites.js";
@@ -90,15 +90,18 @@ export async function init(root: string, namespace = "APP"): Promise<InitResult>
     configCreated = true;
   }
   const loaded = loadConfig(root);
+  const scan = await scanProject(loaded, { includeSource: false });
   if (!configCreated) {
     // An existing config decides what is covered: report that, not what a new one would do.
-    const covered = new Set((await discoverFiles(loaded)).map((f) => languageOf(f)?.id ?? "javascript"));
+    const covered = new Set<string>();
+    for (const f of scan.files) covered.add(languageOf(f.file)?.id ?? "javascript");
+    for (const p of scan.problems) covered.add(languageOf(p.file)?.id ?? "javascript");
     languages = languages.map((l) => {
       const included = covered.has(l.id);
       return included === l.included ? l : { ...l, included, reason: included ? "covered by include in the config" : `not covered by include in the config (${l.reason})` };
     });
   }
-  const summary = await scanSummary(loaded);
+  const summary = summarizeScan(scan, loaded.config.namespace);
   const advice = adviseEnforcement(summary, loaded.config.enforcement);
   return { configPath: CONFIG_FILE, configCreated, namespace: loaded.config.namespace, summary, advice, languages };
 }
@@ -121,9 +124,8 @@ export interface ScanSummary {
   problems: ScanProblem[];
 }
 
-export async function scanSummary(loaded: LoadedConfig): Promise<ScanSummary> {
-  const scan = await scanProject(loaded, { includeSource: false });
-  const { identified, invalid, missing } = splitSites(scan, loaded.config.namespace);
+function summarizeScan(scan: ScanResult, namespace: string): ScanSummary {
+  const { identified, invalid, missing } = splitSites(scan, namespace);
   return {
     filesAnalyzed: scan.files.length,
     errorLocations: scan.sites.length,
@@ -137,6 +139,11 @@ export async function scanSummary(loaded: LoadedConfig): Promise<ScanSummary> {
     throwSummary: summarizeThrows(scan.throws),
     problems: scan.problems,
   };
+}
+
+export async function scanSummary(loaded: LoadedConfig): Promise<ScanSummary> {
+  const scan = await scanProject(loaded, { includeSource: false });
+  return summarizeScan(scan, loaded.config.namespace);
 }
 
 // ---------------------------------------------------------------- inspect / list
