@@ -25,7 +25,10 @@ export interface ExcerptLine {
   text: string;
 }
 
+export type EventSource = "sentry" | "problem-details" | "opentelemetry" | "posthog" | "pino" | "unknown";
+
 export interface EventSummary {
+  source: EventSource;
   eventId: string | null;
   release: string | null;
   environment: string | null;
@@ -77,7 +80,7 @@ function obj(v: unknown): Json | null {
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
 
 /** Sentry writes tags as an object, as `[key, value]` pairs, or as `{ key, value }` objects. */
-export function eventTag(event: Json, name: string): string | null {
+function eventTag(event: Json, name: string): string | null {
   const tags = event.tags;
   if (Array.isArray(tags)) {
     for (const t of tags) {
@@ -121,10 +124,104 @@ export function parseEvent(text: string): Json {
   return event;
 }
 
-/** The Callsign code a Sentry event carries, or null. */
+const PINO_LEVELS: Record<number, string> = {
+  10: "trace",
+  20: "debug",
+  30: "info",
+  40: "warn",
+  50: "error",
+  60: "fatal",
+};
+
+function validCode(v: string | null): string | null {
+  return v !== null && CODE_PATTERN.test(v) ? v : null;
+}
+
+function isProblemDetails(event: Json): boolean {
+  return typeof event.status === "number" || str(event.title) !== null || str(event.type) !== null;
+}
+
+/** Read an OpenTelemetry attribute from either a plain object map or an OTLP `{ key, value }` array. */
+function otelAttr(attrs: unknown, key: string): string | null {
+  if (Array.isArray(attrs)) {
+    for (const item of attrs) {
+      const o = obj(item);
+      if (!o || o.key !== key) continue;
+      const val = obj(o.value);
+      const s = val ? str(val.stringValue) : str(o.value);
+      if (s !== null) return s;
+    }
+    return null;
+  }
+  return str(obj(attrs)?.[key]);
+}
+
+function otelEventCode(event: Json): string | null {
+  const direct = validCode(otelAttr(event.attributes, CODE_NAME));
+  if (direct !== null) return direct;
+  if (Array.isArray(event.events)) {
+    for (const ev of event.events) {
+      const fromEvent = validCode(otelAttr(obj(ev)?.attributes, CODE_NAME));
+      if (fromEvent !== null) return fromEvent;
+    }
+  }
+  return null;
+}
+
+function detectEventSource(event: Json): EventSource {
+  if (
+    event.event_id !== undefined ||
+    event.eventID !== undefined ||
+    event.tags !== undefined ||
+    event.contexts !== undefined ||
+    obj(event.exception)?.values !== undefined ||
+    event.breadcrumbs !== undefined
+  ) {
+    return "sentry";
+  }
+  if (
+    event.spanId !== undefined ||
+    event.traceId !== undefined ||
+    event.span_id !== undefined ||
+    event.trace_id !== undefined ||
+    event.attributes !== undefined ||
+    Array.isArray(event.events)
+  ) {
+    return "opentelemetry";
+  }
+  const props = obj(event.properties);
+  if (
+    props !== null &&
+    (event.event !== undefined ||
+      event.distinct_id !== undefined ||
+      event.uuid !== undefined ||
+      str(props[CODE_NAME]) !== null ||
+      props.$exception_list !== undefined ||
+      props.$exception_type !== undefined ||
+      props.$exception_message !== undefined ||
+      props.$release !== undefined)
+  ) {
+    return "posthog";
+  }
+  if (isProblemDetails(event)) {
+    return "problem-details";
+  }
+  if (typeof event.level === "number" || str(event[CODE_NAME]) !== null || obj(event.err) !== null || str(event.msg) !== null) {
+    return "pino";
+  }
+  return "unknown";
+}
+
+/** The Callsign code a telemetry event carries, or null. */
 export function eventCode(event: Json): string | null {
-  const code = eventTag(event, CODE_NAME) ?? str(obj(obj(event.contexts)?.callsign)?.code) ?? str(event[CODE_NAME]);
-  return code !== null && CODE_PATTERN.test(code) ? code : null;
+  return (
+    validCode(eventTag(event, CODE_NAME)) ??
+    validCode(str(obj(obj(event.contexts)?.callsign)?.code)) ??
+    otelEventCode(event) ??
+    validCode(str(obj(event.properties)?.[CODE_NAME])) ??
+    validCode(str(event[CODE_NAME])) ??
+    (isProblemDetails(event) ? validCode(str(event.code)) : null)
+  );
 }
 
 function eventRelease(event: Json): string | null {
@@ -132,7 +229,97 @@ function eventRelease(event: Json): string | null {
   return str(r) ?? str(obj(r)?.version) ?? eventTag(event, "release");
 }
 
-export function summarizeEvent(event: Json): EventSummary {
+function pinoLevel(v: unknown): string | null {
+  if (typeof v === "number") return PINO_LEVELS[v] ?? String(v);
+  return str(v);
+}
+
+function summarizeEvent(event: Json): EventSummary {
+  const source = detectEventSource(event);
+  if (source === "problem-details") {
+    const type = str(event.title);
+    const value = str(event.detail);
+    return {
+      source,
+      eventId: str(event.incidentId),
+      release: null,
+      environment: null,
+      level: null,
+      exception: type !== null || value !== null ? { type, value } : null,
+      frames: [],
+    };
+  }
+  if (source === "opentelemetry") {
+    const resourceAttrs = obj(event.resource)?.attributes ?? event.resourceAttributes;
+    let exception: { type: string | null; value: string | null } | null = null;
+    if (Array.isArray(event.events)) {
+      const spanEvents = event.events.map(obj).filter((e): e is Json => e !== null);
+      const preferred = spanEvents.filter((e) => e.name === "exception");
+      const candidates = preferred.length > 0 ? preferred : spanEvents;
+      for (let i = candidates.length - 1; i >= 0; i--) {
+        const attrs = candidates[i]!.attributes;
+        const type = otelAttr(attrs, "exception.type");
+        const value = otelAttr(attrs, "exception.message");
+        if (type !== null || value !== null) {
+          exception = { type, value };
+          break;
+        }
+      }
+    }
+    return {
+      source,
+      eventId: str(event.spanId) ?? str(event.span_id) ?? str(event.traceId) ?? str(event.trace_id),
+      release: otelAttr(resourceAttrs, "service.version") ?? otelAttr(event.attributes, "service.version"),
+      environment:
+        otelAttr(resourceAttrs, "deployment.environment") ??
+        otelAttr(resourceAttrs, "deployment.environment.name") ??
+        otelAttr(event.attributes, "deployment.environment"),
+      level: null,
+      exception,
+      frames: [],
+    };
+  }
+  if (source === "posthog") {
+    const props = obj(event.properties) ?? {};
+    const list = Array.isArray(props.$exception_list) ? props.$exception_list : [];
+    const last = obj(list[list.length - 1]);
+    const type = str(last?.type) ?? str(props.$exception_type);
+    const value = str(last?.value) ?? str(last?.message) ?? str(props.$exception_message);
+    return {
+      source,
+      eventId: str(event.uuid) ?? str(event.distinct_id),
+      release: str(props.$release),
+      environment: str(props.$environment) ?? str(props.environment),
+      level: str(props.$level) ?? str(props.level),
+      exception: type !== null || value !== null ? { type, value } : null,
+      frames: [],
+    };
+  }
+  if (source === "pino") {
+    const err = obj(event.err);
+    const type = str(err?.type) ?? str(err?.name);
+    const value = str(err?.message) ?? str(event.msg);
+    return {
+      source,
+      eventId: null,
+      release: eventRelease(event),
+      environment: str(event.environment) ?? str(event.env),
+      level: pinoLevel(event.level),
+      exception: type !== null || value !== null ? { type, value } : null,
+      frames: [],
+    };
+  }
+  if (source === "unknown") {
+    return {
+      source,
+      eventId: str(event.id),
+      release: eventRelease(event),
+      environment: str(event.environment),
+      level: str(event.level),
+      exception: null,
+      frames: [],
+    };
+  }
   const values = obj(event.exception)?.values;
   const list = Array.isArray(values) ? values : [];
   const last = obj(list[list.length - 1]);
@@ -149,6 +336,7 @@ export function summarizeEvent(event: Json): EventSummary {
       inApp: typeof f.in_app === "boolean" ? f.in_app : null,
     }));
   return {
+    source,
     eventId: str(event.event_id) ?? str(event.eventID) ?? str(event.id),
     release: eventRelease(event),
     environment: str(event.environment),

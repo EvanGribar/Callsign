@@ -11,7 +11,21 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { ensureBase, failureGuidance, markerFor, upsertComment } from "./lib.mjs";
+import {
+  combineRawOutput,
+  ensureBase,
+  escapeWorkflowMessage,
+  failureGuidance,
+  formatCheckOutput,
+  formatCheckSummary,
+  formatCodeBlock,
+  formatIssueAnnotations,
+  markerFor,
+  parseCheckJson,
+  upsertComment,
+} from "./lib.mjs";
+
+export { formatCodeBlock };
 
 export function runNode(args, env) {
   const result = spawnSync(process.execPath, args, { encoding: "utf8", env, maxBuffer: 32 * 1024 * 1024 });
@@ -27,10 +41,10 @@ const env = process.env;
 const flag = (name) => /^(true|1|yes)$/i.test(env[`INPUT_${name}`] ?? "");
 
 const fail = (msg) => {
-  console.error(`::error::${msg}`);
+  console.error(`::error::${escapeWorkflowMessage(msg)}`);
   process.exit(1);
 };
-const warn = (msg) => console.log(`::warning::${msg}`);
+const warn = (msg) => console.log(`::warning::${escapeWorkflowMessage(msg)}`);
 const out = (key, value) => env.GITHUB_OUTPUT && appendFileSync(env.GITHUB_OUTPUT, `${key}=${value}\n`);
 const summary = (text) => env.GITHUB_STEP_SUMMARY && appendFileSync(env.GITHUB_STEP_SUMMARY, `${text}\n`);
 
@@ -68,21 +82,29 @@ export function resolveProjectDir(workspaceDir, workingDirectory) {
   return { workspace, project, rel };
 }
 
+/** Resolves `sarifFile` inside `project` and returns its absolute and workspace-relative POSIX paths. */
+export function resolveSarifOutputPath(workspace, project, sarifFile) {
+  const trimmed = String(sarifFile ?? "").trim();
+  if (!trimmed) return null;
+  if (isAbsolute(trimmed)) {
+    throw new Error(`sarif-file must be a path relative to working-directory, got "${sarifFile}"`);
+  }
+  const realWorkspace = resolveReal(workspace);
+  const realProject = resolveReal(project);
+  const abs = resolveReal(resolve(realProject, trimmed));
+  const relProject = relative(realProject, abs);
+  if (relProject === "" || relProject === ".." || relProject.startsWith(`..${sep}`) || isAbsolute(relProject)) {
+    throw new Error(`sarif-file must stay inside working-directory, got "${sarifFile}"`);
+  }
+  const relWorkspace = relative(realWorkspace, abs).replace(/\\/g, "/");
+  return { input: trimmed, abs, relWorkspace };
+}
+
 /** Creates a unique temporary working directory for downloading and unpacking the CLI tarball. */
 export function createWorkDir(processEnv = env) {
   const base = processEnv.RUNNER_TEMP || processEnv.TMPDIR || tmpdir();
   mkdirSync(base, { recursive: true });
   return mkdtempSync(join(base, "callsign-action-"));
-}
-
-/** Wraps text in a Markdown code fence longer than any backtick run inside the text. */
-export function formatCodeBlock(text, lang = "text") {
-  let longest = 0;
-  for (const match of String(text ?? "").matchAll(/`+/g)) {
-    if (match[0].length > longest) longest = match[0].length;
-  }
-  const fence = "`".repeat(Math.max(3, longest + 1));
-  return `${fence}${lang}\n${text}\n${fence}`;
 }
 
 const isMain = process.argv[1] && resolve(process.argv[1]) === import.meta.filename;
@@ -149,9 +171,15 @@ if (!pinned) warn("this Callsign release has no npm-shrinkwrap.json, so its depe
 const install = spawnSync("npm", [pinned ? "ci" : "install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: pkgDir, stdio: "inherit", shell: process.platform === "win32" });
 if (install.status !== 0) fail("installing the Callsign CLI's dependencies failed");
 const bin = join(pkgDir, "dist/bin.js");
-let project, rel;
+let workspace, project, rel;
 try {
-  ({ project, rel } = resolveProjectDir(env.GITHUB_WORKSPACE || ".", env.INPUT_WORKING_DIRECTORY || "."));
+  ({ workspace, project, rel } = resolveProjectDir(env.GITHUB_WORKSPACE || ".", env.INPUT_WORKING_DIRECTORY || "."));
+} catch (err) {
+  fail(err.message);
+}
+let sarifTarget = null;
+try {
+  sarifTarget = resolveSarifOutputPath(workspace, project, env.INPUT_SARIF_FILE || "");
 } catch (err) {
   fail(err.message);
 }
@@ -166,7 +194,7 @@ const baseRef = base ? `origin/${base}` : "";
 const haveBase = () => !!baseRef && ensureBase(project, base, childEnv);
 
 // ---- 3. check
-const args = ["check"];
+const args = ["check", "--json"];
 if (env.INPUT_ENFORCEMENT) {
   if (!["default", "strict", "baseline"].includes(env.INPUT_ENFORCEMENT)) fail(`enforcement must be default, strict or baseline, not "${env.INPUT_ENFORCEMENT}"`);
   if (env.INPUT_ENFORCEMENT !== "default") args.push(`--${env.INPUT_ENFORCEMENT}`);
@@ -189,15 +217,44 @@ if (flag("REGISTRY_HISTORY") && baseRef) {
     warn(`could not find ${baseRef}, so the registry history was not compared (use actions/checkout with fetch-depth: 0)`);
   }
 }
+if (sarifTarget) {
+  args.push("--sarif-file", sarifTarget.input);
+}
 const check = callsign(args);
-process.stdout.write(check.stdout ?? "");
-process.stderr.write(check.stderr ?? "");
+const parsedCheck = parseCheckJson(check.stdout);
+const rawCheckOutput = combineRawOutput(check.stdout, check.stderr);
+if (parsedCheck) {
+  const readable = formatCheckOutput(parsedCheck);
+  if (readable) process.stdout.write(`${readable}\n`);
+  if (check.stderr) process.stderr.write(check.stderr);
+} else {
+  process.stdout.write(check.stdout ?? "");
+  process.stderr.write(check.stderr ?? "");
+}
 const ok = check.status === 0;
 out("ok", String(ok));
+if (sarifTarget && (check.status === 0 || check.status === 1) && existsSync(sarifTarget.abs)) {
+  out("sarif-file", sarifTarget.relWorkspace);
+}
 
-const lines = (check.stdout ?? "").trim().split("\n");
-summary(`### Callsign check: ${ok ? "passed" : "failed"}\n\nChecked ${scope}.\n\n${formatCodeBlock(lines.slice(0, 60).join("\n"), "text")}`);
-if (!ok) console.log(`::error::${failureGuidance(check.stdout)}`);
+summary(
+  formatCheckSummary({
+    ok,
+    scope,
+    parsed: parsedCheck,
+    rawOutput: rawCheckOutput,
+    exitCode: check.status ?? 1,
+  }),
+);
+if (!ok) {
+  if (parsedCheck && Array.isArray(parsedCheck.issues)) {
+    const { annotations } = formatIssueAnnotations(parsedCheck.issues, { workingDir: rel, maxAnnotations: 10 });
+    for (const annotation of annotations) {
+      console.log(annotation);
+    }
+  }
+  console.log(`::error::${escapeWorkflowMessage(failureGuidance(parsedCheck ?? rawCheckOutput))}`);
+}
 
 // ---- 4. diff (never fails the job)
 if (flag("DIFF") && baseRef) {
@@ -212,6 +269,8 @@ if (flag("DIFF") && baseRef) {
       if (flag("COMMENT")) await comment(markerFor(rel), diff.stdout);
     }
   }
+} else if (flag("COMMENT") && baseRef) {
+  warn("comment: true requires diff: true on pull requests, so no pull request comment was posted");
 }
 process.exit(ok ? 0 : 1);
 }

@@ -46,6 +46,14 @@ export interface Lexed {
 }
 
 const ESCAPE = /\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[0-7]{1,3}|[\s\S])/y;
+const PHP_LABEL_START = /[A-Za-z_\x80-\xff]/;
+const PHP_LABEL_CHAR = /[A-Za-z0-9_\x80-\xff]/;
+const RUBY_REGEX_KEYWORDS = new Set([
+  "if", "unless", "while", "until", "when", "then", "else", "elsif", "case",
+  "return", "and", "or", "not", "in", "do", "begin", "rescue", "ensure",
+  "yield", "next", "break", "raise", "fail",
+]);
+const REGEX_PREV = new Set(["(", "[", "{", ",", ";", ":", "?", "=", "~", "!", "<", ">", "+", "-", "*", "/", "%", "&", "|", "^"]);
 
 const TRIG_BLOCK = 1;
 const TRIG_LINE = 2;
@@ -81,6 +89,8 @@ interface CompiledStringRule {
   char: boolean;
   rawHashes: boolean;
   longBracket: boolean;
+  heredoc: boolean;
+  regex: boolean;
   hasPrefixes: boolean;
   prefixAscii: Uint8Array | null;
   prefixHasNonAscii: boolean;
@@ -188,6 +198,8 @@ function compileLanguage(lang: LanguageSpec): CompiledLanguage {
       char: Boolean(rule.char),
       rawHashes: Boolean(rule.rawHashes),
       longBracket: Boolean(rule.longBracket),
+      heredoc: Boolean(rule.heredoc),
+      regex: Boolean(rule.regex),
       hasPrefixes,
       prefixAscii,
       prefixHasNonAscii,
@@ -273,13 +285,51 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
     return k < len && source.charCodeAt(k) === 91 ? k - at - 1 : -1;
   };
 
-  /** Try to read a string literal at `i`. Returns the `LexString`, or null. */
-  const readString = (i: number, code: number): LexString | null => {
+  /** Whether `/` at `at` is in an expression position where a Ruby regex literal can start. */
+  const isRegexPosition = (at: number): boolean => {
+    let inPlain = true;
+    let plainPos = at - 1;
+    let chunkIdx = mask.length - 1;
+    let chunkPos = chunkIdx >= 0 ? mask[chunkIdx]!.length - 1 : -1;
+
+    const prevCode = (): number => {
+      if (inPlain) {
+        if (plainPos >= plainStart) return source.charCodeAt(plainPos--);
+        inPlain = false;
+      }
+      while (chunkIdx >= 0) {
+        if (chunkPos >= 0) return mask[chunkIdx]!.charCodeAt(chunkPos--);
+        chunkIdx--;
+        chunkPos = chunkIdx >= 0 ? mask[chunkIdx]!.length - 1 : -1;
+      }
+      return -1;
+    };
+
+    let c = prevCode();
+    while (c === 32 || c === 9) c = prevCode();
+    if (c < 0 || c === 10 || c === 13) return true;
+    const ch = String.fromCharCode(c);
+    if (REGEX_PREV.has(ch)) return true;
+    if ((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 95) {
+      let word = ch;
+      let prev = prevCode();
+      while ((prev >= 97 && prev <= 122) || (prev >= 65 && prev <= 90) || (prev >= 48 && prev <= 57) || prev === 95) {
+        word = String.fromCharCode(prev) + word;
+        prev = prevCode();
+      }
+      if (prev === 46 || prev === 58 || prev === 64 || prev === 36) return false;
+      return RUBY_REGEX_KEYWORDS.has(word);
+    }
+    return false;
+  };
+
+  /** Try to read a string or regex literal at `i`. Returns the `LexString`, or null. */
+  const readString = (i: number, code: number): (LexString & { isRegex?: true }) | null => {
     const prevIsIdent = i > 0 && isIdentCode(source.charCodeAt(i - 1));
     if (prevIsIdent) {
       // A quote right after an identifier character starts a string only for prefixed literals,
       // which are tried from the prefix itself; `it's` in code is not a string start.
-      if (code !== 34 && code !== 39 && code !== 96) return null;
+      if (code === 34 || code === 39 || code === 96) return null;
     }
     for (let r = 0; r < stringRules.length; r++) {
       const rule = stringRules[r]!;
@@ -299,6 +349,82 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
           }
         }
         const at = i + p;
+        if (rule.heredoc) {
+          if (p > 0) break;
+          if (at >= len || source.charCodeAt(at) !== 60 || !source.startsWith("<<<", at)) continue;
+          let k = at + 3;
+          while (k < len && (source.charCodeAt(k) === 32 || source.charCodeAt(k) === 9)) k++;
+          let quote = 0;
+          if (k < len && (source.charCodeAt(k) === 39 || source.charCodeAt(k) === 34)) {
+            quote = source.charCodeAt(k);
+            k++;
+          }
+          const labelStart = k;
+          if (k >= len || !PHP_LABEL_START.test(source[k]!)) continue;
+          k++;
+          while (k < len && PHP_LABEL_CHAR.test(source[k]!)) k++;
+          const label = source.slice(labelStart, k);
+          if (quote !== 0) {
+            if (k >= len || source.charCodeAt(k) !== quote) continue;
+            k++;
+          }
+          const openEnd = k;
+          if (k < len && source.charCodeAt(k) === 13) k++;
+          if (k >= len || source.charCodeAt(k) !== 10) continue;
+          const contentStart = k + 1;
+          let lineStart = contentStart;
+          while (lineStart < len) {
+            let m = lineStart;
+            while (m < len && (source.charCodeAt(m) === 32 || source.charCodeAt(m) === 9)) m++;
+            if (source.startsWith(label, m)) {
+              const after = m + label.length;
+              if (after >= len || !PHP_LABEL_CHAR.test(source[after]!)) {
+                return { start: i, end: after, contentStart, contentEnd: lineStart, prefix: "", open: source.slice(at, openEnd) };
+              }
+            }
+            const nl = source.indexOf("\n", lineStart);
+            if (nl < 0) break;
+            lineStart = nl + 1;
+          }
+          return { start: i, end: len, contentStart, contentEnd: len, prefix: "", open: source.slice(at, openEnd) };
+        }
+        if (rule.regex) {
+          if (p > 0) break;
+          if (at >= len || source.charCodeAt(at) !== 47 || !isRegexPosition(at)) continue;
+          let k = at + 1;
+          let inClass = false;
+          while (k < len) {
+            const ch = source.charCodeAt(k);
+            if (ch === 92) {
+              if (k + 1 < len && source.charCodeAt(k + 1) !== 10 && source.charCodeAt(k + 1) !== 13) {
+                k += 2;
+                continue;
+              }
+              k++;
+              continue;
+            }
+            if (ch === 10) {
+              return { start: i, end: k, contentStart: at + 1, contentEnd: k, prefix: "", open: "/", isRegex: true };
+            }
+            if (inClass) {
+              if (ch === 93) inClass = false;
+              k++;
+              continue;
+            }
+            if (ch === 91) {
+              inClass = true;
+              k++;
+              continue;
+            }
+            if (ch === 47) {
+              let end = k + 1;
+              while (end < len && /[imxoensu]/.test(source[end]!)) end++;
+              return { start: i, end, contentStart: at + 1, contentEnd: k, prefix: "", open: "/", isRegex: true };
+            }
+            k++;
+          }
+          return { start: i, end: len, contentStart: at + 1, contentEnd: len, prefix: "", open: "/", isRegex: true };
+        }
         if (rule.longBracket) {
           if (p > 0) break;
           const level = longBracket(at);
@@ -347,7 +473,7 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
         while (k < len) {
           const ch = source.charCodeAt(k);
           if (rule.escapes && ch === 92) {
-            k += 2;
+            k += k + 2 < len && source.charCodeAt(k + 1) === 13 && source.charCodeAt(k + 2) === 10 ? 3 : 2;
             continue;
           }
           if (closeLen === 1 ? ch === closeCode : closeLen === 0 || (ch === closeCode && source.startsWith(close, k))) {
@@ -500,16 +626,19 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
         continue outer;
       }
     }
-
-    // Strings.
+    // Strings and regex literals.
     if (checkString) {
       const str = readString(i, code);
       if (str) {
         if (i > plainStart) mask.push(source.slice(plainStart, i));
-        strings.push(str);
-        mask.push('"');
-        blank(i + 1, str.end - 1);
-        if (str.end - i > 1) mask.push('"');
+        if (str.isRegex) {
+          blank(i, str.end);
+        } else {
+          strings.push(str);
+          mask.push('"');
+          blank(i + 1, str.end - 1);
+          if (str.end - i > 1) mask.push('"');
+        }
         i = str.end;
         plainStart = i;
         continue;

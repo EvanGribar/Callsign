@@ -7,7 +7,7 @@ const OPENERS: Record<string, string> = { "(": ")", "[": "]", "{": "}" };
 const CLOSERS = new Set([")", "]", "}"]);
 
 export const isIdentStart = (ch: string | undefined) => ch !== undefined && /[\p{L}_]/u.test(ch);
-export const isIdent = (ch: string | undefined) => ch !== undefined && /[\p{L}\p{N}_]/u.test(ch);
+const isIdent = (ch: string | undefined) => ch !== undefined && /[\p{L}\p{N}_]/u.test(ch);
 
 /** `i` is at an opening bracket: the offset just after its matching close, or -1. */
 export function closeOf(mask: string, i: number): number {
@@ -165,10 +165,4 @@ export function indentAt(text: string, start: number): number {
 /** Every identifier written in code (the mask), for picking a free name. */
 export function identifiersIn(mask: string): Set<string> {
   return new Set(mask.match(/[\p{L}_][\p{L}\p{N}_]*/gu) ?? []);
-}
-
-/** The offset just after the line holding `offset` (past its newline). */
-export function nextLineStart(text: string, offset: number): number {
-  const nl = text.indexOf("\n", offset);
-  return nl < 0 ? text.length : nl + 1;
 }

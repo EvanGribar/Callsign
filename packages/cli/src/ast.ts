@@ -22,7 +22,7 @@ function isNode(value: unknown): value is Node {
  * of every AST pass. The skipped keys are metadata, primitives, or comment/token
  * arrays that hold no child nodes.
  */
-export function forEachChild(node: Node, fn: (child: Node) => void): void {
+function visitChildren(node: Node, fn: (child: Node) => unknown, stopOnTrue: boolean): boolean {
   for (const key in node) {
     if (!Object.hasOwn(node, key)) continue;
     switch (key) {
@@ -44,46 +44,32 @@ export function forEachChild(node: Node, fn: (child: Node) => void): void {
     if (Array.isArray(value)) {
       for (let i = 0; i < value.length; i++) {
         const child = value[i];
-        if (isNode(child)) fn(child);
+        if (isNode(child) && fn(child) === true && stopOnTrue) return true;
       }
-    } else if (isNode(value)) {
-      fn(value);
+    } else if (isNode(value) && fn(value) === true && stopOnTrue) {
+      return true;
     }
   }
+  return false;
+}
+
+export function forEachChild(node: Node, fn: (child: Node) => void): void {
+  visitChildren(node, fn, false);
+}
+
+export function someChild(node: Node, predicate: (child: Node) => boolean): boolean {
+  return visitChildren(node, predicate, true);
 }
 
 /** Depth-first, pre-order walk. `ancestors` is the path from the root to the node's parent. */
 export function walk(node: Node, ancestors: Node[], visit: (node: Node, ancestors: Node[]) => void): void {
-  visit(node, ancestors);
-  ancestors.push(node);
-  for (const key in node) {
-    if (!Object.hasOwn(node, key)) continue;
-    switch (key) {
-      case "loc":
-      case "start":
-      case "end":
-      case "type":
-      case "extra":
-      case "range":
-      case "leadingComments":
-      case "trailingComments":
-      case "innerComments":
-      case "tokens":
-        continue;
-      default:
-        break;
-    }
-    const value = node[key];
-    if (Array.isArray(value)) {
-      for (let i = 0; i < value.length; i++) {
-        const child = value[i];
-        if (isNode(child)) walk(child, ancestors, visit);
-      }
-    } else if (isNode(value)) {
-      walk(value, ancestors, visit);
-    }
-  }
-  ancestors.pop();
+  const step = (n: Node) => {
+    visit(n, ancestors);
+    ancestors.push(n);
+    forEachChild(n, step);
+    ancestors.pop();
+  };
+  step(node);
 }
 
 /** The value of a string literal or a template literal without substitutions. */

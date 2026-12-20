@@ -64,7 +64,8 @@ The plugin only helps agents that have it installed. Teammates, CI bots and othe
 different agent. To make every agent follow the rules, add this block to the `AGENTS.md` (or
 `CLAUDE.md`) file at the root of your project. The setup skill does this for you; copy it by hand
 if you set Callsign up yourself. If you use pnpm, replace `npx --no -- callsign` with
-`pnpm exec callsign`.
+`pnpm exec callsign` (or `node .callsign/cli/callsign.js` in non-JavaScript repositories using
+`.callsign/cli/`).
 
 <!-- callsign:agents-snippet:start -->
 ```markdown
@@ -73,15 +74,16 @@ if you set Callsign up yourself. If you use pnpm, replace `npx --no -- callsign`
 This project gives every error a permanent code like `APP-8F29C2A1`, using Callsign. The codes
 let anyone go from a bug report or log line straight to the code that failed, so keep them correct.
 
-- **Given an error code?** Run `npx --no -- callsign inspect <code> --json` first and start from
-  the file and line it reports. To match the error against a log line or report, use `message`;
-  when `message` is `null` (the text is built at run time), use `messagePattern` instead, for
-  example `Order ${…} not found`, where each `${…}` varies. A null `message` does not mean the
-  error has no message, and `messagePattern` is read from the source, never from the registry.
-- **Adding an error?** Write a plain `throw new Error("...")` (or a custom error class). Never
-  copy, edit or invent an `identify(..., "CODE")` call: Callsign assigns codes.
-- **Moving, renaming or rewording code?** Fine. Keep the `identify(...)` wrapper; the code moves
-  with it.
+- **Given an error code?** Run `npx --no -- callsign context <code> --json` first (or
+  `npx --no -- callsign inspect <code> --json` on CLI 0.5.0 or older) and start from the file and
+  line it reports. To match the error against a log line or report, use `message`; when `message`
+  is `null` (the text is built at run time), use `messagePattern` instead, for example
+  `Order ${…} not found`, where each `${…}` varies. A null `message` does not mean the error has
+  no message, and `messagePattern` is read from the source, never from the registry.
+- **Adding an error?** Raise or throw a plain error in the project's language (or a custom error
+  class). Never copy, edit or invent a Callsign error code or wrapper call: Callsign assigns codes.
+- **Moving, renaming or rewording code?** Fine. Keep the existing Callsign wrapper or annotation;
+  the code moves with it.
 - **Before finishing a task that changed source code:** run `npx --no -- callsign check --json`.
   If it fails, run `npx --no -- callsign generate --json`, then check again, and commit
   `.callsign/errors.json` with the source changes.
@@ -98,7 +100,7 @@ task, so each description names the situations it covers.
 
 | Skill | The agent uses it when | What it teaches |
 |---|---|---|
-| [`callsign-setup`](../skills/callsign-setup/SKILL.md) | You ask to set up or upgrade Callsign, or to add error codes to a JavaScript or TypeScript project | Install both packages from the latest GitHub release with the project's package manager, run `init` and `generate`, add `check` to CI, add the agent instructions above, and report back |
+| [`callsign-setup`](../skills/callsign-setup/SKILL.md) | You ask to set up or upgrade Callsign, or to add error codes to a JavaScript, TypeScript, Python, Go, Java, Kotlin, C#, PHP, or Ruby project (or comment annotations in other languages) | Install Callsign from the pinned GitHub release (with the project's package manager or into `.callsign/cli/`), wire or report the language runtime, run `setup` (or `init` and `generate`), add `check` to CI, add the agent instructions above, and report back |
 | [`callsign`](../skills/callsign/SKILL.md) | The project has `callsign.config.json` and the agent sees an error code, edits code that raises errors, is finishing a task, or sees `callsign check` fail | Look codes up first, keep codes correct while editing, run `check` (and `generate`) before finishing, fix each kind of `check` failure correctly, and run `doctor` to diagnose the setup |
 
 One plugin, in [`plugins/callsign`](../plugins/callsign), serves both Claude Code and Codex. The
@@ -131,8 +133,9 @@ Callsign into your own tools.
 ### Running the CLI
 
 Agents run the project's locally installed CLI: `npx --no -- callsign <command>` with npm,
-`pnpm exec callsign <command>` with pnpm, `yarn callsign` with yarn and `bun run callsign` with
-bun. They never run a bare `npx callsign`: an unrelated package named `callsign` exists on the npm
+`pnpm exec callsign <command>` with pnpm, `yarn callsign` with yarn, `bun run callsign` with bun,
+and `node .callsign/cli/callsign.js <command>` in non-JavaScript repositories installed into
+`.callsign/cli/`. They never run a bare `npx callsign`: an unrelated package named `callsign` exists on the npm
 registry, and npx would download it if the local install were missing.
 
 ### The JSON contract

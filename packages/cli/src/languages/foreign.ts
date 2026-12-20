@@ -7,7 +7,7 @@
  * with a reason. The result is the same `FileScan` the rest of Callsign already works with, so
  * the registry, `check`, `generate`, `inspect`, `diff` and manifests need no language logic.
  */
-import { collectMarks, FAILURE_SITE, MARK_KIND } from "../failure-marks.js";
+import { collectMarks, markToSite } from "../failure-marks.js";
 import type { Node } from "../ast.js";
 import type { AmbiguousSite, ErrorSite, FileScan } from "../scan.js";
 import type { SkipKind, ThrowAccount } from "../throws.js";
@@ -28,7 +28,7 @@ function keywordFunction(header: string): string | null | undefined {
   return cFamilyFunction(header);
 }
 
-export const DETECTORS: Record<string, NativeDetector> = { python, go, java, kotlin, csharp, php, ruby };
+const DETECTORS: Record<string, NativeDetector> = { python, go, java, kotlin, csharp, php, ruby };
 
 /** Exception classes known across the project, per language. */
 export interface ForeignIndex {
@@ -109,22 +109,7 @@ export function scanForeign(file: string, source: string, lang: LanguageSpec, in
   if (detection) collectSites(file, lx, detection, symbol, ignored, sites, ambiguous, throws);
 
   for (const m of collectMarks(lx.comments as unknown as Node[], source)) {
-    sites.push({
-      file,
-      line: m.line,
-      column: m.column,
-      kind: MARK_KIND,
-      type: FAILURE_SITE,
-      symbol: symbol(m.anchor),
-      message: m.label,
-      messagePattern: null,
-      code: m.code,
-      start: m.start,
-      end: m.end,
-      identifyUsable: true,
-      codeStart: m.codeStart,
-      codeEnd: m.codeEnd,
-    });
+    sites.push(markToSite(file, m, symbol(m.anchor)));
   }
 
   sites.sort((a, b) => a.start - b.start);
