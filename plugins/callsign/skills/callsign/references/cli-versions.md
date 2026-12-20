@@ -33,6 +33,7 @@ Latest release this table knows: 0.6.0
 | `callsign check --fix` | unreleased |
 | `callsign check --format` | unreleased |
 | `callsign check --json` | 0.2.0 |
+| `callsign check --max-issues` | unreleased |
 | `callsign check --sarif-file` | unreleased |
 | `callsign check --staged` | unreleased |
 | `callsign check --strict` | 0.3.0 |

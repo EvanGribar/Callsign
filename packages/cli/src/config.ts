@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import { isInsideRoot, isSymlink, resolveInside } from "./boundary.js";
 import { formatIssues, toPosix } from "./util.js";
-import { findWorkspace } from "./workspaces.js";
+import { findWorkspaceRoot } from "./workspace-cache.js";
 
 export const CONFIG_FILE = "callsign.config.json";
 export const CONFIG_SCHEMA_URL = "https://raw.githubusercontent.com/EvanGribar/Callsign/main/spec/schemas/config.schema.json";
@@ -329,10 +329,16 @@ export function loadConfig(root: string): LoadedConfig {
   const fromFile = existsSync(path);
   let merged: RawConfig = {};
   if (fromFile) {
-    const ws = findWorkspace(absRoot);
-    const wsRoot = ws?.root ?? null;
-    const boundaryRoot = wsRoot ?? absRoot;
-    merged = resolveConfigChain(path, boundaryRoot, wsRoot, []);
+    const raw = readRawConfigFile(path, CONFIG_FILE);
+    if (raw.extends) {
+      const wsRoot = findWorkspaceRoot(absRoot);
+      const boundaryRoot = wsRoot ?? absRoot;
+      const target = resolveExtendsTarget(raw.extends, path, boundaryRoot, wsRoot);
+      const parent = resolveConfigChain(target, boundaryRoot, wsRoot, [resolve(path)]);
+      merged = mergeInheritedConfig(parent, raw);
+    } else {
+      merged = raw;
+    }
   }
   const parsed = configSchema.safeParse(merged);
   if (!parsed.success) {

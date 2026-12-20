@@ -84,13 +84,9 @@ export interface DoctorResult {
   fixed: { id: DoctorCheckId; action: DoctorFix["action"]; command: string; summary: string }[];
 }
 
-const CLI_PACKAGE = "@callsign/cli";
-const REPO_URL = "https://github.com/EvanGribar/Callsign";
+import { docsUrl, REPO_URL } from "./constants.js";
 
-/** A documentation page as it was at `version`, readable without a checkout of the repository. */
-export function docsUrl(version: string, page: string): string {
-  return `${REPO_URL}/blob/v${version}/docs/${page}`;
-}
+const CLI_PACKAGE = "@callsign/cli";
 
 /** The release that carries the packages `version` is running from. */
 function releaseUrl(version: string): string {

@@ -155,7 +155,7 @@ let anyone go from a bug report or log line straight to the code that failed, so
   class). Never copy, edit or invent a Callsign error code or wrapper call: Callsign assigns codes.
 - **Moving, renaming or rewording code?** Fine. Keep the existing Callsign wrapper or annotation;
   the code moves with it.
-- **Before finishing a task that changed source code:** run `npx --no -- callsign check --json`.
+- **Before finishing a task that changed source code:** run `npx --no -- callsign check --json --compact`.
   If it fails, run `npx --no -- callsign generate --json`, then check again, and commit
   `.callsign/errors.json` with the source changes.
 - Codes printed by `generate --dry-run` are provisional previews: a real run mints different ones.
