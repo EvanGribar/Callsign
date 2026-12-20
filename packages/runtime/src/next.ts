@@ -32,10 +32,21 @@ const NEXT_CONTROL_DIGESTS = new Set([
   "INSTANT_VALIDATION_ERROR",
 ]);
 
+const NEXT_STATIC_GEN_BAILOUT_CODE = "NEXT_STATIC_GEN_BAILOUT";
+const REACT_POSTPONE_TYPEOF = Symbol.for("react.postpone");
+
+function readProperty(target: unknown, key: string): unknown {
+  try {
+    return (target as Record<string, unknown>)[key];
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * True for errors Next.js throws to control rendering (redirect(), notFound(),
- * forbidden(), dynamic-usage bailouts). These must be re-thrown, not handled.
- * Follows `cause` like Next's own `unstable_rethrow`.
+ * forbidden(), dynamic-usage/static-generation bailouts, React postpone signals).
+ * These must be re-thrown, not handled. Follows `cause` like Next's own `unstable_rethrow`.
  */
 export function isNextControlError(error: unknown): boolean {
   // Never throws: thrown values can be anything, including revoked proxies,
@@ -50,6 +61,8 @@ export function isNextControlError(error: unknown): boolean {
       seen.add(current);
       const digest = readDigest(current);
       if (digest !== undefined && NEXT_CONTROL_DIGESTS.has(digest.split(";")[0]!)) return true;
+      if (readProperty(current, "code") === NEXT_STATIC_GEN_BAILOUT_CODE) return true;
+      if (readProperty(current, "$$typeof") === REACT_POSTPONE_TYPEOF) return true;
       // Own or inherited (a prototype getter), like Next's own `unstable_rethrow`.
       current = (current as { cause?: unknown }).cause;
     }
