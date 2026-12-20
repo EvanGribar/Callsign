@@ -276,7 +276,7 @@ describe("callsign doctor --fix with mixed check issues", () => {
     const before = await fx.cli("doctor", "--json");
     const beforeCheck = before.json.checks.find((c: any) => c.id === "check");
     expect(beforeCheck.status).toBe("fail");
-    expect(beforeCheck.fix).toMatchObject({ action: "fix-check-issues", command: "callsign check --fix --json", autoFixable: true });
+    expect(beforeCheck.fix).toMatchObject({ action: "fix-check-issues", command: "npx --no -- callsign check --fix --json", autoFixable: true });
 
     const fixed = await fx.cli("doctor", "--fix", "--json");
     expect(fixed.code).toBe(0);
