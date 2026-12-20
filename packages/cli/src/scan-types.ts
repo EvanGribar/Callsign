@@ -86,6 +86,8 @@ export interface FileScan {
    * null when the language has annotations only.
    */
   instrument?: Instrument | null;
+  /** Start offsets of fresh error branches requested by callers (including other files). */
+  freshBranches?: number[];
 }
 
 export interface ScanProblem {

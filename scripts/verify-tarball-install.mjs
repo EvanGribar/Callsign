@@ -86,6 +86,11 @@ try {
   else await run("pnpm", ["install", "--frozen-lockfile"]);
   const installed = JSON.parse(readFileSync(join(app, "node_modules/@callsign/runtime/package.json"), "utf8"));
   if (installed.version !== version) fail(`Installed @callsign/runtime ${installed.version}, expected ${version}`);
+  const installedCli = JSON.parse(readFileSync(join(app, "node_modules/@callsign/cli/package.json"), "utf8"));
+  if (installedCli.version !== version) fail(`Installed @callsign/cli ${installedCli.version}, expected ${version}`);
+  if (installedCli.dependencies && Object.keys(installedCli.dependencies).length > 0) {
+    fail(`Installed @callsign/cli declares runtime dependencies: ${Object.keys(installedCli.dependencies).join(", ")}`);
+  }
 
   log("3. callsign check, production build, end-to-end test");
   await run(pm, ["exec", "callsign", "check"]);
@@ -109,6 +114,9 @@ function checkLockfile(pm) {
       if (entry.resolved !== urls[key]) fail(`${name} resolved to ${entry.resolved}, expected ${urls[key]}`);
       if (!/^sha512-/.test(entry.integrity ?? "")) fail(`${name} has no sha512 integrity in package-lock.json`);
       if (entry.version !== version) fail(`${name} locked at ${entry.version}, expected ${version}`);
+      if (entry.dependencies && Object.keys(entry.dependencies).length > 0) {
+        fail(`${name} has external dependencies in package-lock.json: ${Object.keys(entry.dependencies).join(", ")}`);
+      }
     }
   } else {
     // Each tarball dependency has its own entry under `packages:`, for example
@@ -126,9 +134,13 @@ function checkLockfile(pm) {
       if (!/integrity: sha512-[A-Za-z0-9+/=]+/.test(resolution)) fail(`@callsign/${key} has no sha512 integrity in pnpm-lock.yaml`);
       if (!resolution.includes(`tarball: ${urls[key]}`)) fail(`@callsign/${key} is not pinned to ${urls[key]} in pnpm-lock.yaml`);
       if (!entry.includes(`version: ${version}`)) fail(`@callsign/${key} is not locked at ${version} in pnpm-lock.yaml`);
+      const snapshotLine = `  '@callsign/${key}@${urls[key]}': {}`;
+      if (!lock.includes(snapshotLine)) {
+        fail(`@callsign/${key} snapshot in pnpm-lock.yaml is not dependency-free (expected "${snapshotLine.trim()}")`);
+      }
     }
   }
-  log("   lockfile pins both tarball URLs with sha512 integrity");
+  log("   lockfile pins both tarball URLs with sha512 integrity and zero external dependencies");
 }
 
 // Async on purpose: with --serve, the tarball server runs in this process and must keep answering.

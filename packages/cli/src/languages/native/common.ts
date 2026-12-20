@@ -73,6 +73,8 @@ export interface DetectInput {
    * `builtins: false` when the file imports the name from somewhere: then it is not the built-in.
    */
   isErrorClass(name: string, options?: { builtins?: boolean }): boolean;
+  /** Lazily computed set of every identifier written in code (`lx.mask`). */
+  identifiers(): ReadonlySet<string>;
 }
 
 export interface ClassDeclaration {
@@ -84,13 +86,13 @@ export interface NativeDetector {
   /** Exception classes built into the language and its standard library. */
   builtins: ReadonlySet<string>;
   /** Classes declared in a file, with what they extend, so project exception classes are known. */
-  declarations(lx: Lexed): ClassDeclaration[];
+  declarations?(lx: Lexed): ClassDeclaration[];
   detect(input: DetectInput): FileDetection;
 }
 
 // ---------------------------------------------------------------- helpers
 
-export const MAX_PATTERN = 200;
+const MAX_PATTERN = 200;
 
 /** A string literal that is exactly [s, e). */
 export function literalAt(lx: Lexed, s: number, e: number) {

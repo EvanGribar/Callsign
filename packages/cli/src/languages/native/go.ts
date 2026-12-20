@@ -15,7 +15,7 @@
  */
 import type { Lexed } from "../lexer.js";
 import { braceSymbols } from "../symbols.js";
-import { closeOf, identifiersIn, lastSegment, readName, skipSpaces, splitTop, standsAlone, trim, valueEnd } from "../text.js";
+import { closeOf, lastSegment, readName, skipSpaces, splitTop, standsAlone, trim, valueEnd } from "../text.js";
 import {
   callShape,
   eolOf,
@@ -32,7 +32,7 @@ import {
   type Raise,
 } from "./common.js";
 
-export const GO_MODULE = "github.com/EvanGribar/Callsign/runtimes/go/callsign";
+const GO_MODULE = "github.com/EvanGribar/Callsign/runtimes/go/callsign";
 
 /** Packages whose constructors return a new error on every call, and those constructors. */
 const CONSTRUCTORS: Record<string, string[]> = {
@@ -90,7 +90,7 @@ function imports(lx: Lexed): { list: GoImport[]; block: { close: number } | null
   return { list, block, lastSingle };
 }
 
-function detect({ lx }: DetectInput): FileDetection {
+function detect({ lx, identifiers }: DetectInput): FileDetection {
   const { mask, source } = lx;
   const imp = imports(lx);
   const runtime = imp.list.find((i) => i.path === GO_MODULE);
@@ -152,8 +152,7 @@ function detect({ lx }: DetectInput): FileDetection {
     raises.push(ve > vs ? { start: at, values: [[vs, ve]] } : { start: at, values: [], bare: true });
   }
 
-  const used = identifiersIn(mask);
-  const local = runtime?.local && runtime.local !== "_" && runtime.local !== "." ? runtime.local : used.has("callsign") ? "callsignrt" : "callsign";
+  const local = runtime?.local && runtime.local !== "_" && runtime.local !== "." ? runtime.local : identifiers().has("callsign") ? "callsignrt" : "callsign";
   const eol = eolOf(source);
   let importEdit: { at: number; text: string } | null = null;
   if (!runtime || local !== runtime.local) {
@@ -188,5 +187,5 @@ function detect({ lx }: DetectInput): FileDetection {
   };
 }
 
-export const go: NativeDetector = { builtins: new Set(), declarations: () => [], detect };
+export const go: NativeDetector = { builtins: new Set(), detect };
 

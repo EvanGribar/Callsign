@@ -1,6 +1,7 @@
 import express from "express";
 import Fastify from "fastify";
 import { Hono } from "hono";
+import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { callsignErrorHandler as expressHandler } from "../src/express.js";
@@ -223,5 +224,125 @@ describe("http typing and titles", () => {
     expect(title(428)).toBe("Precondition Required");
     expect(title(451)).toBe("Unavailable For Legal Reasons");
     expect(title(599)).toBe("Error");
+  });
+});
+
+interface ContractNode {
+  code?: string;
+  cause?: ContractNode;
+  children?: ContractNode[];
+}
+
+interface RuntimeContract {
+  maxDepth: number;
+  identifyCases: Array<{
+    id: string;
+    steps: Array<{ code: string; expectIdentified: boolean; expectCode: string | null }>;
+  }>;
+  findCases: Array<{
+    id: string;
+    kind: "node" | "depth-chain" | "cycle";
+    requires: string[];
+    node?: ContractNode;
+    depth?: number;
+    leafCode?: string;
+    cycleType?: "cause" | "multi-error";
+    expectGetCode?: string | null;
+    expectFindCode: string | null;
+  }>;
+}
+
+const runtimeContract: RuntimeContract = JSON.parse(
+  readFileSync(new URL("../../../spec/conformance/runtime-contract.json", import.meta.url), "utf8"),
+);
+
+function buildContractError(spec: ContractNode): Error {
+  const cause = spec.cause ? buildContractError(spec.cause) : undefined;
+  const err = spec.children
+    ? new AggregateError(
+        spec.children.map(buildContractError),
+        "agg",
+        cause !== undefined ? { cause } : undefined,
+      )
+    : new Error("err", cause !== undefined ? { cause } : undefined);
+  return spec.code !== undefined ? identify(err, spec.code) : err;
+}
+
+describe("shared runtime conformance vectors", () => {
+  for (const tc of runtimeContract.identifyCases) {
+    it(`identify: ${tc.id}`, () => {
+      const err = new Error(tc.id);
+      for (const step of tc.steps) {
+        expect(identify(err, step.code)).toBe(err);
+        expect(isIdentified(err)).toBe(step.expectIdentified);
+        expect(getErrorCode(err)).toBe(step.expectCode ?? undefined);
+      }
+    });
+  }
+
+  for (const tc of runtimeContract.findCases) {
+    it(`find: ${tc.id}`, () => {
+      if (tc.kind === "node") {
+        const err = buildContractError(tc.node!);
+        expect(getErrorCode(err)).toBe(tc.expectGetCode ?? undefined);
+        expect(findErrorCode(err)).toBe(tc.expectFindCode ?? undefined);
+      } else if (tc.kind === "depth-chain") {
+        let cur: Error = identify(new Error("leaf"), tc.leafCode!);
+        for (let i = 0; i < tc.depth!; i++) cur = new Error(`wrap-${i}`, { cause: cur });
+        expect(findErrorCode(cur)).toBe(tc.expectFindCode ?? undefined);
+      } else if (tc.kind === "cycle") {
+        if (tc.cycleType === "cause") {
+          const a = new Error("a") as Error & { cause?: unknown };
+          const b = new Error("b", { cause: a });
+          a.cause = b;
+          expect(findErrorCode(a)).toBe(tc.expectFindCode ?? undefined);
+        } else {
+          const agg = new AggregateError([], "cycle");
+          agg.errors.push(agg);
+          expect(findErrorCode(agg)).toBe(tc.expectFindCode ?? undefined);
+        }
+      }
+    });
+  }
+});
+
+describe("AggregateError edge cases", () => {
+  it("finds a code inside Promise.any rejections", async () => {
+    const err = await Promise.any([
+      Promise.reject(new Error("plain")),
+      Promise.reject(identify(new Error("coded"), "APP-77777777")),
+    ]).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AggregateError);
+    expect(findErrorCode(err)).toBe("APP-77777777");
+  });
+
+  it("handles throwing errors and cause getters without throwing", () => {
+    const throwingErrors = Object.defineProperty(new Error("bad-errors"), "errors", {
+      get() {
+        throw new Error("boom");
+      },
+    });
+    expect(findErrorCode(throwingErrors)).toBeUndefined();
+
+    const throwingCauseWithErrors = new AggregateError([identify(new Error("child"), "APP-88888888")], "agg");
+    Object.defineProperty(throwingCauseWithErrors, "cause", {
+      get() {
+        throw new Error("cause boom");
+      },
+    });
+    expect(findErrorCode(throwingCauseWithErrors)).toBe("APP-88888888");
+
+    const throwingElement: unknown[] = [];
+    Object.defineProperty(throwingElement, 0, {
+      enumerable: true,
+      get() {
+        throw new Error("elem boom");
+      },
+    });
+    const aggWithBadElem = Object.assign(new Error("bad-elem"), { errors: throwingElement });
+    expect(findErrorCode(aggWithBadElem)).toBeUndefined();
+
+    const nonArrayErrors = Object.assign(new Error("non-array"), { errors: "not-an-array" });
+    expect(findErrorCode(nonArrayErrors)).toBeUndefined();
   });
 });

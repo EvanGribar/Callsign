@@ -18,10 +18,10 @@ import {
   type PackageManager,
 } from "./runner.js";
 import { toPosix } from "./util.js";
-import { findWorkspace } from "./workspaces.js";
+import { findWorkspace, withWorkspaceCache } from "./workspaces.js";
 import { WorkspaceRootError } from "./workspace-run.js";
 
-export { detectCliRunner, suggestNamespace, suggestProjectName, type PackageManager };
+export { detectCliRunner, suggestNamespace, type PackageManager };
 
 /**
  * `callsign setup`: everything between "the CLI is installed" and "`callsign check` passes in CI",
@@ -67,6 +67,7 @@ export interface SetupOptions {
 }
 
 export async function setup(root: string, version: string, options: SetupOptions = {}): Promise<SetupResult> {
+  return withWorkspaceCache(async () => {
   root = resolve(root);
   const pkg = readPackageJson(root);
   const ws = findWorkspace(root);
@@ -154,6 +155,7 @@ export async function setup(root: string, version: string, options: SetupOptions
   ];
   const ok = (checked ? checked.ok : true) && steps.every((s) => s.status !== "failed");
   return { ok, namespace: initResult.namespace, packageManager: cli.packageManager, runner: cli.runner, steps, init: initResult, generate: gen, check: checked, nextSteps };
+  });
 }
 
 // ---------------------------------------------------------------- CI

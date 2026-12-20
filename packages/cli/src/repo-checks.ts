@@ -5,7 +5,7 @@ import { detectCliRunner, readPackageJson, suggestNamespace, suggestProjectName,
 import { toPosix } from "./util.js";
 import { findWorkspace } from "./workspaces.js";
 
-export { readPackageJson, upToRepoRoot, type PackageJson };
+export type { PackageJson };
 
 export type DoctorStatus = "pass" | "warn" | "fail" | "skip";
 

@@ -8,7 +8,7 @@
  */
 import type { Lexed } from "../lexer.js";
 import { indentSymbols } from "../symbols.js";
-import { closeOf, identifiersIn, lastSegment, lineStartOf, readName, skipSpaces, splitTop, standsAlone, trim, valueEnd } from "../text.js";
+import { closeOf, lastSegment, lineStartOf, readName, skipSpaces, splitTop, standsAlone, trim, valueEnd } from "../text.js";
 import {
   callShape,
   eolOf,
@@ -27,7 +27,7 @@ import {
   type Raise,
 } from "./common.js";
 
-export const PYTHON_RUNTIME = "callsign";
+const PYTHON_RUNTIME = "callsign";
 
 const BUILTINS = new Set([
   "BaseException", "Exception", "ArithmeticError", "AssertionError", "AttributeError", "BlockingIOError", "BrokenPipeError",
@@ -143,7 +143,7 @@ function importPoint(lx: Lexed): number {
   }
 }
 
-function detect({ lx, isErrorClass: isErrorClass_ }: DetectInput): FileDetection {
+function detect({ lx, isErrorClass: isErrorClass_, identifiers }: DetectInput): FileDetection {
   const { mask, source } = lx;
   const imports = identifyImports(mask);
   const identifyCalls = findIdentifyCalls(lx, imports.callees);
@@ -190,9 +190,11 @@ function detect({ lx, isErrorClass: isErrorClass_ }: DetectInput): FileDetection
     else raises.push({ start: at, values: [[vs, ve]] });
   }
 
-  const used = identifiersIn(mask);
   const alreadyImported = imports.callees.length > 0;
-  const local = imports.callees.find((c) => !c.includes(".")) ?? imports.callees[0] ?? (used.has("identify") ? (used.has("callsign_identify") ? "_callsign_identify" : "callsign_identify") : "identify");
+  const local =
+    imports.callees.find((c) => !c.includes(".")) ??
+    imports.callees[0] ??
+    (identifiers().has("identify") ? (identifiers().has("callsign_identify") ? "_callsign_identify" : "callsign_identify") : "identify");
   const eol = eolOf(source);
   const importEdit = alreadyImported
     ? null

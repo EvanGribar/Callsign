@@ -61,7 +61,7 @@ interface IgnoreScope {
 }
 
 /** The nearest directory at or above `root` that holds a `.git`, or null outside a repository. */
-export function findRepoRoot(root: string): string | null {
+function findRepoRoot(root: string): string | null {
   for (let current = resolve(root); ; ) {
     if (existsSync(join(current, ".git"))) return current;
     const parent = dirname(current);
@@ -76,7 +76,7 @@ export function findRepoRoot(root: string): string | null {
  * directory of the file that declares them, deeper files take precedence, and
  * negations (`!pattern`) re-include files.
  */
-export function applyGitignore(loaded: LoadedConfig, files: string[]): string[] {
+function applyGitignore(loaded: LoadedConfig, files: string[]): string[] {
   const ignoreFiles = globSync(["**/.gitignore"], {
     cwd: loaded.root,
     ignore: ["**/.git/**", "**/node_modules/**"],
