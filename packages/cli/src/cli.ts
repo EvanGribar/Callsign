@@ -25,7 +25,7 @@ import { applyPlan, DEFAULT_PLAN, planAnnotations, readPlan, writePlan } from ".
 import { existsSync } from "node:fs";
 import { describeSite as describe, stripControls } from "./util.js";
 import { checkWorkspace, checkWorkspaceAndFix, describeProject, diffWorkspace, fromRoot, loadProjects, WorkspaceRootError, type LoadedProject, type WorkspaceCheckResult } from "./workspace-run.js";
-import { clearWorkspaceCache, listProjects } from "./workspaces.js";
+import { listProjects, withWorkspaceCache } from "./workspaces.js";
 
 /** The CLI version, from its package.json (release-please bumps it there). */
 export const VERSION: string = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
@@ -143,8 +143,8 @@ function errorAdvice(err: unknown, version: string): { hint: string; docs: strin
 }
 
 export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
+  return withWorkspaceCache(async () => {
   let exitCode: number = EXIT.ok;
-  clearWorkspaceCache();
   const program = new Command();
   const jsonRequested = argv.includes("--json") || isFormatJsonArg(argv);
   program
@@ -887,6 +887,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     throw err;
   }
   return exitCode;
+  });
 }
 
 function printSummary(io: Io, s: ScanSummary): void {
@@ -1216,7 +1217,7 @@ function printFailures(io: Io, report: FailureReport, showExpected: boolean, sho
 
 function printAmbiguous(io: Io, ambiguous: AmbiguousSite[]): void {
   if (ambiguous.length === 0) return;
-  io.out(`\nAmbiguous (not transformed; wrap with identify() by hand if they should have identifiers):`);
+  io.out(`\nAmbiguous (not transformed; make provable, add // callsign-track and run generate, or add // callsign-ignore):`);
   for (const a of ambiguous) io.out(`  ${a.file}:${a.line}:${a.column}  ${a.expression}\n      ${a.reason}`);
 }
 

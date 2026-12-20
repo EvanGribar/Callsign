@@ -12,26 +12,22 @@ const BASE_VERSION = 1;
 /** Written once a registry holds a failure site, and kept for good (never downgraded). */
 const FAILURE_VERSION = 2;
 
-const entrySchema = z
-  .object({
-    status: z.enum(["active", "retired"]),
-    /** Absent for errors. `failure-site` for an explicit failure mark (schemaVersion 2). */
-    type: z.literal("failure-site").optional(),
-    file: z.string(),
-    symbol: z.string().nullable(),
-    kind: z.string().nullable(),
-    message: z.string().nullable(),
-  })
-  .strict();
+const entrySchema = z.strictObject({
+  status: z.enum(["active", "retired"]),
+  /** Absent for errors. `failure-site` for an explicit failure mark (schemaVersion 2). */
+  type: z.literal("failure-site").optional(),
+  file: z.string(),
+  symbol: z.string().nullable(),
+  kind: z.string().nullable(),
+  message: z.string().nullable(),
+});
 
-const registrySchema = z
-  .object({
-    $schema: z.string().optional(),
-    schemaVersion: z.union([z.literal(BASE_VERSION), z.literal(FAILURE_VERSION)]),
-    namespace: z.string().regex(NAMESPACE_PATTERN, "invalid namespace format"),
-    errors: z.record(z.string().regex(CODE_PATTERN, "invalid identifier format"), entrySchema),
-  })
-  .strict();
+const registrySchema = z.strictObject({
+  $schema: z.string().optional(),
+  schemaVersion: z.union([z.literal(BASE_VERSION), z.literal(FAILURE_VERSION)]),
+  namespace: z.string().regex(NAMESPACE_PATTERN, "invalid namespace format"),
+  errors: z.record(z.string().regex(CODE_PATTERN, "invalid identifier format"), entrySchema),
+});
 
 export type RegistryEntry = z.output<typeof entrySchema>;
 export type Registry = z.output<typeof registrySchema>;

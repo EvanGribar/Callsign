@@ -29,8 +29,8 @@ import {
   type Raise,
 } from "./common.js";
 
-export const JVM_PACKAGE = "io.github.evangribar.callsign";
-export const DOTNET_NAMESPACE = "CallsignRuntime";
+const JVM_PACKAGE = "io.github.evangribar.callsign";
+const DOTNET_NAMESPACE = "CallsignRuntime";
 
 interface CFamily {
   /** `new X(...)` is how errors are made (true), or a constructor is a plain call (Kotlin). */
@@ -128,7 +128,13 @@ function jvmRuntime(semicolon: boolean) {
     const callees = [fq, ...(imported ? ["Callsign.identify"] : []), ...(staticImport ? ["identify"] : [])];
     const free = imported ? false : !identifiers().has("Callsign");
     const callee = imported ? "Callsign.identify" : free ? "Callsign.identify" : fq;
-    const importEdit = imported || !free ? null : insertAfter(lx, /^import\s[^\n]*/gm, /^package\s[^\n]*/m, `import ${JVM_PACKAGE}.Callsign${end}`);
+    const importEdit = imported || !free ? null : insertAfter(
+      lx,
+      /^import\s[^\n]*/gm,
+      /^package\s[^\n]*/m,
+      `import ${JVM_PACKAGE}.Callsign${end}`,
+      !semicolon ? { skipKotlinFileAnnotations: true } : undefined,
+    );
     return { callees, instrument: { wrap: (expr, code) => `${callee}(${expr}, "${code}")`, importEdit } };
   };
 }

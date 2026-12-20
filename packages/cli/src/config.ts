@@ -34,74 +34,70 @@ function isProjectRelative(p: string): boolean {
   return !isAbsolute(p) && !/^(?:[a-zA-Z]:|[\\/])/.test(p) && !p.split(/[\\/]/).includes("..");
 }
 
-const packageErrorEntrySchema = z
-  .object({
-    classes: z.array(z.string().min(1)).optional(),
-    factories: z.array(z.string().min(1)).optional(),
-    classFactories: z.array(z.string().min(1)).optional(),
-  })
-  .strict();
+const packageErrorEntrySchema = z.strictObject({
+  classes: z.array(z.string().min(1)).optional(),
+  factories: z.array(z.string().min(1)).optional(),
+  classFactories: z.array(z.string().min(1)).optional(),
+});
 
-const configBaseSchema = z
-  .object({
-    $schema: z.string().optional(),
-    namespace: z
-      .string()
-      .regex(
-        /^[A-Z][A-Z0-9]{1,9}$/,
-        "namespace must be 2-10 uppercase letters or digits, starting with a letter (e.g. APP)",
-      )
-      .default("APP"),
-    include: z
-      .array(z.string().min(1).refine(isProjectRelative, "include patterns must stay inside the project (no absolute paths or ..)"))
-      .min(1)
-      .default(["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]),
-    exclude: z.array(z.string().min(1)).default([]),
-    registry: z
-      .string()
-      .min(1)
-      .refine(isProjectRelative, "registry must be a relative path inside the project (no absolute paths or ..)")
-      .default(".callsign/errors.json"),
-    /** Skip files ignored by .gitignore (root and nested) and .git/info/exclude. */
-    gitignore: z.boolean().default(true),
-    /**
-     * Where path aliases (`compilerOptions.paths`, `baseUrl`) come from: a tsconfig file,
-     * or false to not follow aliases. Default: each file's nearest tsconfig.json or jsconfig.json.
-     */
-    tsconfig: z
-      .union([z.string().min(1).refine(isProjectRelative, "tsconfig must be a relative path inside the project"), z.literal(false)])
-      .optional(),
-    /** Error classes, factories and class factories exported by packages, added to the built-in list. */
-    packageErrors: z
-      .record(z.string().min(1), packageErrorEntrySchema)
-      .default({}),
-    /**
-     * Languages other than JavaScript: exception classes (by name, per language id) that Callsign
-     * cannot see declared in the project, such as ones from a library, to treat as exception
-     * classes. `{ "python": ["HTTPError"], "ruby": ["ActiveRecord::RecordNotFound"] }`.
-     */
-    errorClasses: z.record(z.string().min(1), z.array(z.string().min(1))).default({}),
-    /**
-     * How `check` treats ambiguous error locations: `default` reports them without failing,
-     * `strict` fails on every one, `baseline` fails only on ones not recorded in the baseline file.
-     */
-    enforcement: z.enum(ENFORCEMENT_LEVELS).optional(),
-    /**
-     * What `check` does with failure-annotation exposure (see `callsign exposure`): `report` (default)
-     * changes nothing; `strict` fails only on a provably stale reference: a function that shows a
-     * retired code and not its own.
-     */
-    exposure: z.enum(EXPOSURE_LEVELS).default("report"),
-    /** Older spelling of `"enforcement": "strict"`. */
-    strict: z.boolean().optional(),
-    /** Where `callsign baseline` records existing ambiguous locations. */
-    baseline: z
-      .string()
-      .min(1)
-      .refine(isProjectRelative, "baseline must be a relative path inside the project (no absolute paths or ..)")
-      .default(".callsign/baseline.json"),
-  })
-  .strict();
+const configBaseSchema = z.strictObject({
+  $schema: z.string().optional(),
+  namespace: z
+    .string()
+    .regex(
+      /^[A-Z][A-Z0-9]{1,9}$/,
+      "namespace must be 2-10 uppercase letters or digits, starting with a letter (e.g. APP)",
+    )
+    .default("APP"),
+  include: z
+    .array(z.string().min(1).refine(isProjectRelative, "include patterns must stay inside the project (no absolute paths or ..)"))
+    .min(1)
+    .default(["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]),
+  exclude: z.array(z.string().min(1)).default([]),
+  registry: z
+    .string()
+    .min(1)
+    .refine(isProjectRelative, "registry must be a relative path inside the project (no absolute paths or ..)")
+    .default(".callsign/errors.json"),
+  /** Skip files ignored by .gitignore (root and nested) and .git/info/exclude. */
+  gitignore: z.boolean().default(true),
+  /**
+   * Where path aliases (`compilerOptions.paths`, `baseUrl`) come from: a tsconfig file,
+   * or false to not follow aliases. Default: each file's nearest tsconfig.json or jsconfig.json.
+   */
+  tsconfig: z
+    .union([z.string().min(1).refine(isProjectRelative, "tsconfig must be a relative path inside the project"), z.literal(false)])
+    .optional(),
+  /** Error classes, factories and class factories exported by packages, added to the built-in list. */
+  packageErrors: z
+    .record(z.string().min(1), packageErrorEntrySchema)
+    .default({}),
+  /**
+   * Languages other than JavaScript: exception classes (by name, per language id) that Callsign
+   * cannot see declared in the project, such as ones from a library, to treat as exception
+   * classes. `{ "python": ["HTTPError"], "ruby": ["ActiveRecord::RecordNotFound"] }`.
+   */
+  errorClasses: z.record(z.string().min(1), z.array(z.string().min(1))).default({}),
+  /**
+   * How `check` treats ambiguous error locations: `default` reports them without failing,
+   * `strict` fails on every one, `baseline` fails only on ones not recorded in the baseline file.
+   */
+  enforcement: z.enum(ENFORCEMENT_LEVELS).optional(),
+  /**
+   * What `check` does with failure-annotation exposure (see `callsign exposure`): `report` (default)
+   * changes nothing; `strict` fails only on a provably stale reference: a function that shows a
+   * retired code and not its own.
+   */
+  exposure: z.enum(EXPOSURE_LEVELS).default("report"),
+  /** Older spelling of `"enforcement": "strict"`. */
+  strict: z.boolean().optional(),
+  /** Where `callsign baseline` records existing ambiguous locations. */
+  baseline: z
+    .string()
+    .min(1)
+    .refine(isProjectRelative, "baseline must be a relative path inside the project (no absolute paths or ..)")
+    .default(".callsign/baseline.json"),
+});
 
 export const CONFIG_KEYS: readonly string[] = Object.keys(configBaseSchema.shape);
 export const PACKAGE_ERROR_KEYS: readonly string[] = Object.keys(packageErrorEntrySchema.shape);
