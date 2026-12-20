@@ -25,9 +25,9 @@ import { identify, getErrorCode, findErrorCode, isIdentified, createIncidentId }
 
 | Function | Returns | What it does |
 |---|---|---|
-| `identify(error, code)` | the same `error` | Attaches `code`. You rarely write this yourself: `callsign generate` inserts it. |
+| `identify(error, code)` | the same `error` | Attaches `code` (empty strings are ignored without locking the error). You rarely write this yourself: `callsign generate` inserts it. |
 | `getErrorCode(error)` | `string \| undefined` | The code on this error object, or `undefined` |
-| `findErrorCode(error, maxDepth = 10)` | `string \| undefined` | The code on this error or the nearest one in its `cause` chain. Use this at boundaries where errors get wrapped. |
+| `findErrorCode(error, maxDepth = 10)` | `string \| undefined` | The code on this error, its `cause` chain, or `AggregateError.errors` (current error first, then `cause`, then `errors` in order). Use this at boundaries where errors get wrapped or aggregated. |
 | `isIdentified(error)` | `boolean` | Whether the error itself carries a code |
 | `createIncidentId(now?)` | `string` | A new 20-character, time-sortable id for one occurrence, such as `01M98Y1JXQXC2Y72EZ8C` |
 
@@ -45,11 +45,14 @@ try {
 Guarantees:
 
 - **Never throws.** Every function is safe on any value, including `null`, strings, frozen
-  objects, proxies with throwing traps, cyclic `cause` chains and throwing getters.
+  objects, proxies with throwing traps, cyclic `cause` or `AggregateError.errors` references and
+  throwing getters.
 - **Never changes the error.** The code is stored under the non-enumerable symbol
   `Symbol.for("callsign.code")`. Type, message, stack, `cause` and `instanceof` are unchanged, and
   the code does not appear in `JSON.stringify(error)`.
-- **First code wins.** `identify()` on an error that already has a code keeps the original.
+- **First code wins; empty codes are ignored.** `identify(error, "")` is a no-op that leaves
+  `isIdentified(error)` false and allows a later non-empty code to attach. Once an error carries a
+  non-empty code, subsequent `identify()` calls keep the original.
 - **Never invents a code.** Only a code stored directly on an error counts. An object that merely
   inherits from an identified error (through its prototype) is treated as unidentified.
 - **Works across copies.** `Symbol.for` means two copies of the package in one app (for example

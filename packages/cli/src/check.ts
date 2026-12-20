@@ -313,7 +313,7 @@ export async function checkProject(
           ? limitToPaths(issues, targetPaths, registryFile, baselineFile)
           : { reported: issues, scope: FULL };
 
-  const withFixes = reported.map((i) => ({ ...i, fix: fixHint(i, { registryFile, baselineFile, base: options.base }) }));
+  const withFixes = reported.map((i) => ({ ...i, fix: fixHint(i, { registryFile, baselineFile, configFile: CONFIG_FILE, base: options.base }) }));
   const result: CheckResult = {
     ok: withFixes.length === 0,
     autoFixable: withFixes.length > 0 && withFixes.every((i) => i.fix.autoFixable),

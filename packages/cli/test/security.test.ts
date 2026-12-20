@@ -193,7 +193,7 @@ describe("hostile source text in output", () => {
     const htmlPart = process.platform === "win32" ? "" : " <img alt=inert src=x>";
     const skipHtmlPart = process.platform === "win32" ? "" : " <img alt=skip src=x>";
     const demoDir = `packages/demo [inert-link](#inert)${htmlPart} @example-team`;
-    const skipRegistry = `.callsign/[skip-link](#inert)${skipHtmlPart} @skip-team.json`;
+    const manifestName = `[skip-link](#inert)${skipHtmlPart} @skip-team.json`;
 
     fx = fixture({}, null);
     fx.write("package.json", JSON.stringify({ name: "root", private: true, workspaces: ["packages/*"] }));
@@ -201,15 +201,13 @@ describe("hostile source text in output", () => {
     fx.write(`${demoDir}/callsign.config.json`, JSON.stringify({ namespace: "DEMO" }));
     fx.write(`${demoDir}/src/a.ts`, THROW);
     fx.write("packages/skipcase/package.json", JSON.stringify({ name: "skipcase" }));
-    fx.write("packages/skipcase/callsign.config.json", JSON.stringify({ namespace: "SKIP", registry: skipRegistry }));
-    fx.write(`packages/skipcase/${skipRegistry}`, "{ invalid json");
+    fx.write("packages/skipcase/callsign.config.json", JSON.stringify({ namespace: "SKIP" }));
+    fx.write("packages/skipcase/src/a.ts", THROW);
 
-    git("init", "-q");
-    git("add", "-A");
-    git("commit", "-q", "-m", "base");
-    fx.remove(`packages/skipcase/${skipRegistry}`);
+    expect((await fx.cli("generate")).code).toBe(0);
+    expect((await fx.cli("--cwd", `${fx.root}/${demoDir}`, "manifest", "--release", "1.0.0", "--out", manifestName)).code).toBe(0);
 
-    const r = await fx.cli("diff", "HEAD", "--markdown");
+    const r = await fx.cli("diff", `${demoDir}/${manifestName}`, "--markdown");
     expect(r.code).toBe(0);
 
     const headingLine = r.out.split("\n").find((l) => l.startsWith("### packages/demo"))!;

@@ -121,16 +121,19 @@ is not taken to be the built-in of the same name.
 ## Runtime libraries
 
 Each library is small, has no dependencies and offers the same functions as
-`@callsign/runtime`: identify an error, read its code (directly or through its causes), make an
-incident ID, build RFC 9457 problem details and log attributes. Codes are attached without
-changing the error's type, message or stack.
+`@callsign/runtime`: identify an error, read its code (directly or through its causes and
+multi-error containers), make an incident ID, build RFC 9457 problem details and log attributes.
+Codes are attached without changing the error's type, message or stack. All runtimes ignore empty
+string codes without locking the error, enforce first-code-wins for non-empty codes, bound
+traversal to depth 10 with cycle protection, and are verified against the shared conformance
+vectors in `spec/conformance/runtime-contract.json`.
 
-| Language | Read the code | Through causes |
+| Language | Read the code | Through causes and multi-error containers |
 |---|---|---|
-| Python | `get_error_code(err)` | `find_error_code(err)` follows `__cause__` and `__context__` |
-| Go | `callsign.GetErrorCode(err)` | `callsign.FindErrorCode(err)` follows `Unwrap()`, including joined errors; works with `errors.Is` and `errors.As` |
+| Python | `get_error_code(err)` | `find_error_code(err)` follows `__cause__`, unsuppressed `__context__`, and `BaseExceptionGroup.exceptions` |
+| Go | `callsign.GetErrorCode(err)` | `callsign.FindErrorCode(err)` follows `Unwrap() error` and `Unwrap() []error` (joined errors); works with `errors.Is` and `errors.As` |
 | Java, Kotlin | `Callsign.getErrorCode(e)` | `Callsign.findErrorCode(e)` follows `getCause()` |
-| C# | `Callsign.GetErrorCode(e)` | `Callsign.FindErrorCode(e)` follows `InnerException` and `AggregateException` |
+| C# | `Callsign.GetErrorCode(e)` | `Callsign.FindErrorCode(e)` follows `InnerException` and `AggregateException.InnerExceptions` |
 | PHP | `\Callsign\get_error_code($e)` | `\Callsign\find_error_code($e)` follows `getPrevious()` |
 | Ruby | `Callsign.get_error_code(e)` | `Callsign.find_error_code(e)` follows `cause` |
 

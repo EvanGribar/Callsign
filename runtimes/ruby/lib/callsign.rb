@@ -42,9 +42,10 @@ module Callsign
 
   class << self
     # Attach a Callsign code to +error+ and return the same object. Anything that is not an
-    # exception is returned unchanged; an exception that already has a code keeps the first one.
+    # exception, or an empty +code+, is returned unchanged; an exception that already has a code
+    # keeps the first one.
     def identify(error, code)
-      return error unless error.is_a?(Exception) && code.is_a?(String)
+      return error unless error.is_a?(Exception) && code.is_a?(String) && !code.empty?
 
       @lock.synchronize do
         unless @codes.key?(error)
@@ -70,7 +71,8 @@ module Callsign
     def get_error_code(error)
       return nil unless error.is_a?(Exception)
 
-      @lock.synchronize { @codes.key?(error) ? @codes[error] : nil }
+      code = @lock.synchronize { @codes.key?(error) ? @codes[error] : nil }
+      code.is_a?(String) && !code.empty? ? code : nil
     rescue StandardError
       nil
     end

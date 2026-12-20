@@ -69,10 +69,10 @@ public final class Callsign {
 
   /**
    * Attach a Callsign code to {@code error} and return the same object. Never throws: a null error
-   * is returned as is, and an error that already has a code keeps the first one.
+   * or null/empty code is returned as is, and an error that already has a code keeps the first one.
    */
   public static <T extends Throwable> T identify(T error, String code) {
-    if (error == null || code == null) return error;
+    if (error == null || code == null || code.isEmpty()) return error;
     try {
       synchronized (CODES) {
         expunge();
@@ -90,7 +90,8 @@ public final class Callsign {
     if (error == null) return null;
     synchronized (CODES) {
       expunge();
-      return CODES.get(new Key(error, null));
+      String code = CODES.get(new Key(error, null));
+      return (code == null || code.isEmpty()) ? null : code;
     }
   }
 
