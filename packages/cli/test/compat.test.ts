@@ -16,6 +16,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 // @ts-expect-error plain ES module without types
+import { readSurface } from "../../../scripts/cli-surface.mjs";
+// @ts-expect-error plain ES module without types
 import { compareRuntime, compareShapes, listReleases, pickCode, releasesDir, runCli, runScenario, runtimeSurface, tempDir } from "../../../scripts/compat-lib.mjs";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
@@ -41,6 +43,28 @@ describe("recorded releases", () => {
   // One run of the standard scenario with the current CLI is shared by every release below.
   let current: Record<string, Record<string, string[]>> | undefined;
   const currentShapes = () => (current ??= runScenario(BIN, join(fresh("scenario"), "project")));
+
+  it(
+    "current CLI covers every command that accepts --json",
+    () => {
+      const surface: { commands: Record<string, string[]> } = readSurface(BIN);
+      const jsonCommands = Object.entries(surface.commands)
+        .filter(([, flags]) => flags.includes("--json"))
+        .map(([name]) => name);
+      expect(jsonCommands.length).toBeGreaterThanOrEqual(15);
+
+      const shapes = currentShapes();
+      const missing = jsonCommands.filter((cmd) => {
+        const matchingKeys = Object.keys(shapes).filter((k) => k.split(":")[0].split(".")[0] === cmd);
+        return matchingKeys.length === 0 || matchingKeys.every((k) => Object.keys(shapes[k] ?? {}).length === 0);
+      });
+      expect(
+        missing,
+        `Commands accepting --json without a recorded non-empty shape in runScenario: ${missing.join(", ")}`,
+      ).toEqual([]);
+    },
+    60_000,
+  );
 
   for (const version of releases) {
     describe(`v${version}`, () => {
@@ -75,6 +99,53 @@ describe("recorded releases", () => {
         const inspected = runCli(BIN, work, ["inspect", code, "--manifest", "callsign-manifest-1.0.0.json", "--json"]);
         expect(inspected.code, inspected.out + inspected.err).toBe(0);
       });
+
+      const v2Source = join(dir, "project-v2");
+      if (existsSync(v2Source)) {
+        it("current CLI keeps every throw and failure code from that release's v2 project", () => {
+          const work = join(fresh("project-v2"), "p");
+          cpSync(v2Source, work, { recursive: true });
+          const before = readJson(join(work, ".callsign/errors.json"));
+          expect(before.schemaVersion).toBe(2);
+          const beforeEntries = Object.entries<any>(before.errors);
+          expect(beforeEntries.some(([, e]) => e.type === "failure-site" && e.status === "active")).toBe(true);
+          expect(beforeEntries.some(([, e]) => e.type !== "failure-site" && e.status === "active")).toBe(true);
+
+          const listed = runCli(BIN, work, ["list", "--json"]);
+          expect(listed.code, listed.err).toBe(0);
+
+          const gen = runCli(BIN, work, ["generate", "--json"]);
+          expect(gen.code, gen.out + gen.err).toBe(0);
+          const after = readJson(join(work, ".callsign/errors.json"));
+          expect(after.schemaVersion).toBe(2);
+          for (const [code, entry] of beforeEntries) {
+            expect(after.errors[code], code).toBeDefined();
+            expect(after.errors[code].status, code).toBe(entry.status);
+            expect(after.errors[code].file, code).toBe(entry.file);
+            expect(after.errors[code].type, code).toBe(entry.type);
+          }
+
+          const checked = runCli(BIN, work, ["check", "--json"]);
+          expect(checked.code, checked.out + checked.err).toBe(0);
+          expect(checked.json.ok).toBe(true);
+
+          const diff = runCli(BIN, work, ["diff", "callsign-manifest-1.0.0.json", "current", "--json"]);
+          expect(diff.code, diff.out + diff.err).toBe(0);
+          expect(diff.json.summary.retired).toBe(0);
+
+          const throwCode = pickCode(before);
+          const failureCode = beforeEntries.find(([, e]) => e.type === "failure-site" && e.status === "active")![0];
+          for (const code of [throwCode, failureCode]) {
+            const inspected = runCli(BIN, work, ["inspect", code, "--manifest", "callsign-manifest-1.0.0.json", "--json"]);
+            expect(inspected.code, inspected.out + inspected.err).toBe(0);
+          }
+
+          const exposure = runCli(BIN, work, ["exposure", "--json"]);
+          expect(exposure.code, exposure.out + exposure.err).toBe(0);
+          expect(exposure.json.ok).toBe(true);
+          expect(exposure.json.summary.failureAnnotations).toBeGreaterThan(0);
+        });
+      }
 
       it("current CLI still prints every field that release printed", () => {
         const then = readJson(join(dir, "shapes.json"));

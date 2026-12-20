@@ -1,8 +1,11 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/config.js";
 import { scanFailures, scanFailureSource, type FailureSite } from "../src/failures.js";
 import { scanSummary } from "../src/project.js";
 import { fixture, type Fixture } from "./helpers.js";
+
+const cliVersion = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
 const scan = (source: string, file = "src/a.ts") => scanFailureSource(file, source);
 const only = (source: string, file?: string): FailureSite => {
@@ -403,6 +406,11 @@ describe("scan --failures", () => {
     const loaded = loadConfig(f.root);
     const expectedSummary = await scanSummary(loaded);
     const expectedFailures = await scanFailures(loaded);
+    const expectedJson = JSON.stringify(
+      { schemaVersion: 1, cliVersion, command: "scan", ok: expectedSummary.problems.length === 0, ...expectedSummary, failures: expectedFailures },
+      null,
+      2,
+    );
 
     const babel = await import("@babel/parser");
     const fsPromises = await import("node:fs/promises");
@@ -423,12 +431,7 @@ describe("scan --failures", () => {
       },
     }));
     try {
-      const { run, VERSION } = await import("../src/cli.js");
-      const expectedJson = JSON.stringify(
-        { schemaVersion: 1, cliVersion: VERSION, command: "scan", ok: expectedSummary.problems.length === 0, ...expectedSummary, failures: expectedFailures },
-        null,
-        2,
-      );
+      const { run } = await import("../src/cli.js");
       const out: string[] = [];
       const err: string[] = [];
       const code = await run(["--cwd", f.root, "scan", "--failures", "--json"], {

@@ -412,6 +412,8 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .command("generate")
     .helpGroup("Assign and validate")
     .description("Assign identifiers to unidentified errors and update the registry")
+    .argument("[paths...]", "only instrument specific files or directories")
+    .option("--staged", "only instrument files staged in the git index")
     .option("--dry-run", "show what would change without writing files (the codes shown are provisional previews)")
     .option("--fix-duplicates", "give copies of a duplicated identifier new identifiers when the original is clear")
     .option("--fix-reused", "give errors that carry a retired code of a different error a new identifier")
@@ -425,13 +427,21 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       ]),
     )
     .action(
-      guard("generate", async (opts: { dryRun?: boolean; fixDuplicates?: boolean; fixReused?: boolean; json?: boolean }) => {
+      guard("generate", async (paths: string[], opts: { staged?: boolean; dryRun?: boolean; fixDuplicates?: boolean; fixReused?: boolean; json?: boolean }) => {
         const runner = detectCliRunner(root()).runner;
+        if (opts.staged && paths.length > 0) throw new ConfigError("--staged cannot be used with positional paths");
+        const genOpts = {
+          dryRun: opts.dryRun,
+          fixDuplicates: opts.fixDuplicates,
+          fixReused: opts.fixReused,
+          staged: opts.staged,
+          ...(paths.length > 0 ? { paths } : {}),
+        };
         const generated = (r: GenerateResult) =>
           r.problems.length === 0 && r.duplicates.length === 0 && r.skipped.length === 0 && r.invalid.length === 0 && r.reused.length === 0;
         const ws = workspace();
         if (ws) {
-          const results = await generateWorkspace(ws, { dryRun: opts.dryRun, fixDuplicates: opts.fixDuplicates, fixReused: opts.fixReused });
+          const results = await generateWorkspace(ws, { workspaceRoot: root(), ...genOpts });
           const ok = results.every((r) => r.ok);
           if (opts.json) emitJson(io, "generate", ok, { workspaces: results });
           else
@@ -441,7 +451,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
             });
           return ok ? EXIT.ok : EXIT.failed;
         }
-        const r = await generate(loadConfig(root()), { dryRun: opts.dryRun, fixDuplicates: opts.fixDuplicates, fixReused: opts.fixReused });
+        const r = await generate(loadConfig(root()), genOpts);
         const ok = generated(r);
         if (opts.json) emitJson(io, "generate", ok, r);
         else printGenerate(io, r, runner);
@@ -453,7 +463,9 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .command("check")
     .helpGroup("Assign and validate")
     .description("Validate identifiers and registry (read-only unless --fix); exits 1 on failure")
+    .argument("[paths...]", "only report issues in specific files or directories")
     .option("--changed [base]", "only report issues in files changed since a git revision (default: HEAD)")
+    .option("--staged", "only report issues in files staged in the git index")
     .option("--base <ref>", "also compare the registry history with a git revision (the merge base with HEAD): fail if codes were removed, retired records rewritten or identifiers replaced")
     .option("--allow-identifier-changes", "with --base: accept a deliberate replacement of an error's code")
     .option("--strict", "also fail on every ambiguous location (errors Callsign cannot prove), like \"enforcement\": \"strict\"")
@@ -476,26 +488,35 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .action(
       guard(
         "check",
-        async (opts: {
-          changed?: string | true;
-          base?: string;
-          allowIdentifierChanges?: boolean;
-          strict?: boolean;
-          baseline?: boolean;
-          fix?: boolean;
-          write?: boolean;
-          unsafe?: boolean;
-          dryRun?: boolean;
-          format?: string;
-          sarifFile?: string;
-          json?: boolean;
-        }) => {
+        async (
+          paths: string[],
+          opts: {
+            changed?: string | true;
+            staged?: boolean;
+            base?: string;
+            allowIdentifierChanges?: boolean;
+            strict?: boolean;
+            baseline?: boolean;
+            fix?: boolean;
+            write?: boolean;
+            unsafe?: boolean;
+            dryRun?: boolean;
+            format?: string;
+            sarifFile?: string;
+            json?: boolean;
+          },
+        ) => {
           const fix = Boolean(opts.fix || opts.write);
           if (opts.allowIdentifierChanges && opts.base === undefined) throw new ConfigError("--allow-identifier-changes needs --base");
           if (opts.strict && opts.baseline) throw new ConfigError("--strict and --baseline cannot be used together");
           if (opts.unsafe && !fix) throw new ConfigError("--unsafe needs --fix");
           if (opts.dryRun && !fix) throw new ConfigError("--dry-run needs --fix");
+          if (opts.staged && opts.changed !== undefined) throw new ConfigError("--staged and --changed cannot be used together");
+          if (opts.staged && paths.length > 0) throw new ConfigError("--staged cannot be used with positional paths");
+          if (opts.changed !== undefined && paths.length > 0) throw new ConfigError("--changed cannot be used with positional paths");
           if (fix && opts.changed !== undefined) throw new ConfigError("--fix cannot be used with --changed");
+          if (fix && opts.staged) throw new ConfigError("--fix cannot be used with --staged");
+          if (fix && paths.length > 0) throw new ConfigError("--fix cannot be used with positional paths");
           const format = resolveCheckFormat(opts);
           let sarifPath: string | undefined;
           if (opts.sarifFile !== undefined) {
@@ -521,12 +542,27 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           if (ws) {
             const r = fix
               ? await checkWorkspaceAndFix(ws, { enforcement, base: opts.base, allowIdentifierChanges: opts.allowIdentifierChanges, unsafe: opts.unsafe, dryRun: opts.dryRun })
-              : await checkWorkspace(ws, { changed: opts.changed, enforcement, base: opts.base, allowIdentifierChanges: opts.allowIdentifierChanges });
+              : await checkWorkspace(ws, {
+                  workspaceRoot: root(),
+                  changed: opts.changed,
+                  staged: opts.staged,
+                  ...(paths.length > 0 ? { paths } : {}),
+                  enforcement,
+                  base: opts.base,
+                  allowIdentifierChanges: opts.allowIdentifierChanges,
+                });
             return emitCheckOutput(r, () => printWorkspaceCheck(io, r, runner));
           }
           const r = fix
             ? await checkAndFix(loadConfig(root()), { enforcement, base: opts.base, allowIdentifierChanges: opts.allowIdentifierChanges, unsafe: opts.unsafe, dryRun: opts.dryRun })
-            : await check(loadConfig(root()), { changed: opts.changed, enforcement, base: opts.base, allowIdentifierChanges: opts.allowIdentifierChanges });
+            : await check(loadConfig(root()), {
+                changed: opts.changed,
+                staged: opts.staged,
+                ...(paths.length > 0 ? { paths } : {}),
+                enforcement,
+                base: opts.base,
+                allowIdentifierChanges: opts.allowIdentifierChanges,
+              });
           return emitCheckOutput(r, () => printCheck(io, r, runner));
         },
       ),
@@ -1217,7 +1253,15 @@ function printCheck(io: Io, r: CheckResult, runner: string): void {
       ? ` (${r.scope.changedFiles.length} changed files since ${r.scope.base}${
           r.scope.hiddenIssues ? `; ${r.scope.hiddenIssues} issues in unchanged files not shown` : ""
         })`
-      : "";
+      : r.scope.mode === "staged"
+        ? ` (${r.scope.stagedFiles.length} staged ${r.scope.stagedFiles.length === 1 ? "file" : "files"}${
+            r.scope.hiddenIssues ? `; ${r.scope.hiddenIssues} issues in unstaged files not shown` : ""
+          })`
+        : r.scope.mode === "paths"
+          ? ` (${r.scope.paths.length} targeted ${r.scope.paths.length === 1 ? "path" : "paths"}${
+              r.scope.hiddenIssues ? `; ${r.scope.hiddenIssues} issues outside targeted paths not shown` : ""
+            })`
+          : "";
   if (r.ok) {
     io.out(`Callsign check passed${scopeNote}. ${r.summary.identified} identified error locations in ${r.summary.filesAnalyzed} files.`);
     for (const line of describeThrowSummary(r.summary.throws)) io.out(line);
@@ -1263,10 +1307,26 @@ function printWorkspaceCheck(io: Io, r: WorkspaceCheckResult, runner: string): v
     io.out("");
   }
   const changed = r.workspaces.flatMap((w) => (w.scope.mode === "changed" ? [w.scope] : []));
-  const hidden = changed.reduce((n, s) => n + s.hiddenIssues, 0);
+  const staged = r.workspaces.flatMap((w) => (w.scope.mode === "staged" ? [w.scope] : []));
+  const targeted = r.workspaces.flatMap((w) => (w.scope.mode === "paths" ? [w.scope] : []));
   const scopeNote = changed.length
-    ? ` (${changed.reduce((n, s) => n + s.changedFiles.length, 0)} changed files since ${changed[0]!.base}${hidden ? `; ${hidden} issues in unchanged files not shown` : ""})`
-    : "";
+    ? (() => {
+        const hidden = changed.reduce((n, s) => n + s.hiddenIssues, 0);
+        return ` (${changed.reduce((n, s) => n + s.changedFiles.length, 0)} changed files since ${changed[0]!.base}${hidden ? `; ${hidden} issues in unchanged files not shown` : ""})`;
+      })()
+    : staged.length
+      ? (() => {
+          const count = staged.reduce((n, s) => n + s.stagedFiles.length, 0);
+          const hidden = staged.reduce((n, s) => n + s.hiddenIssues, 0);
+          return ` (${count} staged ${count === 1 ? "file" : "files"}${hidden ? `; ${hidden} issues in unstaged files not shown` : ""})`;
+        })()
+      : targeted.length
+        ? (() => {
+            const count = targeted.reduce((n, s) => n + s.paths.length, 0);
+            const hidden = targeted.reduce((n, s) => n + s.hiddenIssues, 0);
+            return ` (${count} targeted ${count === 1 ? "path" : "paths"}${hidden ? `; ${hidden} issues outside targeted paths not shown` : ""})`;
+          })()
+        : "";
   const projects = `${r.summary.projects} projects`;
   if (r.ok) {
     io.out(`Callsign check passed (${projects})${scopeNote}. ${r.summary.identified} identified error locations in ${r.summary.filesAnalyzed} files.`);
