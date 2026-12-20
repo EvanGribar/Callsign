@@ -247,7 +247,7 @@ function quoteWindowsShellArg(arg) {
   return `"${s.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"`;
 }
 function prepareSpawn(cmd, argv = [], { platform = "linux", windowsShell = false, ...rest } = {}) {
-  const useShell = Boolean(windowsShell) && platform === "win32";
+  const useShell = platform === "win32" && (Boolean(windowsShell) || /\.(?:cmd|bat)$/i.test(String(cmd)));
   if (useShell) {
     return {
       cmd: quoteWindowsShellArg(cmd),
@@ -701,17 +701,17 @@ function installGoRuntime(dir) {
     return;
   }
   const goBin = process.env.CALLSIGN_GO || "go";
-  if (spawnCommand(goBin, ["version"], { stdio: "ignore" }).status === 0) {
+  if (spawnCommand(goBin, ["version"], { stdio: "ignore", windowsShell: true }).status === 0) {
     const snapshot = snapshotFiles(dir, ["go.mod", "go.sum"]);
     try {
       if (replaceDir) {
-        const r = spawnCommand(goBin, ["mod", "edit", `-require=${GO_MODULE}@v0.0.0`, `-replace=${GO_MODULE}=${replaceDir}`], { cwd: dir, stdio: "inherit" });
+        const r = spawnCommand(goBin, ["mod", "edit", `-require=${GO_MODULE}@v0.0.0`, `-replace=${GO_MODULE}=${replaceDir}`], { cwd: dir, stdio: "inherit", windowsShell: true });
         if (r.status === 0) {
           console.log(`Wired Go runtime in go.mod (${replaceDir}).`);
           return;
         }
       } else {
-        const r = spawnCommand(goBin, ["get", `${GO_MODULE}@${targetVersion}`], { cwd: dir, stdio: "inherit" });
+        const r = spawnCommand(goBin, ["get", `${GO_MODULE}@${targetVersion}`], { cwd: dir, stdio: "inherit", windowsShell: true });
         if (r.status === 0) {
           console.log(`${state.requiredVersion ? "Updated" : "Added"} ${GO_MODULE}@${targetVersion} in go.mod.`);
           return;

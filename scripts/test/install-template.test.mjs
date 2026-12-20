@@ -77,6 +77,21 @@ describe("install-template pure helpers", () => {
     assert.equal(directWin.cmd, "C:\\My Project\\.venv\\Scripts\\python.exe");
     assert.deepEqual(directWin.argv, ["-m", "pip", "install", "C:\\My Tmp\\pkg.whl"]);
     assert.deepEqual(directWin.options, { shell: false });
+
+    const winCmdShim = helpers.prepareSpawn("C:\\My Tmp\\go.cmd", ["get", "github.com/EvanGribar/Callsign/runtimes/go/callsign@v0.6.1"], {
+      platform: "win32",
+    });
+    assert.equal(winCmdShim.cmd, '"C:\\My Tmp\\go.cmd"');
+    assert.deepEqual(winCmdShim.argv, ["get", "github.com/EvanGribar/Callsign/runtimes/go/callsign@v0.6.1"]);
+    assert.deepEqual(winCmdShim.options, { shell: true });
+  });
+
+  it("enables windowsShell for all goBin spawnCommand calls in installGoRuntime", () => {
+    const goCalls = text.match(/spawnCommand\(goBin,[^\n]+/g) ?? [];
+    assert.ok(goCalls.length >= 3, `expected at least 3 goBin spawnCommand calls, found ${goCalls.length}`);
+    for (const call of goCalls) {
+      assert.ok(call.includes("windowsShell: true"), `expected windowsShell: true in: ${call}`);
+    }
   });
 
   it("routes all spawnSync calls in install-template.mjs through the single unified helper", () => {
@@ -450,7 +465,7 @@ describe("install-template end to end (fake release, local server)", () => {
     // Mark the existing .callsign/cli installation so we can verify it survived untouched.
     const markerPath = join(project, ".callsign/cli/prior-install.txt");
     writeFileSync(markerPath, "prior-ok\n");
-    const runPrior = run(process.execPath, [join(project, ".callsign/cli/callsign.js")], { cwd: project });
+    const runPrior = run(process.execPath, [join(project, ".callsign/cli/callsign.js")], { cwd: project, shell: false });
     assert.equal(runPrior.status, 0);
     assert.ok(runPrior.stdout.includes("fake callsign setup"));
 
@@ -475,7 +490,7 @@ describe("install-template end to end (fake release, local server)", () => {
 
     // Existing .callsign/cli must still be intact, runnable, and free of staging/backup leftovers.
     assert.equal(readFileSync(markerPath, "utf8"), "prior-ok\n");
-    const runAfter = run(process.execPath, [join(project, ".callsign/cli/callsign.js")], { cwd: project });
+    const runAfter = run(process.execPath, [join(project, ".callsign/cli/callsign.js")], { cwd: project, shell: false });
     assert.equal(runAfter.status, 0);
     assert.ok(runAfter.stdout.includes("fake callsign setup"));
     const callsignEntries = readdirSync(join(project, ".callsign"));
@@ -486,7 +501,7 @@ describe("install-template end to end (fake release, local server)", () => {
     assert.equal(third.status, 0, `upgrade install failed:\n${third.stdout}\n${third.stderr}`);
     assert.equal(existsSync(markerPath), false, "stale marker from prior install should be replaced");
     assert.deepEqual(readdirSync(join(project, ".callsign")), ["cli"]);
-    const runUpgraded = run(process.execPath, [join(project, ".callsign/cli/callsign.js")], { cwd: project });
+    const runUpgraded = run(process.execPath, [join(project, ".callsign/cli/callsign.js")], { cwd: project, shell: false });
     assert.equal(runUpgraded.status, 0);
   });
 
