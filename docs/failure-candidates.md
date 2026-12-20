@@ -87,8 +87,8 @@ from the original 172-site holdout. See the [quality audit](../benchmark/failure
 
 | Measure (fresh sample) | Result |
 | --- | --- |
-| Catch-block candidates that labelers called real failures | **61%** (25 of 41), roughly ±15 points |
-| ...by confidence | medium 25 of 39; high 0 of 2 (too few to say). Confidence does not yet predict precision |
+| Catch-block candidates that labelers called real failures | **60.5%** (26 of 43), roughly ±15 points |
+| ...by confidence | high 0 of 2, medium 25 of 39, low 1 of 2 (high and low have too few sites to say). Confidence does not yet predict precision |
 | Reported expected outcomes that labelers agreed were expected | **88%** (52 of 59) |
 | Swallowed failures among catch blocks the tool did not report | 7 of 59 (12%) |
 

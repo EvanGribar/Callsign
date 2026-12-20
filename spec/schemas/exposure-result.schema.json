@@ -2,18 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/EvanGribar/Callsign/spec/schemas/exposure-result.schema.json",
   "title": "Callsign exposure result",
-  "description": "`callsign exposure --json`: whether each failure annotation has its code written in its function. Static analysis only: visibility is always unverified. Covers failure annotations, not every Callsign-managed error.",
+  "description": "`callsign exposure --json`: whether each failure annotation has its code written in its function. Static analysis only: visibility is always unverified. Covers failure annotations, not every Callsign-managed error. In a project it is one result; at a workspace root with several Callsign projects it is a workspace envelope (`workspaces`: one result per project).",
   "type": "object",
   "required": [
     "schemaVersion",
     "command",
-    "ok",
-    "scope",
-    "summary",
-    "findings",
-    "boundaries",
-    "problems",
-    "diagnostics"
+    "ok"
   ],
   "properties": {
     "schemaVersion": {
@@ -25,188 +19,265 @@
     "ok": {
       "type": "boolean"
     },
-    "scope": {
-      "const": "failure-annotations"
-    },
-    "summary": {
-      "type": "object",
-      "required": [
-        "failureAnnotations",
-        "byStatus",
-        "byIntent",
-        "violations",
-        "warnings"
+    "workspaces": {
+      "type": "array"
+    }
+  },
+  "oneOf": [
+    {
+      "title": "One project",
+      "allOf": [
+        {
+          "$ref": "#/$defs/result"
+        }
       ],
       "properties": {
-        "failureAnnotations": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "byStatus": {
-          "type": "object",
-          "required": [
-            "referenced",
-            "not-referenced",
-            "stale-reference",
-            "ambiguous",
-            "unassigned"
-          ],
-          "properties": {
-            "referenced": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "not-referenced": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "stale-reference": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "ambiguous": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "unassigned": {
-              "type": "integer",
-              "minimum": 0
-            }
-          },
-          "additionalProperties": false
-        },
-        "byIntent": {
-          "type": "object",
-          "required": [
-            "user-facing",
-            "internal",
-            "unspecified"
-          ],
-          "properties": {
-            "user-facing": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "internal": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "unspecified": {
-              "type": "integer",
-              "minimum": 0
-            }
-          },
-          "additionalProperties": false
-        },
-        "violations": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "warnings": {
-          "type": "integer",
-          "minimum": 0
-        }
+        "workspaces": false
       }
     },
-    "findings": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/finding"
-      }
-    },
-    "diagnostics": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": [
-          "file",
-          "line",
-          "type",
-          "message"
-        ],
-        "properties": {
-          "file": {
-            "type": "string"
-          },
-          "line": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "type": {
-            "enum": [
-              "invalid-intent"
+    {
+      "title": "Workspace root",
+      "required": [
+        "workspaces"
+      ],
+      "properties": {
+        "scope": false,
+        "summary": false,
+        "findings": false,
+        "boundaries": false,
+        "problems": false,
+        "diagnostics": false,
+        "workspaces": {
+          "type": "array",
+          "items": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/result"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "dir",
+                  "name",
+                  "namespace"
+                ],
+                "properties": {
+                  "dir": {
+                    "type": "string",
+                    "description": "The project directory, from the workspace root (`.` for the root itself)."
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "namespace": {
+                    "type": "string",
+                    "pattern": "^[A-Z][A-Z0-9]{1,9}$"
+                  }
+                }
+              }
             ]
-          },
-          "message": {
-            "type": "string"
-          }
-        }
-      }
-    },
-    "boundaries": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": [
-          "file",
-          "kind",
-          "status",
-          "severity",
-          "reason",
-          "visibility"
-        ],
-        "properties": {
-          "file": {
-            "type": "string"
-          },
-          "kind": {
-            "enum": [
-              "error",
-              "global-error"
-            ]
-          },
-          "status": {
-            "enum": [
-              "reads-code",
-              "does-not-read-code",
-              "unclear"
-            ]
-          },
-          "severity": {
-            "enum": [
-              "ok",
-              "info"
-            ]
-          },
-          "reason": {
-            "type": "string"
-          },
-          "visibility": {
-            "const": "unverified"
-          }
-        }
-      }
-    },
-    "problems": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": [
-          "file",
-          "message"
-        ],
-        "properties": {
-          "file": {
-            "type": "string"
-          },
-          "message": {
-            "type": "string"
           }
         }
       }
     }
-  },
+  ],
   "$defs": {
+    "result": {
+      "type": "object",
+      "required": [
+        "scope",
+        "summary",
+        "findings",
+        "boundaries",
+        "problems",
+        "diagnostics"
+      ],
+      "properties": {
+        "scope": {
+          "const": "failure-annotations"
+        },
+        "summary": {
+          "type": "object",
+          "required": [
+            "failureAnnotations",
+            "byStatus",
+            "byIntent",
+            "violations",
+            "warnings"
+          ],
+          "properties": {
+            "failureAnnotations": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "byStatus": {
+              "type": "object",
+              "required": [
+                "referenced",
+                "not-referenced",
+                "stale-reference",
+                "ambiguous",
+                "unassigned"
+              ],
+              "properties": {
+                "referenced": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "not-referenced": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "stale-reference": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "ambiguous": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "unassigned": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false
+            },
+            "byIntent": {
+              "type": "object",
+              "required": [
+                "user-facing",
+                "internal",
+                "unspecified"
+              ],
+              "properties": {
+                "user-facing": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "internal": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "unspecified": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false
+            },
+            "violations": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "warnings": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/finding"
+          }
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "file",
+              "line",
+              "type",
+              "message"
+            ],
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "type": {
+                "enum": [
+                  "invalid-intent"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "boundaries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "file",
+              "kind",
+              "status",
+              "severity",
+              "reason",
+              "visibility"
+            ],
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "error",
+                  "global-error"
+                ]
+              },
+              "status": {
+                "enum": [
+                  "reads-code",
+                  "does-not-read-code",
+                  "unclear"
+                ]
+              },
+              "severity": {
+                "enum": [
+                  "ok",
+                  "info"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "visibility": {
+                "const": "unverified"
+              }
+            }
+          }
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "file",
+              "message"
+            ],
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
     "finding": {
       "type": "object",
       "required": [

@@ -1,10 +1,12 @@
 import { exposureReport } from "./exposure.js";
 import { summarizeThrows, type ThrowSummary } from "./throws.js";
 import { changedFiles, type ChangedFiles } from "./changed.js";
-import { BaselineError, baselinePath, compareBaseline, readBaseline } from "./baseline.js";
+import { BaselineError, baselinePath, compareBaseline, readBaseline, updateBaseline } from "./baseline.js";
 import { CONFIG_FILE, type Enforcement, type LoadedConfig } from "./config.js";
+import { generate, PROVISIONAL_NOTICE, type GenerateResult } from "./generate.js";
 import { fixHint, type FixHint } from "./hints.js";
 import { compareWithBase, findReuses, readBaseRegistry, retiredHistory } from "./integrity.js";
+import { recover } from "./recover.js";
 import { emptyRegistry, findDuplicates, readRegistry, reconcile, registryPath, type Registry, type RegistryChange } from "./registry.js";
 import { scanProject, type AmbiguousSite, type ErrorSite, type ScanResult } from "./scan.js";
 import { splitSites } from "./sites.js";
@@ -65,9 +67,33 @@ export type CheckScope =
   | { mode: "full"; base: string | null; fallbackReason: string | null }
   | { mode: "changed"; base: string; changedFiles: string[]; hiddenIssues: number };
 
+export interface AppliedFix {
+  action: "restore-registry-history" | "generate" | "prune-baseline";
+  command: string;
+  summary: string;
+  dryRun: boolean;
+  /** Present in workspace results to identify which project was fixed. */
+  workspace?: string;
+}
+
+export interface CheckFixPreview {
+  assigned: GenerateResult["assigned"];
+  recoded: GenerateResult["recoded"];
+  recodedReused: GenerateResult["recodedReused"];
+  provisional: boolean;
+  provisionalNotice: string | null;
+}
+
+export interface CheckFixOptions {
+  /** Apply unsafe fixes (fixable duplicate identifiers and reused retired codes) alongside safe fixes. */
+  unsafe?: boolean;
+  /** Preview planned fixes without writing any files. */
+  dryRun?: boolean;
+}
+
 export interface CheckResult {
   ok: boolean;
-  /** True when every issue can be fixed by running `callsign generate` alone. */
+  /** True when every reported issue can be fixed by safe remediation actions (`callsign check --fix`). */
   autoFixable: boolean;
   issues: CheckIssue[];
   summary: { filesAnalyzed: number; errorLocations: number; identified: number; ambiguous: number; throws: ThrowSummary };
@@ -80,6 +106,16 @@ export interface CheckResult {
   baseline: { file: string; entries: number; covered: number; stale: number } | null;
   /** Set with `--base`: the revision the registry history was compared with (null otherwise). */
   integrity: { base: string; commit: string | null; compared: boolean } | null;
+  /** Present with `--fix`: remediation actions applied (or planned when `--dry-run`) in execution order. */
+  appliedFixes?: AppliedFix[];
+  /** Present with `--fix --dry-run`: true when no files were written. */
+  dryRun?: boolean;
+  /** Present with `--fix --dry-run` when generate would mint provisional preview codes. */
+  provisional?: boolean;
+  /** Present with `--fix --dry-run` when generate would mint provisional preview codes. */
+  provisionalNotice?: string | null;
+  /** Present with `--fix --dry-run` when generate would assign or recode identifiers. */
+  preview?: CheckFixPreview;
 }
 
 export interface CheckOptions {
@@ -123,13 +159,112 @@ export async function check(loaded: LoadedConfig, options: CheckOptions = {}): P
   return (await checkProject(loaded, options)).result;
 }
 
+/**
+ * Run `check`, apply applicable remediation actions in deterministic order
+ * (1. recover registry history from `--base`, 2. `generate` with optional `--unsafe`,
+ * 3. `baseline --prune`), then re-run `check` when files were modified.
+ */
+export async function checkAndFix(loaded: LoadedConfig, options: CheckOptions & CheckFixOptions = {}): Promise<CheckResult> {
+  const dryRun = Boolean(options.dryRun);
+  const unsafe = Boolean(options.unsafe);
+  const initial = await check(loaded, options);
+  const appliedFixes: AppliedFix[] = [];
+  let preview: CheckFixPreview | undefined;
+  const hasParseError = initial.issues.some((i) => i.type === "parse-error");
+
+  if (!hasParseError) {
+    // 1. Recover registry history when --base is a valid revision.
+    const recoverIssue = initial.issues.find((i) => i.fix.action === "restore-registry-history" && i.fix.autoFixable);
+    if (recoverIssue && options.base !== undefined) {
+      const r = await recover(loaded, { from: [options.base], dryRun });
+      if (r.problems.length === 0 && (r.recovered.length > 0 || r.registry.changed)) {
+        appliedFixes.push({
+          action: "restore-registry-history",
+          command: recoverIssue.fix.command ?? `callsign recover --from ${options.base} --json`,
+          summary: `${r.recovered.length} codes ${dryRun ? "would be recovered" : "recovered"} from ${options.base}`,
+          dryRun,
+        });
+      }
+    }
+
+    // 2. Run generate (with fixDuplicates / fixReused when --unsafe is enabled).
+    const needsGenerate =
+      initial.issues.some((i) => i.fix.action === "generate") ||
+      (unsafe && initial.issues.some((i) => i.type === "duplicate-identifier" || i.type === "retired-code-reused"));
+    if (needsGenerate) {
+      const r = await generate(loaded, { dryRun, fixDuplicates: unsafe, fixReused: unsafe });
+      if (r.problems.length === 0 && (r.assigned.length > 0 || r.recoded.length > 0 || r.recodedReused.length > 0 || r.registry.changed)) {
+        const parts: string[] = [];
+        if (r.assigned.length > 0 || (r.recoded.length === 0 && r.recodedReused.length === 0)) {
+          parts.push(`${r.assigned.length} identifiers ${dryRun ? "would be generated" : "generated"}`);
+        }
+        if (r.recoded.length > 0) {
+          parts.push(`${r.recoded.length} duplicate ${r.recoded.length === 1 ? "copy" : "copies"} ${dryRun ? "would be recoded" : "recoded"}`);
+        }
+        if (r.recodedReused.length > 0) {
+          parts.push(`${r.recodedReused.length} reused retired ${r.recodedReused.length === 1 ? "code" : "codes"} ${dryRun ? "would be recoded" : "recoded"}`);
+        }
+        parts.push(`registry ${r.registry.changed ? (dryRun ? "would be updated" : "updated") : "unchanged"}`);
+        const cmdParts = ["callsign generate"];
+        if (unsafe && r.recoded.length > 0) cmdParts.push("--fix-duplicates");
+        if (unsafe && r.recodedReused.length > 0) cmdParts.push("--fix-reused");
+        cmdParts.push("--json");
+        appliedFixes.push({
+          action: "generate",
+          command: cmdParts.join(" "),
+          summary: parts.join(", "),
+          dryRun,
+        });
+        if (dryRun) {
+          preview = {
+            assigned: r.assigned,
+            recoded: r.recoded,
+            recodedReused: r.recodedReused,
+            provisional: r.provisional,
+            provisionalNotice: r.provisional ? PROVISIONAL_NOTICE : null,
+          };
+        }
+      }
+    }
+
+    // 3. Prune stale baseline entries.
+    const needsPrune = initial.issues.some((i) => i.fix.action === "prune-baseline");
+    if (needsPrune) {
+      const r = await updateBaseline(loaded, { prune: true, dryRun });
+      if (r.removed.length > 0 || r.changed) {
+        appliedFixes.push({
+          action: "prune-baseline",
+          command: "callsign baseline --prune --json",
+          summary: `${r.removed.length} stale baseline ${r.removed.length === 1 ? "entry" : "entries"} ${dryRun ? "would be removed" : "removed"}`,
+          dryRun,
+        });
+      }
+    }
+  }
+
+  if (dryRun) {
+    return {
+      ...initial,
+      appliedFixes,
+      dryRun: true,
+      ...(preview ? { provisional: preview.provisional, provisionalNotice: preview.provisionalNotice, preview } : {}),
+    };
+  }
+  if (appliedFixes.length === 0) {
+    return { ...initial, appliedFixes };
+  }
+  const after = await check(loaded, options);
+  return { ...after, appliedFixes };
+}
+
 /** `check`, also returning the scan and registry it read (so `manifest` does not read them twice). */
 export async function checkProject(
   loaded: LoadedConfig,
-  options: CheckOptions = {},
+  options: CheckOptions & { includeSource?: boolean } = {},
 ): Promise<{ result: CheckResult; scan: ScanResult; registry: Registry | null; exposure?: Awaited<ReturnType<typeof exposureReport>> }> {
   const { namespace } = loaded.config;
-  const scan = await scanProject(loaded);
+  const includeSource = options.includeSource ?? loaded.config.exposure === "strict";
+  const scan = await scanProject(loaded, { includeSource });
   const sites = splitSites(scan, namespace);
   const issues = sourceIssues(scan, sites, namespace);
   const enforcement = options.enforcement ?? loaded.config.enforcement;
@@ -159,7 +294,7 @@ export async function checkProject(
   const withFixes = reported.map((i) => ({ ...i, fix: fixHint(i, { registryFile, baselineFile, base: options.base }) }));
   const result: CheckResult = {
     ok: withFixes.length === 0,
-    autoFixable: withFixes.length > 0 && withFixes.every((i) => i.fix.autoFixable && i.fix.action === "generate"),
+    autoFixable: withFixes.length > 0 && withFixes.every((i) => i.fix.autoFixable),
     issues: withFixes,
     summary: {
       filesAnalyzed: scan.files.length,

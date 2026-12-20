@@ -18,6 +18,10 @@ function lexed(id: string, source: string) {
   return lex(source, languageById(id)!);
 }
 
+function lSlice(source: string, s: { contentStart: number; contentEnd: number }) {
+  return source.slice(s.contentStart, s.contentEnd);
+}
+
 describe("lexer", () => {
   it("never takes text in a string for a comment, or a comment for code", () => {
     const l = lexed("python", `s = "# not a comment"  # real one\nraise ValueError('# no')\n`);
@@ -49,6 +53,124 @@ describe("lexer", () => {
       const l = lexed(id, `x = "open\n/* never closed\n'`);
       expect(l.mask).toHaveLength(l.source.length);
     }
+  });
+
+  it("handles prefixed strings, triple-quote precedence, and identifier-adjacent prefixes/quotes", () => {
+    const src = [
+      `a = r"raw # not comment"`,
+      `b = f'fmt {x}'`,
+      `c = rf"""triple "inner" # still string"""`,
+      `d = BR'''single triple'''`,
+      `e = u"uni"`,
+      `f = t"tmpl"`,
+      `# real comment`,
+      `g = foo_r"not prefixed"`,
+    ].join("\n");
+    const l = lexed("python", src);
+    expect(l.comments.map((c) => c.value)).toEqual([" real comment"]);
+    expect(l.strings.map((s) => [s.prefix, s.open, l.source.slice(s.contentStart, s.contentEnd)])).toEqual([
+      ["r", '"', "raw # not comment"],
+      ["f", "'", "fmt {x}"],
+      ["rf", '"""', 'triple "inner" # still string'],
+      ["BR", "'''", "single triple"],
+      ["u", '"', "uni"],
+      ["t", '"', "tmpl"],
+      ["", '"', "not prefixed"],
+    ]);
+    for (const s of l.strings) expect(l.stringAt(s.start)).toBe(s);
+    expect(l.mask).toHaveLength(src.length);
+    expect(l.mask).toContain("g = foo_r");
+
+    const hs = lexed("haskell", `f x' = it's -- comment`);
+    expect(hs.comments.map((c) => c.value)).toEqual([" comment"]);
+    expect(hs.strings).toEqual([]);
+    expect(hs.mask).toContain("f x' = it's");
+  });
+
+  it("handles Rust raw hashes, byte strings, lifetimes, and surrogate-pair char literals", () => {
+    const src = `let a = r"plain";\nlet b = r#"has "quotes" // not comment"#;\nlet c = br##"has "# inside"##;\nlet d = b"bytes";\nlet e = '😀';\nfn f<'a>(x: &'a str) {} // real`;
+    const l = lexed("rust", src);
+    expect(l.comments.map((c) => c.value)).toEqual([" real"]);
+    expect(l.strings.map((s) => [s.prefix, s.open, l.source.slice(s.contentStart, s.contentEnd)])).toEqual([
+      ["r", '"', "plain"],
+      ["r", '#"', 'has "quotes" // not comment'],
+      ["br", '##"', 'has "# inside'],
+      ["b", '"', "bytes"],
+      ["", "'", "😀"],
+    ]);
+    expect(l.mask).toHaveLength(src.length);
+    expect(l.mask).toContain("fn f<'a>(x: &'a str) {}");
+  });
+
+  it("handles Lua long brackets, PHP #[ attributes, and $# shell guards", () => {
+    const lua = lexed("lua", `--[==[ block\ncomment ]==]\nlocal a = [[ -- not comment ]]\nlocal b = [=[ [[nested]] ]=]\n-- tail`);
+    expect(lua.comments.map((c) => c.value)).toEqual([" block\ncomment ", " tail"]);
+    expect(lua.strings.map((s) => [s.open, lSlice(lua.source, s)])).toEqual([
+      ["[[", " -- not comment "],
+      ["[=[", " [[nested]] "],
+    ]);
+
+    const php = lexed("php", `<?php\n#[Route("/a")]\n#[AllowDynamicProperties]\n$x = 1; # comment\n// slash`);
+    expect(php.comments.map((c) => c.value)).toEqual([" comment", " slash"]);
+    expect(php.mask).toContain("#[Route(");
+
+    const sh = lexed("shell", `if [ $# -gt 0 ]; then\n  echo "$# args" # real comment\nfi\n`);
+    expect(sh.comments.map((c) => c.value)).toEqual([" real comment"]);
+    expect(sh.mask).toContain("if [ $# -gt 0 ]; then");
+  });
+
+  it("preserves CRLF line endings, exact mask lengths, and comment loc offsets", () => {
+    const src = `x = 1 # first\r\n/* block\r\nline2 */\r\ny = "a\r\nb"\r\nz = 2\r\n`;
+    const l = lexed("php", src);
+    expect(l.mask).toHaveLength(src.length);
+    for (let i = 0; i < src.length; i++) {
+      if (src[i] === "\r" || src[i] === "\n") expect(l.mask[i]).toBe(src[i]);
+    }
+    expect(l.comments.map((c) => [c.value, c.loc])).toEqual([
+      [" first", { start: { line: 1, column: 6 }, end: { line: 1, column: 13 } }],
+      [" block\r\nline2 ", { start: { line: 2, column: 0 }, end: { line: 3, column: 8 } }],
+    ]);
+    expect(l.strings).toHaveLength(1);
+    expect(l.stringAt(l.strings[0]!.start)).toBe(l.strings[0]);
+  });
+
+  it("handles nested block comments, empty files, unterminated raw/long strings, and non-ASCII custom specs", () => {
+    const nested = lexed("kotlin", `/* outer /* mid /* inner */ still */ done */ val x = 1`);
+    expect(nested.comments.map((c) => c.value)).toEqual([" outer /* mid /* inner */ still */ done "]);
+    expect(nested.mask.trim()).toBe("val x = 1");
+
+    const empty = lexed("python", "");
+    expect(empty.mask).toBe("");
+    expect(empty.comments).toEqual([]);
+    expect(empty.strings).toEqual([]);
+    expect(empty.stringAt(0)).toBeUndefined();
+
+    const untermRaw = lexed("rust", `let s = r##"never closes`);
+    expect(untermRaw.mask).toHaveLength(`let s = r##"never closes`.length);
+    expect(untermRaw.strings).toHaveLength(1);
+
+    const untermLua = lexed("lua", `--[=[ unclosed block`);
+    expect(untermLua.mask).toHaveLength(`--[=[ unclosed block`.length);
+    expect(untermLua.comments).toHaveLength(1);
+
+    const custom = lex(`§ line comment\n«block» λ"prefixed" „quoted“ code`, {
+      id: "custom",
+      name: "Custom",
+      extensions: [".cst"],
+      line: ["§"],
+      block: [{ open: "«", close: "»" }],
+      strings: [
+        { open: '"', prefixes: "λ" },
+        { open: "„", close: "“" },
+      ],
+    });
+    expect(custom.comments.map((c) => c.value)).toEqual([" line comment", "block"]);
+    expect(custom.strings.map((s) => [s.prefix, s.open, custom.source.slice(s.contentStart, s.contentEnd)])).toEqual([
+      ["λ", '"', "prefixed"],
+      ["", "„", "quoted"],
+    ]);
+    expect(custom.mask).toHaveLength(custom.source.length);
+    expect(custom.mask).toContain("code");
   });
 
   it("maps extensions to languages, and leaves JavaScript and unknown files to Babel", () => {
@@ -376,6 +498,28 @@ describe("Ruby", () => {
     expect(out).toContain(`      raise\n    rescue KeyError => e\n      raise e\n`);
     expect((await fx.cli("check")).code).toBe(0);
   });
+
+  it("places require after leading comments, handles missing EOF newline, and skips existing require", async () => {
+    fx = fixture(
+      {
+        "lib/comments.rb": `# frozen_string_literal: true\n# license\n\ndef fail_now\n  raise "boom"\nend\n`,
+        "lib/no_eof_nl.rb": `def fail_now\n  raise "boom"\nend\nrequire "json"`,
+        "lib/existing.rb": `require "callsign"\nrequire "json"\n\ndef fail_now\n  raise "boom"\nend\n`,
+      },
+      config(["**/*.rb"]),
+    );
+    await fx.cli("generate");
+    expect(blind(fx.read("lib/comments.rb"))).toBe(
+      `# frozen_string_literal: true\n# license\n\nrequire "callsign"\n\ndef fail_now\n  raise Callsign.identify(RuntimeError.new("boom"), "CODE")\nend\n`,
+    );
+    expect(blind(fx.read("lib/no_eof_nl.rb"))).toBe(
+      `def fail_now\n  raise Callsign.identify(RuntimeError.new("boom"), "CODE")\nend\nrequire "json"\nrequire "callsign"\n`,
+    );
+    expect(blind(fx.read("lib/existing.rb"))).toBe(
+      `require "callsign"\nrequire "json"\n\ndef fail_now\n  raise Callsign.identify(RuntimeError.new("boom"), "CODE")\nend\n`,
+    );
+    expect((await fx.cli("check")).code).toBe(0);
+  });
 });
 
 describe("one project, many languages", () => {
@@ -422,7 +566,13 @@ describe("init", () => {
     fx = fixture({ "package.json": "{}", "src/a.ts": "export const a = 1;\n", "src/b.ts": "", "scripts/build.py": "print(1)\n" }, null);
     const r = await fx.cli("init", "--json");
     const cfg = JSON.parse(fx.read("callsign.config.json"));
-    expect(cfg).toEqual({ namespace: "APP", include: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"], exclude: ["**/*.test.*", "**/*.spec.*"], registry: ".callsign/errors.json" });
+    expect(cfg).toEqual({
+      $schema: "https://raw.githubusercontent.com/EvanGribar/Callsign/main/spec/schemas/config.schema.json",
+      namespace: "APP",
+      include: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+      exclude: ["**/*.test.*", "**/*.spec.*"],
+      registry: ".callsign/errors.json",
+    });
     expect(r.json.languages.find((l: any) => l.id === "python")).toMatchObject({ included: false, reason: expect.stringContaining("pyproject.toml") });
   });
 
