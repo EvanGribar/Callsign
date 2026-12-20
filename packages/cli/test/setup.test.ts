@@ -291,7 +291,10 @@ describe("callsign setup", () => {
   });
 
   it("validates and safely double-quotes workingDirectory and version in workflowFor", () => {
-    expect(workflowFor("0.6.0", ".")).not.toContain("working-directory:");
+    const rootWorkflow = workflowFor("0.6.0", ".");
+    expect(rootWorkflow).not.toContain("working-directory:");
+    expect(rootWorkflow).not.toContain("actions/setup-node");
+    expect(rootWorkflow).toContain("uses: EvanGribar/Callsign@v0.6.0\n");
     expect(workflowFor("0.6.0", "packages/api")).toContain('working-directory: "packages/api"\n');
     expect(workflowFor("0.6.0", 'packages/a : b #1 "quoted"')).toContain('working-directory: "packages/a : b #1 \\"quoted\\""\n');
 
