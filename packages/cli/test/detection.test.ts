@@ -185,6 +185,48 @@ throw c(1);`;
     expect(sites(src).map(([line]) => line)).toEqual([20]);
     expect(ambiguous(src).map(([line]) => line)).toEqual([21, 22]);
   });
+
+  it("ignores breaks inside nested functions, classes, and object methods in switch cases", () => {
+    const src = `function nestedBoundaries(s: number) {
+  switch (s) {
+    case 1: {
+      function inner() { for (;;) { break; } }
+      inner();
+      return new RangeError("fn-decl");
+    }
+    case 2: {
+      const fn = () => { for (;;) { break; } };
+      fn();
+      return new TypeError("arrow");
+    }
+    case 3: {
+      const expr = function () { for (;;) { break; } };
+      expr();
+      return new Error("fn-expr");
+    }
+    case 4: {
+      class C { m() { for (;;) { break; } } }
+      new C().m();
+      return new Error("class-decl");
+    }
+    case 5: {
+      const K = class { m() { for (;;) { break; } } };
+      new K().m();
+      return new Error("class-expr");
+    }
+    case 6: {
+      const o = { m() { for (;;) { break; } } };
+      o.m();
+      return new Error("obj-method");
+    }
+    default:
+      return new Error("default");
+  }
+}
+throw nestedBoundaries(1);`;
+    expect(sites(src).map(([line]) => line)).toEqual([37]);
+    expect(ambiguous(src)).toEqual([]);
+  });
 });
 
 describe("errors from packages", () => {

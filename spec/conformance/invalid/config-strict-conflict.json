@@ -1,0 +1,5 @@
+{
+  "namespace": "APP",
+  "strict": true,
+  "enforcement": "baseline"
+}

@@ -66,8 +66,10 @@ which is `2` (see below). The rules for changing them:
    an older Callsign would call the file invalid.
 2. **A version bump only comes with a major release,** with one exception: a format that is bumped
    **lazily**, only for a project that turns on a new opt-in feature, may do so in a minor release.
-   Failure sites are that case: a registry or manifest with none stays `1` and byte-identical, the
-   first failure site makes it `2`, and it never goes back. Older releases refuse a `2` with
+   Failure sites are that case: a registry with none stays `1` and byte-identical, the first
+   failure site makes it `2`, and it stays `2` permanently (even if every failure site is later
+   retired). A release manifest uses `schemaVersion` 2 only when that release contains active
+   failure sites, and reverts to `1` when none remain. Older releases refuse a `2` with
    "written by a newer Callsign: upgrade".
    Otherwise, a new major reads the previous format as
    well, for at least one full major version, so an upgrade never forces a project to convert first.

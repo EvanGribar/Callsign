@@ -42,6 +42,7 @@ interface PackageJson {
   name?: unknown;
   workspaces?: unknown;
   exports?: unknown;
+  imports?: unknown;
   source?: unknown;
   module?: unknown;
   main?: unknown;
@@ -251,8 +252,22 @@ function exportTargets(exportsField: unknown, subpath: string): string[] | null 
 }
 
 /**
+ * Map a compiled build output path back to candidate `src/` paths.
+ * Handles both nested dual-build prefixes (`dist/esm/`, `dist/cjs/`, `build/esm/`, `lib/cjs/`, ...)
+ * and single leading build directories (`dist/`, `build/`, `lib/`, `out/`, `esm/`, `cjs/`).
+ */
+function sourceCandidatesFromBuild(clean: string): string[] {
+  const out: string[] = [];
+  const nested = clean.replace(/^(?:dist|build|lib|out)\/(?:esm|cjs|mjs|es|types)\//, "src/");
+  if (nested !== clean) out.push(nested.replace(/\.(m|c)?jsx?$/, ""));
+  const single = clean.replace(/^(?:dist|build|lib|out|esm|cjs)\//, "src/");
+  if (single !== clean) out.push(single.replace(/\.(m|c)?jsx?$/, ""));
+  return out;
+}
+
+/**
  * Package-relative paths (without required extensions) where the source of
- * `subpath` may be. Build output (`dist/index.js`, `dist/index.d.ts`) is mapped
+ * `subpath` may be. Build output (`dist/index.js`, `dist/esm/http.js`, `dist/index.d.ts`) is mapped
  * back to `src/`, since Callsign reads source, not compiled files.
  */
 export function entryCandidates(pkg: PackageJson, subpath: string): string[] {
@@ -269,10 +284,89 @@ export function entryCandidates(pkg: PackageJson, subpath: string): string[] {
     const clean = posix.normalize(t.replace(/^\.\//, "")).replace(/\.d\.(m|c)?ts$/, "");
     if (clean.startsWith("..") || posix.isAbsolute(clean)) continue;
     out.push(clean);
-    const mapped = clean.replace(/^(dist|build|lib|out|esm|cjs)\//, "src/");
-    if (mapped !== clean) out.push(mapped.replace(/\.(m|c)?jsx?$/, ""));
+    out.push(...sourceCandidatesFromBuild(clean));
   }
   return [...new Set(out)];
+}
+
+/** Candidate project-relative paths for a Node.js `package.json` `#imports` specifier, or null. */
+export type SubpathImportResolver = (from: string, source: string) => string[] | null;
+
+/** Targets that a `package.json` `imports` map gives for a `#` specifier, with single-`*` wildcards. */
+function importTargets(importsField: unknown, specifier: string): string[] | null {
+  if (!importsField || typeof importsField !== "object" || Array.isArray(importsField)) return null;
+  const map = importsField as Record<string, unknown>;
+  if (specifier in map) return conditionTargets(map[specifier]);
+  let best: { prefixLen: number; keyLen: number; middle: string; value: unknown } | null = null;
+  for (const [key, value] of Object.entries(map)) {
+    const star = key.indexOf("*");
+    if (star < 0 || key.indexOf("*", star + 1) >= 0) continue;
+    const head = key.slice(0, star);
+    const tail = key.slice(star + 1);
+    if (specifier.startsWith(head) && specifier.endsWith(tail) && specifier.length >= head.length + tail.length) {
+      const middle = specifier.slice(head.length, specifier.length - tail.length);
+      if (!best || head.length > best.prefixLen || (head.length === best.prefixLen && key.length > best.keyLen)) {
+        best = { prefixLen: head.length, keyLen: key.length, middle, value };
+      }
+    }
+  }
+  if (!best) return null;
+  return conditionTargets(best.value).map((t) => t.replaceAll("*", () => best!.middle));
+}
+
+/**
+ * Node.js `package.json` `#imports` resolution for a project.
+ * Each file uses the nearest `package.json` in its directory or a parent directory
+ * inside `root` (never crossing `root` or following symlinks outside it).
+ */
+export function subpathImportResolver(root: string): SubpathImportResolver {
+  const rootAbs = resolve(root);
+  const nearest = new Map<string, string | null>();
+  const importsByPkg = new Map<string, unknown>();
+
+  const pkgFor = (dir: string): string | null => {
+    if (nearest.has(dir)) return nearest.get(dir)!;
+    const candidate = dir === "." ? "package.json" : `${dir}/package.json`;
+    const abs = join(rootAbs, candidate);
+    let found: string | null = null;
+    if (existsSync(abs)) {
+      found = isInsideRoot(rootAbs, abs) ? candidate : null;
+    } else if (dir !== ".") {
+      found = pkgFor(posix.dirname(dir));
+    }
+    nearest.set(dir, found);
+    return found;
+  };
+
+  const loadImports = (pkgRel: string): unknown => {
+    if (!importsByPkg.has(pkgRel)) {
+      const abs = join(rootAbs, pkgRel);
+      const pkg = isInsideRoot(rootAbs, abs) ? readJson(abs) : null;
+      importsByPkg.set(pkgRel, pkg?.imports ?? null);
+    }
+    return importsByPkg.get(pkgRel);
+  };
+
+  return (from, source) => {
+    if (!source.startsWith("#")) return null;
+    const pkgRel = pkgFor(posix.dirname(from));
+    if (!pkgRel) return null;
+    const targets = importTargets(loadImports(pkgRel), source);
+    if (!targets || targets.length === 0) return null;
+    const pkgDir = posix.dirname(pkgRel);
+    const out: string[] = [];
+    for (const t of targets) {
+      if (!t.startsWith("./")) continue;
+      const cleanPkgRel = posix.normalize(t.replace(/^\.\//, "")).replace(/\.d\.(m|c)?ts$/, "");
+      if (cleanPkgRel === ".." || cleanPkgRel.startsWith("../") || posix.isAbsolute(cleanPkgRel)) continue;
+      for (const candidate of [cleanPkgRel, ...sourceCandidatesFromBuild(cleanPkgRel)]) {
+        const projectRel = posix.normalize(pkgDir === "." ? candidate : posix.join(pkgDir, candidate));
+        if (projectRel === ".." || projectRel.startsWith("../") || posix.isAbsolute(projectRel)) continue;
+        out.push(projectRel);
+      }
+    }
+    return out.length > 0 ? [...new Set(out)] : null;
+  };
 }
 
 /** A workspace package that a project imports by name. */

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "command": "diff",
+  "ok": true,
+  "workspaces": [
+    {
+      "dir": "apps/api",
+      "name": "api",
+      "namespace": "API",
+      "skipped": {
+        "type": "unknown-error",
+        "message": "Unknown skip reason",
+        "details": []
+      }
+    }
+  ]
+}
