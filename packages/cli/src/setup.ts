@@ -20,7 +20,7 @@ import { toPosix } from "./util.js";
 import { findWorkspace } from "./workspaces.js";
 import { WorkspaceRootError } from "./workspace-run.js";
 
-export { detectCliRunner, suggestNamespace, suggestProjectName, type PackageManager };
+export { detectCliRunner, suggestNamespace, type PackageManager };
 
 /**
  * `callsign setup`: everything between "the CLI is installed" and "`callsign check` passes in CI",

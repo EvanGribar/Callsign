@@ -13,7 +13,7 @@ import type { ScanResult } from "./scan.js";
 import { toPosix } from "./util.js";
 import { findWorkspace, listProjects, type Workspace } from "./workspaces.js";
 
-export { readPackageJson, upToRepoRoot, type PackageJson };
+export { readPackageJson, type PackageJson };
 
 /**
  * `callsign doctor`: a health report on a project's whole Callsign setup, so an

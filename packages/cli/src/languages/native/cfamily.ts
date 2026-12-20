@@ -29,8 +29,8 @@ import {
   type Raise,
 } from "./common.js";
 
-export const JVM_PACKAGE = "io.github.evangribar.callsign";
-export const DOTNET_NAMESPACE = "CallsignRuntime";
+const JVM_PACKAGE = "io.github.evangribar.callsign";
+const DOTNET_NAMESPACE = "CallsignRuntime";
 
 interface CFamily {
   /** `new X(...)` is how errors are made (true), or a constructor is a plain call (Kotlin). */

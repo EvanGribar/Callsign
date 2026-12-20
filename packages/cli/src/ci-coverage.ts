@@ -15,9 +15,9 @@ import { findWorkspace, listProjects } from "./workspaces.js";
  * that is a `${{ ... }}` expression) is given the benefit of the doubt.
  */
 
-export const CHECK_COMMAND = /\bcallsign(?:\.js)?\s+(?:--cwd[=\s]+\S+\s+)?check\b/;
+const CHECK_COMMAND = /\bcallsign(?:\.js)?\s+(?:--cwd[=\s]+\S+\s+)?check\b/;
 /** The first-party GitHub Action (`uses: EvanGribar/Callsign@v0.3.1`), which runs `callsign check`. */
-export const CHECK_ACTION = /\buses:\s*["']?[\w.-]+\/callsign@/i;
+const CHECK_ACTION = /\buses:\s*["']?[\w.-]+\/callsign@/i;
 
 export interface CiScriptSource {
   /** Absolute directory of the package.json that defines the scripts. */

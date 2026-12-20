@@ -139,7 +139,7 @@ export async function discoverFiles(loaded: LoadedConfig): Promise<string[]> {
  * Directories below the root that have their own callsign.config.json: separate
  * projects (e.g. workspace packages), whose files this project leaves alone.
  */
-export function nestedProjects(loaded: LoadedConfig): string[] {
+function nestedProjects(loaded: LoadedConfig): string[] {
   return globSync([`**/${CONFIG_FILE}`], {
     cwd: loaded.root,
     ignore: ["**/.git/**", "**/node_modules/**"],
