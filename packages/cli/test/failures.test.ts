@@ -1,5 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { scanFailureSource, type FailureSite } from "../src/failures.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { loadConfig } from "../src/config.js";
+import { scanFailures, scanFailureSource, type FailureSite } from "../src/failures.js";
+import { scanSummary } from "../src/project.js";
 import { fixture, type Fixture } from "./helpers.js";
 
 const scan = (source: string, file = "src/a.ts") => scanFailureSource(file, source);
@@ -340,5 +342,60 @@ describe("scan --failures", () => {
     const r = await f.cli("scan", "--expected");
     expect(r.code).not.toBe(0);
     expect(r.err).toContain("--expected needs --failures");
+  });
+
+  it("reads and parses each file once and matches standalone scanSummary + scanFailures byte for byte", async () => {
+    f = fixture({
+      ...files,
+      "src/err.ts": `export function fail() { throw new Error("boom"); }\n`,
+      "src/http.ts": `export async function go() { const res = await fetch("/x"); if (!res.ok) return null; return res.json(); }\n`,
+      "src/broken.ts": `export function broken( {\n`,
+    });
+    const loaded = loadConfig(f.root);
+    const expectedSummary = await scanSummary(loaded);
+    const expectedFailures = await scanFailures(loaded);
+    const expectedJson = JSON.stringify(
+      { schemaVersion: 1, command: "scan", ok: expectedSummary.problems.length === 0, ...expectedSummary, failures: expectedFailures },
+      null,
+      2,
+    );
+
+    const babel = await import("@babel/parser");
+    const fsPromises = await import("node:fs/promises");
+    const counts = { parse: 0, readFile: 0 };
+    vi.resetModules();
+    vi.doMock("@babel/parser", () => ({
+      ...babel,
+      parse: (...a: Parameters<typeof babel.parse>) => {
+        counts.parse++;
+        return babel.parse(...a);
+      },
+    }));
+    vi.doMock("node:fs/promises", () => ({
+      ...fsPromises,
+      readFile: (...a: Parameters<typeof fsPromises.readFile>) => {
+        counts.readFile++;
+        return fsPromises.readFile(...a);
+      },
+    }));
+    try {
+      const { run } = await import("../src/cli.js");
+      const out: string[] = [];
+      const err: string[] = [];
+      const code = await run(["--cwd", f.root, "scan", "--failures", "--json"], {
+        out: (line: string) => out.push(line),
+        err: (line: string) => err.push(line),
+      });
+      expect(code).toBe(1); // broken.ts has a parse error
+      expect(err).toEqual([]);
+      expect(out.join("\n")).toBe(expectedJson);
+      // 6 TS files total (including load.test.ts and broken.ts): each read and parsed exactly once.
+      expect(counts.readFile).toBe(6);
+      expect(counts.parse).toBe(6);
+    } finally {
+      vi.doUnmock("@babel/parser");
+      vi.doUnmock("node:fs/promises");
+      vi.resetModules();
+    }
   });
 });

@@ -2,7 +2,7 @@ import { exposureReport, type ExposureReport } from "./exposure.js";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { updateBaseline } from "./baseline.js";
-import { checkProject, type CheckResult } from "./check.js";
+import { checkProject, type CheckProjectResult, type CheckResult } from "./check.js";
 import { CONFIG_FILE, ConfigError, RUNTIME_MODULE, loadConfig, type LoadedConfig } from "./config.js";
 import { CiCoverage, isDirectory, readTextFile, type CiProject } from "./ci-coverage.js";
 import { generateFromScan } from "./generate.js";
@@ -111,15 +111,19 @@ const FRAMEWORKS = [
   { name: "Fastify", dep: "fastify", module: "fastify", helpers: ["callsignErrorHandler"], where: "add fastify.setErrorHandler(callsignErrorHandler())" },
 ] as const;
 
-export async function doctor(root: string, version: string, options: { fix?: boolean } = {}): Promise<DoctorResult> {
+export async function doctor(
+  root: string,
+  version: string,
+  options: { fix?: boolean; checked?: CheckProjectResult } = {},
+): Promise<DoctorResult> {
   return withWorkspaceCache(async () => {
     const fixed: DoctorResult["fixed"] = [];
     if (options.fix) {
-      const first = await diagnose(root, version);
+      const first = await diagnose(root, version, options.checked);
       fixed.push(...(await applyFixes(first.loaded, first.checkResult, first.scan)));
       if (fixed.length === 0) return result(first.checks, version, fixed);
     }
-    const { checks } = await diagnose(root, version);
+    const { checks } = await diagnose(root, version, options.fix ? undefined : options.checked);
     return result(checks, version, fixed);
   });
 }
@@ -158,7 +162,11 @@ async function applyFixes(loaded: LoadedConfig | null, checkResult: CheckResult 
   return fixed;
 }
 
-async function diagnose(root: string, version: string): Promise<{ loaded: LoadedConfig | null; checks: DoctorCheck[]; scan?: ScanResult; checkResult: CheckResult | null }> {
+async function diagnose(
+  root: string,
+  version: string,
+  prechecked?: CheckProjectResult,
+): Promise<{ loaded: LoadedConfig | null; checks: DoctorCheck[]; scan?: ScanResult; checkResult: CheckResult | null }> {
   const pkg = readPackageJson(root);
   const checks: DoctorCheck[] = [];
   let loaded: LoadedConfig | null = null;
@@ -169,8 +177,8 @@ async function diagnose(root: string, version: string): Promise<{ loaded: Loaded
   checks.push(checkWorkspace(root, ws, loaded));
   const rootPkg = ws && ws.root !== resolve(root) ? readPackageJson(ws.root) : null;
 
-  let checked: Awaited<ReturnType<typeof checkProject>> | null = null;
-  if (loaded) checked = await checkProject(loaded, { includeSource: true });
+  let checked: CheckProjectResult | null = null;
+  if (loaded) checked = prechecked ?? await checkProject(loaded, { includeSource: true });
 
   const scanFiles = checked?.scan.files ?? [];
   const hasJs = checked ? scanFiles.some((f) => f.language === undefined) : true;

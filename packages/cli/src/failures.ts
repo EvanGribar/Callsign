@@ -429,22 +429,103 @@ interface Comment {
   endLine: number;
 }
 
-export function scanFailureSource(file: string, source: string): { sites: FailureSite[]; counts: Omit<FailureSummary, "filesAnalyzed" | "failureCandidates" | "secondaryCandidates" | "expectedOutcomes" | "byPattern" | "byConfidence"> } {
+export interface RawComment {
+  value: string;
+  start: number;
+  end: number;
+  loc: { start: { line: number }; end: { line: number } };
+}
+
+export type FailureCounts = Omit<
+  FailureSummary,
+  "filesAnalyzed" | "failureCandidates" | "secondaryCandidates" | "expectedOutcomes" | "byPattern" | "byConfidence"
+>;
+
+export interface FailureFileResult {
+  sites: FailureSite[];
+  counts: FailureCounts;
+}
+
+export interface FailureCollector {
+  record: (result: FailureFileResult) => void;
+  recordProblem: (file: string, message: string) => void;
+  finalize: () => FailureReport;
+}
+
+/** True for shipped JavaScript/TypeScript files analyzed for failure candidates. */
+export function isFailureFile(file: string): boolean {
+  return !NON_SHIPPED.test(file) && languageOf(file) === null;
+}
+
+export function createFailureCollector(): FailureCollector {
+  const sites: FailureSite[] = [];
+  const problems: { file: string; message: string }[] = [];
+  const summary: FailureSummary = {
+    filesAnalyzed: 0,
+    catchBlocks: 0,
+    handledCatches: 0,
+    throwingHttpChecks: 0,
+    ignored: 0,
+    secondaryCandidates: 0,
+    failureCandidates: 0,
+    expectedOutcomes: 0,
+    byPattern: {
+      "catch-block": { candidates: 0, expected: 0 },
+      "failed-http-request": { candidates: 0, expected: 0 },
+      "server-5xx-response": { candidates: 0, expected: 0 },
+    },
+    byConfidence: { high: 0, medium: 0, low: 0 },
+  };
+  return {
+    record(r) {
+      summary.filesAnalyzed++;
+      summary.catchBlocks += r.counts.catchBlocks;
+      summary.handledCatches += r.counts.handledCatches;
+      summary.throwingHttpChecks += r.counts.throwingHttpChecks;
+      summary.ignored += r.counts.ignored;
+      sites.push(...r.sites);
+    },
+    recordProblem(file, message) {
+      problems.push({ file, message });
+    },
+    finalize() {
+      sites.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line || a.column - b.column));
+      for (const s of sites) {
+        const bucket = summary.byPattern[s.pattern];
+        if (s.classification === "failure-candidate") {
+          summary.failureCandidates++;
+          if (s.priority === "secondary") summary.secondaryCandidates++;
+          bucket.candidates++;
+          summary.byConfidence[s.confidence]++;
+        } else {
+          summary.expectedOutcomes++;
+          bucket.expected++;
+        }
+      }
+      return { summary, sites, problems };
+    },
+  };
+}
+
+export function scanFailureSource(file: string, source: string): FailureFileResult {
   const ast = parse(source, { sourceType: "unambiguous", plugins: pluginsFor(file), errorRecovery: true }) as unknown as {
     program: Node;
     errors?: { reasonCode?: string }[];
-    comments?: { value: string; start: number; end: number; loc: { start: { line: number }; end: { line: number } } }[];
+    comments?: RawComment[];
   };
   const fatal = (ast.errors ?? []).find((e) => !RECOVERABLE.has(e.reasonCode ?? ""));
   if (fatal) throw fatal;
+  return scanFailureAst(file, source, ast.program, ast.comments ?? []);
+}
 
+export function scanFailureAst(file: string, source: string, program: Node, rawComments: RawComment[] = []): FailureFileResult {
   // Consecutive `//` lines are one comment: a sentence can run across them.
   // `callsign-ignore` is read from each raw comment before merging: a comment on the line above it must
   // not push the directive onto the second line of a merged comment and hide it.
   const comments: Comment[] = [];
   const ignoreLines = new Set<number>();
   const mergedIgnore = new Set<Comment>();
-  for (const c of ast.comments ?? []) {
+  for (const c of rawComments) {
     const next: Comment = { value: c.value, start: c.start, end: c.end, startLine: c.loc.start.line, endLine: c.loc.end.line };
     const ignores = /^\s*\*?\s*callsign-ignore\b/.test(c.value);
     if (ignores) ignoreLines.add(next.endLine);
@@ -470,7 +551,7 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
   const seen = new Set<number>();
 
   /** Author comments that document intent, near a site: inside `range`, or just above `above` or the enclosing function. */
-  const firstCode = (ast.program as Node).body.find((n: Node) => n.type !== "ImportDeclaration");
+  const firstCode = program.body.find((n: Node) => n.type !== "ImportDeclaration");
   const intentComments = comments.filter(c => INTENT.test(c.value) || DOCUMENTED_NULL.test(c.value));
   const intentNear = (range: Node, above: Node, fn: Node | undefined, symbol: string | null): string | null => {
     const lines = [above.loc.start.line, fn?.loc.start.line].filter((l): l is number => typeof l === "number");
@@ -488,7 +569,7 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
   };
 
   /** A server action: marked `"use server"` itself or by its file. The caller of one renders what it returns. */
-  const fileUseServer = ((ast.program.directives ?? []) as Node[]).some((d) => d.value?.value === "use server");
+  const fileUseServer = ((program.directives ?? []) as Node[]).some((d) => d.value?.value === "use server");
   const serverAction = (fn: Node | undefined): boolean => fileUseServer || (!!fn && ((fn.body?.directives ?? []) as Node[]).some((d) => d.value?.value === "use server"));
 
   const enclosingFn = (ancestors: Node[]): Node | undefined => [...ancestors].reverse().find(isFunctionNode);
@@ -810,7 +891,7 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
     });
   };
 
-  const rootNode = ast.program as Node;
+  const rootNode = program;
   walk(rootNode, [], (n, ancestors) => {
     switch (n.type) {
       case "TryStatement":
@@ -899,57 +980,21 @@ export function scanFailureSource(file: string, source: string): { sites: Failur
 /** Scan a project for failure sites. Reads files only. */
 export async function scanFailures(loaded: LoadedConfig): Promise<FailureReport> {
   // Failure candidates come from JavaScript's control flow; other languages use explicit marks.
-  const files = (await discoverFiles(loaded)).filter((f) => !NON_SHIPPED.test(f) && languageOf(f) === null);
-  const sites: FailureSite[] = [];
-  const problems: { file: string; message: string }[] = [];
-  const summary: FailureSummary = {
-    filesAnalyzed: 0,
-    catchBlocks: 0,
-    handledCatches: 0,
-    throwingHttpChecks: 0,
-    ignored: 0,
-    secondaryCandidates: 0,
-    failureCandidates: 0,
-    expectedOutcomes: 0,
-    byPattern: {
-      "catch-block": { candidates: 0, expected: 0 },
-      "failed-http-request": { candidates: 0, expected: 0 },
-      "server-5xx-response": { candidates: 0, expected: 0 },
-    },
-    byConfidence: { high: 0, medium: 0, low: 0 },
-  };
+  const files = (await discoverFiles(loaded)).filter(isFailureFile);
+  const collector = createFailureCollector();
   for (const file of files) {
     let source: string;
     try {
       source = readFileSync(join(loaded.root, file), "utf8");
     } catch (err) {
-      problems.push({ file, message: `Unreadable file: ${(err as Error).message}` });
+      collector.recordProblem(file, `Unreadable file: ${(err as Error).message}`);
       continue;
     }
     try {
-      const r = scanFailureSource(file, source);
-      summary.filesAnalyzed++;
-      summary.catchBlocks += r.counts.catchBlocks;
-      summary.handledCatches += r.counts.handledCatches;
-      summary.throwingHttpChecks += r.counts.throwingHttpChecks;
-      summary.ignored += r.counts.ignored;
-      sites.push(...r.sites);
+      collector.record(scanFailureSource(file, source));
     } catch (err) {
-      problems.push({ file, message: `Parse error: ${(err as Error).message}` });
+      collector.recordProblem(file, `Parse error: ${(err as Error).message}`);
     }
   }
-  sites.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line || a.column - b.column));
-  for (const s of sites) {
-    const bucket = summary.byPattern[s.pattern];
-    if (s.classification === "failure-candidate") {
-      summary.failureCandidates++;
-      if (s.priority === "secondary") summary.secondaryCandidates++;
-      bucket.candidates++;
-      summary.byConfidence[s.confidence]++;
-    } else {
-      summary.expectedOutcomes++;
-      bucket.expected++;
-    }
-  }
-  return { summary, sites, problems };
+  return collector.finalize();
 }

@@ -25,6 +25,7 @@ import {
 } from "./errors.js";
 import { packageErrors } from "./packages.js";
 import { ancestorsAt, collectMarks, markToSite } from "./failure-marks.js";
+import { createFailureCollector, isFailureFile, scanFailureAst, type FailureCollector, type FailureReport, type RawComment } from "./failures.js";
 import { toPosix } from "./util.js";
 import { subpathImportResolver, withWorkspaceCache, workspaceModules } from "./workspaces.js";
 import { languageOf } from "./languages/catalog.js";
@@ -121,6 +122,13 @@ export interface ScanProblem {
   message: string;
 }
 
+export interface ScanOptions {
+  /** Retain each file's full source string on `FileScan.source` (default: `true`). Pass `false` for read-only scans. */
+  includeSource?: boolean;
+  /** Also analyze shipped JavaScript/TypeScript ASTs for failure candidates in the same pass. */
+  failures?: boolean;
+}
+
 export interface ScanResult {
   files: FileScan[];
   problems: ScanProblem[];
@@ -132,6 +140,8 @@ export interface ScanResult {
   index: ErrorIndex;
   /** Exception classes known across the scanned files in other languages. */
   foreignIndex: ForeignIndex;
+  /** Populated when `scanProject(loaded, { failures: true })` is called. */
+  failures?: FailureReport;
 }
 
 export async function discoverFiles(loaded: LoadedConfig): Promise<string[]> {
@@ -257,17 +267,17 @@ function applyGitignore(loaded: LoadedConfig, files: string[]): string[] {
   });
 }
 
-export interface ScanOptions {
-  /** Retain each file's full source string on `FileScan.source` (default: `true`). Pass `false` for read-only scans. */
-  includeSource?: boolean;
-}
-
 export async function scanProject(loaded: LoadedConfig, options: ScanOptions = {}): Promise<ScanResult> {
   return withWorkspaceCache(async () => {
     const includeSource = options.includeSource ?? true;
     const fileNames = discoverFilesSync(loaded);
     const reads = await readSources(loaded.root, fileNames);
-    const { extracted, foreign, problems, index } = indexProjectFrom(loaded, fileNames, reads, new Map(), { extract: true, includeSource });
+    const failureCollector = options.failures ? createFailureCollector() : undefined;
+    const { extracted, foreign, problems, index } = indexProjectFrom(loaded, fileNames, reads, new Map(), {
+      extract: true,
+      includeSource,
+      failureCollector,
+    });
     const foreignIndex = buildForeignIndex(foreign.map((f) => f.facts), loaded.config.errorClasses);
     const branches = new Map<string, Set<number>>();
     const jsFiles = extracted.map((ext) => resolveFile(ext, index, branches));
@@ -290,7 +300,16 @@ export async function scanProject(loaded: LoadedConfig, options: ScanOptions = {
     const files = [...jsFiles, ...foreignFiles].sort((a, b) =>
       a.file < b.file ? -1 : a.file > b.file ? 1 : 0,
     );
-    return { files, problems, sites: files.flatMap((f) => f.sites), ambiguous: files.flatMap((f) => f.ambiguous), throws: files.flatMap((f) => f.throws), index, foreignIndex };
+    return {
+      files,
+      problems,
+      sites: files.flatMap((f) => f.sites),
+      ambiguous: files.flatMap((f) => f.ambiguous),
+      throws: files.flatMap((f) => f.throws),
+      index,
+      foreignIndex,
+      ...(failureCollector ? { failures: failureCollector.finalize() } : {}),
+    };
   });
 }
 
@@ -343,7 +362,7 @@ function indexProjectFrom(
   fileNames: string[],
   reads: SourceRead[],
   cache: IndexCache,
-  options: { extract: boolean; includeSource: boolean },
+  options: { extract: boolean; includeSource: boolean; failureCollector?: FailureCollector },
 ): { extracted: ExtractedFile[]; foreign: ForeignFile[]; problems: ScanProblem[]; index: ErrorIndex } {
   const extracted: ExtractedFile[] = [];
   const factsByFile = new Map<string, FileFacts>();
@@ -353,10 +372,13 @@ function indexProjectFrom(
   for (let i = 0; i < fileNames.length; i++) {
     const file = fileNames[i]!;
     const read = reads[i]!;
+    const trackFailure = options.failureCollector !== undefined && isFailureFile(file);
     // Release the source slot as soon as it is consumed so read-only scans can GC raw source text during Pass 1.
     reads[i] = undefined as unknown as SourceRead;
     if (read.error !== undefined) {
-      problems.push({ file, message: `Unreadable file: ${read.error}` });
+      const message = `Unreadable file: ${read.error}`;
+      problems.push({ file, message });
+      if (trackFailure) options.failureCollector!.recordProblem(file, message);
       continue;
     }
     const source = read.source;
@@ -374,14 +396,16 @@ function indexProjectFrom(
     }
     try {
       if (options.extract) {
-        const res = parseAndExtract(file, source, options.includeSource);
+        const res = parseAndExtract(file, source, options.includeSource, trackFailure ? options.failureCollector : undefined);
         factsByFile.set(file, res.facts);
         extracted.push(res.extracted);
       } else {
         factsByFile.set(file, parseFactsOnly(file, source));
       }
     } catch (err) {
-      problems.push({ file, message: `Parse error: ${(err as Error).message}` });
+      const message = `Parse error: ${(err as Error).message}`;
+      problems.push({ file, message });
+      if (trackFailure) options.failureCollector!.recordProblem(file, message);
     }
   }
   const index = new ErrorIndex(factsByFile, {
@@ -706,8 +730,16 @@ function throwFallbackSkip(e: Node | null): { skipKind: SkipKind; reason: string
  * Parse a JS/TS file once, extract cross-file `FileFacts` and compact AST-free
  * candidate descriptors, and immediately drop the Babel AST, `ScopeIndex`, and `constInits`.
  */
-function parseAndExtract(file: string, source: string, includeSource: boolean): { facts: FileFacts; extracted: ExtractedFile } {
+function parseAndExtract(
+  file: string,
+  source: string,
+  includeSource: boolean,
+  failureCollector?: FailureCollector,
+): { facts: FileFacts; extracted: ExtractedFile } {
   const { program, comments } = parseAst(file, source);
+  if (failureCollector) {
+    failureCollector.record(scanFailureAst(file, source, program, comments as unknown as RawComment[]));
+  }
   const ignoreLines = new Set<number>();
   const trackLines = new Set<number>();
   for (const c of comments) {
