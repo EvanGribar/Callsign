@@ -8,6 +8,7 @@ import { insideRootChecker, isInsideRoot, isSymlink } from "../src/boundary.js";
 import { changedFiles, changedFilesFor } from "../src/changed.js";
 import { languageById } from "../src/languages/catalog.js";
 import { lex } from "../src/languages/lexer.js";
+import { codeOnly } from "../src/wiring.js";
 
 const dirs: string[] = [];
 function tmp(prefix: string): string {
@@ -156,5 +157,21 @@ describe("lexer throughput", () => {
       }
       expect(bestMbps, `${id} lexer throughput (${bestMbps.toFixed(2)} MB/s)`).toBeGreaterThan(15);
     }
+  });
+});
+
+describe("codeOnly", () => {
+  it("scans a 4,000-line string-heavy file in linear time", () => {
+    const lines = [`import { sentryIntegration } from "@callsign/runtime/observability";`];
+    for (let i = 0; i < 4000; i++) {
+      lines.push(`export const msg_${i} = "error message ${i} with \\"quotes\\" and text";`);
+    }
+    const source = lines.join("\n");
+    const t0 = performance.now();
+    const stripped = codeOnly(source);
+    const elapsedMs = performance.now() - t0;
+    expect(stripped).toContain(`from "@callsign/runtime/observability"`);
+    expect(stripped).not.toContain("error message 3999");
+    expect(elapsedMs).toBeLessThan(250);
   });
 });

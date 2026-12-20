@@ -20,11 +20,10 @@ import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = resolve(import.meta.dirname, "..");
 const { values: args } = parseArgs({
   options: {
     runtime: { type: "string" },
@@ -148,17 +147,17 @@ try {
     // -- server errors, rendered by an error.js boundary -----------------------------------------
     let r = await get("/t/next");
     let b = await seen("/t/next");
-    check("server error from identify (/next): the page gets the code and an occurrence reference", b.status === 500 && b.info?.code === "APP-AAAAAAA3" && REF.test(b.info?.reference ?? ""), JSON.stringify(b.info));
+    check("server error from identify (/next): the page gets the code and an incident id", b.status === 500 && b.info?.code === "APP-AAAAAAA3" && REF.test(b.info?.incidentId ?? "") && b.info?.reference === b.info?.incidentId, JSON.stringify(b.info));
     check("  its message is redacted and no secret reaches the HTML", noSecret(r.html, "hunter2", "next secret") && !/secret/.test(b.info?.message ?? ""), JSON.stringify(b.info));
 
     r = await get("/t/cause");
     b = await seen("/t/cause");
-    check("server error with the code only in its cause, wrapped by withExposedErrorCode: code and reference", b.info?.code === "APP-AAAAAAA4" && REF.test(b.info?.reference ?? ""), JSON.stringify(b.info));
+    check("server error with the code only in its cause, wrapped by withExposedErrorCode: code and incident id", b.info?.code === "APP-AAAAAAA4" && REF.test(b.info?.incidentId ?? "") && b.info?.reference === b.info?.incidentId, JSON.stringify(b.info));
     check("  no secret reaches the HTML", noSecret(r.html, "hunter2", "wrapper secret", "inner secret") && !/secret/.test(b.info?.message ?? ""));
 
     r = await get("/t/uncoded");
     b = await seen("/t/uncoded");
-    check("server error with no code: no code is invented, only Next.js's own digest", b.info?.code === null && b.info?.reference === null && /^\d+$/.test(b.info?.digest ?? ""), JSON.stringify(b.info));
+    check("server error with no code: no code is invented, only Next.js's own digest", b.info?.code === null && b.info?.incidentId === null && b.info?.reference === null && /^\d+$/.test(b.info?.digest ?? ""), JSON.stringify(b.info));
     check("  no secret reaches the HTML", noSecret(r.html, "hunter2", "uncoded secret") && !/secret/.test(b.info?.message ?? ""));
 
     b = await seen("/t/core");
@@ -168,7 +167,7 @@ try {
     check("an error that already has a digest keeps it, and no code is claimed from it", b.info?.digest === "CUSTOM-DIGEST" && b.info?.code === null, JSON.stringify(b.info));
 
     b = await seen("/t/badcode");
-    check("a value that is not a canonical code is never published as one (Next.js hash only)", b.info?.code === null && b.info?.reference === null && /^\d+$/.test(b.info?.digest ?? ""), JSON.stringify(b.info));
+    check("a value that is not a canonical code is never published as one (Next.js hash only)", b.info?.code === null && b.info?.incidentId === null && b.info?.reference === null && /^\d+$/.test(b.info?.digest ?? ""), JSON.stringify(b.info));
   }
   r0 = await get("/t/notfound");
   check("notFound() stays a 404 and carries no Callsign code", r0.status === 404 && !/APP-[0-9A-F]{8}/.test(r0.html));
@@ -181,21 +180,21 @@ try {
   const layoutHtml = (await get("/t/uncoded", { "x-fail-layout": "1" })).html;
   if (browser) {
     const b = await seen("/t/uncoded", { "x-fail-layout": "1" });
-    check("root layout failure rendered by global-error.js: code and reference", b.info?.code === "APP-AAAAAAA1" && REF.test(b.info?.reference ?? ""), JSON.stringify(b.info));
+    check("root layout failure rendered by global-error.js: code and incident id", b.info?.code === "APP-AAAAAAA1" && REF.test(b.info?.incidentId ?? "") && b.info?.reference === b.info?.incidentId, JSON.stringify(b.info));
   }
   check("  no secret reaches the HTML of a root layout failure", noSecret(layoutHtml, "sk_live_LAYOUT", "layout secret"));
 
   // -- deduplication, logging --------------------------------------------------------------------
   const refs = [];
   const reps = browser ? 3 : 0;
-  for (let i = 0; i < reps; i++) refs.push((await seen("/t/next")).info?.reference);
-  check("every occurrence gets its own reference, with the same code", browser === null || new Set(refs).size === 3 && refs.every((x) => REF.test(x ?? "")), refs.join(", "));
+  for (let i = 0; i < reps; i++) refs.push((await seen("/t/next")).info?.incidentId);
+  check("every occurrence gets its own incident id, with the same code", browser === null || new Set(refs).size === 3 && refs.every((x) => REF.test(x ?? "")), refs.join(", "));
   await new Promise((res) => setTimeout(res, 500));
   check("Next.js's own error log line prints each occurrence's digest, which carries the code", refs.length === 0 || refs.every((x) => serverLog.includes(`digest: 'APP-AAAAAAA3:${x}'`)), `${refs.length} occurrences`);
   if (Number(args.next.split(".")[0]) >= 15) {
     // onRequestError exists from Next.js 15.
-    const logged = [...serverLog.matchAll(/\[callsign\] (APP-AAAAAAA3) digest=(\S+)/g)].map((m) => m[2]);
-    check("the onRequestError hook logs each occurrence once, by its digest, with the code", refs.every((x) => logged.some((d) => d === `APP-AAAAAAA3:${x}`)) && new Set(logged).size === logged.length, `${logged.length} log lines`);
+    const logged = [...serverLog.matchAll(/\[callsign\] (APP-AAAAAAA3) incident=(\S+)/g)].map((m) => m[2]);
+    check("the onRequestError hook logs each occurrence once, by its incident id, with the code", refs.every((x) => logged.includes(x)) && new Set(logged).size === logged.length, `${logged.length} log lines`);
   }
   check("the server log never prints the digest of a Callsign error as a bare hash", !/digest: '\d+'[\s\S]{0,40}APP-AAAAAAA3/.test(serverLog));
 
@@ -214,17 +213,17 @@ try {
     await page.goto(`${base}/t/action-form`);
     await page.click("#go");
     let i = await show();
-    check("browser: server action that throws, submitted by a form: boundary gets code and reference", i.code === "APP-AAAAAAA7" && REF.test(i.reference ?? "") && !i.message.includes("secret"), JSON.stringify(i));
+    check("browser: server action that throws, submitted by a form: boundary gets code and incident id", i.code === "APP-AAAAAAA7" && REF.test(i.incidentId ?? "") && i.reference === i.incidentId && !i.message.includes("secret"), JSON.stringify(i));
 
     await page.goto(`${base}/t/action-try`);
     await page.click("#go");
     i = await show();
-    check("browser: the same action awaited in try/catch: the caught error carries code and reference", i.code === "APP-AAAAAAA7" && REF.test(i.reference ?? "") && !i.message.includes("secret"), JSON.stringify(i));
+    check("browser: the same action awaited in try/catch: the caught error carries code and incident id", i.code === "APP-AAAAAAA7" && REF.test(i.incidentId ?? "") && i.reference === i.incidentId && !i.message.includes("secret"), JSON.stringify(i));
 
     await page.goto(`${base}/t/client`);
     await page.click("#go");
     i = await show();
-    check("browser: an error thrown in the browser keeps its code on the error object", i.code === "APP-AAAAAAA8" && i.reference === null, JSON.stringify(i));
+    check("browser: an error thrown in the browser keeps its code on the error object", i.code === "APP-AAAAAAA8" && i.incidentId === null && i.reference === null, JSON.stringify(i));
     await browser.close();
   }
 } finally {

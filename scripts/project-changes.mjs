@@ -8,7 +8,6 @@
 //   node scripts/project-changes.mjs --files path/a,path/b [--json]
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
 const CRITICAL_RULES = [
   {
@@ -193,7 +192,7 @@ function parseArgs(argv) {
   return opts;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   const opts = parseArgs(process.argv.slice(2));
   const files = opts.files ?? getGitChangedFiles(opts.base, opts.includeUntracked);
   const projection = projectChanges(files, { base: opts.base });

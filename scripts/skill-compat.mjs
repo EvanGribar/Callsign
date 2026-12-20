@@ -20,10 +20,9 @@
 //   Build the CLI first. --bin checks another build, for example the one installed from a tarball.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { readSurface } from "./cli-surface.mjs";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const root = resolve(import.meta.dirname, "..");
 const write = process.argv.includes("--write") && !process.argv.includes("--bin");
 const snapshot = process.argv.includes("--snapshot");
 const problems = [];

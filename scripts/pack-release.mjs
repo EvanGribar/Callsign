@@ -9,13 +9,12 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { productionTree, sbomForPackage } from "./sbom.mjs";
 import { buildShrinkwrap, lockfileIntegrity, readManifest } from "./shrinkwrap.mjs";
 import { buildPythonWheel, wheelFilename } from "./python-wheel.mjs";
-import { fileURLToPath } from "node:url";
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = resolve(import.meta.dirname, "..");
 const out = join(repoRoot, "release");
 const packages = ["runtime", "cli"];
 

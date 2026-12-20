@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const root = resolve(import.meta.dirname, "../..");
 const read = (p) => readFileSync(join(root, p), "utf8");
 const flat = (s) => s.replace(/\s+/g, " ");
 const skillMd = { callsign: flat(read("skills/callsign/SKILL.md")), setup: flat(read("skills/callsign-setup/SKILL.md")) };

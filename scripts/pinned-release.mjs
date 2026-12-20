@@ -18,10 +18,9 @@
 // The release workflow runs --built before it publishes and --published after, and the release-please
 // sync job runs --write on the release PR, so the skill can never ship hashes of the wrong files.
 import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const root = resolve(import.meta.dirname, "..");
 const SKILL = join(root, "skills/callsign-setup/SKILL.md");
 const START = "<!-- callsign:pinned-release:start -->";
 const END = "<!-- callsign:pinned-release:end -->";
@@ -70,7 +69,7 @@ else if (flag("--write") && pinnedVersion !== version) sums = await fetchSums();
 if (flag("--write")) {
   const keep = (k) => (pinnedVersion === version ? current[k]?.sha : undefined);
   const row = (k) => {
-    const sha = sums?.[files[k]] ?? keep(k);
+    const sha = sums ? sums[files[k]] : keep(k);
     if (!sha && OPTIONAL.has(k)) return "";
     if (!sha) fail(`no SHA-256 for ${files[k]}: build the release first (pnpm pack:release) or publish it`);
     return `| ${k} | ${base}/${files[k]} | \`${sha}\` |\n`;

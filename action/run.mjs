@@ -11,7 +11,6 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 import { ensureBase, failureGuidance, markerFor, upsertComment } from "./lib.mjs";
 
 export function runNode(args, env) {
@@ -23,7 +22,7 @@ export function runNode(args, env) {
   return result;
 }
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const root = resolve(import.meta.dirname, "..");
 const env = process.env;
 const flag = (name) => /^(true|1|yes)$/i.test(env[`INPUT_${name}`] ?? "");
 
@@ -86,7 +85,7 @@ export function formatCodeBlock(text, lang = "text") {
   return `${fence}${lang}\n${text}\n${fence}`;
 }
 
-const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const isMain = process.argv[1] && resolve(process.argv[1]) === import.meta.filename;
 if (isMain) {
   await main();
 }
