@@ -39,7 +39,7 @@ import {
   type LoadedProject,
   type WorkspaceCheckResult,
 } from "./workspace-run.js";
-import { clearWorkspaceCache, listProjects } from "./workspaces.js";
+import { listProjects, withWorkspaceCache } from "./workspaces.js";
 
 /** The CLI version, from its package.json (release-please bumps it there). */
 export const VERSION: string = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
@@ -157,8 +157,8 @@ function errorAdvice(err: unknown, version: string): { hint: string; docs: strin
 }
 
 export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
+  return withWorkspaceCache(async () => {
   let exitCode: number = EXIT.ok;
-  clearWorkspaceCache();
   const program = new Command();
   const jsonRequested = argv.includes("--json") || isFormatJsonArg(argv);
   program
@@ -909,6 +909,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     throw err;
   }
   return exitCode;
+  });
 }
 
 function printSummary(io: Io, s: ScanSummary): void {

@@ -12,7 +12,7 @@
     "build": "pnpm --filter \"./packages/*\" build",
     "test": "pnpm build && vitest run",
     "typecheck": "pnpm --filter \"./packages/*\" typecheck",
-    "verify": "pnpm typecheck && pnpm test && node --test \"scripts/test/*.test.mjs\" && pnpm skills:check && node scripts/check-workflows.mjs && node scripts/check-benchmark-docs.mjs",
+    "verify": "pnpm typecheck && pnpm test && node --test \"scripts/test/*.test.mjs\" && pnpm skills:check && node scripts/check-workflows.mjs && node scripts/check-benchmark-docs.mjs && node scripts/check-internal-exports.mjs",
     "verify:full": "pnpm verify && pnpm bench:cli-scale:check && pnpm bench:maintenance:check && node --test \"benchmark/runtime/test/*.test.mjs\" && node benchmark/runtime/run.mjs --check && pnpm lifecycle:e2e && pnpm demo:test",
     "project:changes": "node scripts/project-changes.mjs",
     "example:build": "pnpm build && pnpm --filter callsign-example-nextjs build",
