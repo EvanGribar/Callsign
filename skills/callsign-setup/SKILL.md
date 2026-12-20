@@ -148,7 +148,7 @@ Pick a short upper-case namespace for the project (ask the user if there is no o
 npx --no -- callsign init --namespace APP --json   # creates callsign.config.json, reports what it found
 npx --no -- callsign generate --dry-run --json     # preview only: the codes shown are provisional, a real run mints different ones
 npx --no -- callsign generate --json               # wraps errors with identify(...) and writes the registry
-npx --no -- callsign check --json                  # must exit 0
+npx --no -- callsign check --json --compact        # must exit 0
 ```
 
 Always run the locally installed CLI: `npx --no -- callsign` with npm, `pnpm exec callsign` with
@@ -232,7 +232,7 @@ let anyone go from a bug report or log line straight to the code that failed, so
   copy, edit or invent an `identify(..., "CODE")` call: Callsign assigns codes.
 - **Moving, renaming or rewording code?** Fine. Keep the `identify(...)` wrapper; the code moves
   with it.
-- **Before finishing a task that changed source code:** run `npx --no -- callsign check --json`.
+- **Before finishing a task that changed source code:** run `npx --no -- callsign check --json --compact`.
   If it fails, run `npx --no -- callsign generate --json`, then check again, and commit
   `.callsign/errors.json` with the source changes.
 - Codes printed by `generate --dry-run` are provisional previews: a real run mints different ones.

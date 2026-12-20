@@ -17,7 +17,7 @@ let anyone go from a bug report or log line straight to the code that failed, so
   copy, edit or invent an \`identify(..., "CODE")\` call: Callsign assigns codes.
 - **Moving, renaming or rewording code?** Fine. Keep the \`identify(...)\` wrapper; the code moves
   with it.
-- **Before finishing a task that changed source code:** run \`npx --no -- callsign check --json\`.
+- **Before finishing a task that changed source code:** run \`npx --no -- callsign check --json --compact\`.
   If it fails, run \`npx --no -- callsign generate --json\`, then check again, and commit
   \`.callsign/errors.json\` with the source changes.
 - Codes printed by \`generate --dry-run\` are provisional previews: a real run mints different ones.

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { exposureReport } from "./exposure.js";
 import { summarizeThrows, type ThrowSummary } from "./throws.js";
 import { changedFiles, type ChangedFiles } from "./changed.js";
@@ -116,6 +117,113 @@ export interface CheckResult {
   provisionalNotice?: string | null;
   /** Present with `--fix --dry-run` when generate would assign or recode identifiers. */
   preview?: CheckFixPreview;
+}
+
+export interface CheckTruncated {
+  totalIssues: number;
+  omittedIssues: number;
+  countsByType: Record<string, number>;
+}
+
+export type CompactCheckIssue = Omit<CheckIssue, "fix"> & {
+  /** Reference into top-level `fixes` when `--compact` is enabled. */
+  fixKey: string;
+};
+
+export type CompactCheckResult = Omit<CheckResult, "issues"> & {
+  issues: CompactCheckIssue[];
+  fixes: Record<string, FixHint>;
+  truncated?: CheckTruncated;
+};
+
+/**
+ * Trim `issues` to at most `maxIssues` entries and summarize the omitted issues by type.
+ * Returns `truncated` only when at least one issue was omitted.
+ */
+export function truncateIssues<T extends { type: string }>(
+  issues: T[],
+  maxIssues?: number,
+): { issues: T[]; truncated?: CheckTruncated } {
+  if (maxIssues === undefined || issues.length <= maxIssues) {
+    return { issues };
+  }
+  const kept = issues.slice(0, maxIssues);
+  const omitted = issues.slice(maxIssues);
+  const counts = new Map<string, number>();
+  for (const issue of omitted) {
+    counts.set(issue.type, (counts.get(issue.type) ?? 0) + 1);
+  }
+  const countsByType: Record<string, number> = {};
+  for (const type of [...counts.keys()].sort()) {
+    countsByType[type] = counts.get(type)!;
+  }
+  return {
+    issues: kept,
+    truncated: {
+      totalIssues: issues.length,
+      omittedIssues: omitted.length,
+      countsByType,
+    },
+  };
+}
+
+/**
+ * Deduplicate `fix` objects across emitted issues into a top-level `fixes` map keyed by
+ * deterministic fix keys, replacing each issue's inline `fix` with `fixKey`.
+ */
+export function deduplicateFixes<
+  T extends { fix: { action: string; command: string | null; autoFixable: boolean; instructions: string } },
+>(issues: T[]): { issues: (Omit<T, "fix"> & { fixKey: string })[]; fixes: Record<string, T["fix"]> } {
+  const bySignature = new Map<string, T["fix"]>();
+  const signaturesByAction = new Map<string, Set<string>>();
+  const issueSignatures: string[] = [];
+
+  for (const issue of issues) {
+    const { fix } = issue;
+    const sig = JSON.stringify([fix.action, fix.command, fix.autoFixable, fix.instructions]);
+    issueSignatures.push(sig);
+    if (!bySignature.has(sig)) {
+      bySignature.set(sig, fix);
+      let set = signaturesByAction.get(fix.action);
+      if (!set) {
+        set = new Set<string>();
+        signaturesByAction.set(fix.action, set);
+      }
+      set.add(sig);
+    }
+  }
+
+  const keyBySignature = new Map<string, string>();
+  const fixes: Record<string, T["fix"]> = {};
+  for (const [sig, fix] of bySignature) {
+    const actionSigs = signaturesByAction.get(fix.action)!;
+    const key =
+      actionSigs.size === 1
+        ? fix.action
+        : `${fix.action}#${createHash("sha256").update(sig).digest("hex").slice(0, 8)}`;
+    keyBySignature.set(sig, key);
+    fixes[key] = fix;
+  }
+
+  const compactIssues = issues.map((issue, idx) => {
+    const { fix: _fix, ...rest } = issue;
+    return { ...rest, fixKey: keyBySignature.get(issueSignatures[idx]!)! };
+  });
+
+  return { issues: compactIssues, fixes };
+}
+
+/** Format a single-project `CheckResult` for `--json` output with optional `--compact` and `--max-issues`. */
+export function formatCheckJson(
+  result: CheckResult,
+  options: { compact?: boolean; maxIssues?: number } = {},
+): (CheckResult & { truncated?: CheckTruncated }) | CompactCheckResult {
+  const { issues: kept, truncated } = truncateIssues(result.issues, options.maxIssues);
+  if (options.compact) {
+    const { issues, fixes } = deduplicateFixes(kept);
+    return { ...result, issues, fixes, ...(truncated ? { truncated } : {}) };
+  }
+  return { ...result, issues: kept, ...(truncated ? { truncated } : {}) };
 }
 
 export interface CheckOptions {

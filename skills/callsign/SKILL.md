@@ -170,25 +170,27 @@ Do this before you report a task as done whenever it changed source code, even i
 you touched any errors. It is fast and only reads files unless something needs registering.
 
 ```bash
-callsign check --json
+callsign check --json --compact
 ```
 
-If `ok` is `true`, you are done. Otherwise every issue has a `fix` with an `action`, a `command`
-and one-sentence `instructions`. If the top-level `autoFixable` is `true` (only
-`missing-identifier`, `registry-missing`, `registry-out-of-date` or `registry-conflict`):
+If `ok` is `true`, you are done. Otherwise every issue references a fix in top-level `fixes` via
+`fixKey` (or has an inline `fix` without `--compact`) with an `action`, a `command` and
+one-sentence `instructions`. On large repositories you can also pass `--max-issues <n>` to cap
+emitted issues and inspect `truncated.countsByType`. If the top-level `autoFixable` is `true`
+(only `missing-identifier`, `registry-missing`, `registry-out-of-date` or `registry-conflict`):
 
 ```bash
-callsign generate --json   # assigns codes to new errors and updates the registry
-callsign check --json      # must now pass
+callsign generate --json          # assigns codes to new errors and updates the registry
+callsign check --json --compact   # must now pass
 ```
 
-Otherwise fix the issues whose `fix.autoFixable` is `false` first (section 4), then run the
+Otherwise fix the issues whose fix has `autoFixable: false` first (section 4), then run the
 same two commands. For `baseline-stale` (auto-fixable by its own command), run its
-`fix.command`, `callsign baseline --prune --json`, and commit the baseline file.
+fix `command`, `callsign baseline --prune --json`, and commit the baseline file.
 
 If the check fails on problems that were there before your task (files you did not touch), run
-`callsign check --changed --json` to see only the files you changed (staged, unstaged and
-untracked), or `callsign check --changed main --json` for everything on your branch. Fix what it
+`callsign check --changed --json --compact` to see only the files you changed (staged, unstaged and
+untracked), or `callsign check --changed main --json --compact` for everything on your branch. Fix what it
 reports, and tell the user about the older problems instead of silently fixing unrelated code. If
 `scope.mode` is `"full"`, git could not list your changes (`scope.fallbackReason` says why), so
 treat the result as a full check. CI still runs the full check.
@@ -214,7 +216,8 @@ Then review what `generate` did and include it in your work:
 
 ## 4. `callsign check` failed
 
-Run `callsign check --json` locally. Each issue's `fix.instructions` says what to do, and the
+Run `callsign check --json --compact` locally. Each issue's fix (`fixes[issue.fixKey]`, or
+`issue.fix` without `--compact`) gives `instructions` saying what to do, and the
 table by issue `type` is in [references/check-issues.md](references/check-issues.md) (read it for
 `duplicate-identifier`, `unresolved-error`, `baseline-*` and anything unfamiliar).
 

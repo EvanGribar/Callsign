@@ -30,6 +30,7 @@ Latest release this table knows: 0.6.0
 | `callsign check --dry-run` | unreleased |
 | `callsign check --fix` | unreleased |
 | `callsign check --json` | 0.2.0 |
+| `callsign check --max-issues` | unreleased |
 | `callsign check --strict` | 0.3.0 |
 | `callsign check --unsafe` | unreleased |
 | `callsign check --write` | unreleased |

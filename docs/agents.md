@@ -83,7 +83,7 @@ let anyone go from a bug report or log line straight to the code that failed, so
   copy, edit or invent an `identify(..., "CODE")` call: Callsign assigns codes.
 - **Moving, renaming or rewording code?** Fine. Keep the `identify(...)` wrapper; the code moves
   with it.
-- **Before finishing a task that changed source code:** run `npx --no -- callsign check --json`.
+- **Before finishing a task that changed source code:** run `npx --no -- callsign check --json --compact`.
   If it fails, run `npx --no -- callsign generate --json`, then check again, and commit
   `.callsign/errors.json` with the source changes.
 - Codes printed by `generate --dry-run` are provisional previews: a real run mints different ones.
@@ -152,7 +152,10 @@ in the [CLI reference](cli.md#json-output). The parts automation depends on:
   [context](cli.md#context).
 - `check` returns `issues`, each with a `type` and a `fix` (`action`, `command`, `autoFixable`,
   `instructions`), and a top-level `autoFixable` that is `true` when `callsign generate` alone
-  fixes everything. See [fix hints](cli.md#fix-hints).
+  fixes everything. Add `--compact` (`callsign check --json --compact`) for single-line JSON with
+  deduplicated top-level `fixes` (referenced by `issue.fixKey`) and no duplicate workspace issue
+  lists; add `--max-issues <n>` to cap emitted issues with a `truncated` summary. See
+  [fix hints](cli.md#fix-hints).
 - `check --changed [base]` reports only issues in files changed since `base` (default `HEAD`), and
   says in `scope` what it checked. When git cannot answer it checks everything and gives a
   `fallbackReason`. See [checking only changed files](cli.md#checking-only-changed-files).
@@ -178,10 +181,11 @@ in the [CLI reference](cli.md#json-output). The parts automation depends on:
    a custom error class, a factory call or `Promise.reject(new Error(...))`) and let Callsign
    assign a new code. If `generate` reports an `ambiguous` location the agent added, it prefers a
    pattern Callsign can prove, or wraps it by hand.
-5. Before finishing a task that changed source code, run `callsign check --json`. If it fails,
-   follow each issue's `fix` (when `autoFixable` is `true`, that is just `callsign generate --json`)
+5. Before finishing a task that changed source code, run `callsign check --json --compact`. If it fails,
+   follow each issue's fix (`fixes[issue.fixKey]` under `--compact`, or `issue.fix` without it; when
+   `autoFixable` is `true`, that is just `callsign generate --json`)
    and check again. Commit `.callsign/errors.json` with the source. If the project already had
-   problems before the task, `callsign check --changed --json` (or `--changed main` for a whole
+   problems before the task, `callsign check --changed --json --compact` (or `--changed main` for a whole
    branch) separates the ones the task introduced; the agent fixes those and mentions the rest.
 6. Never make a failing check pass by deleting the registry, editing codes by hand or removing the
    CI step.
