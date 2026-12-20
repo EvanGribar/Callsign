@@ -25,7 +25,7 @@ jobs:
 ```
 
 The tag you write after `@` is the Callsign release that runs. `@v0.6.0` runs CLI 0.6.0, always.
-Needs Node.js 22.12 or newer on the runner (hence `setup-node`). For organizations that require
+Needs Node.js ^22.18.0 or >=24.11.0 on the runner (hence `setup-node`). For organizations that require
 commit-SHA pinning, see [Troubleshooting](#troubleshooting).
 
 ## What it does
