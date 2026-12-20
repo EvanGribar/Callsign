@@ -202,8 +202,9 @@ locations do not make `generate` or `check` fail. Typical reasons:
 - a destructured `require(...)` uses a local `require` function rather than the CommonJS global.
 - a class in the `extends` chain has a constructor that returns a value (`return shared;`), which
   can replace the new error with another object;
-- the constructor is held in a variable (`new Ctor("x")`) or chosen at run time
-  (`new (cond ? A : B)("x")`).
+- the constructor is held in a variable (`new Ctor("x")`), or chosen with a conditional or logical
+  expression (`new (cond ? A : B)("x")`, `new (a ?? B)("x")`) where at least one branch is not a
+  known error class.
 
 Every `throw` statement is accounted for, not only the ambiguous ones: see [throw
 accounting](cli.md#throw-accounting). A throw that Callsign leaves alone on purpose, such as
