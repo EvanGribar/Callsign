@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -140,5 +142,149 @@ func TestAttributes(t *testing.T) {
 	}
 	if len(Attributes(errors.New("x"))) != 0 {
 		t.Fatal("no attributes without a code")
+	}
+}
+
+type contractNode struct {
+	Code     *string        `json:"code"`
+	Cause    *contractNode  `json:"cause"`
+	Children []contractNode `json:"children"`
+}
+
+type runtimeContract struct {
+	MaxDepth      int `json:"maxDepth"`
+	IdentifyCases []struct {
+		ID    string `json:"id"`
+		Steps []struct {
+			Code             string  `json:"code"`
+			ExpectIdentified bool    `json:"expectIdentified"`
+			ExpectCode       *string `json:"expectCode"`
+		} `json:"steps"`
+	} `json:"identifyCases"`
+	FindCases []struct {
+		ID             string        `json:"id"`
+		Kind           string        `json:"kind"`
+		Requires       []string      `json:"requires"`
+		Node           *contractNode `json:"node"`
+		Depth          int           `json:"depth"`
+		LeafCode       string        `json:"leafCode"`
+		CycleType      string        `json:"cycleType"`
+		ExpectGetCode  *string       `json:"expectGetCode"`
+		ExpectFindCode *string       `json:"expectFindCode"`
+	} `json:"findCases"`
+}
+
+type multiSelfLoop struct{}
+
+func (e *multiSelfLoop) Error() string   { return "multi-loop" }
+func (e *multiSelfLoop) Unwrap() []error { return []error{e} }
+
+func buildContractError(n contractNode) error {
+	var err error
+	if len(n.Children) > 0 {
+		children := make([]error, len(n.Children))
+		for i, c := range n.Children {
+			children[i] = buildContractError(c)
+		}
+		err = errors.Join(children...)
+	} else if n.Cause != nil {
+		err = fmt.Errorf("wrap: %w", buildContractError(*n.Cause))
+	} else {
+		err = errors.New("err")
+	}
+	if n.Code != nil {
+		err = Identify(err, *n.Code)
+	}
+	return err
+}
+
+func TestSharedRuntimeContractVectors(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "spec", "conformance", "runtime-contract.json"))
+	if err != nil {
+		t.Fatalf("read runtime-contract.json: %v", err)
+	}
+	var contract runtimeContract
+	if err := json.Unmarshal(data, &contract); err != nil {
+		t.Fatalf("parse runtime-contract.json: %v", err)
+	}
+
+	capabilities := map[string]bool{
+		"multi-error":       true,
+		"cause-cycle":       true,
+		"multi-error-cycle": true,
+	}
+
+	for _, tc := range contract.IdentifyCases {
+		t.Run("identify/"+tc.ID, func(t *testing.T) {
+			err := errors.New(tc.ID)
+			for _, step := range tc.Steps {
+				err = Identify(err, step.Code)
+				if IsIdentified(err) != step.ExpectIdentified {
+					t.Fatalf("IsIdentified = %v, want %v", IsIdentified(err), step.ExpectIdentified)
+				}
+				got, ok := GetErrorCode(err)
+				if step.ExpectCode == nil {
+					if ok || got != "" {
+						t.Fatalf("GetErrorCode = (%q, %v), want none", got, ok)
+					}
+				} else if !ok || got != *step.ExpectCode {
+					t.Fatalf("GetErrorCode = (%q, %v), want %q", got, ok, *step.ExpectCode)
+				}
+			}
+		})
+	}
+
+	executed := 0
+	for _, tc := range contract.FindCases {
+		supported := true
+		for _, req := range tc.Requires {
+			if !capabilities[req] {
+				supported = false
+				break
+			}
+		}
+		if !supported {
+			continue
+		}
+		executed++
+		t.Run("find/"+tc.ID, func(t *testing.T) {
+			var err error
+			switch tc.Kind {
+			case "node":
+				err = buildContractError(*tc.Node)
+				gotGet, okGet := GetErrorCode(err)
+				if tc.ExpectGetCode == nil {
+					if okGet || gotGet != "" {
+						t.Fatalf("GetErrorCode = (%q, %v), want none", gotGet, okGet)
+					}
+				} else if !okGet || gotGet != *tc.ExpectGetCode {
+					t.Fatalf("GetErrorCode = (%q, %v), want %q", gotGet, okGet, *tc.ExpectGetCode)
+				}
+			case "depth-chain":
+				err = Identify(errors.New("leaf"), tc.LeafCode)
+				for i := 0; i < tc.Depth; i++ {
+					err = fmt.Errorf("wrap-%d: %w", i, err)
+				}
+			case "cycle":
+				if tc.CycleType == "cause" {
+					err = &selfLoop{}
+				} else {
+					err = &multiSelfLoop{}
+				}
+			default:
+				t.Fatalf("unknown kind %q", tc.Kind)
+			}
+			gotFind, okFind := FindErrorCode(err)
+			if tc.ExpectFindCode == nil {
+				if okFind || gotFind != "" {
+					t.Fatalf("FindErrorCode = (%q, %v), want none", gotFind, okFind)
+				}
+			} else if !okFind || gotFind != *tc.ExpectFindCode {
+				t.Fatalf("FindErrorCode = (%q, %v), want %q", gotFind, okFind, *tc.ExpectFindCode)
+			}
+		})
+	}
+	if executed == 0 {
+		t.Fatal("expected at least one conformance findCase to run")
 	}
 }
