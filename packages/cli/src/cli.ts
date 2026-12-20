@@ -15,14 +15,14 @@ import { CURRENT, DiffSourceError, diff, formatMarkdown, formatText, formatWorks
 import { ManifestError, ManifestFileError, manifest } from "./manifests.js";
 import { context, eventCode, EventFileError, parseEvent, readEventFile, type ContextResult, type EventSource } from "./context.js";
 import type { LanguageUse } from "./languages/detect.js";
-import { hasRegistry, init, inspect, type InitAdvice, inspectRelease, list, scanSummary, type InspectResult, type ListEntry, type ReleaseInspectResult, type ScanSummary } from "./project.js";
+import { hasRegistry, init, inspect, type InitAdvice, inspectRelease, list, scanSummary, scanWithFailures, type InspectResult, type ListEntry, type ReleaseInspectResult, type ScanSummary } from "./project.js";
 import { describeThrowSummary, notableSkips } from "./throws.js";
 import { RegistryError, loadRegistry, registryPath } from "./registry.js";
 import { detectCliRunner, formatCliCommand, formatCliJsonCommand } from "./runner.js";
 import { setup, type SetupResult } from "./setup.js";
 import type { AmbiguousSite } from "./scan.js";
 import { exposureReport, type ExposureReport } from "./exposure.js";
-import { scanFailures, type FailureReport } from "./failures.js";
+import type { FailureReport } from "./failures.js";
 import { applyPlan, DEFAULT_PLAN, planAnnotations, readPlan, writePlan } from "./annotate.js";
 import { existsSync } from "node:fs";
 import { describeSite as describe, normalizeRelPosix, stripControls } from "./util.js";
@@ -49,6 +49,12 @@ export const VERSION: string = (JSON.parse(readFileSync(new URL("../package.json
 /** Exit codes are part of the public contract. */
 export const EXIT = { ok: 0, failed: 1, error: 2 } as const;
 
+const EXIT_CODES_HELP = "Exit codes:\n  0 = ok\n  1 = check or command failed\n  2 = usage, config, or registry error";
+
+function helpFooter(examples: string[]): string {
+  return `\nExamples:\n${examples.map((e) => `  ${e}`).join("\n")}\n\n${EXIT_CODES_HELP}`;
+}
+
 interface Io {
   out: (text: string) => void;
   err: (text: string) => void;
@@ -60,7 +66,7 @@ const defaultIo: Io = {
 };
 
 function emitJson(io: Io, command: string, ok: boolean, data: object): void {
-  io.out(JSON.stringify({ schemaVersion: 1, command, ok, ...data }, null, 2));
+  io.out(JSON.stringify({ schemaVersion: 1, cliVersion: VERSION, command, ok, ...data }, null, 2));
 }
 
 function loc(s: { file: string; line: number | null }): string {
@@ -168,7 +174,16 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .description("Automatic, persistent error identifiers for humans and agents.")
     .version(VERSION)
     .option("--cwd <dir>", "project root", ".")
-    .showHelpAfterError()
+    .configureHelp({ showGlobalOptions: true })
+    .showHelpAfterError("(run with --help for usage)")
+    .addHelpText(
+      "after",
+      helpFooter([
+        "callsign setup --namespace APP",
+        "callsign check --fix",
+        "callsign context APP-8F29C2A1 --json",
+      ]),
+    )
     .exitOverride()
     // With --json, stdout is the contract: a usage error is reported as the JSON envelope, not as text on stderr.
     .configureOutput({ writeOut: (t) => io.out(t), writeErr: (t) => (jsonRequested ? undefined : io.err(t)) });
@@ -215,9 +230,17 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
   program
     .command("init")
+    .helpGroup("Setup and diagnostics")
     .description("Create callsign.config.json (if missing) and report what Callsign would identify")
     .option("--namespace <ns>", "identifier namespace, e.g. APP", "APP")
     .option("--json", "machine-readable output")
+    .addHelpText(
+      "after",
+      helpFooter([
+        "callsign init --namespace BILLING",
+        "callsign --cwd packages/api init --namespace API --json",
+      ]),
+    )
     .action(
       guard("init", async (opts: { namespace: string; json?: boolean }) => {
         const r = await init(root(), opts.namespace);
@@ -240,6 +263,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
   program
     .command("setup")
+    .helpGroup("Setup and diagnostics")
     .description("Set up Callsign in one step: config, identifiers, a CI check and agent instructions, then list what is left")
     .option("--namespace <ns>", "identifier namespace, e.g. APP (default: made from the package name)")
     .option("--ci <mode>", "auto (GitHub Actions workflow for a GitHub repository) or none", "auto")
@@ -247,6 +271,14 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .option("--single-project", "at a workspace root, treat the whole repository as one project")
     .option("--allow-unverified-runtime", "run generate even when a detected native language runtime is not verified")
     .option("--json", "machine-readable output")
+    .addHelpText(
+      "after",
+      helpFooter([
+        "callsign setup --namespace APP",
+        "callsign setup --ci none --no-agents",
+        "callsign --cwd packages/api setup --namespace API",
+      ]),
+    )
     .action(
       guard("setup", async (opts: { namespace?: string; ci: string; agents: boolean; singleProject?: boolean; allowUnverifiedRuntime?: boolean; json?: boolean }) => {
         if (opts.ci !== "auto" && opts.ci !== "none") throw new ConfigError('--ci must be "auto" or "none"');
@@ -265,22 +297,35 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
   program
     .command("scan")
+    .helpGroup("Assign and validate")
     .description("Report supported error locations without modifying anything")
     .option("--failures", "also report failure candidates: catch blocks, failed HTTP requests and 5xx responses that carry on after a failure (report only)")
     .option("--secondary", "with --failures, also list lower-priority candidates (failures that are surfaced or rethrown rather than swallowed)")
     .option("--expected", "with --failures, also list expected outcomes (normal control flow that only looks like a failure)")
     .option("--json", "machine-readable output")
+    .addHelpText(
+      "after",
+      helpFooter([
+        "callsign scan",
+        "callsign scan --failures --json",
+      ]),
+    )
     .action(
       guard("scan", async (opts: { json?: boolean; failures?: boolean; expected?: boolean; secondary?: boolean }) => {
         if (opts.expected && !opts.failures) throw new ConfigError("--expected needs --failures");
         if (opts.secondary && !opts.failures) throw new ConfigError("--secondary needs --failures");
         const ws = workspace();
         if (ws) {
-          const results = await runInWorkspace(ws, async (p) => ({
-            ...describeProject(p),
-            ...(await scanSummary(p.loaded)),
-            ...(opts.failures ? { failures: await scanFailures(p.loaded) } : {}),
-          }));
+          const results = await runInWorkspace(ws, async (p) => {
+            const { summary, failures } = opts.failures
+              ? await scanWithFailures(p.loaded)
+              : { summary: await scanSummary(p.loaded), failures: undefined };
+            return {
+              ...describeProject(p),
+              ...summary,
+              ...(failures ? { failures } : {}),
+            };
+          });
           const ok = results.every((r) => r.problems.length === 0);
           if (opts.json) emitJson(io, "scan", ok, { workspaces: results });
           else {
@@ -297,8 +342,9 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           return ok ? EXIT.ok : EXIT.failed;
         }
         const loaded = loadConfig(root());
-        const s = await scanSummary(loaded);
-        const failures = opts.failures ? await scanFailures(loaded) : null;
+        const { summary: s, failures } = opts.failures
+          ? await scanWithFailures(loaded)
+          : { summary: await scanSummary(loaded), failures: null };
         if (opts.json) emitJson(io, "scan", s.problems.length === 0, failures ? { ...s, failures } : s);
         else {
           printSummary(io, s);
@@ -313,12 +359,21 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
   program
     .command("annotate")
+    .helpGroup("Assign and validate")
     .description("Mark reviewed failure candidates with // callsign:failure comments: --plan writes a review file, --apply adds the accepted ones")
     .option("--plan", "write a review file of failure candidates (changes no source)")
     .option("--apply", "add a comment for each entry marked \"accept\" in the review file (a dry run unless --write)")
     .option("--write", "with --apply, actually edit the files")
     .option("--file <path>", "the review file", DEFAULT_PLAN)
     .option("--json", "machine-readable output")
+    .addHelpText(
+      "after",
+      helpFooter([
+        "callsign annotate --plan",
+        "callsign annotate --apply",
+        "callsign annotate --apply --write",
+      ]),
+    )
     .action(
       guard("annotate", async (opts: { plan?: boolean; apply?: boolean; write?: boolean; file: string; json?: boolean }) => {
         if (!!opts.plan === !!opts.apply) throw new ConfigError("use exactly one of --plan or --apply");
@@ -358,11 +413,20 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
   program
     .command("generate")
+    .helpGroup("Assign and validate")
     .description("Assign identifiers to unidentified errors and update the registry")
     .option("--dry-run", "show what would change without writing files (the codes shown are provisional previews)")
     .option("--fix-duplicates", "give copies of a duplicated identifier new identifiers when the original is clear")
     .option("--fix-reused", "give errors that carry a retired code of a different error a new identifier")
     .option("--json", "machine-readable output")
+    .addHelpText(
+      "after",
+      helpFooter([
+        "callsign generate --dry-run",
+        "callsign generate",
+        "callsign generate --fix-duplicates --fix-reused",
+      ]),
+    )
     .action(
       guard("generate", async (opts: { dryRun?: boolean; fixDuplicates?: boolean; fixReused?: boolean; json?: boolean }) => {
         const generated = (r: GenerateResult) =>
@@ -390,6 +454,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
   program
     .command("check")
+    .helpGroup("Assign and validate")
     .description("Validate identifiers and registry (read-only unless --fix); exits 1 on failure")
     .option("--changed [base]", "only report issues in files changed since a git revision (default: HEAD)")
     .option("--base <ref>", "also compare the registry history with a git revision (the merge base with HEAD): fail if codes were removed, retired records rewritten or identifiers replaced")
@@ -403,6 +468,14 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .option("--format <format>", "output format: text, json or sarif")
     .option("--sarif-file <path>", "also write a SARIF 2.1.0 report to a project-relative file")
     .option("--json", "machine-readable output (alias for --format json)")
+    .addHelpText(
+      "after",
+      helpFooter([
+        "callsign check",
+        "callsign check --base origin/main --json",
+        "callsign check --fix",
+      ]),
+    )
     .action(
       guard(
         "check",
@@ -464,10 +537,18 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
   program
     .command("baseline")
+    .helpGroup("Assign and validate")
     .description("Record existing ambiguous locations so baseline enforcement only fails on new ones")
     .option("--prune", "only remove entries that no longer match (never add new ones)")
     .option("--dry-run", "show what would change without writing the file")
     .option("--json", "machine-readable output")
+    .addHelpText(
+      "after",
+      helpFooter([
+        "callsign baseline",
+        "callsign baseline --prune --dry-run",
+      ]),
+    )
     .action(
       guard("baseline", async (opts: { prune?: boolean; dryRun?: boolean; json?: boolean }) => {
         const ws = workspace();
@@ -490,12 +571,21 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
   program
     .command("recover")
+    .helpGroup("Assign and validate")
     .description("Rebuild the registry from git history and release manifests without losing a code")
     .option("--from <ref>", "a git revision whose registry is authoritative for the codes it holds (repeatable)", (v: string, prev: string[]) => [...prev, v], [] as string[])
     .option("--history", "also read the registry at every commit that changed it")
     .option("--max-commits <n>", "with --history: how many commits to read (default 500)", (v: string) => Number.parseInt(v, 10))
     .option("--dry-run", "show what would be recovered without writing anything")
     .option("--json", "machine-readable output")
+    .addHelpText(
+      "after",
+      helpFooter([
+        "callsign recover --dry-run",
+        "callsign recover --from origin/main",
+        "callsign recover --history --max-commits 200",
+      ]),
+    )
     .action(
       guard("recover", async (opts: { from: string[]; history?: boolean; maxCommits?: number; dryRun?: boolean; json?: boolean }) => {
         if (opts.maxCommits !== undefined && !(opts.maxCommits >= 1)) throw new ConfigError("--max-commits must be a positive number");
@@ -523,11 +613,19 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
   program
     .command("inspect")
+    .helpGroup("Inspect and release")
     .description("Show the registered definition and current source location of an identifier")
     .argument("<code>", "error identifier, e.g. APP-8F29C2A1")
     .option("--manifest <file|release>", "show where the error was in an older release, from its manifest")
     .option("--release <file|release>", "alias for --manifest")
     .option("--json", "machine-readable output")
+    .addHelpText(
+      "after",
+      helpFooter([
+        "callsign inspect APP-8F29C2A1",
+        "callsign inspect APP-8F29C2A1 --release 1.2.0 --json",
+      ]),
+    )
     .action(
       guard("inspect", async (rawCode: string, opts: { manifest?: string; release?: string; json?: boolean }) => {
         if (opts.manifest !== undefined && opts.release !== undefined && opts.manifest !== opts.release) {
@@ -586,8 +684,16 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
   program
     .command("exposure")
+    .helpGroup("Inspect and release")
     .description("Report whether failure annotations (// callsign:failure) have their code written in their function (report only)")
     .option("--json", "machine-readable output")
+    .addHelpText(
+      "after",
+      helpFooter([
+        "callsign exposure",
+        "callsign exposure --json",
+      ]),
+    )
     .action(
       guard("exposure", async (opts: { json?: boolean }) => {
         const ws = workspace();
@@ -610,6 +716,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
   program
     .command("context")
+    .helpGroup("Inspect and release")
     .description("Everything needed to debug one or more codes: location, source, history, release and (optionally) a telemetry event")
     .argument("[codes...]", "one or more error identifiers, e.g. APP-8F29C2A1 (read from the event when omitted)")
     .option("--event <file>", "a telemetry event as JSON (`-` reads stdin): supplies the code and release")
@@ -617,6 +724,14 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .option("--manifest <file|release>", "alias for --release")
     .option("--lines <n>", "lines of source on each side of the location", "8")
     .option("--json", "machine-readable output")
+    .addHelpText(
+      "after",
+      helpFooter([
+        "callsign context APP-8F29C2A1",
+        "callsign context --event sentry-event.json --json",
+        "callsign context APP-8F29C2A1 APP-1234ABCD --lines 12",
+      ]),
+    )
     .action(
       guard(
         "context",
@@ -634,6 +749,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
             throw new ConfigError("Cannot combine --event with multiple error identifiers");
           }
           const event = opts.event === undefined ? undefined : parseEvent(readEventFile(opts.event === "-" ? 0 : resolvePath(root(), opts.event)));
+          const runner = cliRunner();
           const ws = workspace();
           const singleLoaded = ws ? undefined : loadConfig(root());
 
@@ -700,7 +816,6 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
               );
               emitJson(io, "context", ok, { count: results.length, results });
             } else {
-              const runner = cliRunner();
               settled.forEach((item, i) => {
                 if (i > 0) io.out("\n---\n");
                 if (item.ok) printContext(io, item.result, runner);
@@ -727,7 +842,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           const one = await lookupOne(resolved, event);
           if (!one.ok) return fail(one.error.type, one.error.message);
           if (opts.json) emitJson(io, "context", true, { ...(one.workspace ? { workspace: one.workspace } : {}), ...one.result });
-          else printContext(io, one.result, cliRunner());
+          else printContext(io, one.result, runner);
           return EXIT.ok;
         },
       ),
@@ -735,6 +850,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
   program
     .command("list")
+    .helpGroup("Inspect and release")
     .description("List registered identifiers")
     .option("--status <status>", "active or retired")
     .option("--file <path>", "only entries whose file starts with this path")
@@ -744,6 +860,14 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .option("--limit <n>", "maximum number of entries to return")
     .option("--verbose", "include error kind and message in text output")
     .option("--json", "machine-readable output")
+    .addHelpText(
+      "after",
+      helpFooter([
+        "callsign list --status active",
+        "callsign list --search payment --verbose",
+        "callsign list --file src/billing/ --json",
+      ]),
+    )
     .action(
       guard(
         "list",
@@ -821,10 +945,18 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
   program
     .command("manifest")
+    .helpGroup("Inspect and release")
     .description("Write a release manifest of identifiers and their source locations")
     .requiredOption("--release <version>", "release version or tag, e.g. 1.2.0")
     .option("--out <file>", "write to a file instead of stdout")
     .option("--json", "machine-readable output (default when no --out)")
+    .addHelpText(
+      "after",
+      helpFooter([
+        "callsign manifest --release 1.2.0",
+        "callsign manifest --release 1.2.0 --out .callsign/manifests/1.2.0.json",
+      ]),
+    )
     .action(
       guard("manifest", async (opts: { release: string; out?: string; json?: boolean }) => {
         if (listProjects(root())) {
@@ -865,11 +997,19 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
   program
     .command("diff")
+    .helpGroup("Inspect and release")
     .description("Show error identifiers added, retired, relocated or modified between two releases, git revisions or the working tree")
     .argument("<from>", "release manifest (file or version), git revision, or \"current\"")
     .argument("[to]", "same choices as <from>", CURRENT)
     .option("--markdown", "GitHub-flavored Markdown, e.g. for a pull request comment")
     .option("--json", "machine-readable output")
+    .addHelpText(
+      "after",
+      helpFooter([
+        "callsign diff origin/main",
+        "callsign diff 1.1.0 1.2.0 --markdown",
+      ]),
+    )
     .action(
       guard("diff", async (from: string, to: string, opts: { markdown?: boolean; json?: boolean }) => {
         const ws = workspace();
@@ -894,9 +1034,18 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
   program
     .command("doctor")
+    .helpGroup("Setup and diagnostics")
     .description("Check the whole Callsign setup (packages, config, registry, CI, agent instructions, monitoring, framework adapters) and say how to fix each problem")
     .option("--fix", "apply the safe, automatic fixes (generate, baseline --prune), then check again")
     .option("--json", "machine-readable output")
+    .addHelpText(
+      "after",
+      helpFooter([
+        "callsign doctor",
+        "callsign doctor --fix",
+        "callsign doctor --json",
+      ]),
+    )
     .action(
       guard("doctor", async (opts: { fix?: boolean; json?: boolean }) => {
         const runner = cliRunner();

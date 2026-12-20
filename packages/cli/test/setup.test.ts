@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderAgentsSnippet } from "../src/agents-snippet.js";
 import { checkCi, readPackageJson } from "../src/doctor.js";
 import { detectCliRunner, suggestNamespace, workflowFor } from "../src/setup.js";
@@ -80,6 +80,27 @@ describe("callsign setup", () => {
     expect(r.code).toBe(2);
     expect(r.json.error.details[0]).toBe("npx --no -- callsign --cwd packages/api setup --namespace API");
     expect((await fx.cli("--cwd", join(fx.root, "packages/api"), "setup", "--json")).code).toBe(0);
+  });
+
+  it("prints detected local runner commands in setup text output and workspace-root errors", async () => {
+    fx = fixture(
+      {
+        ".git/HEAD": "ref: refs/heads/main\n",
+        "package.json": JSON.stringify({ name: "root", private: true }),
+        "pnpm-lock.yaml": "",
+        "pnpm-workspace.yaml": "packages:\n  - 'packages/*'\n",
+        "packages/api/package.json": JSON.stringify({ name: "@acme/api" }),
+        "packages/api/src/a.ts": SRC,
+      },
+      null,
+    );
+    const wsErr = await fx.cli("setup", "--json");
+    expect(wsErr.code).toBe(2);
+    expect(wsErr.json.error.details[0]).toBe("pnpm exec callsign --cwd packages/api setup --namespace API");
+
+    const text = await fx.cli("--cwd", join(fx.root, "packages/api"), "setup");
+    expect(text.code).toBe(0);
+    expect(text.out).toContain("Run `pnpm exec callsign doctor` for the full list.");
   });
 
   it("makes valid namespaces from package names and detects package managers", () => {
@@ -190,6 +211,55 @@ describe("callsign setup", () => {
     expect(r.json.ok).toBe(false);
     expect(r.json.steps.find((s: any) => s.id === "ci")).toMatchObject({ status: "failed", files: [] });
     expect(existsSync(join(fx.root, ".github/workflows/callsign.yml"))).toBe(false);
+  });
+
+  it("reuses scan snapshots across setup stages (2 scans when editing files, 1 scan when clean)", async () => {
+    fx = fixture({ "package.json": JSON.stringify({ name: "@acme/billing-api" }), "src/a.ts": SRC, ".github/keep": "" }, null);
+    const actualScan = await import("../src/scan.js");
+    const counts = { scanProject: 0, discoverFiles: 0 };
+    vi.resetModules();
+    vi.doMock("../src/scan.js", () => ({
+      ...actualScan,
+      scanProject: (...args: Parameters<typeof actualScan.scanProject>) => {
+        counts.scanProject++;
+        return actualScan.scanProject(...args);
+      },
+      discoverFiles: (...args: Parameters<typeof actualScan.discoverFiles>) => {
+        counts.discoverFiles++;
+        return actualScan.discoverFiles(...args);
+      },
+    }));
+    try {
+      const { setup } = await import("../src/setup.js");
+      // First run: generate() edits src/a.ts, so setup runs at most 2 scans (pre-generate + post-generate).
+      const first = await setup(fx.root, "0.6.0", { ci: "none", agents: false });
+      expect(first.ok).toBe(true);
+      expect(first.generate?.filesChanged).toEqual(["src/a.ts"]);
+      expect(counts.scanProject).toBe(2);
+
+      // Clean re-run: generate() edits 0 source files, so setup runs 1 scan and skips separate discoverFiles().
+      counts.scanProject = 0;
+      counts.discoverFiles = 0;
+      const clean = await setup(fx.root, "0.6.0", { ci: "none", agents: false });
+      expect(clean.ok).toBe(true);
+      expect(clean.generate?.filesChanged).toEqual([]);
+      expect(counts.scanProject).toBe(1);
+      expect(counts.discoverFiles).toBe(0);
+
+      // Registry-only rebuild: source files are unchanged, so setup still runs 1 scan while checkProject re-reads the newly written registry from disk.
+      rmSync(join(fx.root, ".callsign/errors.json"));
+      counts.scanProject = 0;
+      counts.discoverFiles = 0;
+      const registryOnly = await setup(fx.root, "0.6.0", { ci: "none", agents: false });
+      expect(registryOnly.ok).toBe(true);
+      expect(registryOnly.generate?.filesChanged).toEqual([]);
+      expect(registryOnly.generate?.registry.changed).toBe(true);
+      expect(counts.scanProject).toBe(1);
+      expect(counts.discoverFiles).toBe(0);
+    } finally {
+      vi.doUnmock("../src/scan.js");
+      vi.resetModules();
+    }
   });
 
   it("gates generate on unverified runtimes for Java, Kotlin, C#, PHP, and Ruby without modifying source files", async () => {
