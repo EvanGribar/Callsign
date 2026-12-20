@@ -48,7 +48,7 @@ export interface InitResult {
 const STRICT_MAX = 5;
 const EXAMPLES = 5;
 
-export function adviseEnforcement(summary: ScanSummary, current: EnforcementLevel): InitAdvice {
+function adviseEnforcement(summary: ScanSummary, current: EnforcementLevel): InitAdvice {
   const unproven = summary.throws.filter((t) => t.outcome === "ambiguous");
   const base = {
     unprovenThrows: unproven.length,
@@ -137,7 +137,7 @@ export interface ScanSummary {
   problems: ScanProblem[];
 }
 
-export function summarizeScan(loaded: LoadedConfig, scan: ScanResult): ScanSummary {
+function summarizeScan(loaded: LoadedConfig, scan: ScanResult): ScanSummary {
   const { identified, invalid, missing } = splitSites(scan, loaded.config.namespace);
   return {
     filesAnalyzed: scan.files.length,
