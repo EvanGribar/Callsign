@@ -2,7 +2,8 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { CiCoverage, isDirectory, readTextFile, type CiProject } from "./ci-coverage.js";
 import { docsUrl } from "./constants.js";
-import { detectCliRunner, readPackageJson, suggestNamespace, suggestProjectName, upToRepoRoot, type PackageJson } from "./runner.js";
+import type { DoctorAutoFixAction } from "./hints.js";
+import { detectCliRunner, formatCliCommand, readPackageJson, suggestNamespace, suggestProjectName, upToRepoRoot, type PackageJson } from "./runner.js";
 import { toPosix } from "./util.js";
 import { findWorkspace } from "./workspaces.js";
 
@@ -32,6 +33,8 @@ export interface DoctorFix {
   command: string | null;
   /** True when running `command` alone fixes it; `doctor --fix` applies only these. */
   autoFixable: boolean;
+  /** Ordered safe auto-fix actions applied by `doctor --fix`, when `autoFixable` is true. */
+  actions?: DoctorAutoFixAction[];
   instructions: string;
   /**
    * A page that explains the fix in more depth: an https URL pinned to the release that is
@@ -85,7 +88,7 @@ function ciProject(root: string, pkg: PackageJson | null): CiProject {
   };
 }
 
-export function checkCi(root: string, pkg: PackageJson | null): DoctorCheck {
+export function checkCi(root: string, pkg: PackageJson | null, runner = detectCliRunner(root).runner): DoctorCheck {
   const files = ciFiles(root);
   const project = ciProject(root, pkg);
   const found = files.filter(({ file, dir }) => {
@@ -102,7 +105,7 @@ export function checkCi(root: string, pkg: PackageJson | null): DoctorCheck {
       action: "add-ci-check",
       command: null,
       autoFixable: false,
-      instructions: "Add a step that runs the project's local CLI (e.g. `npx --no -- callsign check` or `pnpm exec callsign check`) next to the tests in CI. On GitHub Actions you can use the Callsign action instead: `uses: EvanGribar/Callsign@v<release>`. In a monorepo the step must run for this project (its directory, a `working-directory`, `--cwd` or `--filter`, or the workspace root).",
+      instructions: `Add a step that runs \`${formatCliCommand(runner, "check")}\` next to the tests in CI. On GitHub Actions you can use the Callsign action instead: \`uses: EvanGribar/Callsign@v<release>\`. In a monorepo the step must run for this project (its directory, a \`working-directory\`, \`--cwd\` or \`--filter\`, or the workspace root).`,
     },
   };
 }
