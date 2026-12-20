@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { renderAgentsSnippet } from "../src/agents-snippet.js";
 import { checkCi, readPackageJson } from "../src/doctor.js";
-import { detectCliRunner, detectPackageManager, suggestNamespace, workflowFor } from "../src/setup.js";
+import { detectCliRunner, suggestNamespace, workflowFor } from "../src/setup.js";
 import { fixture, type Fixture } from "./helpers.js";
 
 let fx: Fixture;
@@ -88,7 +88,6 @@ describe("callsign setup", () => {
     expect(suggestNamespace("3d")).toBeNull();
     expect(suggestNamespace(undefined)).toBeNull();
     fx = fixture({ "yarn.lock": "" }, null);
-    expect(detectPackageManager(fx.root).runner).toBe("yarn callsign");
     expect(detectCliRunner(fx.root)).toEqual({ packageManager: "yarn", runner: "yarn callsign" });
   });
 

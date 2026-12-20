@@ -280,19 +280,6 @@ export function isObjectAssign(e: Node, scope: ScopeIndex): boolean {
   );
 }
 
-/** `const x = <init>` declarations whose binding is a plain name: declaration position -> initializer. */
-export function constInitializers(program: Node): Map<number, Node> {
-  const inits = new Map<number, Node>();
-  const visit = (node: Node) => {
-    if (node.type === "VariableDeclaration" && node.kind === "const") {
-      for (const d of node.declarations as Node[]) if (d.id?.type === "Identifier" && d.init) inits.set(d.id.start, d.init);
-    }
-    forEachChild(node, visit);
-  };
-  visit(program);
-  return inits;
-}
-
 /** `Object.<method>(x, ...)` calls that change `x`; `keys`, `entries`, `values`, `freeze`... leave its properties alone. */
 const MUTATING_OBJECT_METHODS = new Set(["assign", "defineProperty", "defineProperties", "setPrototypeOf"]);
 
