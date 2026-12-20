@@ -472,4 +472,181 @@ describe("annotate parses each file once", () => {
       vi.resetModules();
     }
   });
+
+  it("reuses cached metadata, calls collectMarks once per file, and prunes AST walks", async () => {
+    const { createHash } = await import("node:crypto");
+    const babel = await import("@babel/parser");
+    const astMod = await import("../src/ast.js");
+    const marksMod = await import("../src/failure-marks.js");
+
+    const parts = ['import Stripe from "stripe";', 'const stripe = new Stripe("k");', ""];
+    for (let i = 0; i < 20; i++) {
+      const directive =
+        i % 2 === 0
+          ? `    // @ts-expect-error dynamic error ${i}`
+          : `    /* eslint-disable-next-line no-console\n     * operator log ${i} */`;
+      parts.push(
+        `// Comment before handler ${i}`,
+        `export async function syncBatch${i}() {`,
+        `  try {`,
+        `    await stripe.invoices.list();`,
+        `  } catch (err) {`,
+        directive,
+        `    console.log("sync failed", ${i}, err);`,
+        `    return [];`,
+        `  }`,
+        `}`,
+        "",
+      );
+    }
+    const multiSrc = parts.join("\n");
+    const lines = multiSrc.split("\n");
+    const catchPositions = lines
+      .map((text, idx) => ({ line: idx + 1, col: text.indexOf("catch") + 1 }))
+      .filter((p) => p.col > 0);
+    expect(catchPositions).toHaveLength(20);
+
+    // Count total AST nodes in the file for a full-tree baseline.
+    const fullAst = babel.parse(multiSrc, { sourceType: "unambiguous", plugins: ["typescript"] }) as unknown as {
+      program: astMod.Node;
+    };
+    let totalNodes = 0;
+    astMod.walk(fullAst.program, [], () => {
+      totalNodes++;
+    });
+
+    let collectMarksCalls = 0;
+    let forEachChildCalls = 0;
+    vi.resetModules();
+    vi.doMock("../src/failure-marks.js", () => ({
+      ...marksMod,
+      collectMarks: (...a: Parameters<typeof marksMod.collectMarks>) => {
+        collectMarksCalls++;
+        return marksMod.collectMarks(...a);
+      },
+    }));
+    vi.doMock("../src/ast.js", () => ({
+      ...astMod,
+      forEachChild: (...a: Parameters<typeof astMod.forEachChild>) => {
+        forEachChildCalls++;
+        return astMod.forEachChild(...a);
+      },
+    }));
+
+    try {
+      const { locate, planAnnotations, applyPlan } = await import("../src/annotate.js");
+      const { loadConfig } = await import("../src/config.js");
+
+      // Locating all 20 sites should compute marks once and visit only offset-containing branches.
+      for (const pos of catchPositions) {
+        const res = locate("src/multi.ts", multiSrc, pos.line, pos.col);
+        expect(res.kind).toBe("insert");
+      }
+      expect(collectMarksCalls).toBe(1);
+      expect(forEachChildCalls).toBeLessThan(catchPositions.length * totalNodes * 0.25);
+
+      // End-to-end planAnnotations + applyPlan parity on multi-site file with directives & comments.
+      fx = fixture({ "src/multi.ts": multiSrc });
+      const loaded = loadConfig(fx.root);
+      const planned = await planAnnotations(loaded, null);
+      expect(planned.plan.entries).toHaveLength(20);
+      const expectedFileHash = createHash("sha256").update(multiSrc).digest("hex");
+      for (const [idx, entry] of planned.plan.entries.entries()) {
+        expect(entry.fileHash).toBe(expectedFileHash);
+        expect(entry.siteHash).toMatch(/^[0-9a-f]{64}$/);
+        expect(entry.snippet).toContain(`syncBatch${idx}`);
+        expect(entry.snippet).toContain(`console.log("sync failed", ${idx}, err);`);
+      }
+
+      const acceptedPlan = {
+        ...planned.plan,
+        entries: planned.plan.entries.map((e, idx) => ({
+          ...e,
+          decision: "accept" as const,
+          label: `Batch ${idx} failed`,
+        })),
+      };
+      const marksBeforeApply = collectMarksCalls;
+      const applied = applyPlan(loaded, acceptedPlan, true);
+      expect(applied.written).toBe(true);
+      expect(applied.outcomes).toHaveLength(20);
+      expect(applied.outcomes.every((o) => o.status === "annotated")).toBe(true);
+      // Only the newly edited `next` source should invoke collectMarks; unmodified `source` reuses cached marks.
+      expect(collectMarksCalls).toBe(marksBeforeApply + 1);
+
+      const out = fx.read("src/multi.ts");
+      expect(out).toContain(
+        "  } catch (err) {\n    // callsign:failure Batch 0 failed\n    // @ts-expect-error dynamic error 0\n    console.log",
+      );
+      expect(out).toContain(
+        "  } catch (err) {\n    // callsign:failure Batch 1 failed\n    /* eslint-disable-next-line no-console\n     * operator log 1 */\n    console.log",
+      );
+    } finally {
+      vi.doUnmock("../src/failure-marks.js");
+      vi.doUnmock("../src/ast.js");
+      vi.resetModules();
+    }
+  });
+
+  it("verifies files with hundreds of comments cleanly and still rejects edits that move directives", async () => {
+    const commentLines: string[] = ['import Stripe from "stripe";', 'const stripe = new Stripe("k");', ""];
+    for (let i = 0; i < 400; i++) {
+      commentLines.push(i % 2 === 0 ? `// commentary line ${i} explaining domain rule` : `/* block commentary ${i} */`);
+    }
+    for (let i = 0; i < 10; i++) {
+      commentLines.push(
+        `export async function heavy${i}() {`,
+        `  try {`,
+        `    await stripe.invoices.list();`,
+        `  } catch (err) {`,
+        `    /* inline note ${i} */`,
+        `    console.log("heavy failed", ${i}, err);`,
+        `    return [];`,
+        `  }`,
+        `}`,
+        "",
+      );
+    }
+    const heavySrc = commentLines.join("\n");
+    fx = fixture({ "src/heavy.ts": heavySrc });
+    await fx.cli("annotate", "--plan");
+    expect(plan().entries).toHaveLength(10);
+    decide((e) => {
+      e.decision = "accept";
+      e.label = `Heavy ${e.symbol} failed`;
+    });
+    const w = await fx.cli("annotate", "--apply", "--write", "--json");
+    expect(w.json.outcomes).toHaveLength(10);
+    expect(w.json.outcomes.every((o: any) => o.status === "annotated")).toBe(true);
+    const annotated = fx.read("src/heavy.ts");
+    expect((annotated.match(/\/\/ callsign:failure Heavy heavy\d+ failed/g) ?? []).length).toBe(10);
+    expect(annotated).toContain("// commentary line 398 explaining domain rule");
+    expect(annotated).toContain("/* block commentary 399 */");
+
+    // A directive sharing a line with preceding code cannot be climbed over by aboveDirectives,
+    // so inserting a mark below it moves the directive's target line and verification must reject it.
+    const movedDirectiveSrc = `export function handler(req: any, res: any) {
+  try {
+    run();
+  } catch (e) {
+    void 0; /* eslint-disable-next-line no-console
+     * attached to next line */
+    res.status(500).json({ error: "x" });
+  }
+}
+function run() {}
+`;
+    fx.write("src/tricky.ts", movedDirectiveSrc);
+    await fx.cli("annotate", "--plan");
+    const p = plan();
+    const trickyEntry = p.entries.find((e: any) => e.file === "src/tricky.ts" && e.pattern === "server-5xx-response");
+    expect(trickyEntry).toBeTruthy();
+    trickyEntry.decision = "accept";
+    fx.write(PLAN, JSON.stringify(p));
+    const rejected = await fx.cli("annotate", "--apply", "--write", "--json");
+    const outcome = rejected.json.outcomes.find((o: any) => o.file === "src/tricky.ts");
+    expect(outcome).toMatchObject({ status: "skipped" });
+    expect(outcome.reason).toMatch(/did not verify/);
+    expect(fx.read("src/tricky.ts")).toBe(movedDirectiveSrc);
+  });
 });

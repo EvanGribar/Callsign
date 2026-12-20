@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { exposureReport } from "./exposure.js";
 import { summarizeThrows, type ThrowSummary } from "./throws.js";
 import { changedFiles, stagedFiles, type ChangedFiles, type StagedFiles } from "./changed.js";
@@ -5,7 +6,7 @@ import { matchesTargetPaths, resolveTargetPaths } from "./target-paths.js";
 import { BaselineError, baselinePath, compareBaseline, readBaseline, updateBaseline } from "./baseline.js";
 import { CONFIG_FILE, type Enforcement, type LoadedConfig } from "./config.js";
 import { generate, PROVISIONAL_NOTICE, type GenerateResult } from "./generate.js";
-import { fixHint, type FixHint } from "./hints.js";
+import { fixHint, orderedAutoFixActions, type AutoFixAction, type FixHint } from "./hints.js";
 import { compareWithBase, findReuses, readBaseRegistry, retiredHistory } from "./integrity.js";
 import { recover } from "./recover.js";
 import {
@@ -17,6 +18,7 @@ import {
   type Registry,
   type RegistryChange,
 } from "./registry.js";
+import { detectCliRunner, formatCliJsonCommand } from "./runner.js";
 import { scanProject, type AmbiguousSite, type ErrorSite, type ScanResult } from "./scan.js";
 import { splitSites } from "./sites.js";
 import { compareSites, normalizeRelPosix } from "./util.js";
@@ -106,6 +108,8 @@ export interface CheckResult {
   ok: boolean;
   /** True when every reported issue can be fixed by safe remediation actions (`callsign check --fix`). */
   autoFixable: boolean;
+  /** Ordered safe auto-fixable actions present in `issues`. */
+  autoFixActions: AutoFixAction[];
   issues: CheckIssue[];
   summary: {
     filesAnalyzed: number;
@@ -133,6 +137,113 @@ export interface CheckResult {
   provisionalNotice?: string | null;
   /** Present with `--fix --dry-run` when generate would assign or recode identifiers. */
   preview?: CheckFixPreview;
+}
+
+export interface CheckTruncated {
+  totalIssues: number;
+  omittedIssues: number;
+  countsByType: Record<string, number>;
+}
+
+export type CompactCheckIssue = Omit<CheckIssue, "fix"> & {
+  /** Reference into top-level `fixes` when `--compact` is enabled. */
+  fixKey: string;
+};
+
+export type CompactCheckResult = Omit<CheckResult, "issues"> & {
+  issues: CompactCheckIssue[];
+  fixes: Record<string, FixHint>;
+  truncated?: CheckTruncated;
+};
+
+/**
+ * Trim `issues` to at most `maxIssues` entries and summarize the omitted issues by type.
+ * Returns `truncated` only when at least one issue was omitted.
+ */
+export function truncateIssues<T extends { type: string }>(
+  issues: T[],
+  maxIssues?: number,
+): { issues: T[]; truncated?: CheckTruncated } {
+  if (maxIssues === undefined || issues.length <= maxIssues) {
+    return { issues };
+  }
+  const kept = issues.slice(0, maxIssues);
+  const omitted = issues.slice(maxIssues);
+  const counts = new Map<string, number>();
+  for (const issue of omitted) {
+    counts.set(issue.type, (counts.get(issue.type) ?? 0) + 1);
+  }
+  const countsByType: Record<string, number> = {};
+  for (const type of [...counts.keys()].sort()) {
+    countsByType[type] = counts.get(type)!;
+  }
+  return {
+    issues: kept,
+    truncated: {
+      totalIssues: issues.length,
+      omittedIssues: omitted.length,
+      countsByType,
+    },
+  };
+}
+
+/**
+ * Deduplicate `fix` objects across emitted issues into a top-level `fixes` map keyed by
+ * deterministic fix keys, replacing each issue's inline `fix` with `fixKey`.
+ */
+export function deduplicateFixes<
+  T extends { fix: { action: string; command: string | null; autoFixable: boolean; instructions: string } },
+>(issues: T[]): { issues: (Omit<T, "fix"> & { fixKey: string })[]; fixes: Record<string, T["fix"]> } {
+  const bySignature = new Map<string, T["fix"]>();
+  const signaturesByAction = new Map<string, Set<string>>();
+  const issueSignatures: string[] = [];
+
+  for (const issue of issues) {
+    const { fix } = issue;
+    const sig = JSON.stringify([fix.action, fix.command, fix.autoFixable, fix.instructions]);
+    issueSignatures.push(sig);
+    if (!bySignature.has(sig)) {
+      bySignature.set(sig, fix);
+      let set = signaturesByAction.get(fix.action);
+      if (!set) {
+        set = new Set<string>();
+        signaturesByAction.set(fix.action, set);
+      }
+      set.add(sig);
+    }
+  }
+
+  const keyBySignature = new Map<string, string>();
+  const fixes: Record<string, T["fix"]> = {};
+  for (const [sig, fix] of bySignature) {
+    const actionSigs = signaturesByAction.get(fix.action)!;
+    const key =
+      actionSigs.size === 1
+        ? fix.action
+        : `${fix.action}#${createHash("sha256").update(sig).digest("hex").slice(0, 8)}`;
+    keyBySignature.set(sig, key);
+    fixes[key] = fix;
+  }
+
+  const compactIssues = issues.map((issue, idx) => {
+    const { fix: _fix, ...rest } = issue;
+    return { ...rest, fixKey: keyBySignature.get(issueSignatures[idx]!)! };
+  });
+
+  return { issues: compactIssues, fixes };
+}
+
+/** Format a single-project `CheckResult` for `--json` output with optional `--compact` and `--max-issues`. */
+export function formatCheckJson(
+  result: CheckResult,
+  options: { compact?: boolean; maxIssues?: number } = {},
+): (CheckResult & { truncated?: CheckTruncated }) | CompactCheckResult {
+  const { issues: kept, truncated } = truncateIssues(result.issues, options.maxIssues);
+  if (options.compact) {
+    const { issues, fixes } = deduplicateFixes(kept);
+    return { ...result, issues, fixes, ...(truncated ? { truncated } : {}) };
+  }
+  return { ...result, issues: kept, ...(truncated ? { truncated } : {}) };
 }
 
 export interface CheckOptions {
@@ -195,6 +306,7 @@ export async function checkAndFix(
 ): Promise<CheckResult> {
   const dryRun = Boolean(options.dryRun);
   const unsafe = Boolean(options.unsafe);
+  const { runner } = detectCliRunner(loaded.root);
   const initial = await check(loaded, options);
   const appliedFixes: AppliedFix[] = [];
   let preview: CheckFixPreview | undefined;
@@ -205,10 +317,10 @@ export async function checkAndFix(
     const recoverIssue = initial.issues.find((i) => i.fix.action === "restore-registry-history" && i.fix.autoFixable);
     if (recoverIssue && options.base !== undefined) {
       const r = await recover(loaded, { from: [options.base], dryRun });
-      if (r.problems.length === 0 && (r.recovered.length > 0 || r.registry.changed)) {
+      if (r.problems.length === 0 && r.failures.length === 0 && (r.recovered.length > 0 || r.registry.changed)) {
         appliedFixes.push({
           action: "restore-registry-history",
-          command: recoverIssue.fix.command ?? `callsign recover --from ${options.base} --json`,
+          command: recoverIssue.fix.command ?? formatCliJsonCommand(runner, `recover --from ${options.base}`),
           summary: `${r.recovered.length} codes ${dryRun ? "would be recovered" : "recovered"} from ${options.base}`,
           dryRun,
         });
@@ -240,13 +352,12 @@ export async function checkAndFix(
           );
         }
         parts.push(`registry ${r.registry.changed ? (dryRun ? "would be updated" : "updated") : "unchanged"}`);
-        const cmdParts = ["callsign generate"];
-        if (unsafe && r.recoded.length > 0) cmdParts.push("--fix-duplicates");
-        if (unsafe && r.recodedReused.length > 0) cmdParts.push("--fix-reused");
-        cmdParts.push("--json");
+        const cmdArgs = ["generate"];
+        if (unsafe && r.recoded.length > 0) cmdArgs.push("--fix-duplicates");
+        if (unsafe && r.recodedReused.length > 0) cmdArgs.push("--fix-reused");
         appliedFixes.push({
           action: "generate",
-          command: cmdParts.join(" "),
+          command: formatCliJsonCommand(runner, cmdArgs.join(" ")),
           summary: parts.join(", "),
           dryRun,
         });
@@ -269,7 +380,7 @@ export async function checkAndFix(
       if (r.removed.length > 0 || r.changed) {
         appliedFixes.push({
           action: "prune-baseline",
-          command: "callsign baseline --prune --json",
+          command: formatCliJsonCommand(runner, "baseline --prune"),
           summary: `${r.removed.length} stale baseline ${r.removed.length === 1 ? "entry" : "entries"} ${dryRun ? "would be removed" : "removed"}`,
           dryRun,
         });
@@ -361,13 +472,15 @@ export async function checkProject(
           ? limitToPaths(issues, targetPaths, registryFile, baselineFile)
           : { reported: issues, scope: FULL };
 
+  const { runner } = detectCliRunner(loaded.root);
   const withFixes = reported.map((i) => ({
     ...i,
-    fix: fixHint(i, { registryFile, baselineFile, configFile: CONFIG_FILE, base: options.base }),
+    fix: fixHint(i, { registryFile, baselineFile, configFile: CONFIG_FILE, base: options.base, runner }),
   }));
   const result: CheckResult = {
     ok: withFixes.length === 0,
     autoFixable: withFixes.length > 0 && withFixes.every((i) => i.fix.autoFixable),
+    autoFixActions: orderedAutoFixActions(withFixes),
     issues: withFixes,
     summary: {
       filesAnalyzed: scan.files.length,

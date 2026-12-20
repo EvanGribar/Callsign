@@ -126,6 +126,31 @@ describe("pinned release in the setup skill", () => {
     });
   }
 
+  it("supports the optional cli-bundle row when present in SHA256SUMS", () => {
+    const root = sandbox();
+    const version = JSON.parse(readFileSync(join(root, "packages/cli/package.json"), "utf8")).version;
+    mkdirSync(join(root, "built"));
+    writeFileSync(
+      join(root, "built/SHA256SUMS"),
+      `${"a".repeat(64)}  callsign-cli-${version}.tgz\n${"b".repeat(64)}  callsign-runtime-${version}.tgz\n${"e".repeat(64)}  callsign-cli-bundle-${version}.mjs\n${"c".repeat(64)}  callsign-install.mjs\n`,
+    );
+    assert.equal(run(root, "--write", "--built", join(root, "built")).status, 0);
+    assert.match(
+      readFileSync(skill(root), "utf8"),
+      new RegExp(`\\| cli-bundle \\| \\S+callsign-cli-bundle-${version}\\.mjs \\| \`${"e".repeat(64)}\``),
+    );
+    assert.equal(run(root, "--built", join(root, "built")).status, 0);
+
+    // Mismatched cli-bundle hash must fail --built.
+    writeFileSync(
+      join(root, "built/SHA256SUMS"),
+      `${"a".repeat(64)}  callsign-cli-${version}.tgz\n${"b".repeat(64)}  callsign-runtime-${version}.tgz\n${"f".repeat(64)}  callsign-cli-bundle-${version}.mjs\n${"c".repeat(64)}  callsign-install.mjs\n`,
+    );
+    const bad = run(root, "--built", join(root, "built"));
+    assert.equal(bad.status, 1);
+    assert.match(bad.stderr, /cli-bundle SHA-256/);
+  });
+
   it("supports the optional python wheel row when present in SHA256SUMS", () => {
     const root = sandbox();
     const version = JSON.parse(readFileSync(join(root, "packages/cli/package.json"), "utf8")).version;

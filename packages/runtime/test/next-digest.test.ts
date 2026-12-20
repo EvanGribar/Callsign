@@ -1,6 +1,6 @@
 import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
-import { getErrorCode, identify as identifyCore } from "../src/index.js";
+import { getErrorCode, getIncidentId, identify as identifyCore } from "../src/index.js";
 import { exposeErrorCode, identify, isNextControlError, withExposedErrorCode } from "../src/next.js";
 import { parseErrorDigest, readErrorReport } from "../src/next-client.js";
 
@@ -16,6 +16,7 @@ describe("identify from @callsign/runtime/next: the digest", () => {
     expect(e.message).toBe("boom");
     expect(e.cause).toBe(cause);
     expect((e as { digest?: string }).digest).toMatch(DIGEST);
+    expect(getIncidentId(e)).toBe(parseErrorDigest((e as { digest?: string }).digest)!.incidentId);
   });
 
   it("is the same on every read, and different for every error", () => {
@@ -111,6 +112,8 @@ describe("identify from @callsign/runtime/next: the digest", () => {
       }),
     ).rejects.toBe(outer);
     expect((outer as { digest?: string }).digest).toMatch(DIGEST);
+    expect(getIncidentId(outer)).toBe(getIncidentId(inner));
+    expect(parseErrorDigest((outer as { digest?: string }).digest)!.incidentId).toBe(getIncidentId(inner));
     // The wrapper leaves an error that has a digest alone.
     expect(exposeErrorCode(inner)).toBe(inner);
   });

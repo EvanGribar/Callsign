@@ -106,7 +106,7 @@ In a monorepo, run `init` once per app or package, each with its own namespace: 
 
 - **CI:** add `callsign check` (through the package runner) to the project's CI, next to the tests.
   On GitHub Actions, prefer the Callsign action: `uses: EvanGribar/Callsign@v<pinned release>` after
-  `actions/checkout` (with `fetch-depth: 0`) and `actions/setup-node` (Node ^22.18.0 or >=24.11.0). It verifies its
+  `actions/checkout` (with `fetch-depth: 0`). It runs natively on Node 24, verifies its
   CLI by SHA-256, runs `check`, and adds `diff` to pull requests. Inputs: `working-directory`,
   `enforcement`, `changed-only`, `registry-history`, `allow-identifier-changes`, `diff`, `annotations`,
   `comment`, `github-token`.
@@ -155,7 +155,7 @@ let anyone go from a bug report or log line straight to the code that failed, so
   class). Never copy, edit or invent a Callsign error code or wrapper call: Callsign assigns codes.
 - **Moving, renaming or rewording code?** Fine. Keep the existing Callsign wrapper or annotation;
   the code moves with it.
-- **Before finishing a task that changed source code:** run `npx --no -- callsign check --json`.
+- **Before finishing a task that changed source code:** run `npx --no -- callsign check --json --compact`.
   If it fails, run `npx --no -- callsign generate --json`, then check again, and commit
   `.callsign/errors.json` with the source changes.
 - Codes printed by `generate --dry-run` are provisional previews: a real run mints different ones.

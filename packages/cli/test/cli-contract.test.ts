@@ -281,11 +281,11 @@ describe("callsign list filters and --verbose", () => {
     expect(limited.json.count).toBe(2);
     expect(limited.json.errors).toHaveLength(2);
 
-    // Invalid --limit exits 2
+    // Invalid --limit exits 2 with usage error
     for (const bad of ["0", "-1", "1.5", "abc"]) {
       const r = await fx.cli("list", "--limit", bad, "--json");
       expect(r.code, bad).toBe(2);
-      expect(r.json.error.type, bad).toBe("config-invalid");
+      expect(r.json.error.type, bad).toBe("usage");
     }
 
     // Default text output omits kind and message; --verbose appends them
@@ -367,7 +367,223 @@ describe("inspect --release alias", () => {
 
     const conflict = await fx.cli("inspect", "APP-0000000A", "--manifest", "1.0.0", "--release", "2.0.0", "--json");
     expect(conflict.code).toBe(2);
-    expect(conflict.json.error.type).toBe("config-invalid");
+    expect(conflict.json.error.type).toBe("usage");
+    expect(conflict.json.error.details).toEqual([]);
+  });
+});
+
+describe("centralized CLI envelope and flag contracts", () => {
+  it("accepts --json before or after all 15 subcommands with identical JSON envelopes", async () => {
+    fx = fixture({ "src/a.ts": throwing("APP-0000000A", "alpha", "alpha") });
+    await fx.cli("generate");
+    await fx.cli("manifest", "--release", "1.0.0", "--out", "callsign-manifest-1.0.0.json");
+
+    const invocations: [string, string[]][] = [
+      ["init", ["init"]],
+      ["setup", ["setup", "--ci", "none", "--no-agents"]],
+      ["scan", ["scan"]],
+      ["annotate", ["annotate", "--plan"]],
+      ["generate", ["generate", "--dry-run"]],
+      ["check", ["check"]],
+      ["baseline", ["baseline", "--dry-run"]],
+      ["recover", ["recover", "--dry-run"]],
+      ["inspect", ["inspect", "APP-0000000A"]],
+      ["exposure", ["exposure"]],
+      ["context", ["context", "APP-0000000A"]],
+      ["list", ["list"]],
+      ["manifest", ["manifest", "--release", "1.0.0"]],
+      ["diff", ["diff", "1.0.0", "current"]],
+      ["doctor", ["doctor"]],
+    ];
+
+    for (const [name, args] of invocations) {
+      const after = await fx.cli(...args, "--json");
+      const before = await fx.cli("--json", ...args);
+      expect(before.code, name).toBe(after.code);
+      expect(before.err, name).toBe("");
+      expect(after.err, name).toBe("");
+      expect(before.json, name).toEqual(after.json);
+      expect(before.json, name).toMatchObject({ schemaVersion: 1, command: name });
+    }
+  });
+
+  it("maps manual flag validation errors across subcommands to exit 2, usage, error.details, and empty stderr", async () => {
+    fx = fixture({ "src/a.ts": throwing("APP-0000000A", "alpha", "alpha") });
+    await fx.cli("generate");
+
+    const cases: [string, string[]][] = [
+      ["setup", ["setup", "--ci", "bogus"]],
+      ["scan", ["scan", "--expected"]],
+      ["scan", ["scan", "--secondary"]],
+      ["annotate", ["annotate"]],
+      ["annotate", ["annotate", "--plan", "--apply"]],
+      ["annotate", ["annotate", "--plan", "--write"]],
+      ["check", ["check", "--allow-identifier-changes"]],
+      ["check", ["check", "--strict", "--baseline"]],
+      ["check", ["check", "--unsafe"]],
+      ["check", ["check", "--dry-run"]],
+      ["check", ["check", "--fix", "--changed"]],
+      ["check", ["check", "--format", "xml"]],
+      ["check", ["check", "--format", "sarif"]],
+      ["check", ["check", "--sarif-file", "   "]],
+      ["recover", ["recover", "--max-commits", "0"]],
+      ["inspect", ["inspect", "APP-0000000A", "--manifest", "1.0.0", "--release", "2.0.0"]],
+      ["context", ["context", "APP-0000000A", "--release", "1.0.0", "--manifest", "2.0.0"]],
+      ["context", ["context", "APP-0000000A", "--lines", "999"]],
+      ["context", ["context", "APP-0000000A", "APP-0000000B", "--event", "ev.json"]],
+      ["list", ["list", "--status", "bogus"]],
+      ["list", ["list", "--limit", "0"]],
+      ["diff", ["diff", "current", "current", "--markdown"]],
+    ];
+
+    for (const [command, args] of cases) {
+      const after = await fx.cli(...args, "--json");
+      expect(after.code, args.join(" ")).toBe(2);
+      expect(after.err, args.join(" ")).toBe("");
+      expect(after.json, args.join(" ")).toMatchObject({
+        schemaVersion: 1,
+        command,
+        ok: false,
+        error: { type: "usage", details: [] },
+      });
+
+      const before = await fx.cli("--json", ...args);
+      expect(before.code, `global ${args.join(" ")}`).toBe(2);
+      expect(before.err, `global ${args.join(" ")}`).toBe("");
+      expect(before.json, `global ${args.join(" ")}`).toEqual(after.json);
+    }
+  });
+
+  it("always includes error.details array in JSON errors from inspect, context, manifest, and Commander", async () => {
+    fx = fixture({ "src/a.ts": throwing("APP-0000000A", "alpha", "alpha") });
+
+    // manifest ManifestError (registry inconsistent before generate)
+    const manifestErr = await fx.cli("manifest", "--release", "1.0.0", "--json");
+    expect(manifestErr.code).toBe(1);
+    expect(manifestErr.err).toBe("");
+    expect(manifestErr.json).toMatchObject({
+      schemaVersion: 1,
+      command: "manifest",
+      ok: false,
+      error: { type: "registry-inconsistent", details: [] },
+    });
+    expect(Array.isArray(manifestErr.json.error.details)).toBe(true);
+
+    await fx.cli("generate");
+    await fx.cli("manifest", "--release", "1.0.0", "--out", "callsign-manifest-1.0.0.json");
+
+    // inspect errors: invalid-identifier, not-found, not-in-manifest
+    for (const [args, expectedType] of [
+      [["inspect", "not-a-code", "--json"], "invalid-identifier"],
+      [["inspect", "APP-00000000", "--json"], "not-found"],
+      [["inspect", "APP-00000000", "--manifest", "1.0.0", "--json"], "not-in-manifest"],
+    ] as const) {
+      const r = await fx.cli(...args);
+      expect(r.code, expectedType).toBe(1);
+      expect(r.err, expectedType).toBe("");
+      expect(r.json, expectedType).toMatchObject({
+        schemaVersion: 1,
+        command: "inspect",
+        ok: false,
+        error: { type: expectedType, details: [] },
+      });
+    }
+
+    // context errors: invalid-identifier, no-code, not-found
+    for (const [args, expectedType] of [
+      [["context", "not-a-code", "--json"], "invalid-identifier"],
+      [["context", "--json"], "no-code"],
+      [["context", "APP-00000000", "--json"], "not-found"],
+    ] as const) {
+      const r = await fx.cli(...args);
+      expect(r.code, expectedType).toBe(1);
+      expect(r.err, expectedType).toBe("");
+      expect(r.json, expectedType).toMatchObject({
+        schemaVersion: 1,
+        command: "context",
+        ok: false,
+        error: { type: expectedType, details: [] },
+      });
+    }
+
+    // Commander usage error with global --json
+    const cmdErr = await fx.cli("--json", "manifest");
+    expect(cmdErr.code).toBe(2);
+    expect(cmdErr.err).toBe("");
+    expect(cmdErr.json).toMatchObject({
+      schemaVersion: 1,
+      command: "manifest",
+      ok: false,
+      error: { type: "usage", details: [] },
+    });
+  });
+
+  it("envelopes manifest --json stdout while preserving raw manifest JSON without --json", async () => {
+    fx = fixture({ "src/a.ts": throwing("APP-0000000A", "alpha", "alpha") });
+    await fx.cli("generate");
+
+    const raw = await fx.cli("manifest", "--release", "1.2.0");
+    expect(raw.code).toBe(0);
+    expect(raw.err).toBe("");
+    const rawManifest = JSON.parse(raw.out);
+    expect(rawManifest).toMatchObject({
+      schemaVersion: 1,
+      namespace: "APP",
+      release: "1.2.0",
+    });
+    expect(rawManifest.command).toBeUndefined();
+    expect(rawManifest.ok).toBeUndefined();
+
+    const enveloped = await fx.cli("manifest", "--release", "1.2.0", "--json");
+    expect(enveloped.code).toBe(0);
+    expect(enveloped.err).toBe("");
+    expect(enveloped.json).toEqual({
+      schemaVersion: 1,
+      cliVersion: VERSION,
+      command: "manifest",
+      ok: true,
+      manifest: rawManifest,
+    });
+
+    const globalEnveloped = await fx.cli("--json", "manifest", "--release", "1.2.0");
+    expect(globalEnveloped.code).toBe(0);
+    expect(globalEnveloped.json).toEqual(enveloped.json);
+  });
+
+  it("supports --release and --manifest interchangeably on inspect and context", async () => {
+    fx = fixture({ "src/a.ts": throwing("APP-0000000A", "alpha", "alpha") });
+    await fx.cli("generate");
+    await fx.cli("manifest", "--release", "1.4.0", "--out", "callsign-manifest-1.4.0.json");
+
+    const inspectManifest = await fx.cli("inspect", "APP-0000000A", "--manifest", "1.4.0", "--json");
+    const inspectRelease = await fx.cli("inspect", "APP-0000000A", "--release", "1.4.0", "--json");
+    expect(inspectManifest.code).toBe(0);
+    expect(inspectRelease.code).toBe(0);
+    expect(inspectRelease.json).toEqual(inspectManifest.json);
+
+    const contextRelease = await fx.cli("context", "APP-0000000A", "--release", "1.4.0", "--json");
+    const contextManifest = await fx.cli("context", "APP-0000000A", "--manifest", "1.4.0", "--json");
+    expect(contextRelease.code).toBe(0);
+    expect(contextManifest.code).toBe(0);
+    expect(contextManifest.json).toEqual(contextRelease.json);
+
+    const contextConflict = await fx.cli(
+      "context",
+      "APP-0000000A",
+      "--release",
+      "1.4.0",
+      "--manifest",
+      "2.0.0",
+      "--json",
+    );
+    expect(contextConflict.code).toBe(2);
+    expect(contextConflict.err).toBe("");
+    expect(contextConflict.json).toMatchObject({
+      schemaVersion: 1,
+      command: "context",
+      ok: false,
+      error: { type: "usage", details: [] },
+    });
   });
 });
 

@@ -32,7 +32,7 @@ export function closeAngle(mask: string, i: number): number {
     else if (ch === ">") {
       depth--;
       if (depth === 0) return k + 1;
-    } else if (!/[\w\s.,?\[\]:@*&]/.test(ch)) return -1;
+    } else if (!/[\w\s.,?[\]:@*&]/.test(ch)) return -1;
   }
   return -1;
 }

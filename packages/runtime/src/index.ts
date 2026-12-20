@@ -12,28 +12,54 @@
  */
 
 const CODE_KEY: unique symbol = Symbol.for("callsign.code") as never;
+const INCIDENT_ID_KEY: unique symbol = Symbol.for("callsign.incident_id") as never;
+const DIGEST_INCIDENT_PATTERN = /^([A-Z][A-Z0-9]{1,9}-[0-9A-F]{8}):([0-9A-HJKMNP-TV-Z]{20})$/;
 
 function isObjectLike(value: unknown): value is object {
   return value !== null && (typeof value === "object" || typeof value === "function");
 }
 
 /**
- * Read the identifier stored directly on `value`.
+ * Read a non-empty string stored directly on `value` under `key`.
  *
  * Only an own data property counts: inherited values (an object created with
  * an identified error as its prototype) and accessor properties are ignored,
- * so an identifier is never fabricated. Proxies, revoked proxies and other
- * exotic objects whose traps throw are treated as unidentified.
+ * so a value is never fabricated. Proxies, revoked proxies and other exotic
+ * objects whose traps throw are treated as absent.
  */
-function readOwnCode(value: unknown): string | undefined {
+function readOwnSymbol(value: unknown, key: symbol): string | undefined {
   if (!isObjectLike(value)) return undefined;
   try {
-    const v = Object.getOwnPropertyDescriptor(value, CODE_KEY)?.value;
+    const v = Object.getOwnPropertyDescriptor(value, key)?.value;
     if (typeof v === "string" && v) return v;
   } catch {
-    // Exotic object (e.g. a Proxy with a throwing trap): treat as unidentified.
+    // Exotic object (e.g. a Proxy with a throwing trap): treat as absent.
   }
   return undefined;
+}
+
+function readOwnCode(value: unknown): string | undefined {
+  return readOwnSymbol(value, CODE_KEY);
+}
+
+function readOwnIncidentId(value: unknown): string | undefined {
+  return readOwnSymbol(value, INCIDENT_ID_KEY);
+}
+
+function defineOwnSymbol<T>(error: T, key: symbol, value: string): T {
+  if (!isObjectLike(error) || typeof value !== "string" || value.length === 0) return error;
+  if (readOwnSymbol(error, key) !== undefined) return error;
+  try {
+    Object.defineProperty(error, key, {
+      value,
+      enumerable: false,
+      writable: false,
+      configurable: true,
+    });
+  } catch {
+    // Frozen, sealed, non-extensible or exotic: preserve behavior, skip tagging.
+  }
+  return error;
 }
 
 /**
@@ -49,19 +75,7 @@ function readOwnCode(value: unknown): string | undefined {
  * already carries an identifier keeps its original one.
  */
 export function identify<T>(error: T, code: string): T {
-  if (!isObjectLike(error) || typeof code !== "string" || code.length === 0) return error;
-  if (readOwnCode(error) !== undefined) return error;
-  try {
-    Object.defineProperty(error, CODE_KEY, {
-      value: code,
-      enumerable: false,
-      writable: false,
-      configurable: true,
-    });
-  } catch {
-    // Frozen, sealed, non-extensible or exotic: preserve behavior, skip tagging.
-  }
-  return error;
+  return defineOwnSymbol(error, CODE_KEY, code);
 }
 
 /**
@@ -73,21 +87,26 @@ export function getErrorCode(error: unknown): string | undefined {
   return readOwnCode(error);
 }
 
-function findIn(cur: unknown, left: number, seen: Set<unknown>): string | undefined {
+function findIn(
+  cur: unknown,
+  left: number,
+  seen: Set<unknown>,
+  read: (value: unknown) => string | undefined,
+): string | undefined {
   if (!(left >= 0) || !isObjectLike(cur) || seen.has(cur)) return undefined;
   seen.add(cur);
-  let code = readOwnCode(cur);
-  if (code || !left--) return code;
+  const value = read(cur);
+  if (value || !left--) return value;
   try {
-    code = findIn((cur as { cause?: unknown }).cause, left, seen);
-    if (code) return code;
+    const found = findIn((cur as { cause?: unknown }).cause, left, seen, read);
+    if (found) return found;
   } catch {}
   try {
     const errs = (cur as { errors?: unknown }).errors;
     if (Array.isArray(errs)) {
       for (const e of errs) {
-        code = findIn(e, left, seen);
-        if (code) return code;
+        const found = findIn(e, left, seen, read);
+        if (found) return found;
       }
     }
   } catch {}
@@ -99,12 +118,56 @@ function findIn(cur: unknown, left: number, seen: Set<unknown>): string | undefi
  * (up to `maxDepth` levels). Never throws.
  */
 export function findErrorCode(error: unknown, maxDepth = 10): string | undefined {
-  return findIn(error, maxDepth, new Set());
+  return findIn(error, maxDepth, new Set(), readOwnCode);
 }
 
 /** True when the error carries a Callsign identifier. */
 export function isIdentified(error: unknown): boolean {
   return readOwnCode(error) !== undefined;
+}
+
+/**
+ * Attach an occurrence incident ID to an error under a non-enumerable global
+ * symbol (`Symbol.for("callsign.incident_id")`) and return the same error.
+ *
+ * Never throws. Primitives, frozen or non-extensible objects and exotic
+ * objects are returned unchanged, as are calls with an empty `incidentId`.
+ * An error that already carries an incident ID keeps its original one.
+ */
+export function attachIncidentId<T>(error: T, incidentId: string): T {
+  return defineOwnSymbol(error, INCIDENT_ID_KEY, incidentId);
+}
+
+/**
+ * Return the incident ID attached directly to `error`, or `undefined` when none
+ * was attached. Never fabricates an ID and never throws.
+ */
+export function getIncidentId(error: unknown): string | undefined {
+  return readOwnIncidentId(error);
+}
+
+/**
+ * Like `getIncidentId`, but follows `cause` and `AggregateError.errors` (up to
+ * `maxDepth` levels) and falls back to parsing a valid `CODE:INCIDENT` digest
+ * when no symbol-attached incident ID is present. Never fabricates an ID and
+ * never throws.
+ */
+export function findIncidentId(error: unknown, maxDepth = 10): string | undefined {
+  const own = findIn(error, maxDepth, new Set(), readOwnIncidentId);
+  if (own !== undefined) return own;
+  const expectedCode = findErrorCode(error, maxDepth);
+  return findIn(error, maxDepth, new Set(), (cur) => {
+    try {
+      const digest = (cur as { digest?: unknown }).digest;
+      if (typeof digest !== "string") return undefined;
+      const m = DIGEST_INCIDENT_PATTERN.exec(digest);
+      if (!m) return undefined;
+      if (expectedCode !== undefined && expectedCode !== m[1]) return undefined;
+      return m[2];
+    } catch {
+      return undefined;
+    }
+  });
 }
 
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";

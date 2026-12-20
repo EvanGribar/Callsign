@@ -1,8 +1,15 @@
-export { run, EXIT, VERSION } from "./cli.js";
+import type { Io } from "./cli.js";
+
+export { EXIT, VERSION } from "./constants.js";
+export async function run(argv: string[], io?: Io): Promise<number> {
+  const { run: runCli } = await import("./cli.js");
+  return runCli(argv, io);
+}
 export {
   loadConfig,
   ConfigError,
   CONFIG_FILE,
+  EXTENDS_ROOT,
   RUNTIME_MODULE,
   ENFORCEMENT_LEVELS,
   type CallsignConfig,
@@ -29,7 +36,8 @@ export {
   RegistryError,
   type Registry,
 } from "./registry.js";
-export { init, scanSummary, inspect, inspectRelease, list, type ListFilter } from "./project.js";
+export { init, scanSummary, inspect, inspectRelease } from "./project.js";
+export { list, type ListFilter } from "./list.js";
 export { generate, type GenerateOptions, type GenerateResult, type GenerateScope } from "./generate.js";
 export {
   check,
@@ -67,6 +75,16 @@ export {
   type WorkspaceMarkdownEntry,
 } from "./diff.js";
 export { recover, type RecoverResult, type RecoverOptions } from "./recover.js";
+export {
+  eject,
+  ejectWorkspace,
+  type EjectArtifact,
+  type EjectFileEdit,
+  type EjectOptions,
+  type EjectResult,
+  type ManualFollowUp,
+  type WorkspaceEjectResult,
+} from "./eject.js";
 export {
   formatSarif,
   SARIF_RULES,

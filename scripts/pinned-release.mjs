@@ -34,11 +34,12 @@ const base = `https://github.com/${repo}/releases/download/v${version}`;
 const files = {
   runtime: `callsign-runtime-${version}.tgz`,
   cli: `callsign-cli-${version}.tgz`,
+  "cli-bundle": `callsign-cli-bundle-${version}.mjs`,
   installer: "callsign-install.mjs",
   python: `callsign_runtime-${version}-py3-none-any.whl`,
 };
-// The installer and Python wheel exist from the releases that first built them; older releases have none.
-const OPTIONAL = new Set(["installer", "python"]);
+// The CLI bundle, installer and Python wheel exist from the releases that first built them; older releases have none.
+const OPTIONAL = new Set(["cli-bundle", "installer", "python"]);
 
 const parseSums = (text) =>
   Object.fromEntries(
@@ -62,7 +63,7 @@ const b = text.indexOf(END);
 if (a < 0 || b < a) fail(`skills/callsign-setup/SKILL.md has no ${START} ... ${END} block`);
 const block = text.slice(a + START.length, b);
 const current = Object.fromEntries(
-  [...block.matchAll(/^\| (runtime|cli|installer|python) \| (\S+) \| `([0-9a-f]{64})` \|$/gm)].map((m) => [
+  [...block.matchAll(/^\| (runtime|cli|cli-bundle|installer|python) \| (\S+) \| `([0-9a-f]{64})` \|$/gm)].map((m) => [
     m[1],
     { url: m[2], sha: m[3] },
   ]),
@@ -83,7 +84,7 @@ if (flag("--write")) {
     if (!sha) fail(`no SHA-256 for ${files[k]}: build the release first (pnpm pack:release) or publish it`);
     return `| ${k} | ${base}/${files[k]} | \`${sha}\` |\n`;
   };
-  const next = `\nPinned release: **v${version}**\n\n| File | URL | SHA-256 |\n| --- | --- | --- |\n${row("runtime")}${row("cli")}${row("installer")}${row("python")}`;
+  const next = `\nPinned release: **v${version}**\n\n| File | URL | SHA-256 |\n| --- | --- | --- |\n${row("runtime")}${row("cli")}${row("cli-bundle")}${row("installer")}${row("python")}`;
   if (next !== block)
     writeFileSync(SKILL, (text.slice(0, a + START.length) + next + text.slice(b)).replace(/\n/g, EOL));
   console.log(`pinned-release: skill pins v${version}`);

@@ -89,12 +89,92 @@ type panicky struct{}
 func (panicky) Error() string { return "p" }
 func (panicky) Unwrap() error { panic("no") }
 
+type countingBranchCycle struct {
+	children []error
+	calls    int
+}
+
+func (e *countingBranchCycle) Error() string { return "branch-cycle" }
+func (e *countingBranchCycle) Unwrap() []error {
+	e.calls++
+	return e.children
+}
+
+type nonComparableStructErr struct {
+	tags  []string
+	inner error
+}
+
+func (e nonComparableStructErr) Error() string { return "non-comparable-struct" }
+func (e nonComparableStructErr) Unwrap() error { return e.inner }
+
+type nonComparableInterfaceFieldErr struct {
+	meta  any
+	inner error
+}
+
+func (e nonComparableInterfaceFieldErr) Error() string { return "non-comparable-iface" }
+func (e nonComparableInterfaceFieldErr) Unwrap() error { return e.inner }
+
+type cyclicSliceErr []error
+
+func (e cyclicSliceErr) Error() string   { return "cyclic-slice" }
+func (e cyclicSliceErr) Unwrap() []error { return []error(e) }
+
+type cyclicMapErr map[string]error
+
+func (e cyclicMapErr) Error() string { return "cyclic-map" }
+func (e cyclicMapErr) Unwrap() []error {
+	out := make([]error, 0, len(e))
+	for _, v := range e {
+		out = append(out, v)
+	}
+	return out
+}
+
 func TestFindNeverLoopsOrPanics(t *testing.T) {
 	if _, ok := FindErrorCode(&selfLoop{}); ok {
 		t.Fatal("loop has no code")
 	}
 	if _, ok := FindErrorCode(panicky{}); ok {
 		t.Fatal("panicking Unwrap has no code")
+	}
+
+	// Branching cyclic Unwrap() []error must terminate in linear time (each node visited once).
+	a := &countingBranchCycle{}
+	b := &countingBranchCycle{}
+	a.children = []error{b, b, a}
+	b.children = []error{a, a, b}
+	if _, ok := FindErrorCode(a); ok {
+		t.Fatal("branching cycle has no code")
+	}
+	if a.calls != 1 || b.calls != 1 {
+		t.Fatalf("expected each cyclic node to be unwrapped once, got a=%d b=%d", a.calls, b.calls)
+	}
+
+	// Non-comparable error values must never panic and still unwrap to find codes.
+	ncStruct := nonComparableStructErr{tags: []string{"a", "b"}, inner: Identify(errors.New("inner"), code)}
+	if got, ok := FindErrorCode(ncStruct); !ok || got != code {
+		t.Fatalf("non-comparable struct FindErrorCode = (%q, %v), want %q", got, ok, code)
+	}
+	ncIface := nonComparableInterfaceFieldErr{meta: []int{1, 2}, inner: Identify(errors.New("inner"), code)}
+	if got, ok := FindErrorCode(ncIface); !ok || got != code {
+		t.Fatalf("non-comparable interface-field struct FindErrorCode = (%q, %v), want %q", got, ok, code)
+	}
+
+	// Non-comparable cyclic slice and map errors must exit cycles without panicking.
+	sliceCycle := make(cyclicSliceErr, 2)
+	sliceCycle[0] = sliceCycle
+	sliceCycle[1] = sliceCycle
+	if _, ok := FindErrorCode(sliceCycle); ok {
+		t.Fatal("cyclic slice error has no code")
+	}
+
+	mapCycle := cyclicMapErr{}
+	mapCycle["a"] = mapCycle
+	mapCycle["b"] = mapCycle
+	if _, ok := FindErrorCode(mapCycle); ok {
+		t.Fatal("cyclic map error has no code")
 	}
 }
 

@@ -126,9 +126,6 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
       - name: This repository's action, on examples/nextjs-app
         id: callsign
         uses: ./
@@ -224,8 +221,8 @@ jobs:
       # OpenTelemetry and Pino helpers, and a two-package monorepo, all from the tarballs.
       - run: node scripts/verify-packaged-integrations.mjs release
         if: matrix.pm == 'npm'
-      # Upgrade safety, with the published previous release: no existing code changes, and the old
-      # CLI refuses (and changes nothing in) a project that uses failure annotations.
+      # Upgrade safety across published base releases (0.5.0 schema v1 -> v2 migration + old-CLI
+      # refusal, and 0.6.0 schema v2 preservation for throws and failure marks).
       - run: node scripts/verify-upgrade.mjs --new release
         if: matrix.pm == 'npm'
 
@@ -266,16 +263,22 @@ jobs:
       matrix:
         include:
           - runtime: python
+            conformance: python
             e2e: python
           - runtime: go
+            conformance: go
             e2e: go
           - runtime: jvm
+            conformance: java
             e2e: java kotlin
           - runtime: dotnet
+            conformance: csharp
             e2e: csharp
           - runtime: php
+            conformance: php
             e2e: php
           - runtime: ruby
+            conformance: ruby
             e2e: ruby
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -359,7 +362,7 @@ jobs:
       # the kotlinc that ships on the runner image.
       - if: matrix.runtime == 'jvm'
         run: kotlinc -version
-      - run: pnpm build && node scripts/languages-e2e.mjs --require-all ${{ matrix.e2e }}
+      - run: pnpm build && node scripts/runtime-conformance.mjs --require-all js ${{ matrix.conformance }} && node scripts/languages-e2e.mjs --require-all ${{ matrix.e2e }}
 
   workflows:
     name: Workflow security checks (pinned actions, least privilege)

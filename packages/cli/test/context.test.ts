@@ -428,7 +428,7 @@ describe("callsign context", () => {
 
     const conflict = await fx.cli("context", code, "--release", "1.0.0", "--manifest", "2.0.0", "--json");
     expect(conflict.code).toBe(2);
-    expect(conflict.json.error.type).toBe("config-invalid");
+    expect(conflict.json.error.type).toBe("usage");
   });
 
   it("resolves multiple codes in batch mode while keeping single-code output unchanged", async () => {
@@ -466,6 +466,6 @@ describe("callsign context", () => {
     writeFileSync(join(fx.root, "event.json"), JSON.stringify({ tags: { "callsign.code": c1 } }));
     const invalidCombo = await fx.cli("context", c1, c2, "--event", "event.json", "--json");
     expect(invalidCombo.code).toBe(2);
-    expect(invalidCombo.json.error.type).toBe("config-invalid");
+    expect(invalidCombo.json.error.type).toBe("usage");
   });
 });

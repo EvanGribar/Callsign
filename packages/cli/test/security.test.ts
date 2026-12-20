@@ -199,7 +199,7 @@ describe("hostile source text in output", () => {
     expect(message).not.toBeNull();
     // Nothing outside code spans could render.
     const outsideCode = row.replace(/`[^`]*`/g, "");
-    expect(outsideCode).not.toMatch(/[<>\[\]@]/);
+    expect(outsideCode).not.toMatch(/[<>[\]@]/);
     // biome-ignore lint/suspicious/noControlCharactersInRegex: Assert sanitized Markdown contains no ASCII control characters
     expect(row).not.toMatch(/[\u0000-\u0008\u000b-\u001f]/);
     expect(row.split(/(?<!\\)\|/).length).toBe(7); // the pipe in the message did not add a column

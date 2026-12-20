@@ -11,9 +11,12 @@ export const SARIF_VERSION = "2.1.0";
 const TOOL_NAME = "Callsign";
 const TOOL_INFORMATION_URI = "https://github.com/EvanGribar/Callsign";
 
-const DEFAULT_VERSION: string = (
-  JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }
-).version;
+declare const __CALLSIGN_VERSION__: string | undefined;
+
+const DEFAULT_VERSION: string =
+  typeof __CALLSIGN_VERSION__ === "string"
+    ? __CALLSIGN_VERSION__
+    : (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
 export type SarifRuleId = CheckIssueType | "namespace-conflict";
 export type SarifLevel = "error" | "warning" | "note" | "none";

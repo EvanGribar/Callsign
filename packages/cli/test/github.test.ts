@@ -206,14 +206,14 @@ describe("GitHub Actions workflow command reporter (--format github)", () => {
     ).toBe(true);
   });
 
-  it("fails fast with ConfigError when --json is combined with --format github", async () => {
+  it("fails fast with UsageError when --json is combined with --format github", async () => {
     fx = fixture({
       "src/a.ts": `export function a() {\n  throw new Error("boom");\n}\n`,
     });
 
     const conflict = await fx.cli("check", "--json", "--format", "github");
     expect(conflict.code).toBe(2);
-    expect(conflict.json.error.type).toBe("config-invalid");
+    expect(conflict.json.error.type).toBe("usage");
     expect(conflict.json.error.message).toContain("--json cannot be used together with --format github");
 
     const invalid = await fx.cli("check", "--format", "invalid-fmt");

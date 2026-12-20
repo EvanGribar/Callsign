@@ -3,7 +3,7 @@
  * a package export. Each adapter only reads its framework's request and writes
  * its response; the decision about what a client sees lives here.
  */
-import { createIncidentId, findErrorCode } from "./index.js";
+import { attachIncidentId, createIncidentId, findErrorCode, findIncidentId } from "./index.js";
 import { logSafely } from "./log.js";
 import { toProblemDetails, type ProblemDetails, type ProblemOptions } from "./http.js";
 
@@ -57,7 +57,9 @@ export function handleError<Req>(
   options: ErrorHandlerOptions<Req>,
   log: (error: unknown, info: ErrorInfo<Req>) => void = defaultLog,
 ): ProblemDetails {
-  const info: ErrorInfo<Req> = { code: findErrorCode(error), incidentId: createIncidentId(), request };
+  const incidentId = findIncidentId(error) ?? createIncidentId();
+  attachIncidentId(error, incidentId);
+  const info: ErrorInfo<Req> = { code: findErrorCode(error), incidentId, request };
   logSafely(() => (options.onError ?? log)(error, info));
   let custom: ProblemOptions | undefined;
   try {

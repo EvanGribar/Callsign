@@ -37,7 +37,7 @@ export function fixture(
         out: (t) => (out += t.endsWith("\n") ? t : `${t}\n`),
         err: (t) => (err += t.endsWith("\n") ? t : `${t}\n`),
       });
-      let json: any = undefined;
+      let json: any;
       if (args.includes("--json")) json = JSON.parse(out);
       return { code, out, err, json };
     },

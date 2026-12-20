@@ -10,8 +10,10 @@ import { loadRegistry, parseRegistryText, registryPath, type Registry } from "./
 import { normalizeRelPosix } from "./util.js";
 import { relative, sep, isAbsolute } from "node:path";
 
+import { CURRENT } from "./constants.js";
+
 /** The value that names the registry in the working tree. */
-export const CURRENT = "current";
+export { CURRENT };
 
 export interface DiffEntry {
   file: string;

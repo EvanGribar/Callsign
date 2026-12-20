@@ -230,6 +230,13 @@ export function runScenario(bin, dir, options = {}) {
     });
     recordShape(shapes, bin, recoverDir, "recover", ["recover", "--dry-run", "--json"]);
 
+    const ejectDir = join(isolated, "eject");
+    writeFiles(ejectDir, SOURCE);
+    writeFileSync(join(ejectDir, "callsign.config.json"), JSON.stringify(CONFIG));
+    runCli(bin, ejectDir, ["generate"]);
+    recordShape(shapes, bin, ejectDir, "eject.dry-run", ["eject", "--dry-run", "--json"]);
+    recordShape(shapes, bin, ejectDir, "eject", ["eject", "--json"]);
+
     const v2Dir = options.v2Dir ?? join(isolated, "project-v2");
     const v2Shapes = runV2Scenario(bin, v2Dir);
     for (const [name, shape] of Object.entries(v2Shapes)) {
