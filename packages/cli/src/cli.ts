@@ -1163,7 +1163,7 @@ function printFailures(io: Io, report: FailureReport, showExpected: boolean, sho
 
 function printAmbiguous(io: Io, ambiguous: AmbiguousSite[]): void {
   if (ambiguous.length === 0) return;
-  io.out(`\nAmbiguous (not transformed; wrap with identify() by hand if they should have identifiers):`);
+  io.out(`\nAmbiguous (not transformed; make provable, add // callsign-track and run generate, or add // callsign-ignore):`);
   for (const a of ambiguous) io.out(`  ${a.file}:${a.line}:${a.column}  ${a.expression}\n      ${a.reason}`);
 }
 

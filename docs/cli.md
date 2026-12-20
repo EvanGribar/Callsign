@@ -382,7 +382,7 @@ to protect. The result's `integrity` says what was compared: `{ base, commit, co
 | Issue `type` | Meaning | `fix.action` | Fix |
 |---|---|---|---|
 | `missing-identifier` | An error has no code | `generate` | Run `callsign generate` |
-| `invalid-identifier` | A code is malformed or uses another namespace | `replace-invalid-identifier` | Remove the `identify()` by hand, then `generate` |
+| `invalid-identifier` | A code is missing, dynamic, malformed or uses another namespace | `replace-invalid-identifier` | Remove the `identify()` wrapper by hand (add `// callsign-track` above if ambiguous), then `generate` |
 | `duplicate-identifier` | The same code appears in more than one place (one issue per place) | `remove-duplicate-identifier` | Run `callsign generate --fix-duplicates`; if it reports the duplicate as not fixable, remove the `identify()` wrapper from the copy, then `generate` |
 | `registry-missing` | Codes exist in source but the registry file does not | `generate` | Run `callsign generate` |
 | `registry-invalid` | The registry cannot be read or fails validation | `restore-registry` | Restore the file from git and run `generate` |
@@ -390,7 +390,7 @@ to protect. The result's `integrity` says what was compared: `{ base, commit, co
 | `registry-out-of-date` | The registry does not match the source (a code was added, moved, retired or reactivated) | `generate` | Run `callsign generate` |
 | `registry-conflict` | The registry has git merge conflict markers | `generate` | Run `callsign generate`, then `git add` the registry and finish the merge |
 | `parse-error` | A file could not be read or parsed | `fix-syntax-or-exclude` | Fix the syntax error, or exclude the file |
-| `unresolved-error` | (strict and baseline only) A location may raise an error, but Callsign cannot prove it creates one | `resolve-unresolved-error` | Make it provable (import the class directly, or add the package to `packageErrors`), wrap it with `identify()` by hand, or mark it `// callsign-ignore` |
+| `unresolved-error` | (strict and baseline only) A location may raise an error, but Callsign cannot prove it creates one | `resolve-unresolved-error` | Make it provable (import the class or factory directly, or add the package to `packageErrors`), add `// callsign-track` and run `callsign generate`, or mark it `// callsign-ignore` |
 | `baseline-stale` | (baseline only) A recorded location is gone, because it was fixed, moved or renamed | `prune-baseline` | Run `callsign baseline --prune` and commit the baseline |
 | `baseline-missing` | (baseline only) The baseline file does not exist | `record-baseline` | Run `callsign baseline` once, when adopting baseline enforcement |
 | `baseline-invalid` | (baseline only) The baseline file cannot be read | `restore-baseline` | Restore it from git |
@@ -456,8 +456,9 @@ for one run. The JSON output says which level ran in `enforcement`. `strict` is 
 `strict` and `baseline` (ambiguous locations were reported), and `baseline` is
 `{ "file", "entries", "covered", "stale" }` in baseline mode, otherwise `null`.
 
-Every `unresolved-error` has the same three ways out: make the error provable, wrap it with
-`identify()` and a new code by hand, or put a `// callsign-ignore` comment on the line above it.
+Every `unresolved-error` has the same three ways out: make the error provable (or add the package to
+`packageErrors`), add `// callsign-track` on the line above it and run `callsign generate`, or put a
+`// callsign-ignore` comment on the line above it.
 See [Ambiguous locations](supported-patterns.md#ambiguous-locations). `--changed` filters these
 like any other issue, so `check --changed --strict` only fails on unresolved errors in files you
 touched.
@@ -535,7 +536,7 @@ Callsign doctor (0.2.0)
   ✓ Registry in sync with the source
       34 identified error locations in 128 files
   ! 3 ambiguous error locations are not enforced
-      Fix: Make them provable or wrap them with identify() by hand, or ask the project owner ...
+      Fix: Make them provable (import the class or factory directly, or add the package to packageErrors), add `// callsign-track` ...
   ✓ CI runs callsign check
       .github/workflows/ci.yml
   ✓ Agent instructions found
