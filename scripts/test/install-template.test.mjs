@@ -330,10 +330,14 @@ describe("install-template end to end (fake release, local server)", () => {
       chmodSync(uvBin, 0o755);
     }
 
+    const uvEnv = { ...process.env };
+    for (const k of Object.keys(uvEnv)) {
+      if (k.toUpperCase() === "PATH") delete uvEnv[k];
+    }
     const r = await spawnAsync(process.execPath, [installer, "--no-setup"], {
       cwd: project,
       env: {
-        ...process.env,
+        ...uvEnv,
         PATH: `${binDir}${delimiter}${process.env.PATH ?? ""}`,
         FAKE_UV_LOG: logFile,
         TEMP: spacedTmp,

@@ -6,6 +6,7 @@ import { atomicWrite } from "../src/atomic-write.js";
 import { insideRootChecker, isInsideRoot } from "../src/boundary.js";
 import { LANGUAGES } from "../src/languages/catalog.js";
 import { lex } from "../src/languages/lexer.js";
+import { normalizeWindowsPath } from "../src/platform.js";
 import { scanSource } from "../src/scan.js";
 
 const cleanupDirs: string[] = [];
@@ -83,6 +84,13 @@ describe("spaced directory paths", () => {
     atomicWrite(file, 'throw new Error("spaced");\n');
     expect(readFileSync(file, "utf8")).toBe('throw new Error("spaced");\n');
   });
+
+  it("normalizes both standard and extended-length Windows junction targets", () => {
+    const standard = "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\callsign-win-junction-Xk5etJ\\packages\\sub";
+    const extended = `\\\\?\\${standard}`;
+    expect(normalizeWindowsPath(standard)).toBe(standard);
+    expect(normalizeWindowsPath(extended)).toBe(standard);
+  });
 });
 
 describe.runIf(process.platform === "win32")("native Windows integration", () => {
@@ -99,12 +107,18 @@ describe.runIf(process.platform === "win32")("native Windows integration", () =>
     symlinkSync(insideTarget, insideLink, "junction");
     symlinkSync(outside, outsideLink, "junction");
 
-    // Verify Windows returns an extended-length target for NTFS junctions.
-    expect(readlinkSync(insideLink)).toMatch(/^\\\\\?\\[A-Za-z]:\\/);
+    // Node/libuv on Windows may return either a standard drive path or a \\?\ extended-length path for junctions.
+    const rawTarget = readlinkSync(insideLink);
+    expect(rawTarget).toMatch(/^(?:\\\\\?\\)?[A-Za-z]:\\/);
+    expect(normalizeWindowsPath(rawTarget).replace(/[\\/]+$/, "")).toBe(insideTarget);
 
     const checker = insideRootChecker(root);
-    expect(isInsideRoot(root, join(insideLink, "a.ts"))).toBe(true);
-    expect(checker(join(insideLink, "a.ts"))).toBe(true);
+    const insideFile = join(insideLink, "a.ts");
+    expect(isInsideRoot(root, insideFile)).toBe(true);
+    expect(checker(insideFile)).toBe(true);
+    expect(isInsideRoot(root, `\\\\?\\${insideFile}`)).toBe(true);
+    expect(checker(`\\\\?\\${insideFile}`)).toBe(true);
+    expect(isInsideRoot(`\\\\?\\${root}`, insideFile)).toBe(true);
 
     expect(isInsideRoot(root, join(outsideLink, "secret.ts"))).toBe(false);
     expect(checker(join(outsideLink, "secret.ts"))).toBe(false);
