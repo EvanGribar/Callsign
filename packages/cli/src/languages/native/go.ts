@@ -32,7 +32,7 @@ import {
   type Raise,
 } from "./common.js";
 
-export const GO_MODULE = "github.com/EvanGribar/Callsign/runtimes/go/callsign";
+const GO_MODULE = "github.com/EvanGribar/Callsign/runtimes/go/callsign";
 
 /** Packages whose constructors return a new error on every call, and those constructors. */
 const CONSTRUCTORS: Record<string, string[]> = {
