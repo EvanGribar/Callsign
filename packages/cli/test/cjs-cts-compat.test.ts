@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, symlinkSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -177,7 +178,7 @@ describe("CommonJS single-export and .cts compatibility", () => {
     // Link only @callsign/runtime (no @types/node) and run tsc --noEmit.
     mkdirSync(join(fx.root, "node_modules", "@callsign"), { recursive: true });
     symlinkSync(join(ROOT, "packages/runtime"), join(fx.root, "node_modules", "@callsign", "runtime"), "junction");
-    const tscBin = join(ROOT, "node_modules", ".bin", process.platform === "win32" ? "tsc.cmd" : "tsc");
-    execFileSync(tscBin, ["-p", join(fx.root, "tsconfig.json")], { encoding: "utf8" });
+    const tscBin = join(dirname(createRequire(import.meta.url).resolve("typescript/package.json")), "bin", "tsc");
+    execFileSync(process.execPath, [tscBin, "-p", join(fx.root, "tsconfig.json")], { encoding: "utf8" });
   });
 });
