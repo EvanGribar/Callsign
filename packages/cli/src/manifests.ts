@@ -1,7 +1,6 @@
 /** Release manifests: writing them (`callsign manifest`) and reading them back (`inspect --manifest`). */
 import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve as resolvePath } from "node:path";
-import { z } from "zod";
 import { BoundaryError, isInsideRoot, isSymlink } from "./boundary.js";
 import { git } from "./changed.js";
 import { checkProject, type CheckIssue } from "./check.js";
@@ -9,27 +8,103 @@ import type { LoadedConfig } from "./config.js";
 import { CODE_PATTERN, NAMESPACE_PATTERN } from "./ids.js";
 import { emptyRegistry } from "./registry.js";
 import { formatIssues, versionProblem } from "./util.js";
+import {
+  checkStrictKeys,
+  expectEnum,
+  expectNullableString,
+  expectPositiveInt,
+  expectRecord,
+  expectString,
+  hasOwn,
+  isPlainObject,
+  type ValidationIssue,
+  type ValidationResult,
+} from "./validate.js";
 
-const manifestSchema = z.object({
-  schemaVersion: z.union([z.literal(1), z.literal(2)]),
-  namespace: z.string().regex(NAMESPACE_PATTERN, "invalid namespace format"),
-  release: z.string().min(1),
-  commit: z.string().nullable(),
-  errors: z.record(
-    z.string().regex(CODE_PATTERN, "invalid identifier format"),
-    z.object({
-      /** Absent for errors; `failure-site` for an explicit failure mark (manifest schemaVersion 2). */
-      type: z.literal("failure-site").optional(),
-      file: z.string(),
-      line: z.number().int().positive(),
-      symbol: z.string().nullable(),
-      kind: z.string().nullable(),
-      message: z.string().nullable(),
-    }).strict(),
-  ),
-}).strict();
+export interface ManifestEntry {
+  /** Absent for errors; `failure-site` for an explicit failure mark (manifest schemaVersion 2). */
+  type?: "failure-site";
+  file: string;
+  line: number;
+  symbol: string | null;
+  kind: string | null;
+  message: string | null;
+}
 
-export type ManifestFile = z.output<typeof manifestSchema>;
+export interface ManifestFile {
+  schemaVersion: 1 | 2;
+  namespace: string;
+  release: string;
+  commit: string | null;
+  errors: Record<string, ManifestEntry>;
+}
+
+const MANIFEST_KEYS = new Set(["schemaVersion", "namespace", "release", "commit", "errors"]);
+const MANIFEST_ENTRY_KEYS = new Set(["type", "file", "line", "symbol", "kind", "message"]);
+const MANIFEST_VERSIONS = [1, 2] as const;
+const FAILURE_SITE_TYPE = ["failure-site"] as const;
+
+function validateManifestEntry(value: unknown, path: PropertyKey[], issues: ValidationIssue[]): ManifestEntry | undefined {
+  if (!isPlainObject(value)) {
+    issues.push({ path, message: "expected object" });
+    return undefined;
+  }
+  const before = issues.length;
+  checkStrictKeys(value, MANIFEST_ENTRY_KEYS, path, issues);
+  const type =
+    hasOwn(value, "type") && value.type !== undefined
+      ? expectEnum(value.type, FAILURE_SITE_TYPE, [...path, "type"], issues)
+      : undefined;
+  const file = expectString(value.file, [...path, "file"], issues);
+  const line = expectPositiveInt(value.line, [...path, "line"], issues);
+  const symbol = expectNullableString(value.symbol, [...path, "symbol"], issues);
+  const kind = expectNullableString(value.kind, [...path, "kind"], issues);
+  const message = expectNullableString(value.message, [...path, "message"], issues);
+  if (issues.length > before) return undefined;
+  return {
+    ...(type !== undefined ? { type } : {}),
+    file: file!,
+    line: line!,
+    symbol: symbol!,
+    kind: kind!,
+    message: message!,
+  };
+}
+
+function validateCodeKey(key: string, keyPath: PropertyKey[], issues: ValidationIssue[]): boolean {
+  if (!CODE_PATTERN.test(key)) {
+    issues.push({ path: keyPath, message: "invalid identifier format" });
+    return false;
+  }
+  return true;
+}
+
+function validateManifest(raw: unknown): ValidationResult<ManifestFile> {
+  if (!isPlainObject(raw)) {
+    return { ok: false, issues: [{ path: [], message: "expected object" }] };
+  }
+  const issues: ValidationIssue[] = [];
+  checkStrictKeys(raw, MANIFEST_KEYS, [], issues);
+  const schemaVersion = expectEnum(raw.schemaVersion, MANIFEST_VERSIONS, ["schemaVersion"], issues);
+  const namespace = expectString(raw.namespace, ["namespace"], issues, {
+    pattern: NAMESPACE_PATTERN,
+    patternMessage: "invalid namespace format",
+  });
+  const release = expectString(raw.release, ["release"], issues, { minLength: 1 });
+  const commit = expectNullableString(raw.commit, ["commit"], issues);
+  const errors = expectRecord(raw.errors, ["errors"], issues, validateCodeKey, validateManifestEntry);
+  if (issues.length > 0) return { ok: false, issues };
+  return {
+    ok: true,
+    data: {
+      schemaVersion: schemaVersion!,
+      namespace: namespace!,
+      release: release!,
+      commit: commit!,
+      errors: errors!,
+    },
+  };
+}
 
 export class ManifestError extends Error {
   constructor(readonly issues: CheckIssue[]) {
@@ -136,12 +211,12 @@ export function readManifest(path: string, root?: string): ManifestFile {
   }
   const stale = versionProblem(raw, "schemaVersion", [1, 2]);
   if (stale) throw new ManifestFileError("manifest-invalid", `Manifest ${path} has an unsupported format version`, [stale]);
-  const parsed = manifestSchema.safeParse(raw);
-  if (!parsed.success) {
+  const parsed = validateManifest(raw);
+  if (!parsed.ok) {
     throw new ManifestFileError(
       "manifest-invalid",
       `Manifest ${path} failed validation`,
-      formatIssues(parsed.error.issues),
+      formatIssues(parsed.issues),
     );
   }
   if (parsed.data.schemaVersion < 2) {

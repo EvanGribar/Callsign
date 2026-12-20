@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import { afterEach, describe, expect, it } from "vitest";
+import { readBaseline } from "../src/baseline.js";
 import { isValidCode } from "../src/ids.js";
 import { readManifest } from "../src/manifests.js";
 import { parseRegistryText } from "../src/registry.js";
@@ -201,6 +202,25 @@ describe("runtime validators agree with the schemas", () => {
       expect(readManifestText(manifestDoc(extra)), JSON.stringify(extra)).toThrow();
     }
   });
+
+  for (const dir of ["valid", "invalid"] as const) {
+    for (const file of readdirSync(join(SPEC, "conformance", dir))) {
+      const kind = (["registry", "manifest", "baseline"] as const).find((n) => file.startsWith(`${n}-`));
+      if (!kind) continue;
+      it(`runtime ${kind} validator ${dir === "valid" ? "accepts" : "rejects"} ${dir}/${file}`, () => {
+        const text = readFileSync(join(SPEC, "conformance", dir, file), "utf8");
+        const run = () => {
+          if (kind === "registry") return parseRegistryText(text);
+          fx = fixture({}, null);
+          fx.write(file, text);
+          const full = join(fx.root, file);
+          return kind === "manifest" ? readManifest(full) : readBaseline(full);
+        };
+        if (dir === "valid") expect(run).not.toThrow();
+        else expect(run).toThrow();
+      });
+    }
+  }
 });
 
 describe("runtime behavior the spec describes", () => {

@@ -1,11 +1,20 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { z } from "zod";
 import { resolveInside } from "./boundary.js";
 import type { LoadedConfig } from "./config.js";
 import type { AmbiguousSite } from "./scan.js";
 import { scanProject } from "./scan.js";
 import { formatIssues, groupBy, versionProblem } from "./util.js";
+import {
+  checkStrictKeys,
+  expectArray,
+  expectEnum,
+  expectNullableString,
+  expectString,
+  isPlainObject,
+  type ValidationIssue,
+  type ValidationResult,
+} from "./validate.js";
 
 /**
  * The baseline: ambiguous locations that existed when a project adopted
@@ -25,12 +34,35 @@ export interface Baseline {
   entries: BaselineEntry[];
 }
 
-const baselineSchema = z
-  .object({
-    version: z.literal(1),
-    entries: z.array(z.object({ file: z.string().min(1), symbol: z.string().nullable(), expression: z.string().min(1) }).strict()),
-  })
-  .strict();
+const BASELINE_KEYS = new Set(["version", "entries"]);
+const BASELINE_ENTRY_KEYS = new Set(["file", "symbol", "expression"]);
+const BASELINE_VERSIONS = [1] as const;
+
+function validateBaselineEntry(value: unknown, path: PropertyKey[], issues: ValidationIssue[]): BaselineEntry | undefined {
+  if (!isPlainObject(value)) {
+    issues.push({ path, message: "expected object" });
+    return undefined;
+  }
+  const before = issues.length;
+  checkStrictKeys(value, BASELINE_ENTRY_KEYS, path, issues);
+  const file = expectString(value.file, [...path, "file"], issues, { minLength: 1 });
+  const symbol = expectNullableString(value.symbol, [...path, "symbol"], issues);
+  const expression = expectString(value.expression, [...path, "expression"], issues, { minLength: 1 });
+  if (issues.length > before) return undefined;
+  return { file: file!, symbol: symbol!, expression: expression! };
+}
+
+function validateBaseline(raw: unknown): ValidationResult<Baseline> {
+  if (!isPlainObject(raw)) {
+    return { ok: false, issues: [{ path: [], message: "expected object" }] };
+  }
+  const issues: ValidationIssue[] = [];
+  checkStrictKeys(raw, BASELINE_KEYS, [], issues);
+  const version = expectEnum(raw.version, BASELINE_VERSIONS, ["version"], issues);
+  const entries = expectArray(raw.entries, ["entries"], issues, validateBaselineEntry);
+  if (issues.length > 0) return { ok: false, issues };
+  return { ok: true, data: { version: version!, entries: entries! } };
+}
 
 export class BaselineError extends Error {
   constructor(
@@ -57,8 +89,8 @@ export function readBaseline(path: string): Baseline | null {
   }
   const stale = versionProblem(raw, "version", 1);
   if (stale) throw new BaselineError("Baseline has an unsupported format version", [stale]);
-  const parsed = baselineSchema.safeParse(raw);
-  if (!parsed.success) throw new BaselineError("Baseline is invalid", formatIssues(parsed.error.issues));
+  const parsed = validateBaseline(raw);
+  if (!parsed.ok) throw new BaselineError("Baseline is invalid", formatIssues(parsed.issues));
   return parsed.data;
 }
 

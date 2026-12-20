@@ -1,40 +1,112 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { atomicWrite } from "./atomic-write.js";
 import { dirname } from "node:path";
-import { z } from "zod";
 import { resolveInside } from "./boundary.js";
 import { compareSites, formatIssues, groupBy, versionProblem } from "./util.js";
 import { CODE_PATTERN, NAMESPACE_PATTERN } from "./ids.js";
 import type { ErrorSite } from "./scan.js";
+import {
+  checkStrictKeys,
+  expectEnum,
+  expectNullableString,
+  expectRecord,
+  expectString,
+  hasOwn,
+  isPlainObject,
+  type ValidationIssue,
+  type ValidationResult,
+} from "./validate.js";
 
 /** What a registry without failure sites is written as: byte-identical to every earlier release. */
 const BASE_VERSION = 1;
 /** Written once a registry holds a failure site, and kept for good (never downgraded). */
 const FAILURE_VERSION = 2;
 
-const entrySchema = z
-  .object({
-    status: z.enum(["active", "retired"]),
-    /** Absent for errors. `failure-site` for an explicit failure mark (schemaVersion 2). */
-    type: z.literal("failure-site").optional(),
-    file: z.string(),
-    symbol: z.string().nullable(),
-    kind: z.string().nullable(),
-    message: z.string().nullable(),
-  })
-  .strict();
+export interface RegistryEntry {
+  status: "active" | "retired";
+  /** Absent for errors. `failure-site` for an explicit failure mark (schemaVersion 2). */
+  type?: "failure-site";
+  file: string;
+  symbol: string | null;
+  kind: string | null;
+  message: string | null;
+}
 
-const registrySchema = z
-  .object({
-    $schema: z.string().optional(),
-    schemaVersion: z.union([z.literal(BASE_VERSION), z.literal(FAILURE_VERSION)]),
-    namespace: z.string().regex(NAMESPACE_PATTERN, "invalid namespace format"),
-    errors: z.record(z.string().regex(CODE_PATTERN, "invalid identifier format"), entrySchema),
-  })
-  .strict();
+export interface Registry {
+  $schema?: string;
+  schemaVersion: 1 | 2;
+  namespace: string;
+  errors: Record<string, RegistryEntry>;
+}
 
-export type RegistryEntry = z.output<typeof entrySchema>;
-export type Registry = z.output<typeof registrySchema>;
+const REGISTRY_KEYS = new Set(["$schema", "schemaVersion", "namespace", "errors"]);
+const ENTRY_KEYS = new Set(["status", "type", "file", "symbol", "kind", "message"]);
+const REGISTRY_VERSIONS = [BASE_VERSION, FAILURE_VERSION] as const;
+const ENTRY_STATUSES = ["active", "retired"] as const;
+const FAILURE_SITE_TYPE = ["failure-site"] as const;
+
+function validateEntry(value: unknown, path: PropertyKey[], issues: ValidationIssue[]): RegistryEntry | undefined {
+  if (!isPlainObject(value)) {
+    issues.push({ path, message: "expected object" });
+    return undefined;
+  }
+  const before = issues.length;
+  checkStrictKeys(value, ENTRY_KEYS, path, issues);
+  const status = expectEnum(value.status, ENTRY_STATUSES, [...path, "status"], issues);
+  const type =
+    hasOwn(value, "type") && value.type !== undefined
+      ? expectEnum(value.type, FAILURE_SITE_TYPE, [...path, "type"], issues)
+      : undefined;
+  const file = expectString(value.file, [...path, "file"], issues);
+  const symbol = expectNullableString(value.symbol, [...path, "symbol"], issues);
+  const kind = expectNullableString(value.kind, [...path, "kind"], issues);
+  const message = expectNullableString(value.message, [...path, "message"], issues);
+  if (issues.length > before) return undefined;
+  return {
+    status: status!,
+    ...(type !== undefined ? { type } : {}),
+    file: file!,
+    symbol: symbol!,
+    kind: kind!,
+    message: message!,
+  };
+}
+
+function validateCodeKey(key: string, keyPath: PropertyKey[], issues: ValidationIssue[]): boolean {
+  if (!CODE_PATTERN.test(key)) {
+    issues.push({ path: keyPath, message: "invalid identifier format" });
+    return false;
+  }
+  return true;
+}
+
+function validateRegistry(raw: unknown): ValidationResult<Registry> {
+  if (!isPlainObject(raw)) {
+    return { ok: false, issues: [{ path: [], message: "expected object" }] };
+  }
+  const issues: ValidationIssue[] = [];
+  checkStrictKeys(raw, REGISTRY_KEYS, [], issues);
+  const $schema =
+    hasOwn(raw, "$schema") && raw.$schema !== undefined
+      ? expectString(raw.$schema, ["$schema"], issues)
+      : undefined;
+  const schemaVersion = expectEnum(raw.schemaVersion, REGISTRY_VERSIONS, ["schemaVersion"], issues);
+  const namespace = expectString(raw.namespace, ["namespace"], issues, {
+    pattern: NAMESPACE_PATTERN,
+    patternMessage: "invalid namespace format",
+  });
+  const errors = expectRecord(raw.errors, ["errors"], issues, validateCodeKey, validateEntry);
+  if (issues.length > 0) return { ok: false, issues };
+  return {
+    ok: true,
+    data: {
+      ...($schema !== undefined ? { $schema } : {}),
+      schemaVersion: schemaVersion!,
+      namespace: namespace!,
+      errors: errors!,
+    },
+  };
+}
 
 export class RegistryError extends Error {
   constructor(
@@ -71,11 +143,11 @@ function parseRegistry(text: string, label = ""): Registry {
   }
   const stale = versionProblem(raw, "schemaVersion", [BASE_VERSION, FAILURE_VERSION]);
   if (stale) throw new RegistryError(`Registry${label} has an unsupported format version`, [stale]);
-  const parsed = registrySchema.safeParse(raw);
-  if (!parsed.success) {
+  const parsed = validateRegistry(raw);
+  if (!parsed.ok) {
     throw new RegistryError(
       `Registry${label} failed validation`,
-      formatIssues(parsed.error.issues),
+      formatIssues(parsed.issues),
     );
   }
   if (parsed.data.schemaVersion < FAILURE_VERSION) {

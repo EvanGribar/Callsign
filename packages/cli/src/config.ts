@@ -1,8 +1,19 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { z } from "zod";
 import { resolveInside } from "./boundary.js";
 import { formatIssues } from "./util.js";
+import {
+  checkStrictKeys,
+  expectArray,
+  expectBoolean,
+  expectEnum,
+  expectRecord,
+  expectString,
+  hasOwn,
+  isPlainObject,
+  type ValidationIssue,
+  type ValidationResult,
+} from "./validate.js";
 
 export const CONFIG_FILE = "callsign.config.json";
 export const RUNTIME_MODULE = "@callsign/runtime";
@@ -34,89 +45,246 @@ function isProjectRelative(p: string): boolean {
   return !isAbsolute(p) && !/^(?:[a-zA-Z]:|[\\/])/.test(p) && !p.split(/[\\/]/).includes("..");
 }
 
-const configSchema = z
-  .object({
-    $schema: z.string().optional(),
-    namespace: z
-      .string()
-      .regex(
-        /^[A-Z][A-Z0-9]{1,9}$/,
-        "namespace must be 2-10 uppercase letters or digits, starting with a letter (e.g. APP)",
-      )
-      .default("APP"),
-    include: z
-      .array(z.string().min(1).refine(isProjectRelative, "include patterns must stay inside the project (no absolute paths or ..)"))
-      .min(1)
-      .default(["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]),
-    exclude: z.array(z.string().min(1)).default([]),
-    registry: z
-      .string()
-      .min(1)
-      .refine(isProjectRelative, "registry must be a relative path inside the project (no absolute paths or ..)")
-      .default(".callsign/errors.json"),
-    /** Skip files ignored by .gitignore (root and nested) and .git/info/exclude. */
-    gitignore: z.boolean().default(true),
-    /**
-     * Where path aliases (`compilerOptions.paths`, `baseUrl`) come from: a tsconfig file,
-     * or false to not follow aliases. Default: each file's nearest tsconfig.json or jsconfig.json.
-     */
-    tsconfig: z
-      .union([z.string().min(1).refine(isProjectRelative, "tsconfig must be a relative path inside the project"), z.literal(false)])
-      .optional(),
-    /** Error classes, factories and class factories exported by packages, added to the built-in list. */
-    packageErrors: z
-      .record(
-        z.string().min(1),
-        z
-          .object({
-            classes: z.array(z.string().min(1)).optional(),
-            factories: z.array(z.string().min(1)).optional(),
-            classFactories: z.array(z.string().min(1)).optional(),
-          })
-          .strict(),
-      )
-      .default({}),
-    /**
-     * Languages other than JavaScript: exception classes (by name, per language id) that Callsign
-     * cannot see declared in the project, such as ones from a library, to treat as exception
-     * classes. `{ "python": ["HTTPError"], "ruby": ["ActiveRecord::RecordNotFound"] }`.
-     */
-    errorClasses: z.record(z.string().min(1), z.array(z.string().min(1))).default({}),
-    /**
-     * How `check` treats ambiguous error locations: `default` reports them without failing,
-     * `strict` fails on every one, `baseline` fails only on ones not recorded in the baseline file.
-     */
-    enforcement: z.enum(ENFORCEMENT_LEVELS).optional(),
-    /**
-     * What `check` does with failure-annotation exposure (see `callsign exposure`): `report` (default)
-     * changes nothing; `strict` fails only on a provably stale reference: a function that shows a
-     * retired code and not its own.
-     */
-    exposure: z.enum(EXPOSURE_LEVELS).default("report"),
-    /** Older spelling of `"enforcement": "strict"`. */
-    strict: z.boolean().optional(),
-    /** Where `callsign baseline` records existing ambiguous locations. */
-    baseline: z
-      .string()
-      .min(1)
-      .refine(isProjectRelative, "baseline must be a relative path inside the project (no absolute paths or ..)")
-      .default(".callsign/baseline.json"),
-  })
-  .strict()
-  .superRefine((c, ctx) => {
-    if (c.strict === true && c.enforcement !== undefined && c.enforcement !== "strict") {
-      ctx.addIssue({ code: "custom", path: ["strict"], message: `"strict": true conflicts with "enforcement": "${c.enforcement}"; remove "strict"` });
-    }
-    if (c.strict === false && c.enforcement === "strict") {
-      ctx.addIssue({ code: "custom", path: ["strict"], message: `"strict": false conflicts with "enforcement": "strict"; remove "strict"` });
-    }
-  })
-  .transform(({ strict, enforcement, ...rest }) => ({
-    ...rest,
-    enforcement: enforcement ?? (strict ? ("strict" as const) : ("default" as const)),
-  }));
+export interface PackageErrorConfig {
+  classes?: string[];
+  factories?: string[];
+  classFactories?: string[];
+}
 
-export type CallsignConfig = z.output<typeof configSchema>;
+export interface CallsignConfig {
+  $schema?: string;
+  namespace: string;
+  include: string[];
+  exclude: string[];
+  registry: string;
+  /** Skip files ignored by .gitignore (root and nested) and .git/info/exclude. */
+  gitignore: boolean;
+  /**
+   * Where path aliases (`compilerOptions.paths`, `baseUrl`) come from: a tsconfig file,
+   * or false to not follow aliases. Default: each file's nearest tsconfig.json or jsconfig.json.
+   */
+  tsconfig?: string | false;
+  /** Error classes, factories and class factories exported by packages, added to the built-in list. */
+  packageErrors: Record<string, PackageErrorConfig>;
+  /**
+   * Languages other than JavaScript: exception classes (by name, per language id) that Callsign
+   * cannot see declared in the project, such as ones from a library, to treat as exception
+   * classes. `{ "python": ["HTTPError"], "ruby": ["ActiveRecord::RecordNotFound"] }`.
+   */
+  errorClasses: Record<string, string[]>;
+  /**
+   * What `check` does with failure-annotation exposure (see `callsign exposure`): `report` (default)
+   * changes nothing; `strict` fails only on a provably stale reference: a function that shows a
+   * retired code and not its own.
+   */
+  exposure: ExposureLevel;
+  /** Where `callsign baseline` records existing ambiguous locations. */
+  baseline: string;
+  /**
+   * How `check` treats ambiguous error locations: `default` reports them without failing,
+   * `strict` fails on every one, `baseline` fails only on ones not recorded in the baseline file.
+   */
+  enforcement: Enforcement;
+}
+
+const CONFIG_KEYS = new Set([
+  "$schema",
+  "namespace",
+  "include",
+  "exclude",
+  "registry",
+  "gitignore",
+  "tsconfig",
+  "packageErrors",
+  "errorClasses",
+  "enforcement",
+  "exposure",
+  "strict",
+  "baseline",
+]);
+
+const PACKAGE_ERROR_KEYS = new Set(["classes", "factories", "classFactories"]);
+const DEFAULT_INCLUDE = ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"];
+const CONFIG_NAMESPACE_PATTERN = /^[A-Z][A-Z0-9]{1,9}$/;
+
+function validateNonEmptyKey(key: string, keyPath: PropertyKey[], issues: ValidationIssue[]): boolean {
+  if (key.length < 1) {
+    issues.push({ path: keyPath, message: "must be at least 1 character(s)" });
+    return false;
+  }
+  return true;
+}
+
+function validatePackageErrorConfig(
+  value: unknown,
+  path: PropertyKey[],
+  issues: ValidationIssue[],
+): PackageErrorConfig | undefined {
+  if (!isPlainObject(value)) {
+    issues.push({ path, message: "expected object" });
+    return undefined;
+  }
+  checkStrictKeys(value, PACKAGE_ERROR_KEYS, path, issues);
+  const out: PackageErrorConfig = {};
+  for (const field of ["classes", "factories", "classFactories"] as const) {
+    if (hasOwn(value, field) && value[field] !== undefined) {
+      const list = expectArray(
+        value[field],
+        [...path, field],
+        issues,
+        (item, itemPath, iss) => expectString(item, itemPath, iss, { minLength: 1 }),
+      );
+      if (list !== undefined) out[field] = list;
+    }
+  }
+  return out;
+}
+
+function validateConfig(raw: unknown): ValidationResult<CallsignConfig> {
+  if (!isPlainObject(raw)) {
+    return { ok: false, issues: [{ path: [], message: "expected object" }] };
+  }
+  const issues: ValidationIssue[] = [];
+  checkStrictKeys(raw, CONFIG_KEYS, [], issues);
+
+  const $schema =
+    hasOwn(raw, "$schema") && raw.$schema !== undefined
+      ? expectString(raw.$schema, ["$schema"], issues)
+      : undefined;
+
+  const namespace =
+    hasOwn(raw, "namespace") && raw.namespace !== undefined
+      ? expectString(raw.namespace, ["namespace"], issues, {
+          pattern: CONFIG_NAMESPACE_PATTERN,
+          patternMessage: "namespace must be 2-10 uppercase letters or digits, starting with a letter (e.g. APP)",
+        })
+      : "APP";
+
+  const include =
+    hasOwn(raw, "include") && raw.include !== undefined
+      ? expectArray(
+          raw.include,
+          ["include"],
+          issues,
+          (item, itemPath, iss) =>
+            expectString(item, itemPath, iss, {
+              minLength: 1,
+              refine: isProjectRelative,
+              refineMessage: "include patterns must stay inside the project (no absolute paths or ..)",
+            }),
+          { minLength: 1 },
+        )
+      : [...DEFAULT_INCLUDE];
+
+  const exclude =
+    hasOwn(raw, "exclude") && raw.exclude !== undefined
+      ? expectArray(raw.exclude, ["exclude"], issues, (item, itemPath, iss) =>
+          expectString(item, itemPath, iss, { minLength: 1 }),
+        )
+      : [];
+
+  const registry =
+    hasOwn(raw, "registry") && raw.registry !== undefined
+      ? expectString(raw.registry, ["registry"], issues, {
+          minLength: 1,
+          refine: isProjectRelative,
+          refineMessage: "registry must be a relative path inside the project (no absolute paths or ..)",
+        })
+      : ".callsign/errors.json";
+
+  const gitignore =
+    hasOwn(raw, "gitignore") && raw.gitignore !== undefined
+      ? expectBoolean(raw.gitignore, ["gitignore"], issues)
+      : true;
+
+  let tsconfig: string | false | undefined;
+  if (hasOwn(raw, "tsconfig") && raw.tsconfig !== undefined) {
+    if (raw.tsconfig === false) {
+      tsconfig = false;
+    } else if (typeof raw.tsconfig === "string") {
+      tsconfig = expectString(raw.tsconfig, ["tsconfig"], issues, {
+        minLength: 1,
+        refine: isProjectRelative,
+        refineMessage: "tsconfig must be a relative path inside the project",
+      });
+    } else {
+      issues.push({ path: ["tsconfig"], message: "expected string or false" });
+    }
+  }
+
+  const packageErrors =
+    hasOwn(raw, "packageErrors") && raw.packageErrors !== undefined
+      ? expectRecord(raw.packageErrors, ["packageErrors"], issues, validateNonEmptyKey, validatePackageErrorConfig)
+      : {};
+
+  const errorClasses =
+    hasOwn(raw, "errorClasses") && raw.errorClasses !== undefined
+      ? expectRecord(raw.errorClasses, ["errorClasses"], issues, validateNonEmptyKey, (val, valPath, iss) =>
+          expectArray(val, valPath, iss, (item, itemPath, itemIssues) =>
+            expectString(item, itemPath, itemIssues, { minLength: 1 }),
+          ),
+        )
+      : {};
+
+  const enforcement =
+    hasOwn(raw, "enforcement") && raw.enforcement !== undefined
+      ? expectEnum(raw.enforcement, ENFORCEMENT_LEVELS, ["enforcement"], issues)
+      : undefined;
+
+  const exposure =
+    hasOwn(raw, "exposure") && raw.exposure !== undefined
+      ? expectEnum(raw.exposure, EXPOSURE_LEVELS, ["exposure"], issues)
+      : "report";
+
+  const strict =
+    hasOwn(raw, "strict") && raw.strict !== undefined
+      ? expectBoolean(raw.strict, ["strict"], issues)
+      : undefined;
+
+  const baseline =
+    hasOwn(raw, "baseline") && raw.baseline !== undefined
+      ? expectString(raw.baseline, ["baseline"], issues, {
+          minLength: 1,
+          refine: isProjectRelative,
+          refineMessage: "baseline must be a relative path inside the project (no absolute paths or ..)",
+        })
+      : ".callsign/baseline.json";
+
+  if (strict === true && enforcement !== undefined && enforcement !== "strict") {
+    issues.push({
+      path: ["strict"],
+      message: `"strict": true conflicts with "enforcement": "${enforcement}"; remove "strict"`,
+    });
+  }
+  if (strict === false && enforcement === "strict") {
+    issues.push({
+      path: ["strict"],
+      message: `"strict": false conflicts with "enforcement": "strict"; remove "strict"`,
+    });
+  }
+
+  if (issues.length > 0) {
+    return { ok: false, issues };
+  }
+
+  return {
+    ok: true,
+    data: {
+      ...($schema !== undefined ? { $schema } : {}),
+      namespace: namespace!,
+      include: include!,
+      exclude: exclude!,
+      registry: registry!,
+      gitignore: gitignore!,
+      ...(tsconfig !== undefined ? { tsconfig } : {}),
+      packageErrors: packageErrors!,
+      errorClasses: errorClasses!,
+      exposure: exposure!,
+      baseline: baseline!,
+      enforcement: enforcement ?? (strict ? "strict" : "default"),
+    },
+  };
+}
 
 export interface LoadedConfig {
   root: string;
@@ -148,11 +316,11 @@ export function loadConfig(root: string): LoadedConfig {
       throw new ConfigError(`${CONFIG_FILE} is not valid JSON`, [String((err as Error).message)]);
     }
   }
-  const parsed = configSchema.safeParse(raw);
-  if (!parsed.success) {
+  const parsed = validateConfig(raw);
+  if (!parsed.ok) {
     throw new ConfigError(
       `${CONFIG_FILE} is invalid`,
-      formatIssues(parsed.error.issues),
+      formatIssues(parsed.issues),
     );
   }
   return {
@@ -165,9 +333,9 @@ export function loadConfig(root: string): LoadedConfig {
 
 export function writeDefaultConfig(root: string, namespace: string, layout?: { include: string[]; exclude: string[] }): void {
   const path = resolveInside(root, CONFIG_FILE, CONFIG_FILE);
-  const parsed = configSchema.safeParse({ namespace });
-  if (!parsed.success) {
-    throw new ConfigError("Invalid namespace", parsed.error.issues.map((i) => i.message));
+  const parsed = validateConfig({ namespace });
+  if (!parsed.ok) {
+    throw new ConfigError("Invalid namespace", parsed.issues.map((i) => i.message));
   }
   const body = {
     namespace: parsed.data.namespace,

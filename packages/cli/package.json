@@ -46,8 +46,7 @@
     "@babel/parser": "^8.1.7",
     "commander": "^15.1.0",
     "ignore": "^7.0.17",
-    "tinyglobby": "^0.2.17",
-    "zod": "^4.6.7"
+    "tinyglobby": "^0.2.17"
   },
   "publishConfig": {
     "access": "public"
