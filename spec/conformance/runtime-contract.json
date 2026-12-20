@@ -1,0 +1,181 @@
+{
+  "description": "Shared runtime conformance vectors for Callsign runtimes (Section 5 of docs/spec.md).",
+  "maxDepth": 10,
+  "identifyCases": [
+    {
+      "id": "empty-code-ignored-and-does-not-lock",
+      "description": "identify(err, '') is a no-op and allows a later non-empty code to attach",
+      "steps": [
+        { "code": "", "expectIdentified": false, "expectCode": null },
+        { "code": "APP-11111111", "expectIdentified": true, "expectCode": "APP-11111111" }
+      ]
+    },
+    {
+      "id": "first-code-wins",
+      "description": "An error that already carries a code keeps its first code",
+      "steps": [
+        { "code": "APP-11111111", "expectIdentified": true, "expectCode": "APP-11111111" },
+        { "code": "APP-22222222", "expectIdentified": true, "expectCode": "APP-11111111" }
+      ]
+    },
+    {
+      "id": "empty-code-after-valid-preserves-first",
+      "description": "Calling identify with an empty string after a valid code preserves the first code",
+      "steps": [
+        { "code": "APP-11111111", "expectIdentified": true, "expectCode": "APP-11111111" },
+        { "code": "", "expectIdentified": true, "expectCode": "APP-11111111" }
+      ]
+    }
+  ],
+  "findCases": [
+    {
+      "id": "direct-code",
+      "kind": "node",
+      "requires": [],
+      "node": { "code": "APP-11111111" },
+      "expectGetCode": "APP-11111111",
+      "expectFindCode": "APP-11111111"
+    },
+    {
+      "id": "unidentified-error",
+      "kind": "node",
+      "requires": [],
+      "node": {},
+      "expectGetCode": null,
+      "expectFindCode": null
+    },
+    {
+      "id": "empty-code-on-outer-falls-through-to-cause",
+      "kind": "node",
+      "requires": [],
+      "node": {
+        "code": "",
+        "cause": { "code": "APP-22222222" }
+      },
+      "expectGetCode": null,
+      "expectFindCode": "APP-22222222"
+    },
+    {
+      "id": "cause-chain-finds-inner",
+      "kind": "node",
+      "requires": [],
+      "node": {
+        "cause": {
+          "cause": { "code": "APP-33333333" }
+        }
+      },
+      "expectGetCode": null,
+      "expectFindCode": "APP-33333333"
+    },
+    {
+      "id": "outer-code-beats-cause-code",
+      "kind": "node",
+      "requires": [],
+      "node": {
+        "code": "APP-11111111",
+        "cause": { "code": "APP-22222222" }
+      },
+      "expectGetCode": "APP-11111111",
+      "expectFindCode": "APP-11111111"
+    },
+    {
+      "id": "multi-error-first-coded-child-wins",
+      "kind": "node",
+      "requires": ["multi-error"],
+      "node": {
+        "children": [
+          {},
+          { "code": "APP-22222222" },
+          { "code": "APP-33333333" }
+        ]
+      },
+      "expectGetCode": null,
+      "expectFindCode": "APP-22222222"
+    },
+    {
+      "id": "multi-error-outer-code-beats-children",
+      "kind": "node",
+      "requires": ["multi-error"],
+      "node": {
+        "code": "APP-11111111",
+        "children": [
+          { "code": "APP-22222222" }
+        ]
+      },
+      "expectGetCode": "APP-11111111",
+      "expectFindCode": "APP-11111111"
+    },
+    {
+      "id": "nested-multi-error-containers",
+      "kind": "node",
+      "requires": ["multi-error"],
+      "node": {
+        "children": [
+          {
+            "children": [
+              {},
+              { "code": "APP-44444444" }
+            ]
+          }
+        ]
+      },
+      "expectGetCode": null,
+      "expectFindCode": "APP-44444444"
+    },
+    {
+      "id": "multi-error-child-with-cause",
+      "kind": "node",
+      "requires": ["multi-error"],
+      "node": {
+        "children": [
+          { "cause": { "code": "APP-55555555" } }
+        ]
+      },
+      "expectGetCode": null,
+      "expectFindCode": "APP-55555555"
+    },
+    {
+      "id": "primary-cause-beats-multi-error-children",
+      "kind": "node",
+      "requires": ["multi-error", "cause-and-children"],
+      "node": {
+        "cause": { "code": "APP-11111111" },
+        "children": [
+          { "code": "APP-22222222" }
+        ]
+      },
+      "expectGetCode": null,
+      "expectFindCode": "APP-11111111"
+    },
+    {
+      "id": "depth-limit-at-max-depth-succeeds",
+      "kind": "depth-chain",
+      "requires": [],
+      "depth": 10,
+      "leafCode": "APP-66666666",
+      "expectFindCode": "APP-66666666"
+    },
+    {
+      "id": "depth-limit-beyond-max-depth-returns-null",
+      "kind": "depth-chain",
+      "requires": [],
+      "depth": 11,
+      "leafCode": "APP-66666666",
+      "expectFindCode": null
+    },
+    {
+      "id": "cause-cycle-returns-null",
+      "kind": "cycle",
+      "requires": ["cause-cycle"],
+      "cycleType": "cause",
+      "expectFindCode": null
+    },
+    {
+      "id": "multi-error-cycle-returns-null",
+      "kind": "cycle",
+      "requires": ["multi-error", "multi-error-cycle"],
+      "cycleType": "multi-error",
+      "expectFindCode": null
+    }
+  ]
+}

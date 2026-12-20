@@ -1,4 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using CallsignRuntime;
@@ -95,5 +99,116 @@ public class CallsignTests
     {
         Assert.Equal(Code, Callsign.Attributes(Callsign.Identify(new Exception(), Code))[Callsign.CodeAttribute]);
         Assert.Empty(Callsign.Attributes(new Exception()));
+    }
+
+    private static string FindContractPath()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            var candidate = Path.Combine(dir.FullName, "spec", "conformance", "runtime-contract.json");
+            if (File.Exists(candidate)) return candidate;
+            dir = dir.Parent;
+        }
+        throw new FileNotFoundException("Could not locate spec/conformance/runtime-contract.json");
+    }
+
+    private static Exception BuildContractNode(JsonElement node)
+    {
+        Exception err;
+        if (node.TryGetProperty("children", out var childrenEl))
+        {
+            var list = new List<Exception>();
+            foreach (var child in childrenEl.EnumerateArray()) list.Add(BuildContractNode(child));
+            err = new AggregateException("agg", list);
+        }
+        else if (node.TryGetProperty("cause", out var causeEl))
+        {
+            err = new Exception("wrap", BuildContractNode(causeEl));
+        }
+        else
+        {
+            err = new Exception("err");
+        }
+        if (node.TryGetProperty("code", out var codeEl))
+        {
+            Callsign.Identify(err, codeEl.GetString());
+        }
+        return err;
+    }
+
+    [Fact]
+    public void SharedRuntimeContractVectors()
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText(FindContractPath()));
+        var root = doc.RootElement;
+        var capabilities = new HashSet<string> { "multi-error", "cause-cycle", "multi-error-cycle" };
+
+        foreach (var tc in root.GetProperty("identifyCases").EnumerateArray())
+        {
+            var err = new InvalidOperationException(tc.GetProperty("id").GetString());
+            foreach (var step in tc.GetProperty("steps").EnumerateArray())
+            {
+                var returned = Callsign.Identify(err, step.GetProperty("code").GetString());
+                Assert.Same(err, returned);
+                Assert.Equal(step.GetProperty("expectIdentified").GetBoolean(), Callsign.IsIdentified(err));
+                Assert.Equal(step.GetProperty("expectCode").GetString(), Callsign.GetErrorCode(err));
+            }
+        }
+
+        var executed = 0;
+        var innerField = typeof(Exception).GetField("_innerException", BindingFlags.Instance | BindingFlags.NonPublic);
+        foreach (var tc in root.GetProperty("findCases").EnumerateArray())
+        {
+            var supported = true;
+            if (tc.TryGetProperty("requires", out var reqs))
+            {
+                foreach (var req in reqs.EnumerateArray())
+                {
+                    if (!capabilities.Contains(req.GetString()))
+                    {
+                        supported = false;
+                        break;
+                    }
+                }
+            }
+            if (!supported) continue;
+            executed++;
+
+            var kind = tc.GetProperty("kind").GetString();
+            var expectFind = tc.GetProperty("expectFindCode").GetString();
+            if (kind == "node")
+            {
+                var err = BuildContractNode(tc.GetProperty("node"));
+                Assert.Equal(tc.GetProperty("expectGetCode").GetString(), Callsign.GetErrorCode(err));
+                Assert.Equal(expectFind, Callsign.FindErrorCode(err));
+            }
+            else if (kind == "depth-chain")
+            {
+                Exception cur = Callsign.Identify(new Exception("leaf"), tc.GetProperty("leafCode").GetString());
+                var depth = tc.GetProperty("depth").GetInt32();
+                for (var i = 0; i < depth; i++) cur = new Exception($"wrap-{i}", cur);
+                Assert.Equal(expectFind, Callsign.FindErrorCode(cur));
+            }
+            else if (kind == "cycle")
+            {
+                var cycleType = tc.GetProperty("cycleType").GetString();
+                if (cycleType == "cause")
+                {
+                    var a = new Exception("a");
+                    var b = new Exception("b", a);
+                    innerField?.SetValue(a, b);
+                    Assert.Equal(expectFind, Callsign.FindErrorCode(a));
+                }
+                else
+                {
+                    var leaf = new Exception("leaf");
+                    var agg = new AggregateException("cycle", leaf);
+                    innerField?.SetValue(leaf, agg);
+                    Assert.Equal(expectFind, Callsign.FindErrorCode(agg));
+                }
+            }
+        }
+        Assert.True(executed > 0);
     }
 }
