@@ -44,13 +44,13 @@ commit-SHA pinning, see [Troubleshooting](#troubleshooting).
 
 | Input | Default | Meaning |
 |---|---|---|
-| `working-directory` | `.` | Project folder, relative to the repository root. Use one step per app in a [monorepo](monorepos.md). |
+| `working-directory` | `.` | Project folder, relative to the repository root. Leave this at `.` for package-manager [monorepos](monorepos.md) (pnpm, npm, Yarn, Bun): one root step checks every configured package and enforces cross-package `namespace-conflict` validation without downloading the CLI repeatedly. Set `working-directory` only for a non-workspace subdirectory. |
 | `enforcement` | from `callsign.config.json` | `default`, `strict` or `baseline`: see [Enforcement levels](cli.md#enforcement-levels). |
 | `changed-only` | `false` | On pull requests, report only issues in files the pull request changed (like [`check --changed`](cli.md#checking-only-changed-files)). Pushes always check everything. |
 | `registry-history` | `true` | On pull requests, also run [`check --base`](cli.md#check) against the base branch: fail if a code was removed, a retired record was rewritten or an error's identifier was replaced. `fetch-depth: 0` is the reliable setup; a shallow checkout is deepened automatically, and if the base branch still cannot be found it warns and skips. |
 | `allow-identifier-changes` | `false` | With `registry-history`, accept a deliberate replacement of an error's code. |
 | `diff` | `true` | On pull requests, add `callsign diff` against the base branch to the job summary. |
-| `comment` | `false` | Also post the diff as a pull request comment, updated in place on each push. Needs `pull-requests: write`. Each `working-directory` gets its own comment, so one step per app in a monorepo does not overwrite the others. Accepts `true`, `1` or `yes`. |
+| `comment` | `false` | Also post the diff as a pull request comment, updated in place on each push. Needs `pull-requests: write`. In a package-manager monorepo, one root step posts a combined workspace diff; if you run separate steps with different `working-directory` values (for non-workspace subdirectories), each gets its own comment so they do not overwrite each other. Accepts `true`, `1` or `yes`. |
 
 Output: `ok` is `true` when the check passed (useful with `if: always()` steps).
 

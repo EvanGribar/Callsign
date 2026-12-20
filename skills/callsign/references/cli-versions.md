@@ -50,6 +50,7 @@ Latest release this table knows: 0.6.0
 | `callsign init` | 0.2.0 |
 | `callsign init --json` | 0.2.0 |
 | `callsign init --namespace` | 0.2.0 |
+| `callsign init --single-project` | unreleased |
 | `callsign inspect` | 0.2.0 |
 | `callsign inspect --json` | 0.2.0 |
 | `callsign inspect --manifest` | 0.2.0 |

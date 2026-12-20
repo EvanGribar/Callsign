@@ -6,7 +6,8 @@ import { check, type CheckResult } from "./check.js";
 import { CONFIG_FILE, loadConfig } from "./config.js";
 import { AGENTS_HEADING, checkAgents, checkCi, doctor, readPackageJson, upToRepoRoot } from "./doctor.js";
 import { generate, type GenerateResult } from "./generate.js";
-import { init, type InitResult } from "./project.js";
+import { init, suggestNamespace, suggestProjectName, type InitResult } from "./project.js";
+export { suggestNamespace, suggestProjectName };
 import { toPosix } from "./util.js";
 import { findWorkspace } from "./workspaces.js";
 import { WorkspaceRootError } from "./workspace-run.js";
@@ -73,43 +74,8 @@ export function detectCliRunner(root: string): { packageManager: PackageManager[
   return { packageManager: null, runner: "callsign" };
 }
 
-/** Read a project name from package.json, pyproject.toml, or go.mod to derive a default namespace. */
-export function suggestProjectName(root: string): string | null {
-  const pkg = readPackageJson(root);
-  if (pkg?.name) return pkg.name;
-  const pyproject = join(root, "pyproject.toml");
-  if (existsSync(pyproject)) {
-    try {
-      const text = readFileSync(pyproject, "utf8");
-      const section = /^\[(?:project|tool\.poetry)\][ \t]*\r?$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(text)?.[1] ?? "";
-      const name = /^\s*name\s*=\s*["']([^"']+)["']/m.exec(section)?.[1];
-      if (name) return name;
-    } catch {}
-  }
-  const gomod = join(root, "go.mod");
-  if (existsSync(gomod)) {
-    try {
-      const mod = /^\s*module\s+(\S+)/m.exec(readFileSync(gomod, "utf8"))?.[1];
-      if (mod) {
-        const parts = mod.replace(/^["']|["']$/g, "").split("/").filter(Boolean);
-        const last = parts.at(-1);
-        const seg = last && /^v\d+$/.test(last) ? parts.at(-2) : last;
-        if (seg) return seg;
-      }
-    } catch {}
-  }
-  return null;
-}
-
-/** A valid namespace from a package name (`@acme/billing-api` -> `BILLINGAPI`), or null. */
-export function suggestNamespace(packageName: string | null | undefined): string | null {
-  const base = (packageName ?? "").replace(/^@[^/]+\//, "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-  const ns = base.replace(/^[0-9]+/, "").slice(0, 10);
-  return ns.length >= 2 ? ns : null;
-}
-
 export interface SetupOptions {
-  /** Defaults to one made from package.json, pyproject.toml or go.mod, or APP. Ignored when the config exists. */
+  /** Defaults to one made from package.json, pyproject.toml or go.mod, or APP. Fails if it differs from an existing config. */
   namespace?: string;
   /** Write a GitHub Actions workflow. "auto" (the default) does it only for a GitHub repository. */
   ci?: "auto" | "none";
@@ -133,10 +99,9 @@ export async function setup(root: string, version: string, options: SetupOptions
 
   const steps: SetupStep[] = [];
   const cli = detectCliRunner(root);
-  const namespace = options.namespace ?? suggestNamespace(suggestProjectName(root)) ?? "APP";
 
   // 1. Config
-  const initResult = await init(root, namespace);
+  const initResult = await init(root, options.namespace, { singleProject: options.singleProject });
   steps.push({
     id: "config",
     status: initResult.configCreated ? "done" : "skipped",
@@ -156,7 +121,25 @@ export async function setup(root: string, version: string, options: SetupOptions
       : "Could not finish generating identifiers; fix what is reported and run setup again",
     files: generated ? [...gen.filesChanged, ...(gen.registry.changed ? [gen.registry.path] : [])] : [],
   });
-  if (!generated) return { ok: false, namespace: initResult.namespace, packageManager: cli.packageManager, runner: cli.runner, steps, init: initResult, generate: gen, check: null, nextSteps: [] };
+  if (!generated) {
+    const failureSteps: string[] = [];
+    if (gen.problems.length > 0) {
+      failureSteps.push(`Fix the ${gen.problems.length} file parse/read error(s) (${gen.problems.map((p) => p.file).join(", ")}), then re-run \`${cli.runner} setup\`.`);
+    }
+    if (gen.duplicates.length > 0) {
+      failureSteps.push(`Resolve the ${gen.duplicates.length} duplicate identifier(s) (run \`${cli.runner} generate --fix-duplicates --dry-run\` to preview), then re-run \`${cli.runner} setup\`.`);
+    }
+    if (gen.reused.length > 0) {
+      failureSteps.push(`Resolve the ${gen.reused.length} reused retired code(s) (run \`${cli.runner} generate --fix-reused --dry-run\` to preview), then re-run \`${cli.runner} setup\`.`);
+    }
+    if (gen.invalid.length > 0) {
+      failureSteps.push(`Fix the ${gen.invalid.length} invalid identifier(s), then re-run \`${cli.runner} setup\`.`);
+    }
+    if (gen.skipped.length > 0) {
+      failureSteps.push(`Review the ${gen.skipped.length} skipped error location(s) that could not be rewritten automatically, then re-run \`${cli.runner} setup\`.`);
+    }
+    return { ok: false, namespace: initResult.namespace, packageManager: cli.packageManager, runner: cli.runner, steps, init: initResult, generate: gen, check: null, nextSteps: failureSteps };
+  }
 
   // 3. CI
   steps.push(options.ci === "none" ? { id: "ci", status: "skipped", message: "CI left alone (--ci none)", files: [] } : setupCi(root, pkg, version, cli.runner));
@@ -225,8 +208,11 @@ function setupCi(root: string, pkg: ReturnType<typeof readPackageJson>, version:
   // The workflow belongs to the repository, which may be a parent of the project.
   const file = resolveInside(gitRoot, ".github/workflows/callsign.yml", "CI workflow");
   if (existsSync(file)) return { id: "ci", status: "skipped", message: "A .github/workflows/callsign.yml exists but does not run callsign check: fix it by hand", files: [] };
+  // In a workspace, run one root Action so all configured packages (and cross-package namespace conflicts) are checked together.
+  const ws = findWorkspace(root);
+  const workingDirectory = ws ? toPosix(relative(gitRoot, ws.root)) || "." : toPosix(relative(gitRoot, root)) || ".";
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, workflowFor(version, toPosix(relative(gitRoot, root)) || "."));
+  writeFileSync(file, workflowFor(version, workingDirectory));
   return { id: "ci", status: "done", message: "Added a GitHub Actions workflow that runs callsign check on every pull request", files: [toPosix(relative(root, file))] };
 }
 

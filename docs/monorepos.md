@@ -75,7 +75,7 @@ When the folder Callsign runs in is a workspace root and at least one workspace 
 | `setup` | Stops with exit code 2 and prints one `callsign --cwd <package> setup --namespace <NS>` line per package, since each package gets its own namespace; `--single-project` gives the whole repository one |
 | `annotate`, `exposure` | Stop with exit code 2: run them inside one package (`callsign --cwd apps/web exposure`) |
 | `manifest` | Stops with exit code 2 (`workspace-root`): a manifest is one project's release, so run it in the package being released (`callsign --cwd apps/web manifest --release 1.4.0 --out callsign-manifest-1.4.0.json`) |
-| `init` | Unchanged: creates a config in the folder it runs in |
+| `init` | Stops with exit code 2 and prints one `callsign --cwd <package> init --namespace <NS>` line per package, like `setup`; `--single-project` creates one config at the root |
 
 Run any command in one package with `--cwd <package dir>` (or from inside that folder): it then
 behaves exactly as in a single repository.

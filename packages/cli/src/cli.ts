@@ -116,11 +116,12 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
   program
     .command("init")
     .description("Create callsign.config.json (if missing) and report what Callsign would identify")
-    .option("--namespace <ns>", "identifier namespace, e.g. APP", "APP")
+    .option("--namespace <ns>", "identifier namespace, e.g. APP (default: made from the package name)")
+    .option("--single-project", "at a workspace root, treat the whole repository as one project")
     .option("--json", "machine-readable output")
     .action(
-      guard("init", async (opts: { namespace: string; json?: boolean }) => {
-        const r = await init(root(), opts.namespace);
+      guard("init", async (opts: { namespace?: string; singleProject?: boolean; json?: boolean }) => {
+        const r = await init(root(), opts.namespace, { singleProject: opts.singleProject });
         if (opts.json) {
           const summary: Partial<ScanSummary> = { ...r.summary };
           delete summary.sites;
@@ -640,6 +641,10 @@ function printSetup(io: Io, r: SetupResult): void {
   if (r.generate && r.steps.some((s) => s.id === "generate" && s.status === "failed")) {
     io.out("");
     printGenerate(io, r.generate);
+    if (r.nextSteps.length) {
+      io.out("\nNext steps:");
+      for (const [i, step] of r.nextSteps.entries()) io.out(`  ${i + 1}. ${step}`);
+    }
     return;
   }
   if (r.check) {
@@ -651,7 +656,24 @@ function printSetup(io: Io, r: SetupResult): void {
     for (const [i, step] of r.nextSteps.entries()) io.out(`  ${i + 1}. ${step.replace(/\n[\s\S]*$/, "")}`);
     io.out("Run `callsign doctor` for the full list.");
   }
-  io.out("\nReview the changes with git diff, then commit callsign.config.json, .callsign/errors.json and the source changes together.");
+  const commitItems: string[] = [];
+  for (const s of r.steps) {
+    if (s.id === "generate") {
+      if (r.generate?.registry.changed) commitItems.push(r.generate.registry.path);
+    } else {
+      for (const f of s.files) commitItems.push(f);
+    }
+  }
+  if ((r.generate?.filesChanged.length ?? 0) > 0) commitItems.push("the source changes");
+  const uniqueItems = [...new Set(commitItems)];
+  if (uniqueItems.length === 0) {
+    io.out("\nNothing changed; everything is already set up.");
+  } else if (uniqueItems.length === 1) {
+    io.out(`\nReview the changes with git diff, then commit ${uniqueItems[0]}.`);
+  } else {
+    const list = `${uniqueItems.slice(0, -1).join(", ")} and ${uniqueItems[uniqueItems.length - 1]}`;
+    io.out(`\nReview the changes with git diff, then commit ${list} together.`);
+  }
 }
 
 function printLanguages(io: Io, languages: LanguageUse[]): void {

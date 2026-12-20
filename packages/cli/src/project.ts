@@ -1,8 +1,8 @@
 import { summarizeThrows, type ThrowAccount, type ThrowSummary } from "./throws.js";
 import { existsSync, readFileSync } from "node:fs";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isSymlink, resolveInside } from "./boundary.js";
-import { CONFIG_FILE, loadConfig, writeDefaultConfig, type Enforcement as EnforcementLevel, type LoadedConfig } from "./config.js";
+import { CONFIG_FILE, ConfigError, loadConfig, writeDefaultConfig, type Enforcement as EnforcementLevel, type LoadedConfig } from "./config.js";
 import { locateManifest, readManifest } from "./manifests.js";
 import { emptyRegistry, findDuplicates, loadRegistry, registryPath, type Registry, type RegistryEntry } from "./registry.js";
 import { discoverFiles, scanProject, scanSource, type AmbiguousSite, type ErrorSite, type ScanProblem } from "./scan.js";
@@ -11,6 +11,8 @@ import { buildForeignIndex } from "./languages/foreign.js";
 import { splitSites, viewSite, type SiteView } from "./sites.js";
 import { toPosix } from "./util.js";
 import { configFor, detectLanguages, type LanguageUse } from "./languages/detect.js";
+import { clearWorkspaceCache, findWorkspace } from "./workspaces.js";
+import { WorkspaceRootError } from "./workspace-run.js";
 
 // ---------------------------------------------------------------- init
 
@@ -82,14 +84,76 @@ export function adviseEnforcement(summary: ScanSummary, current: EnforcementLeve
   };
 }
 
-export async function init(root: string, namespace = "APP"): Promise<InitResult> {
+/** Read a project name from package.json, pyproject.toml, or go.mod to derive a default namespace. */
+export function suggestProjectName(root: string): string | null {
+  const pkgPath = join(root, "package.json");
+  if (existsSync(pkgPath)) {
+    try {
+      const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { name?: unknown };
+      if (typeof pkg?.name === "string" && pkg.name) return pkg.name;
+    } catch {}
+  }
+  const pyproject = join(root, "pyproject.toml");
+  if (existsSync(pyproject)) {
+    try {
+      const text = readFileSync(pyproject, "utf8");
+      const section = /^\[(?:project|tool\.poetry)\][ \t]*\r?$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(text)?.[1] ?? "";
+      const name = /^\s*name\s*=\s*["']([^"']+)["']/m.exec(section)?.[1];
+      if (name) return name;
+    } catch {}
+  }
+  const gomod = join(root, "go.mod");
+  if (existsSync(gomod)) {
+    try {
+      const mod = /^\s*module\s+(\S+)/m.exec(readFileSync(gomod, "utf8"))?.[1];
+      if (mod) {
+        const parts = mod.replace(/^["']|["']$/g, "").split("/").filter(Boolean);
+        const last = parts.at(-1);
+        const seg = last && /^v\d+$/.test(last) ? parts.at(-2) : last;
+        if (seg) return seg;
+      }
+    } catch {}
+  }
+  return null;
+}
+
+/** A valid namespace from a package name (`@acme/billing-api` -> `BILLINGAPI`), or null. */
+export function suggestNamespace(packageName: string | null | undefined): string | null {
+  const base = (packageName ?? "").replace(/^@[^/]+\//, "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const ns = base.replace(/^[0-9]+/, "").slice(0, 10);
+  return ns.length >= 2 ? ns : null;
+}
+
+export interface InitOptions {
+  /** Treat a workspace root as one project instead of asking for one config per package. */
+  singleProject?: boolean;
+}
+
+export async function init(root: string, namespace?: string, options: InitOptions = {}): Promise<InitResult> {
+  root = resolve(root);
+  const ws = findWorkspace(root);
+  if (ws && ws.root === root && ws.packages.length > 0 && !options.singleProject && !existsSync(join(root, CONFIG_FILE))) {
+    const dirs = ws.packages.map((p) => `callsign --cwd ${p.dir} init --namespace ${suggestNamespace(p.name ?? basename(p.dir)) ?? "APP"}`);
+    throw new WorkspaceRootError(
+      `This is a workspace root with ${ws.packages.length} packages. Each package that throws errors gets its own namespace, so set them up one at a time (or pass --single-project to give the whole repository one namespace).`,
+      dirs,
+    );
+  }
   let configCreated = false;
   let languages = detectLanguages(root);
   if (!existsSync(join(root, CONFIG_FILE))) {
-    writeDefaultConfig(root, namespace, configFor(languages));
+    const resolvedNamespace = namespace ?? suggestNamespace(suggestProjectName(root)) ?? "APP";
+    writeDefaultConfig(root, resolvedNamespace, configFor(languages));
+    clearWorkspaceCache();
     configCreated = true;
   }
   const loaded = loadConfig(root);
+  if (!configCreated && namespace !== undefined && namespace !== loaded.config.namespace) {
+    throw new ConfigError(
+      `${CONFIG_FILE} already uses namespace "${loaded.config.namespace}", which conflicts with --namespace "${namespace}"`,
+      [`Remove --namespace to keep "${loaded.config.namespace}", or edit ${CONFIG_FILE} directly if you intend to change it before shipping codes.`],
+    );
+  }
   if (!configCreated) {
     // An existing config decides what is covered: report that, not what a new one would do.
     const covered = new Set((await discoverFiles(loaded)).map((f) => languageOf(f)?.id ?? "javascript"));

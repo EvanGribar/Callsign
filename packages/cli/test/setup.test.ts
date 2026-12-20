@@ -35,10 +35,17 @@ describe("callsign setup", () => {
     expect([fx.read("src/a.ts"), fx.read("AGENTS.md"), fx.read(".callsign/errors.json"), fx.read(".github/workflows/callsign.yml")]).toEqual(before);
   });
 
-  it("keeps an existing namespace and appends to an existing CLAUDE.md", async () => {
+  it("keeps an existing namespace when --namespace is omitted, appends to CLAUDE.md, and rejects conflicting --namespace", async () => {
     fx = fixture({ "package.json": "{}", "src/a.ts": SRC, "CLAUDE.md": "# Notes\n" });
-    const r = (await fx.cli("setup", "--namespace", "OTHER", "--json")).json;
-    expect(r.namespace).toBe("APP");
+    const conflict = await fx.cli("setup", "--namespace", "OTHER", "--json");
+    expect(conflict.code).toBe(2);
+    expect(conflict.json.error.type).toBe("config-invalid");
+    expect(conflict.json.error.message).toContain("APP");
+    expect(conflict.json.error.message).toContain("OTHER");
+
+    const r = await fx.cli("setup", "--json");
+    expect(r.code).toBe(0);
+    expect(r.json.namespace).toBe("APP");
     expect(fx.read("CLAUDE.md")).toMatch(/^# Notes\n\n## Error codes \(Callsign\)/);
   });
 
@@ -74,6 +81,60 @@ describe("callsign setup", () => {
     expect(r.code).toBe(2);
     expect(r.json.error.details[0]).toBe("callsign --cwd packages/api setup --namespace API");
     expect((await fx.cli("--cwd", join(fx.root, "packages/api"), "setup", "--json")).code).toBe(0);
+  });
+
+  it("writes one root CI workflow without working-directory for workspace packages, passing doctor checkCi in both", async () => {
+    fx = fixture(
+      {
+        ".git/config": '[remote "origin"]\n  url = https://github.com/acme/repo.git\n',
+        "package.json": JSON.stringify({ name: "monorepo", private: true, workspaces: ["apps/*"] }),
+        "apps/web/package.json": JSON.stringify({ name: "@acme/web" }),
+        "apps/web/src/a.ts": SRC,
+        "apps/api/package.json": JSON.stringify({ name: "@acme/api" }),
+        "apps/api/src/b.ts": SRC,
+      },
+      null,
+    );
+    const web = await fx.cli("--cwd", join(fx.root, "apps/web"), "setup", "--json");
+    expect(web.code).toBe(0);
+    expect(web.json.namespace).toBe("WEB");
+    expect(web.json.steps.find((s: any) => s.id === "ci")).toMatchObject({ status: "done" });
+
+    const yml = fx.read(".github/workflows/callsign.yml");
+    expect(yml).toMatch(/uses: EvanGribar\/Callsign@v\d+\.\d+\.\d+/);
+    expect(yml).not.toContain("working-directory:");
+
+    const api = await fx.cli("--cwd", join(fx.root, "apps/api"), "setup", "--json");
+    expect(api.code).toBe(0);
+    expect(api.json.namespace).toBe("API");
+    expect(api.json.steps.find((s: any) => s.id === "ci")).toMatchObject({ status: "skipped" });
+    expect(api.json.steps.find((s: any) => s.id === "ci").message).toContain("CI already runs callsign check");
+
+    const docWeb = await fx.cli("--cwd", join(fx.root, "apps/web"), "doctor", "--json");
+    expect(docWeb.json.checks.find((c: any) => c.id === "ci").status).toBe("pass");
+    const docApi = await fx.cli("--cwd", join(fx.root, "apps/api"), "doctor", "--json");
+    expect(docApi.json.checks.find((c: any) => c.id === "ci").status).toBe("pass");
+  });
+
+  it("lists created CI and agent files dynamically in printSetup commit guidance", async () => {
+    fx = fixture({ "package.json": JSON.stringify({ name: "@acme/web" }), "src/a.ts": SRC, ".github/keep": "" }, null);
+    const out = (await fx.cli("setup")).out;
+    expect(out).toContain("callsign.config.json");
+    expect(out).toContain(".callsign/errors.json");
+    expect(out).toContain(".github/workflows/callsign.yml");
+    expect(out).toContain("AGENTS.md");
+    expect(out).toContain("the source changes");
+
+    // Re-running when nothing changes reports nothing changed.
+    const again = (await fx.cli("setup")).out;
+    expect(again).toContain("Nothing changed; everything is already set up.");
+  });
+
+  it("includes CLAUDE.md in printSetup commit guidance when CLAUDE.md is updated", async () => {
+    fx = fixture({ "package.json": "{}", "src/a.ts": SRC, "CLAUDE.md": "# Notes\n" }, null);
+    const out = (await fx.cli("setup", "--ci", "none")).out;
+    expect(out).toContain("CLAUDE.md");
+    expect(out).not.toContain(".github/workflows/callsign.yml");
   });
 
   it("makes valid namespaces from package names and detects package managers", () => {

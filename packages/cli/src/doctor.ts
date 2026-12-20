@@ -235,9 +235,9 @@ function checkConfig(root: string, version: string): { check: DoctorCheck; loade
         details: [],
         fix: {
           action: "create-config",
-          command: "callsign init --namespace <NAMESPACE> --json",
+          command: "callsign setup --json",
           autoFixable: false,
-          instructions: "Run init with a short upper-case namespace for this project (ask the owner if there is no obvious one), then commit callsign.config.json.",
+          instructions: "Run `callsign setup` (or `callsign init`) to create callsign.config.json using a namespace inferred from the package manifest (pass `--namespace <NAMESPACE>` to override), then commit callsign.config.json.",
           docs: docsUrl(version, "configuration.md"),
         },
       },

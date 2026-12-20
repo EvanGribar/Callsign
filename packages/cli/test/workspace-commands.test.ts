@@ -35,11 +35,40 @@ describe("workspace root: commands that need one project", () => {
     expect(a.json.error.type).toBe("workspace-root");
     expect(a.json.error.details.join("\n")).toContain("--cwd <package dir> annotate --plan");
 
-    // No root config, several packages: setup asks for one package at a time.
+    // No root config, several packages: setup and init ask for one package at a time.
     const s = await fx.cli("setup", "--json");
     expect(s.code).toBe(2);
     expect(s.json.error.type).toBe("workspace-root");
     expect(s.json.error.details.length).toBeGreaterThan(0);
+
+    const i = await fx.cli("init", "--json");
+    expect(i.code).toBe(2);
+    expect(i.json.error.type).toBe("workspace-root");
+    expect(i.json.error.details.join("\n")).toContain("--cwd apps/api init --namespace API");
+
+    // --single-project allows creating a single root config.
+    const single = await fx.cli("init", "--single-project", "--json");
+    expect(single.code).toBe(0);
+    expect(single.json.configCreated).toBe(true);
+    expect(single.json.namespace).toBe("ROOT");
+  });
+
+  it("init infers namespace from package manifest and rejects conflicting --namespace", async () => {
+    fx = fixture({ "package.json": JSON.stringify({ name: "@acme/billing-api" }), "src/a.ts": throws("boom") }, null);
+    const created = await fx.cli("init", "--json");
+    expect(created.code).toBe(0);
+    expect(created.json.configCreated).toBe(true);
+    expect(created.json.namespace).toBe("BILLINGAPI");
+
+    const same = await fx.cli("init", "--namespace", "BILLINGAPI", "--json");
+    expect(same.code).toBe(0);
+    expect(same.json.configCreated).toBe(false);
+
+    const conflict = await fx.cli("init", "--namespace", "OTHER", "--json");
+    expect(conflict.code).toBe(2);
+    expect(conflict.json.error.type).toBe("config-invalid");
+    expect(conflict.json.error.message).toContain("BILLINGAPI");
+    expect(conflict.json.error.message).toContain("OTHER");
   });
 
   it("exposure runs every project from the workspace root", async () => {
@@ -71,9 +100,13 @@ describe("setup: reused retired codes", () => {
     expect(r.code).toBe(1);
     expect(r.json.steps.find((s: any) => s.id === "generate").status).toBe("failed");
     expect(r.json.generate.reused).toHaveLength(1);
+    expect(r.json.nextSteps.length).toBeGreaterThan(0);
+    expect(r.json.nextSteps.join("\n")).toContain("--fix-reused");
     const text = await fx.cli("setup", "--ci", "none", "--no-agents");
     expect(text.out).toContain("Could not finish generating identifiers");
     expect(text.out).toContain("APP-00000002");
+    expect(text.out).toContain("Next steps:");
+    expect(text.out).toContain("--fix-reused");
   });
 });
 

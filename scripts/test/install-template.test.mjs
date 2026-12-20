@@ -34,7 +34,7 @@ describe("install-template pure helpers", () => {
   const end = text.indexOf("// installer-pure-helpers:end");
   assert.ok(start !== -1 && end > start, "pure helper markers present");
   const helpers = new Function(
-    `${text.slice(start, end)}\nreturn { toPosix, localSpecForms, escapeJsonStringContent, yarnMajorFromVersion, isBerryYarnLockText, workspaceRootFlagFor, packageJsonSpec, npmLockSpecStrings, npmLockIntegrity, findYarnBerryChecksum, rewriteTextLockfile };`,
+    `${text.slice(start, end)}\nreturn { toPosix, localSpecForms, escapeJsonStringContent, yarnMajorFromVersion, isBerryYarnLockText, workspaceRootFlagFor, packageJsonSpec, npmLockSpecStrings, npmLockIntegrity, parsePnpmWorkspacePatterns, workspacePatternsFromPackageJson, globToRegExp, findYarnBerryChecksum, rewriteTextLockfile };`,
   )();
 
   it("detects the Yarn major version", () => {
@@ -92,7 +92,7 @@ describe("install-template pure helpers", () => {
     assert.ok(!bun.includes("C:/tmp") && bun.includes(url));
   });
 
-  it("collects npm lockfile specs and integrity", () => {
+  it("collects npm lockfile specs and integrity (hoisted and nested)", () => {
     const lock = {
       packages: {
         "": { dependencies: { "@callsign/runtime": "file:../x.tgz" } },
@@ -102,6 +102,27 @@ describe("install-template pure helpers", () => {
     assert.deepEqual(helpers.npmLockSpecStrings(lock, "@callsign/runtime"), ["file:../x.tgz"]);
     assert.equal(helpers.npmLockIntegrity(lock, "@callsign/runtime"), "sha512-AAA");
     assert.equal(helpers.packageJsonSpec({ devDependencies: { "@callsign/cli": "file:../y.tgz" } }, "@callsign/cli"), "file:../y.tgz");
+
+    const nestedLock = {
+      packages: {
+        "apps/web/node_modules/@callsign/runtime": { resolved: "file:../x.tgz", integrity: "sha512-BBB" },
+      },
+    };
+    assert.equal(helpers.npmLockIntegrity(nestedLock, "@callsign/runtime"), "sha512-BBB");
+  });
+
+  it("parses pnpm-workspace.yaml, package.json workspaces, and globs", () => {
+    assert.deepEqual(helpers.parsePnpmWorkspacePatterns("packages:\n  - 'apps/*'\n  - packages/* # comment\n  - '!packages/ignored'\n"), ["apps/*", "packages/*", "!packages/ignored"]);
+    assert.deepEqual(helpers.parsePnpmWorkspacePatterns("packages: ['apps/*', 'libs/*']\n"), ["apps/*", "libs/*"]);
+    assert.deepEqual(helpers.workspacePatternsFromPackageJson({ workspaces: ["apps/*", "packages/*"] }), ["apps/*", "packages/*"]);
+    assert.deepEqual(helpers.workspacePatternsFromPackageJson({ workspaces: { packages: ["apps/*"] } }), ["apps/*"]);
+    assert.equal(helpers.workspacePatternsFromPackageJson({ name: "plain" }), null);
+
+    const re = helpers.globToRegExp("apps/*");
+    assert.equal(re.test("apps/web"), true);
+    assert.equal(re.test("apps/web/sub"), false);
+    const deep = helpers.globToRegExp("packages/**");
+    assert.equal(deep.test("packages/a/b"), true);
   });
 });
 
@@ -132,7 +153,7 @@ describe("install-template end to end (fake release, local server)", () => {
     tarballs.runtime = packFake("runtime", { "index.js": "export const x = 1;\n" });
     tarballs.cli = packFake("cli", {
       "index.js": "export const y = 2;\n",
-      "dist/bin.js": "#!/usr/bin/env node\nconsole.log('fake callsign setup');\n",
+      "dist/bin.js": "#!/usr/bin/env node\nconsole.log('fake callsign argv=' + JSON.stringify(process.argv.slice(2)));\n",
     });
     server = createServer((req, res) => {
       const file = decodeURIComponent(new URL(req.url, "http://x").pathname).split("/").pop();
@@ -239,5 +260,97 @@ describe("install-template end to end (fake release, local server)", () => {
       assert.ok(lock.includes(`integrity: ${sha512(tarballs[key])}`), `pnpm-lock integrity for ${key}`);
     }
     assert.ok(!/(?<![\w])file:/.test(lock), `pnpm-lock has no file: spec left, got:\n${lock.split("\n").filter((l) => /(?<![\w])file:/.test(l)).join("\n")}`);
+  });
+
+  function makeWorkspace(pm) {
+    const project = tempDir("callsign-ws-");
+    const rootPkg = { name: "ws-root", version: "1.0.0", private: true };
+    if (pm === "pnpm") {
+      writeFileSync(join(project, "pnpm-workspace.yaml"), "packages:\n  - 'apps/*'\n");
+      writeFileSync(join(project, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+    } else {
+      rootPkg.workspaces = ["apps/*"];
+    }
+    writeFileSync(join(project, "package.json"), JSON.stringify(rootPkg, null, 2) + "\n");
+    for (const name of ["api", "web"]) {
+      mkdirSync(join(project, "apps", name), { recursive: true });
+      writeFileSync(join(project, "apps", name, "package.json"), JSON.stringify({ name: `@acme/${name}`, version: "1.0.0", private: true }, null, 2) + "\n");
+    }
+    return project;
+  }
+
+  it("npm workspace root: installs only @callsign/cli at root, prints per-package commands, and exits 0", async () => {
+    const urls = renderInstaller();
+    counts.clear();
+    const project = makeWorkspace("npm");
+    const r = await spawnAsync(process.execPath, [installer], {
+      cwd: project,
+      env: { ...process.env, npm_config_audit: "false", npm_config_fund: "false", npm_config_update_notifier: "false" },
+    });
+    assert.equal(r.status, 0, `installer failed:\n${r.stdout}\n${r.stderr}`);
+    assert.equal(counts.get(`callsign-cli-${version}.tgz`), 1, "cli fetched once");
+    assert.equal(counts.get(`callsign-runtime-${version}.tgz`) ?? 0, 0, "runtime not fetched at workspace root");
+    const written = JSON.parse(readFileSync(join(project, "package.json"), "utf8"));
+    assert.equal(written.devDependencies["@callsign/cli"], urls.cli);
+    assert.equal(written.dependencies?.["@callsign/runtime"], undefined);
+    assert.ok(r.stdout.includes("--package apps/api"), `expected apps/api command:\n${r.stdout}`);
+    assert.ok(r.stdout.includes("--package apps/web"), `expected apps/web command:\n${r.stdout}`);
+    assert.ok(!r.stdout.includes("fake callsign argv="), "must not run root setup");
+  });
+
+  it("npm workspace root with --single-project: installs both packages at root and runs setup --single-project", async () => {
+    const urls = renderInstaller();
+    counts.clear();
+    const project = makeWorkspace("npm");
+    const r = await spawnAsync(process.execPath, [installer, "--single-project"], {
+      cwd: project,
+      env: { ...process.env, npm_config_audit: "false", npm_config_fund: "false", npm_config_update_notifier: "false" },
+    });
+    assert.equal(r.status, 0, `installer failed:\n${r.stdout}\n${r.stderr}`);
+    const written = JSON.parse(readFileSync(join(project, "package.json"), "utf8"));
+    assert.equal(written.dependencies["@callsign/runtime"], urls.runtime);
+    assert.equal(written.devDependencies["@callsign/cli"], urls.cli);
+    assert.ok(r.stdout.includes('fake callsign argv=["setup","--single-project"]'), `expected setup --single-project:\n${r.stdout}`);
+  });
+
+  it("npm workspace root with --package apps/web: installs cli at root, runtime in apps/web, and runs --cwd apps/web setup", async () => {
+    const urls = renderInstaller();
+    counts.clear();
+    const project = makeWorkspace("npm");
+    const r = await spawnAsync(process.execPath, [installer, "--package", "apps/web"], {
+      cwd: project,
+      env: { ...process.env, npm_config_audit: "false", npm_config_fund: "false", npm_config_update_notifier: "false" },
+    });
+    assert.equal(r.status, 0, `installer failed:\n${r.stdout}\n${r.stderr}`);
+    const rootPkg = JSON.parse(readFileSync(join(project, "package.json"), "utf8"));
+    const webPkg = JSON.parse(readFileSync(join(project, "apps/web/package.json"), "utf8"));
+    assert.equal(rootPkg.devDependencies["@callsign/cli"], urls.cli);
+    assert.equal(rootPkg.dependencies?.["@callsign/runtime"], undefined);
+    assert.equal(webPkg.dependencies["@callsign/runtime"], urls.runtime);
+    assert.ok(r.stdout.includes('fake callsign argv=["--cwd","apps/web","setup"]'), `expected --cwd apps/web setup:\n${r.stdout}`);
+  });
+
+  it("pnpm workspace root: default installs only cli at root, --package installs runtime into member package", async (t) => {
+    const check = run("pnpm", ["--version"]);
+    if (check.status !== 0) return t.skip("pnpm not available");
+    const urls = renderInstaller();
+    const project = makeWorkspace("pnpm");
+    const r1 = await spawnAsync(process.execPath, [installer], { cwd: project, env: process.env });
+    assert.equal(r1.status, 0, `pnpm root install failed:\n${r1.stdout}\n${r1.stderr}`);
+    const rootPkg = JSON.parse(readFileSync(join(project, "package.json"), "utf8"));
+    assert.equal(rootPkg.devDependencies["@callsign/cli"], urls.cli);
+    assert.equal(rootPkg.dependencies?.["@callsign/runtime"], undefined);
+    assert.ok(r1.stdout.includes("--package apps/api"));
+    assert.ok(r1.stdout.includes("--package apps/web"));
+
+    const r2 = await spawnAsync(process.execPath, [installer, "--package", "apps/web"], { cwd: project, env: process.env });
+    assert.equal(r2.status, 0, `pnpm --package failed:\n${r2.stdout}\n${r2.stderr}`);
+    const webPkg = JSON.parse(readFileSync(join(project, "apps/web/package.json"), "utf8"));
+    assert.equal(webPkg.dependencies["@callsign/runtime"], urls.runtime);
+    const lock = readFileSync(join(project, "pnpm-lock.yaml"), "utf8");
+    assert.ok(lock.includes(`tarball: ${urls.runtime}`), "pnpm-lock runtime tarball");
+    assert.ok(lock.includes(`tarball: ${urls.cli}`), "pnpm-lock cli tarball");
+    assert.ok(!/(?<![\w])file:/.test(lock), "pnpm-lock has no file: spec left");
+    assert.ok(r2.stdout.includes('fake callsign argv=["--cwd","apps/web","setup"]'));
   });
 });
