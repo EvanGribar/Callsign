@@ -125,7 +125,7 @@ export async function doctor(
   const fixed: DoctorResult["fixed"] = [];
   if (options.fix) {
     const first = await diagnose(root, version, options.checked);
-    fixed.push(...(await applyFixes(first.loaded, first.checks, first.scan)));
+    fixed.push(...(await applyFixes(first.loaded, first.checkResult, first.scan)));
     if (fixed.length === 0) return result(first.checks, version, fixed);
   }
   const { checks } = await diagnose(root, version, options.fix ? undefined : options.checked);
@@ -138,20 +138,30 @@ function result(checks: DoctorCheck[], version: string, fixed: DoctorResult["fix
   return { ok: summary.failed === 0, version, checks, summary, fixed };
 }
 
-async function applyFixes(loaded: LoadedConfig | null, checks: DoctorCheck[], scan?: ScanResult): Promise<DoctorResult["fixed"]> {
+async function applyFixes(loaded: LoadedConfig | null, checkResult: CheckResult | null, scan?: ScanResult): Promise<DoctorResult["fixed"]> {
   const fixed: DoctorResult["fixed"] = [];
-  if (!loaded) return fixed;
-  const fix = checks.find((c) => c.id === "check")?.fix;
-  if (!fix?.autoFixable || !fix.command) return fixed;
-  if (fix.action === "generate") {
+  if (!loaded || !checkResult || !checkResult.autoFixable) return fixed;
+  const actions = new Set(checkResult.issues.filter((i) => i.fix.autoFixable).map((i) => i.fix.action));
+  if (actions.has("generate")) {
     const r = await generateFromScan(loaded, {}, scan);
     // generate changes nothing when some files cannot be parsed.
     if (r.problems.length === 0) {
-      fixed.push({ id: "check", action: "generate", command: fix.command, summary: `${r.assigned.length} identifiers generated, registry ${r.registry.changed ? "updated" : "unchanged"}` });
+      fixed.push({
+        id: "check",
+        action: "generate",
+        command: "callsign generate --json",
+        summary: `${r.assigned.length} identifiers generated, registry ${r.registry.changed ? "updated" : "unchanged"}`,
+      });
     }
-  } else if (fix.action === "prune-baseline") {
+  }
+  if (actions.has("prune-baseline")) {
     const r = await updateBaseline(loaded, { prune: true });
-    fixed.push({ id: "check", action: "prune-baseline", command: fix.command, summary: `${r.removed.length} stale baseline entries removed` });
+    fixed.push({
+      id: "check",
+      action: "prune-baseline",
+      command: "callsign baseline --prune --json",
+      summary: `${r.removed.length} stale baseline entries removed`,
+    });
   }
   return fixed;
 }
@@ -160,7 +170,7 @@ async function diagnose(
   root: string,
   version: string,
   prechecked?: CheckProjectResult,
-): Promise<{ loaded: LoadedConfig | null; checks: DoctorCheck[]; scan?: ScanResult }> {
+): Promise<{ loaded: LoadedConfig | null; checks: DoctorCheck[]; scan?: ScanResult; checkResult: CheckResult | null }> {
   const pkg = readPackageJson(root);
   const checks: DoctorCheck[] = [];
   let loaded: LoadedConfig | null = null;
@@ -172,7 +182,7 @@ async function diagnose(
   const rootPkg = ws && ws.root !== resolve(root) ? readPackageJson(ws.root) : null;
 
   let checked: CheckProjectResult | null = null;
-  if (loaded) checked = prechecked ?? await checkProject(loaded);
+  if (loaded) checked = prechecked ?? await checkProject(loaded, { includeSource: true });
 
   const scanFiles = checked?.scan.files ?? [];
   const hasJs = checked ? scanFiles.some((f) => f.language === undefined) : true;
@@ -216,7 +226,7 @@ async function diagnose(
     checks.push(skipped("monitoring", "Skipped: the configuration is invalid"));
     checks.push(skipped("framework", "Skipped: the configuration is invalid"));
   }
-  return { loaded, checks, scan: checked?.scan };
+  return { loaded, checks, scan: checked?.scan, checkResult: checked?.result ?? null };
 }
 
 function skipped(id: DoctorCheckId, message: string): DoctorCheck {
@@ -605,6 +615,13 @@ function checkSource(r: CheckResult): DoctorCheck {
     fix = { action: "generate", command: "callsign generate --json", autoFixable: true, instructions: "Run generate (or doctor --fix), then commit the source and registry together." };
   } else if (allAuto && actions.size === 1 && actions.has("prune-baseline")) {
     fix = { action: "prune-baseline", command: "callsign baseline --prune --json", autoFixable: true, instructions: "Run baseline --prune (or doctor --fix), then commit the baseline." };
+  } else if (allAuto) {
+    fix = {
+      action: "fix-check-issues",
+      command: "callsign check --fix --json",
+      autoFixable: true,
+      instructions: "Run `callsign check --fix` (or `callsign doctor --fix`) to apply all safe fixes, then commit the updated files.",
+    };
   } else {
     fix = {
       action: "fix-check-issues",

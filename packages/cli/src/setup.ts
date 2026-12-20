@@ -166,6 +166,7 @@ export async function setup(root: string, version: string, options: SetupOptions
   // 5. Prove it works, then list what is left.
   const checkedProject = await checkProject(loadConfig(root), {
     scan: gen.filesChanged.length === 0 ? initialScan : undefined,
+    includeSource: true,
   });
   const checked = checkedProject.result;
   const report = await doctor(root, version, { checked: checkedProject });
