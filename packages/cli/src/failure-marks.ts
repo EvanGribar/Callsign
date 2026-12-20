@@ -11,6 +11,7 @@
  */
 import { CODE_PATTERN } from "./ids.js";
 import type { Node } from "./ast.js";
+import type { ErrorSite } from "./scan.js";
 
 /** The registry `type` of an explicitly marked failure. */
 export const FAILURE_SITE = "failure-site";
@@ -86,6 +87,26 @@ export function collectMarks(comments: Node[], source: string): FailureMark[] {
     });
   }
   return out;
+}
+
+/** Convert a parsed `FailureMark` into an `ErrorSite` for the scanner result. */
+export function markToSite(file: string, mark: FailureMark, symbol: string | null): ErrorSite {
+  return {
+    file,
+    line: mark.line,
+    column: mark.column,
+    kind: MARK_KIND,
+    type: FAILURE_SITE,
+    symbol,
+    message: mark.label,
+    messagePattern: null,
+    code: mark.code,
+    start: mark.start,
+    end: mark.end,
+    identifyUsable: true,
+    codeStart: mark.codeStart,
+    codeEnd: mark.codeEnd,
+  };
 }
 
 /** The nodes from the root down to the innermost one that contains `pos`. */

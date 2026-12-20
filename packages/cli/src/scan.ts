@@ -24,7 +24,7 @@ import {
   type WorkspaceHook,
 } from "./errors.js";
 import { packageErrors } from "./packages.js";
-import { ancestorsAt, collectMarks, FAILURE_SITE, MARK_KIND, type FailureMark } from "./failure-marks.js";
+import { ancestorsAt, collectMarks, markToSite, type FailureMark } from "./failure-marks.js";
 import { toPosix } from "./util.js";
 import { workspaceModules } from "./workspaces.js";
 import { languageOf } from "./languages/catalog.js";
@@ -999,22 +999,7 @@ function classify(parsed: ParsedFile, index: ErrorIndex, requests?: Map<string, 
   else if (hasRequire) moduleKind = "cjs";
 
   for (const m of marks) {
-    sites.push({
-      file,
-      line: m.line,
-      column: m.column,
-      kind: MARK_KIND,
-      type: FAILURE_SITE,
-      symbol: enclosingSymbol(ancestorsAt(program, m.anchor)),
-      message: m.label,
-      messagePattern: null,
-      code: m.code,
-      start: m.start,
-      end: m.end,
-      identifyUsable: true,
-      codeStart: m.codeStart,
-      codeEnd: m.codeEnd,
-    });
+    sites.push(markToSite(file, m, enclosingSymbol(ancestorsAt(program, m.anchor))));
   }
 
   const insertion = importInsertion(program, source);
