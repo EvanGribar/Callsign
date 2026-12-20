@@ -26,7 +26,7 @@ import {
 import { packageErrors } from "./packages.js";
 import { ancestorsAt, collectMarks, markToSite } from "./failure-marks.js";
 import { toPosix } from "./util.js";
-import { subpathImportResolver, workspaceModules } from "./workspaces.js";
+import { subpathImportResolver, withWorkspaceCache, workspaceModules } from "./workspaces.js";
 import { languageOf } from "./languages/catalog.js";
 import { buildForeignIndex, foreignFacts, scanForeign, type ForeignFacts, type ForeignIndex } from "./languages/foreign.js";
 import type { Instrument } from "./languages/native/common.js";
@@ -141,7 +141,7 @@ export async function discoverFiles(loaded: LoadedConfig): Promise<string[]> {
  * Directories below the root that have their own callsign.config.json: separate
  * projects (e.g. workspace packages), whose files this project leaves alone.
  */
-export function nestedProjects(loaded: LoadedConfig): string[] {
+function nestedProjects(loaded: LoadedConfig): string[] {
   return globSync([`**/${CONFIG_FILE}`], {
     cwd: loaded.root,
     ignore: ["**/.git/**", "**/node_modules/**"],
@@ -262,31 +262,33 @@ export interface ScanOptions {
 }
 
 export async function scanProject(loaded: LoadedConfig, options: ScanOptions = {}): Promise<ScanResult> {
-  const includeSource = options.includeSource ?? true;
-  const fileNames = discoverFilesSync(loaded);
-  const reads = await readSources(loaded.root, fileNames);
-  const { extracted, foreign, problems, index } = indexProjectFrom(loaded, fileNames, reads, new Map(), { extract: true, includeSource });
-  const foreignIndex = buildForeignIndex(foreign.map((f) => f.facts), loaded.config.errorClasses);
-  const branches = new Map<string, Set<number>>();
-  const jsFiles = extracted.map((ext) => resolveFile(ext, index, branches));
-  // An importing file may be visited after its helper. Resolve those references once.
-  for (let i = 0; i < jsFiles.length; i++) {
-    const f = jsFiles[i]!;
-    const starts = branches.get(f.file);
-    if (starts?.size) {
-      f.freshBranches = [...starts];
-      addFreshBranches(f, extracted[i]!, index, starts);
+  return withWorkspaceCache(async () => {
+    const includeSource = options.includeSource ?? true;
+    const fileNames = discoverFilesSync(loaded);
+    const reads = await readSources(loaded.root, fileNames);
+    const { extracted, foreign, problems, index } = indexProjectFrom(loaded, fileNames, reads, new Map(), { extract: true, includeSource });
+    const foreignIndex = buildForeignIndex(foreign.map((f) => f.facts), loaded.config.errorClasses);
+    const branches = new Map<string, Set<number>>();
+    const jsFiles = extracted.map((ext) => resolveFile(ext, index, branches));
+    // An importing file may be visited after its helper. Resolve those references once.
+    for (let i = 0; i < jsFiles.length; i++) {
+      const f = jsFiles[i]!;
+      const starts = branches.get(f.file);
+      if (starts?.size) {
+        f.freshBranches = [...starts];
+        addFreshBranches(f, extracted[i]!, index, starts);
+      }
     }
-  }
-  const foreignFiles = foreign.map((f) => {
-    const scan = scanForeign(f.file, f.source, languageOf(f.file)!, foreignIndex);
-    if (!includeSource) scan.source = "";
-    return scan;
+    const foreignFiles = foreign.map((f) => {
+      const scan = scanForeign(f.file, f.source, languageOf(f.file)!, foreignIndex);
+      if (!includeSource) scan.source = "";
+      return scan;
+    });
+    const files = [...jsFiles, ...foreignFiles].sort((a, b) =>
+      a.file < b.file ? -1 : a.file > b.file ? 1 : 0,
+    );
+    return { files, problems, sites: files.flatMap((f) => f.sites), ambiguous: files.flatMap((f) => f.ambiguous), throws: files.flatMap((f) => f.throws), index, foreignIndex };
   });
-  const files = [...jsFiles, ...foreignFiles].sort((a, b) =>
-    a.file < b.file ? -1 : a.file > b.file ? 1 : 0,
-  );
-  return { files, problems, sites: files.flatMap((f) => f.sites), ambiguous: files.flatMap((f) => f.ambiguous), throws: files.flatMap((f) => f.throws), index, foreignIndex };
 }
 
 /** Workspace package root -> its index (null while it is being built, to stop import cycles). */
