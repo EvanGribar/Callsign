@@ -30,9 +30,10 @@ runs one command and gets the exact file, function and line where the error was 
 
 > Set up Callsign and maintain error codes throughout this project.
 
-The agent installs Callsign from its latest GitHub release, gives every error a code, adds a check
-to your CI, and adds a short "Error codes" section to your project's `AGENTS.md` (or `CLAUDE.md`)
-so that every agent working in the repository follows the same rules.
+The agent installs Callsign with your project's package manager (or from a pinned GitHub release
+fallback), gives every error a code, adds a check to your CI, and adds a short "Error codes"
+section to your project's `AGENTS.md` (or `CLAUDE.md`) so that every agent working in the
+repository follows the same rules.
 
 **3. Review and commit what it did.** That's it. From here on, the agent uses Callsign whenever it
 is relevant.
@@ -87,7 +88,7 @@ let anyone go from a bug report or log line straight to the code that failed, so
   `.callsign/errors.json` with the source changes.
 - Codes printed by `generate --dry-run` are provisional previews: a real run mints different ones.
   Only quote or document codes from the real `generate` or from `check`/`inspect`.
-- Use the project's own CLI (`npx --no -- callsign`), never a bare `npx callsign`.
+- Use the project's own CLI (`npx --no -- callsign` or `npm exec callsign`) or scoped `npx @callsign/cli`, never a bare `npx callsign`.
 ```
 <!-- callsign:agents-snippet:end -->
 
@@ -98,7 +99,7 @@ task, so each description names the situations it covers.
 
 | Skill | The agent uses it when | What it teaches |
 |---|---|---|
-| [`callsign-setup`](../skills/callsign-setup/SKILL.md) | You ask to set up or upgrade Callsign, or to add error codes to a JavaScript or TypeScript project | Install both packages from the latest GitHub release with the project's package manager, run `init` and `generate`, add `check` to CI, add the agent instructions above, and report back |
+| [`callsign-setup`](../skills/callsign-setup/SKILL.md) | You ask to set up or upgrade Callsign, or to add error codes to a JavaScript or TypeScript project | Install `@callsign/runtime` and `@callsign/cli` (or `callsign-runtime` from PyPI) with the project's package manager, run `init` and `generate`, add `check` to CI, add the agent instructions above, and report back |
 | [`callsign`](../skills/callsign/SKILL.md) | The project has `callsign.config.json` and the agent sees an error code, edits code that raises errors, is finishing a task, or sees `callsign check` fail | Look codes up first, keep codes correct while editing, run `check` (and `generate`) before finishing, fix each kind of `check` failure correctly, and run `doctor` to diagnose the setup |
 
 One plugin, in [`plugins/callsign`](../plugins/callsign), serves both Claude Code and Codex. The
@@ -130,7 +131,8 @@ Callsign into your own tools.
 
 ### Running the CLI
 
-Agents run the project's locally installed CLI: `npx --no -- callsign <command>` with npm,
+Agents run the project's locally installed CLI: `npm exec callsign -- <command>` or
+`npx --no -- callsign <command>` with npm (or scoped `npx @callsign/cli <command>`),
 `pnpm exec callsign <command>` with pnpm, `yarn callsign` with yarn and `bun run callsign` with
 bun. They never run a bare `npx callsign`: an unrelated package named `callsign` exists on the npm
 registry, and npx would download it if the local install were missing.

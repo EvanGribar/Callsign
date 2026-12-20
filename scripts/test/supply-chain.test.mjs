@@ -69,6 +69,24 @@ describe("workflow checks", () => {
     assert.ok(files >= 4);
     assert.deepEqual(problems, []);
   });
+  it("publishes npm and PyPI packages via OIDC Trusted Publishing with post-publish verification and no long-lived tokens", () => {
+    const releaseYml = readFileSync(new URL("../../.github/workflows/release.yml", import.meta.url), "utf8");
+    assert.match(releaseYml, /^\s{2}publish-npm:/m);
+    assert.match(releaseYml, /^\s{2}publish-pypi:/m);
+    assert.match(releaseYml, /npm publish "\$tarball" --provenance --access public/);
+    assert.match(releaseYml, /uses: pypa\/gh-action-pypi-publish@[0-9a-f]{40}/);
+    assert.match(releaseYml, /npm audit signatures/);
+    assert.match(releaseYml, /callsign-runtime==\$\{version\}/);
+    assert.doesNotMatch(releaseYml, /NODE_AUTH_TOKEN|NPM_TOKEN|PYPI_API_TOKEN/);
+    for (const pkgPath of ["../../packages/cli/package.json", "../../packages/runtime/package.json"]) {
+      const pkg = JSON.parse(readFileSync(new URL(pkgPath, import.meta.url), "utf8"));
+      assert.equal(pkg.publishConfig?.access, "public");
+      assert.equal(pkg.publishConfig?.provenance, true);
+      for (const hook of ["preinstall", "install", "postinstall", "prepare"]) {
+        assert.equal(pkg.scripts?.[hook], undefined, `${pkg.name} must not define lifecycle script ${hook}`);
+      }
+    }
+  });
 });
 
 describe("SBOM", () => {

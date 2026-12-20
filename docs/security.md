@@ -67,28 +67,40 @@ between runs.
 
 ## How releases are built
 
-- **No npm registry.** Callsign ships only as GitHub Release assets, so there is no registry
-  account to take over and no install scripts.
-- **Built in CI from a tag.** The Release workflow runs the tests, packs the tarballs, installs them
-  into real projects with npm and pnpm, and only then publishes. It runs with the least privilege
-  each job needs, and every third-party action is pinned to a commit SHA (a CI check enforces this).
-- **Signed provenance.** Every release file (tarballs, installer, SBOMs and `SHA256SUMS`) has a
-  Sigstore-signed [build provenance attestation](https://docs.github.com/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds)
-  that names the repository, workflow and commit that built it. The workflow verifies them after
-  publishing.
+- **OIDC Trusted Publishing (no long-lived registry tokens).** `@callsign/runtime` and `@callsign/cli`
+  are published to npm with `--provenance`, and `callsign-runtime` is published to PyPI with PEP 740
+  digital attestations, using short-lived GitHub Actions OIDC tokens (`id-token: write`) with no
+  stored npm or PyPI API tokens. Neither npm package defines `postinstall` or lifecycle install scripts.
+- **Built in CI from a tag.** The Release workflow runs the tests, packs the tarballs and Python
+  wheel, installs the tarballs into real projects with npm and pnpm, and only then publishes. It
+  runs with the least privilege each job needs, and every third-party action is pinned to a commit
+  SHA (a CI check enforces this).
+- **Signed provenance.** Every npm release carries Sigstore-backed npm build provenance (verified
+  with `npm audit signatures`), every PyPI release carries PEP 740 attestations, and every GitHub
+  Release file (tarballs, wheel, installer, SBOMs and `SHA256SUMS`) has a Sigstore-signed
+  [build provenance attestation](https://docs.github.com/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds)
+  that names the repository, workflow and commit that built it. The workflow verifies every channel
+  after publishing.
 - **SBOM.** `callsign-cli-X.Y.Z.cdx.json` and `callsign-runtime-X.Y.Z.cdx.json` are
   [CycloneDX](https://cyclonedx.org/) software bills of materials of what each tarball depends on
   (production dependencies only, with SHA-512 hashes from the lockfile). The runtime has none.
-- **Pinned hashes.** The setup skill, the installer and the Action pin the SHA-256 of each tarball,
-  so a changed download is refused.
+- **Pinned hashes.** The setup skill fallback table, the fallback installer, and the Action pin the
+  SHA-256 of each tarball, so a changed download is refused.
 - **Automated upkeep.** Dependabot proposes updates to actions and dependencies, CodeQL scans the
   code and the workflows, and a weekly audit checks the production dependencies for known
   vulnerabilities.
 
 ## Verify a release
 
-With the [GitHub CLI](https://cli.github.com/), download a file from the release and verify that it
-was built by this repository's workflow:
+After installing `@callsign/runtime` and `@callsign/cli` from npm, verify their OIDC build
+provenance signatures:
+
+```bash
+npm audit signatures
+```
+
+For GitHub Release tarballs, use the [GitHub CLI](https://cli.github.com/) to verify that a file was
+built by this repository's workflow:
 
 ```bash
 gh release download v0.6.0 --repo EvanGribar/Callsign --pattern 'callsign-cli-*.tgz'

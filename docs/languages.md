@@ -24,39 +24,43 @@ unsupported instead of guessing.
 
 ## Setting up
 
-### Python and Go (one command, no `package.json` required)
+### Python and Go (no `package.json` required)
 
-You do not need npm or a `package.json` in your Python or Go repository (Node.js 22.12+ is only
-needed on the machine to run the installer and the local CLI). From the project root:
+You do not need a `package.json` in your Python or Go repository (Node.js 22.12+ is only needed on
+the machine to run `@callsign/cli`).
 
-```bash
-curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign-install.mjs
-node callsign-install.mjs
-```
+- **Python:** install `callsign-runtime` from PyPI with your Python package manager, then run the
+  scoped CLI (`npx @callsign/cli setup`):
 
-The installer verifies every download by SHA-256, installs `@callsign/cli` into `.callsign/cli/`
-(leaving your repository root free of `package.json` and `node_modules/`), wires the runtime
-library for Python or Go, and runs `callsign setup` (deriving the namespace from `pyproject.toml`
-or `go.mod`, assigning codes, adding the GitHub Action, and writing `AGENTS.md` with
-`node .callsign/cli/callsign.js`).
+  ```bash
+  pip install callsign-runtime
+  # or: uv add callsign-runtime
+  # or: poetry add callsign-runtime
+  npx @callsign/cli setup
+  ```
 
-To install the runtime library by hand:
-
-- **Python:** install the wheel attached to the GitHub release (no repository clone or build step),
-  or pass `--vendor-python` to `callsign-install.mjs` to copy `callsign/__init__.py` directly into
-  the repository:
+  In `pyproject.toml` or `requirements.txt`, declare `callsign-runtime` directly (no GitHub Release
+  wheel URL needed). For air-gapped or pinned-artifact installs, you can still install the GitHub
+  Release wheel directly or pass `--vendor-python` to `callsign-install.mjs`:
 
   ```bash
   pip install https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign_runtime-0.6.0-py3-none-any.whl
   ```
 
-  In `pyproject.toml` or `requirements.txt`, use PEP 508 direct URL syntax:
-  `"callsign-runtime @ https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign_runtime-0.6.0-py3-none-any.whl"`.
-
-- **Go:** require the Go submodule directly from GitHub:
+- **Go:** require the Go submodule directly from GitHub, then run `npx @callsign/cli setup`:
 
   ```bash
   go get github.com/EvanGribar/Callsign/runtimes/go/callsign@v0.6.0
+  npx @callsign/cli setup
+  ```
+
+- **Fallback one-command installer (verified GitHub Release artifacts):** to install `@callsign/cli`
+  into `.callsign/cli/` (leaving your repository root free of `package.json` and `node_modules/`)
+  and wire the Python wheel or Go module from SHA-256-verified GitHub Release assets:
+
+  ```bash
+  curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign-install.mjs
+  node callsign-install.mjs
   ```
 
 ### Configuration and language discovery
@@ -134,7 +138,8 @@ changing the error's type, message or stack.
 | PHP | `\Callsign\get_error_code($e)` | `\Callsign\find_error_code($e)` follows `getPrevious()` |
 | Ruby | `Callsign.get_error_code(e)` | `Callsign.find_error_code(e)` follows `cause` |
 
-Python and Go runtimes install directly from the GitHub release (wheel URL or `go get` above);
+Python installs from PyPI (`callsign-runtime`, with GitHub Release wheels as a fallback) and Go
+installs via `go get` above;
 the remaining five libraries live in [`runtimes/`](../runtimes) in this repository and are not yet
 published to Maven Central, NuGet, Packagist or RubyGems. Depend on those from a checkout of this
 repository (`mvn install` in `runtimes/jvm`, a `ProjectReference`, a Composer `path` repository,

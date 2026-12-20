@@ -1,12 +1,16 @@
 # Releasing
 
-Callsign is distributed through GitHub Releases and coding agent plugins. Nothing is published to
-the npm registry. Both packages (`@callsign/cli` and `@callsign/runtime`) share one version and are
-released together, and the agent plugin carries the same version.
+Callsign is published to **npm** (`@callsign/runtime` and `@callsign/cli`, with `--provenance`),
+**PyPI** (`callsign-runtime`, with PEP 740 attestations), **GitHub Releases** (tarballs, wheel,
+fallback installer, SBOMs, `SHA256SUMS`, and Sigstore attestations), and coding agent plugins.
+`@callsign/cli`, `@callsign/runtime`, `callsign-runtime`, and the agent plugin all share one
+version and are released together.
 
 | Channel | What ships | Where it's defined |
 |---|---|---|
-| GitHub Releases | `callsign-cli-X.Y.Z.tgz`, `callsign-runtime-X.Y.Z.tgz`, `callsign-install.mjs`, CycloneDX SBOMs (`*.cdx.json`), `SHA256SUMS`, each with a signed provenance attestation | [`.github/workflows/release.yml`](.github/workflows/release.yml) |
+| npm registry | `@callsign/runtime` and `@callsign/cli` published via OIDC Trusted Publishing (`--provenance --access public`, no long-lived token) | [`.github/workflows/release.yml`](.github/workflows/release.yml), [`packages/runtime/package.json`](packages/runtime/package.json), [`packages/cli/package.json`](packages/cli/package.json) |
+| PyPI | `callsign-runtime` pure-Python wheel published via PyPI Trusted Publishing over OIDC (`attestations: true`, no long-lived token) | [`.github/workflows/release.yml`](.github/workflows/release.yml), [`runtimes/python/pyproject.toml`](runtimes/python/pyproject.toml) |
+| GitHub Releases | `callsign-cli-X.Y.Z.tgz`, `callsign-runtime-X.Y.Z.tgz`, `callsign_runtime-X.Y.Z-py3-none-any.whl`, `callsign-install.mjs`, CycloneDX SBOMs (`*.cdx.json`), `SHA256SUMS`, each with a signed provenance attestation | [`.github/workflows/release.yml`](.github/workflows/release.yml) |
 | Claude Code plugin | The `callsign` plugin (skills `callsign` and `callsign-setup`) | [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json), [`plugins/callsign`](plugins/callsign) |
 | Codex plugin | The same plugin directory | [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json), [`plugins/callsign/plugin.json`](plugins/callsign/plugin.json) |
 | skills.sh | The two skills | [`skills/`](skills) |
@@ -23,36 +27,59 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
    `BREAKING CHANGE:` footer a breaking one (a minor bump while Callsign is below 1.0). `docs:`,
    `chore:`, `ci:`, `test:` and `refactor:` don't trigger a release.
 2. **release-please keeps a release PR open** (`chore(main): release X.Y.Z`) and updates it on every
-   push to `main`. It bumps the version in the root `package.json`, both packages, both plugin
-   manifests and `.release-please-manifest.json`, and writes the `CHANGELOG.md` entry. A follow-up
-   job in the same workflow updates the versioned install URLs in `README.md`, `docs/install.md`
-   and the setup skill, and re-syncs the plugin's copy of the skills.
+   push to `main`. It bumps the version in the root `package.json`, both npm packages, the Python
+   package (`runtimes/python/pyproject.toml` and `runtimes/python/src/callsign/__init__.py`), both
+   plugin manifests and `.release-please-manifest.json`, and writes the `CHANGELOG.md` entry. A
+   follow-up job in the same workflow updates the versioned install URLs in `README.md`,
+   `docs/install.md` and the setup skill, and re-syncs the plugin's copy of the skills.
 3. **Merging the release PR is the release.** release-please creates the tag `vX.Y.Z` and the GitHub
-   release, then calls the Release workflow, which builds, verifies and attaches the tarballs and
-   `SHA256SUMS`, adds install instructions to the release notes, and re-verifies from the public
-   URLs.
+   release, then calls the Release workflow, which builds and verifies the tarballs and Python
+   wheel, publishes to GitHub Releases, npm (OIDC with `--provenance`), and PyPI (OIDC with PEP 740
+   attestations), adds install instructions to the release notes, and re-verifies every published
+   channel (`SHA256SUMS`, `gh attestation verify`, `npm audit signatures`, and `pip install`).
 
 Claude Code keeps users on a plugin version until it changes, so the plugin version bump in the
 release PR is what delivers skill updates to them.
 
 ### Supply-chain notes
 
-The Release workflow signs build provenance for every asset (`actions/attest-build-provenance`; it needs
-`id-token: write` and `attestations: write`, which `release-please.yml` grants to its call) and then
-verifies each attestation with `gh attestation verify` against the published files. The CLI tarball
-contains an `npm-shrinkwrap.json` generated from `pnpm-lock.yaml` by `scripts/shrinkwrap.mjs`, and
-`scripts/sbom.mjs` writes the SBOMs; both run inside `pnpm pack:release`. Actions are pinned by full
-commit SHA (`node scripts/check-workflows.mjs` enforces it); Dependabot keeps the pins current.
-See [docs/security.md](docs/security.md).
+The Release workflow uses OIDC Trusted Publishing (`id-token: write`, which `release-please.yml`
+grants to its call) for all three publishing channels — no long-lived npm or PyPI API tokens are
+stored in repository secrets:
+
+- **npm:** `publish-npm` publishes the exact verified `release/callsign-{runtime,cli}-X.Y.Z.tgz`
+  tarballs with `npm publish ... --provenance --access public` (and `publishConfig.provenance: true`
+  in both manifests). `verify-release` installs both from npm and runs `npm audit signatures`.
+- **PyPI:** `publish-pypi` publishes `release/callsign_runtime-X.Y.Z-py3-none-any.whl` via
+  `pypa/gh-action-pypi-publish` with `attestations: true`. `verify-release` installs
+  `callsign-runtime==X.Y.Z` from PyPI in a fresh virtualenv and imports/exercises it.
+- **GitHub Releases:** `publish` signs build provenance for every asset
+  (`actions/attest-build-provenance`, requiring `id-token: write` and `attestations: write`) and
+  `verify-release` checks each attestation with `gh attestation verify`.
+
+The CLI tarball contains an `npm-shrinkwrap.json` generated from `pnpm-lock.yaml` by
+`scripts/shrinkwrap.mjs`, and `scripts/sbom.mjs` writes the SBOMs; both run inside
+`pnpm pack:release`. Neither npm package has `postinstall` or lifecycle install scripts. Actions are
+pinned by full commit SHA (`node scripts/check-workflows.mjs` enforces it); Dependabot keeps the
+pins current. See [docs/security.md](docs/security.md).
 
 ### One-time setup
 
-- Settings, Actions, General: turn on **Allow GitHub Actions to create and approve pull requests**,
-  so release-please can open its PR.
-- Optional: add a fine-grained personal access token for this repository (Contents and Pull
-  requests: read and write) as the secret `RELEASE_PLEASE_TOKEN`. Without it, release-please uses
-  the default `GITHUB_TOKEN`, and GitHub doesn't run CI on PRs that token opens. The release PR
-  then shows no checks; the Release workflow still runs the full verification before publishing.
+- **GitHub Actions PR permissions:** Settings, Actions, General: turn on **Allow GitHub Actions to
+  create and approve pull requests**, so release-please can open its PR.
+- **npm `@callsign` scope & Trusted Publishing:** verify ownership of the `@callsign` npm scope (or
+  reserve an approved scope before the first npm publish). In npm package settings for both
+  `@callsign/runtime` and `@callsign/cli`, configure **Trusted Publishing** for GitHub Actions:
+  repository `EvanGribar/Callsign`, workflow filename `release.yml`. Do **not** add an `NPM_TOKEN`
+  or `NODE_AUTH_TOKEN` secret.
+- **PyPI Trusted Publishing:** on PyPI, add a **Trusted Publisher** (or Pending Publisher before the
+  first upload) for `callsign-runtime`: owner `EvanGribar`, repository `Callsign`, workflow filename
+  `release.yml`. Do **not** add a `PYPI_API_TOKEN` secret.
+- **Optional `RELEASE_PLEASE_TOKEN`:** add a fine-grained personal access token for this repository
+  (Contents and Pull requests: read and write) as the secret `RELEASE_PLEASE_TOKEN`. Without it,
+  release-please uses the default `GITHUB_TOKEN`, and GitHub doesn't run CI on PRs that token opens.
+  The release PR then shows no checks; the Release workflow still runs the full verification before
+  publishing.
 
 ## First release (v0.1.0)
 

@@ -23,9 +23,9 @@ and Ruby, and lets you mark failures with a comment in 45 more languages (see
 [Languages](docs/languages.md)). Everything runs on your own machine and lives in
 your own repository: no account, hosted service or AI model is involved.
 
-> **Status:** pre-1.0, in active use. Callsign is distributed through
-> [GitHub Releases](https://github.com/EvanGribar/Callsign/releases/latest) and coding agent plugins,
-> not the npm registry. See [Install](docs/install.md).
+> **Status:** pre-1.0, in active use. Callsign is published to npm (`@callsign/runtime`,
+> `@callsign/cli`), PyPI (`callsign-runtime`), [GitHub Releases](https://github.com/EvanGribar/Callsign/releases/latest),
+> and coding agent plugins with OIDC build provenance. See [Install](docs/install.md).
 
 ## Get started with your coding agent
 
@@ -144,21 +144,25 @@ works](docs/how-it-works.md) explains this in depth.
 
 ## Running it yourself
 
-Callsign does not need an agent: every command works the same for a person, a script or CI. Every
-release has a one-command installer (`callsign-install.mjs`) that works in JavaScript/TypeScript
-projects as well as Python and Go repositories without `package.json`: see
-[Install](docs/install.md#option-2-one-command) and [Languages](docs/languages.md). To set up a
-JS/TS project by hand, install both packages from a GitHub release (Callsign is not on the npm
-registry), then run four commands:
+Callsign does not need an agent: every command works the same for a person, a script or CI. Install
+both scoped packages with your package manager (`npm`, `pnpm`, `yarn`, or `bun`, including
+`bun.lockb`), or `pip install callsign-runtime` for Python (see [Install](docs/install.md) and
+[Languages](docs/languages.md)):
 
 ```bash
-npm install https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign-runtime-0.6.0.tgz
-npm install --save-dev https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign-cli-0.6.0.tgz
+npm install @callsign/runtime
+npm install --save-dev @callsign/cli
 
-npx --no -- callsign init --namespace APP   # look at the project and report what it found
-npx --no -- callsign generate --dry-run     # preview the changes
-npx --no -- callsign generate               # add the codes and write the registry
-npx --no -- callsign check                  # add this to CI
+npx @callsign/cli setup --namespace APP    # config, codes, CI check, and AGENTS.md in one command
+```
+
+Or run each step by hand:
+
+```bash
+npm exec callsign -- init --namespace APP  # look at the project and report what it found
+npm exec callsign -- generate --dry-run    # preview the changes
+npm exec callsign -- generate              # add the codes and write the registry
+npm exec callsign -- check                 # add this to CI
 ```
 
 On GitHub, the [Callsign Action](docs/github-action.md) does the CI part (and shows code changes on pull requests) in one step.
@@ -166,8 +170,10 @@ On GitHub, the [Callsign Action](docs/github-action.md) does the CI part (and sh
 Then commit `callsign.config.json`, `.callsign/errors.json` and the source changes. If anyone on
 the team uses a coding agent, also paste the [agent instructions
 block](docs/agents.md#add-callsign-to-your-agent-instructions) into your `AGENTS.md`. The
-[install guide](docs/install.md) covers pnpm, upgrades and why the commands use `npx --no`.
-Run `npx --no -- callsign doctor` at any time to check the whole setup (packages, registry, CI,
+[install guide](docs/install.md) covers pnpm, yarn, bun, OIDC provenance (`npm audit signatures`),
+GitHub Release tarball fallbacks, and why commands use `npx @callsign/cli` / `npm exec callsign`
+instead of bare `npx callsign`.
+Run `npm exec callsign -- doctor` at any time to check the whole setup (packages, registry, CI,
 agent instructions, monitoring) and see how to fix anything that is missing.
 
 ## Documentation

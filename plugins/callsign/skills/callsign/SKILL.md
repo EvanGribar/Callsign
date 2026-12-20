@@ -35,7 +35,7 @@ working in). If it does not, this skill does not apply. If the user asks to add 
 
 Always run the project's locally installed CLI:
 
-- npm: `npx --no -- callsign <command>`
+- npm: `npm exec callsign -- <command>` or `npx --no -- callsign <command>` (or scoped `npx @callsign/cli <command>`)
 - pnpm: `pnpm exec callsign <command>`
 - yarn: `yarn callsign <command>`
 - bun: `bun run callsign <command>`

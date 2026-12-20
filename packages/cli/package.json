@@ -50,6 +50,7 @@
     "zod": "^4.6.7"
   },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "provenance": true
   }
 }

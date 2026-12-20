@@ -21,4 +21,4 @@ let anyone go from a bug report or log line straight to the code that failed, so
   \`.callsign/errors.json\` with the source changes.
 - Codes printed by \`generate --dry-run\` are provisional previews: a real run mints different ones.
   Only quote or document codes from the real \`generate\` or from \`check\`/\`inspect\`.
-- Use the project's own CLI (\`npx --no -- callsign\`), never a bare \`npx callsign\`.`;
+- Use the project's own CLI (\`npx --no -- callsign\` or \`npm exec callsign\`) or scoped \`npx @callsign/cli\`, never a bare \`npx callsign\`.`;
