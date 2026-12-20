@@ -1,11 +1,7 @@
 import type { SkipKind, ThrowAccount } from "./throws.js";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { dirname, join, posix, relative, resolve } from "node:path";
-import { parse, type ParserPlugin } from "@babel/parser";
-import ignore, { type Ignore } from "ignore";
-import { globSync } from "tinyglobby";
-import { insideRootChecker } from "./boundary.js";
+import { join, posix, relative } from "node:path";
 import { CONFIG_FILE, ConfigError, loadConfig, RUNTIME_MODULE, type LoadedConfig } from "./config.js";
 import { forEachChild, messagePattern, staticString, unwrapTs, type Node } from "./ast.js";
 import { collectBindings, isRuntimeSource, ScopeIndex } from "./scope.js";
@@ -29,267 +25,20 @@ import { createFailureCollector, isFailureFile, scanFailureAst, type FailureColl
 import { toPosix } from "./util.js";
 import { subpathImportResolver, withWorkspaceCache, workspaceModules } from "./workspaces.js";
 import { languageOf } from "./languages/catalog.js";
-import { buildForeignIndex, collectForeignFacts, scanForeign, type ForeignFacts, type ForeignIndex } from "./languages/foreign.js";
+import { buildForeignIndex, collectForeignFacts, scanForeign, type ForeignFacts } from "./languages/foreign.js";
 import type { Lexed } from "./languages/lexer.js";
-import type { Instrument } from "./languages/native/common.js";
+import { discoverFiles, discoverProjectFilesSync, nestedProjects } from "./discover.js";
+import { enclosingSymbol, parseAst, type ParsedAst, type ParsedComment } from "./parse-options.js";
+import type { AmbiguousSite, ErrorSite, FileScan, ForeignIndex, ScanProblem, ScanResult } from "./scan-types.js";
 
-export { SUPPORTED_CONSTRUCTORS };
-
-export interface ErrorSite {
-  /** Project-relative path with forward slashes. */
-  file: string;
-  /** 1-based line and column of the error expression. */
-  line: number;
-  column: number;
-  /** Constructor name (e.g. "Error"), or null when identify() wraps a non-constructor expression. */
-  kind: string | null;
-  /** Enclosing function/method name when determinable. */
-  symbol: string | null;
-  /** Static message text when the first argument is a plain string. */
-  message: string | null;
-  /**
-   * For a template literal message with substitutions (`Order ${id} not found`): its fixed text with
-   * each substitution shown as `${…}`. Informational only: never stored in the registry. `message` stays null.
-   */
-  messagePattern: string | null;
-  /** Identifier embedded in source, or null if the site is not yet identified. */
-  code: string | null;
-  /**
-   * `failure-site` for an explicit `// callsign:failure` mark (see failure-marks.ts); absent for errors, so
-   * every existing output is unchanged. For a mark, `start`/`end` cover the comment and `codeStart`/`codeEnd`
-   * the bare identifier inside it, not a string literal.
-   */
-  type?: "failure-site";
-  /** Byte offsets of the error expression, e.g. `new X(...)` (for instrumentation). */
-  start: number;
-  end: number;
-  /** For unidentified sites: whether the file's identify binding is visible (not shadowed) here. */
-  identifyUsable: boolean;
-  /** For identified sites: byte offsets of the code string literal (quotes included). */
-  codeStart: number | null;
-  codeEnd: number | null;
-  /**
-   * Languages other than JavaScript: the expression to wrap when it is not the source text as
-   * written (Python `raise ValueError` is wrapped as `ValueError()`). Never shown or stored.
-   */
-  wrapText?: string;
-}
-
-/**
- * A location that looks like it raises an error, but where Callsign cannot
- * prove that the expression creates a new error object. Reported, never
- * transformed.
- */
-export interface AmbiguousSite {
-  file: string;
-  line: number;
-  column: number;
-  symbol: string | null;
-  /** Source text of the expression (truncated). */
-  expression: string;
-  reason: string;
-}
-
-export interface FileScan {
-  file: string;
-  source: string;
-  sites: ErrorSite[];
-  ambiguous: AmbiguousSite[];
-  /** Every `throw` statement in the file and what became of it. */
-  throws: ThrowAccount[];
-  /** Local name bound to identify() from the runtime package, if imported. */
-  identifyLocal: string | null;
-  /** Whether a name is neither declared nor referenced anywhere in this file. */
-  isNameFree: (name: string) => boolean;
-  /** Info needed to insert an import. */
-  importInsertAt: number;
-  importInsertPrefix: string;
-  importInsertSuffix: string;
-  moduleKind: "esm" | "cjs" | "unknown";
-  /** The file's language id from the catalog; absent for JavaScript and TypeScript. */
-  language?: string;
-  /**
-   * Languages other than JavaScript: how `generate` wraps an error and imports the runtime, or
-   * null when the language has annotations only.
-   */
-  instrument?: Instrument | null;
-  /** Start offsets of fresh error branches requested by callers (including other files). */
-  freshBranches?: number[];
-}
-
-export interface ScanProblem {
-  file: string;
-  message: string;
-}
+export { SUPPORTED_CONSTRUCTORS, discoverFiles, enclosingSymbol, parseAst };
+export type { AmbiguousSite, ErrorSite, FileScan, ParsedAst, ParsedComment, ScanProblem, ScanResult };
 
 export interface ScanOptions {
   /** Retain each file's full source string on `FileScan.source` (default: `true`). Pass `false` for read-only scans. */
   includeSource?: boolean;
   /** Also analyze shipped JavaScript/TypeScript ASTs for failure candidates in the same pass. */
   failures?: boolean;
-}
-
-export interface ScanResult {
-  files: FileScan[];
-  problems: ScanProblem[];
-  sites: ErrorSite[];
-  ambiguous: AmbiguousSite[];
-  /** Every `throw` statement scanned, so nothing is dropped silently. */
-  throws: ThrowAccount[];
-  /** Error classes and factories known across the scanned files. */
-  index: ErrorIndex;
-  /** Exception classes known across the scanned files in other languages. */
-  foreignIndex: ForeignIndex;
-  /** Populated when `scanProject(loaded, { failures: true })` is called. */
-  failures?: FailureReport;
-}
-
-export async function discoverFiles(loaded: LoadedConfig): Promise<string[]> {
-  return discoverProjectFilesSync(loaded).files;
-}
-
-/**
- * Directories below the root that have their own callsign.config.json: separate
- * projects (e.g. workspace packages), whose files this project leaves alone.
- */
-function nestedProjects(loaded: LoadedConfig): string[] {
-  return globSync([`**/${CONFIG_FILE}`], {
-    cwd: loaded.root,
-    ignore: ["**/.git/**", "**/node_modules/**"],
-    onlyFiles: true,
-    dot: false,
-    expandDirectories: false,
-    followSymbolicLinks: false,
-  })
-    .map(toPosix)
-    .filter((f) => f !== CONFIG_FILE)
-    .map((f) => f.slice(0, -CONFIG_FILE.length - 1))
-    .sort();
-}
-
-interface DiscoveryResult {
-  files: string[];
-  nested: string[];
-}
-
-function discoverProjectFilesSync(loaded: LoadedConfig): DiscoveryResult {
-  const patterns = [...loaded.config.include, `**/${CONFIG_FILE}`];
-  if (loaded.config.gitignore) patterns.push("**/.gitignore");
-  const raw = globSync(patterns, {
-    cwd: loaded.root,
-    ignore: ["**/.git/**", ...loaded.exclude],
-    onlyFiles: true,
-    dot: false,
-    expandDirectories: false,
-    followSymbolicLinks: false,
-  });
-
-  const configSuffix = `/${CONFIG_FILE}`;
-  const nestedDirs: string[] = [];
-  const ignoreFiles: string[] = [];
-  const candidates: string[] = [];
-  for (const entry of raw) {
-    const f = toPosix(entry);
-    if (f === CONFIG_FILE) continue;
-    if (f.endsWith(configSuffix)) {
-      nestedDirs.push(f.slice(0, -configSuffix.length));
-    } else if (loaded.config.gitignore && (f === ".gitignore" || f.endsWith("/.gitignore"))) {
-      ignoreFiles.push(f);
-    } else {
-      candidates.push(f);
-    }
-  }
-  nestedDirs.sort();
-  const nestedPrefixes = nestedDirs.map((d) => `${d}/`);
-
-  // Never read or rewrite anything outside the project, or reached through a symlink
-  // (a symlink can point outside the root, or alias a file that is already scanned).
-  const insideRoot = insideRootChecker(loaded.root, { rejectSymlinks: true });
-  const normalized = candidates.filter((f) => {
-    const abs = join(loaded.root, f);
-    return insideRoot(abs) && !nestedPrefixes.some((d) => f.startsWith(d));
-  });
-  const projectIgnoreFiles = nestedPrefixes.length
-    ? ignoreFiles.filter((f) => !nestedPrefixes.some((d) => f.startsWith(d)))
-    : ignoreFiles;
-  const filtered = loaded.config.gitignore
-    ? applyGitignore(loaded, normalized, projectIgnoreFiles, insideRoot)
-    : normalized;
-  return { files: filtered.sort(), nested: nestedDirs };
-}
-
-interface IgnoreScope {
-  /** Directory of the ignore file, relative to root, with trailing slash ("" for root). */
-  dir: string;
-  matcher: Ignore;
-  /** Path from the ignore file's directory to the project root, with trailing slash ("" when it is inside the project). */
-  base?: string;
-}
-
-/** The nearest directory at or above `root` that holds a `.git`, or null outside a repository. */
-function findRepoRoot(root: string): string | null {
-  for (let current = resolve(root); ; ) {
-    if (existsSync(join(current, ".git"))) return current;
-    const parent = dirname(current);
-    if (parent === current) return null;
-    current = parent;
-  }
-}
-
-/**
- * Filter out files matched by .gitignore files (root and nested) and
- * .git/info/exclude, following git's rules: patterns are relative to the
- * directory of the file that declares them, deeper files take precedence, and
- * negations (`!pattern`) re-include files.
- */
-function applyGitignore(
-  loaded: LoadedConfig,
-  files: string[],
-  ignoreFiles: string[],
-  insideRoot: (target: string) => boolean,
-): string[] {
-  const scopes: IgnoreScope[] = [];
-  // When the project sits inside a larger repository (a package of a monorepo), git also applies the
-  // ignore files of every directory above it, up to the repository root, and the repository's exclude file.
-  const rootAbs = resolve(loaded.root);
-  const repoRoot = findRepoRoot(rootAbs);
-  const above: string[] = [];
-  if (repoRoot) {
-    for (let d = dirname(rootAbs); !relative(repoRoot, d).startsWith(".."); d = dirname(d)) {
-      above.unshift(d);
-      if (d === repoRoot) break;
-    }
-  }
-  const addIgnoreFile = (path: string, scope: Omit<IgnoreScope, "matcher">) => {
-    try {
-      if (existsSync(path)) scopes.push({ ...scope, matcher: ignore().add(readFileSync(path, "utf8")) });
-    } catch {
-      // Unreadable ignore file: fall back to not ignoring by it.
-    }
-  };
-  const baseFrom = (d: string) => `${toPosix(relative(d, rootAbs))}/`;
-  if (repoRoot && repoRoot !== rootAbs) addIgnoreFile(join(repoRoot, ".git/info/exclude"), { dir: "", base: baseFrom(repoRoot) });
-  else if (insideRoot(join(loaded.root, ".git/info/exclude"))) addIgnoreFile(join(loaded.root, ".git/info/exclude"), { dir: "" });
-  for (const d of above) addIgnoreFile(join(d, ".gitignore"), { dir: "", base: baseFrom(d) });
-  for (const f of ignoreFiles) {
-    const dir = f.slice(0, f.length - ".gitignore".length);
-    const path = join(loaded.root, f);
-    if (!insideRoot(path)) continue;
-    addIgnoreFile(path, { dir });
-  }
-  scopes.sort((a, b) => a.dir.split("/").length - b.dir.split("/").length || a.dir.localeCompare(b.dir));
-  if (scopes.length === 0) return files;
-
-  return files.filter((file) => {
-    let ignored = false;
-    for (const scope of scopes) {
-      if (!file.startsWith(scope.dir)) continue;
-      const result = scope.matcher.test((scope.base ?? "") + file.slice(scope.dir.length));
-      if (result.ignored) ignored = true;
-      else if (result.unignored) ignored = false;
-    }
-    return !ignored;
-  });
 }
 
 export async function scanProject(loaded: LoadedConfig, options: ScanOptions = {}): Promise<ScanResult> {
@@ -497,80 +246,6 @@ function workspaceHook(loaded: LoadedConfig, cache: IndexCache, nested?: string[
   };
 }
 
-const BASE_PLUGINS: ParserPlugin[] = ["decorators", "decoratorAutoAccessors", "deferredImportEvaluation"];
-
-function pluginsFor(file: string): ParserPlugin[] {
-  // Decorators (NestJS, TypeORM, Angular, MobX), auto-accessors (TS 4.9+), and deferred imports (TS 5.9+)
-  // are standard enough to always enable.
-  if (/\.(ts|mts|cts)$/.test(file)) return ["typescript", ...BASE_PLUGINS];
-  if (/\.tsx$/.test(file)) return ["typescript", "jsx", ...BASE_PLUGINS];
-  return ["jsx", ...BASE_PLUGINS];
-}
-
-/**
- * Errors Babel reports that leave a complete, correct syntax tree, so the file can
- * still be analyzed: TypeScript parameter decorators (`constructor(@Inject() x)`,
- * which only the legacy decorators proposal defines), decorated `declare` fields
- * and decorated abstract methods (`DecoratorAbstractMethod`), and a name declared
- * twice, which Babel flags for valid TypeScript such as a `declare global { var x }`
- * beside `export const x` (scope analysis already treats such names as unknown).
- */
-const RECOVERABLE = new Set([
-  "UnsupportedParameterDecorator",
-  "VarRedeclaration",
-  "DecoratorAbstractMethod",
-]);
-
-function keyName(key: Node | undefined): string | null {
-  if (!key) return null;
-  if (key.type === "Identifier" || key.type === "PrivateName") {
-    return key.type === "PrivateName" ? `#${key.id?.name ?? key.name}` : key.name;
-  }
-  return staticString(key);
-}
-
-/** Best-effort name of the function/method enclosing the node. */
-export function enclosingSymbol(ancestors: Node[]): string | null {
-  for (let i = ancestors.length - 1; i >= 0; i--) {
-    const node = ancestors[i]!;
-    const parent = ancestors[i - 1];
-    switch (node.type) {
-      case "FunctionDeclaration":
-        if (node.id) return node.id.name;
-        if (parent?.type === "ExportDefaultDeclaration") return "default";
-        break;
-      case "ClassMethod":
-      case "ClassPrivateMethod":
-      case "ObjectMethod": {
-        const method = keyName(node.key);
-        const cls = ancestors[i - 2];
-        const clsName =
-          (cls?.type === "ClassDeclaration" || cls?.type === "ClassExpression") && cls.id ? cls.id.name : null;
-        if (method) return clsName ? `${clsName}.${method}` : method;
-        break;
-      }
-      case "ArrowFunctionExpression":
-      case "FunctionExpression": {
-        const name = functionExpressionName(node, parent);
-        if (name) return name;
-        break;
-      }
-    }
-  }
-  return null;
-}
-
-/** The name a function expression is known by: its own, or the variable, property or export it is assigned to. */
-function functionExpressionName(node: Node, parent: Node | undefined): string | null {
-  if (node.id) return node.id.name;
-  if (!parent) return null;
-  if (parent.type === "VariableDeclarator" && parent.id?.type === "Identifier") return parent.id.name;
-  if ((parent.type === "ObjectProperty" || parent.type === "ClassProperty") && parent.value === node) return keyName(parent.key);
-  if (parent.type === "AssignmentExpression" && parent.left?.type === "MemberExpression") return keyName(parent.left.property);
-  if (parent.type === "ExportDefaultDeclaration") return "default";
-  return null;
-}
-
 interface ArgMessage {
   message: string | null;
   messagePattern: string | null;
@@ -701,28 +376,6 @@ const IGNORE_COMMENT = /^\s*\*?\s*callsign-ignore\b/;
 
 /** Comment text that opts an ambiguous error location into `generate`: `// callsign-track` (optionally followed by a reason). */
 const TRACK_COMMENT = /^\s*\*?\s*callsign-track\b/;
-
-export type ParsedComment = Node & {
-  value: string;
-  loc: { start: { line: number; column: number }; end: { line: number; column: number } };
-};
-
-export interface ParsedAst {
-  program: Node;
-  comments: ParsedComment[];
-}
-
-export function parseAst(file: string, source: string): ParsedAst {
-  const ast = parse(source, {
-    sourceType: "unambiguous",
-    plugins: pluginsFor(file),
-    allowReturnOutsideFunction: true,
-    errorRecovery: true,
-  }) as unknown as { program: Node; errors?: { reasonCode?: string }[]; comments?: ParsedComment[] };
-  const fatal = (ast.errors ?? []).find((e) => !RECOVERABLE.has(e.reasonCode ?? ""));
-  if (fatal) throw fatal;
-  return { program: ast.program, comments: ast.comments ?? [] };
-}
 
 function makeIsRuntimeIdentify(scope: ScopeIndex): (callee: Node | undefined) => boolean {
   return (callee: Node | undefined) => {

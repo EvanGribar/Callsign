@@ -124,8 +124,8 @@ describe("real output matches the schemas", () => {
     const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
     const union = (text: string, name: string) =>
       [...text.slice(text.indexOf(name)).split(";")[0]!.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]!);
-    expect([...schema.$defs.issue.properties.type.enum].sort()).toEqual(union(src("check.ts"), "export type CheckIssueType").sort());
-    expect([...schema.$defs.fixHint.properties.action.enum].sort()).toEqual(union(src("hints.ts"), "action:").sort());
+    expect([...schema.$defs.issue.properties.type.enum].sort()).toEqual(union(src("check-types.ts"), "export type CheckIssueType").sort());
+    expect([...schema.$defs.fixHint.properties.action.enum].sort()).toEqual(union(src("check-types.ts"), "action:").sort());
   });
 });
 

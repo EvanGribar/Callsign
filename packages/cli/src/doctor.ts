@@ -4,17 +4,34 @@ import { dirname, join, relative, resolve } from "node:path";
 import { updateBaseline } from "./baseline.js";
 import { checkProject, type CheckProjectResult, type CheckResult } from "./check.js";
 import { CONFIG_FILE, ConfigError, RUNTIME_MODULE, loadConfig, type LoadedConfig } from "./config.js";
-import { CiCoverage, isDirectory, readTextFile, type CiProject } from "./ci-coverage.js";
+import { docsUrl, REPO_URL } from "./constants.js";
+import { isDirectory, readTextFile } from "./ci-coverage.js";
 import { generateFromScan } from "./generate.js";
 import { DOCTOR_AUTO_FIX_ORDER, formatAutoFixCommand, type DoctorAutoFixAction } from "./hints.js";
 import { languageById } from "./languages/catalog.js";
+import {
+  checkAgents,
+  checkCi,
+  type DoctorCheck,
+  type DoctorCheckId,
+  type DoctorFix,
+  type DoctorStatus,
+} from "./repo-checks.js";
 import { detectCliRunner, formatCliCommand, formatCliJsonCommand, readPackageJson, suggestNamespace, suggestProjectName, upToRepoRoot, type PackageJson } from "./runner.js";
 import { codeOnly, importsModule, usesName } from "./wiring.js";
-import type { ScanResult } from "./scan.js";
+import type { ScanResult } from "./scan-types.js";
 import { toPosix } from "./util.js";
 import { findWorkspace, listProjects, withWorkspaceCache, type Workspace } from "./workspaces.js";
 
-export { readPackageJson, type PackageJson };
+export {
+  checkCi,
+  readPackageJson,
+  type DoctorCheck,
+  type DoctorCheckId,
+  type DoctorFix,
+  type DoctorStatus,
+  type PackageJson,
+};
 
 /**
  * `callsign doctor`: a health report on a project's whole Callsign setup, so an
@@ -28,51 +45,6 @@ export { readPackageJson, type PackageJson };
  * or agent, with instructions.
  */
 
-export type DoctorStatus = "pass" | "warn" | "fail" | "skip";
-
-export type DoctorCheckId = "config" | "workspace" | "cli" | "runtime" | "check" | "ambiguous" | "ci" | "agents" | "monitoring" | "framework" | "exposure";
-
-export interface DoctorFix {
-  action:
-    | "create-config"
-    | "choose-namespace"
-    | "fix-config"
-    | "install-cli"
-    | "install-runtime"
-    | "match-versions"
-    | "generate"
-    | "prune-baseline"
-    | "fix-check-issues"
-    | "choose-enforcement"
-    | "add-ci-check"
-    | "add-agent-instructions"
-    | "add-monitoring-helper"
-    | "add-framework-adapter";
-  /** The Callsign command that applies the fix, or null when a file has to be edited first. */
-  command: string | null;
-  /** True when running `command` alone fixes it; `doctor --fix` applies only these. */
-  autoFixable: boolean;
-  /** Ordered safe auto-fix actions applied by `doctor --fix`, when `autoFixable` is true. */
-  actions?: DoctorAutoFixAction[];
-  instructions: string;
-  /**
-   * A page that explains the fix in more depth: an https URL pinned to the release that is
-   * running, so it exists for people and agents who have only the installed package, not a clone.
-   * `instructions` is complete without it.
-   */
-  docs?: string | null;
-}
-
-export interface DoctorCheck {
-  id: DoctorCheckId;
-  status: DoctorStatus;
-  /** One line, e.g. "Registry in sync with the source". */
-  message: string;
-  /** Extra lines: file names, counts, versions. */
-  details: string[];
-  fix: DoctorFix | null;
-}
-
 export interface DoctorResult {
   /** False when any check failed. Warnings do not make it false. */
   ok: boolean;
@@ -84,15 +56,12 @@ export interface DoctorResult {
   fixed: { id: DoctorCheckId; action: DoctorFix["action"]; command: string; summary: string }[];
 }
 
-import { docsUrl, REPO_URL } from "./constants.js";
-
 const CLI_PACKAGE = "@callsign/cli";
 
 /** The release that carries the packages `version` is running from. */
 function releaseUrl(version: string): string {
   return `${REPO_URL}/releases/tag/v${version}`;
 }
-export const AGENTS_HEADING = /^## Error codes \(Callsign\)\s*$/m;
 
 /** Monitoring SDKs and the `@callsign/runtime/observability` helper that goes with each. */
 const MONITORING = [
@@ -703,86 +672,9 @@ function checkExposure(r: ExposureReport, runner: string): DoctorCheck {
   };
 }
 
-// ---------------------------------------------------------------- CI
-
 /** `file` in `dir`, as a path relative to the project root. */
 function shown(root: string, dir: string, file: string): string {
   return toPosix(relative(root, join(dir, file)));
-}
-
-/** CI config files at well-known paths: relative to the project root, and the directory (a repository level) each belongs to. */
-function ciFiles(root: string): { file: string; dir: string }[] {
-  const files: { file: string; dir: string }[] = [];
-  for (const dir of upToRepoRoot(root)) {
-    const workflows = join(dir, ".github", "workflows");
-    if (isDirectory(workflows)) {
-      for (const f of readdirSync(workflows)) if (/\.ya?ml$/.test(f)) files.push({ file: shown(root, dir, `.github/workflows/${f}`), dir });
-    }
-    for (const f of [".gitlab-ci.yml", ".circleci/config.yml", "azure-pipelines.yml", "bitbucket-pipelines.yml", "Jenkinsfile", ".buildkite/pipeline.yml"]) {
-      if (existsSync(join(dir, f))) files.push({ file: shown(root, dir, f), dir });
-    }
-  }
-  return files;
-}
-
-/** The project's package.json scripts, and the workspace root's when the project is a package below it. */
-function ciProject(root: string, pkg: PackageJson | null): CiProject {
-  const ws = findWorkspace(root);
-  const rootPkg = ws && ws.root !== resolve(root) ? readPackageJson(ws.root) : null;
-  return {
-    root,
-    name: pkg?.name ?? null,
-    own: pkg?.scripts ? { base: root, scripts: pkg.scripts } : null,
-    workspaceRoot: ws && rootPkg?.scripts ? { base: ws.root, scripts: rootPkg.scripts } : null,
-  };
-}
-
-export function checkCi(root: string, pkg: PackageJson | null, runner = detectCliRunner(root).runner): DoctorCheck {
-  const files = ciFiles(root);
-  const project = ciProject(root, pkg);
-  const found = files.filter(({ file, dir }) => {
-    const text = readTextFile(join(root, file), (p) => readFileSync(p, "utf8"));
-    return text !== null && new CiCoverage(dir, project).runsCheck(text);
-  });
-  if (found.length > 0) return { id: "ci", status: "pass", message: "CI runs callsign check", details: found.map((f) => f.file), fix: null };
-  return {
-    id: "ci",
-    status: "warn",
-    message: files.length ? "CI does not run callsign check" : "No CI configuration found",
-    details: files.map((f) => f.file),
-    fix: {
-      action: "add-ci-check",
-      command: null,
-      autoFixable: false,
-      instructions: `Add a step that runs \`${formatCliCommand(runner, "check")}\` next to the tests in CI. On GitHub Actions you can use the Callsign action instead: \`uses: EvanGribar/Callsign@v<release>\`. In a monorepo the step must run for this project (its directory, a \`working-directory\`, \`--cwd\` or \`--filter\`, or the workspace root).`,
-    },
-  };
-}
-
-// ---------------------------------------------------------------- agent instructions
-
-export function checkAgents(root: string, version: string, namespace?: string): DoctorCheck {
-  const candidates = upToRepoRoot(root).flatMap((dir) =>
-    ["AGENTS.md", "CLAUDE.md"].filter((f) => readTextFile(join(dir, f), (p) => readFileSync(p, "utf8")) !== null).map((f) => shown(root, dir, f)),
-  );
-  const found = candidates.filter((f) => AGENTS_HEADING.test(readTextFile(join(root, f), (p) => readFileSync(p, "utf8")) ?? ""));
-  if (found.length > 0) return { id: "agents", status: "pass", message: "Agent instructions found", details: found, fix: null };
-  const target = candidates[0] ?? "AGENTS.md";
-  const { runner } = detectCliRunner(root);
-  const ns = namespace ?? suggestNamespace(suggestProjectName(root)) ?? "APP";
-  return {
-    id: "agents",
-    status: "warn",
-    message: candidates.length ? `${candidates.join(" and ")} ${candidates.length === 1 ? "has" : "have"} no "Error codes (Callsign)" section` : "No AGENTS.md or CLAUDE.md with Callsign instructions",
-    details: [],
-    fix: {
-      action: "add-agent-instructions",
-      command: null,
-      autoFixable: false,
-      instructions: `Run \`${runner} setup --ci none\` to add the \`## Error codes (Callsign)\` section to ${target} (namespace ${ns}), or add it by hand so agents use \`${runner} context <code> --json\` (or \`inspect\` on CLI <=0.5.0) to look up codes, never hand-write Callsign error codes, and run \`${runner} check --json\` (and \`generate --json\` if needed) before finishing.`,
-      docs: docsUrl(version, "agents.md"),
-    },
-  };
 }
 
 // ---------------------------------------------------------------- monitoring

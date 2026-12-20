@@ -24,7 +24,9 @@ import type { LoadedConfig } from "./config.js";
 import { ancestorsAt, collectMarks, type FailureIntent, type FailureMark } from "./failure-marks.js";
 import { loadRegistry, registryPath, type Registry } from "./registry.js";
 import { languageOf } from "./languages/catalog.js";
-import { type ScanResult, discoverFiles, enclosingSymbol, parseAst } from "./scan.js";
+import { discoverFiles } from "./discover.js";
+import { enclosingSymbol, parseAst } from "./parse-options.js";
+import type { ScanResult } from "./scan-types.js";
 
 export type ExposureStatus =
   /** The mark's own code is written in its function (directly or through a constant in the same file). */

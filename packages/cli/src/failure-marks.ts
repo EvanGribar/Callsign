@@ -11,7 +11,7 @@
  */
 import { CODE_PATTERN } from "./ids.js";
 import type { Node } from "./ast.js";
-import type { ErrorSite } from "./scan.js";
+import type { ErrorSite } from "./scan-types.js";
 
 /** The registry `type` of an explicitly marked failure. */
 export const FAILURE_SITE = "failure-site";

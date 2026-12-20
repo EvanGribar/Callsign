@@ -4,7 +4,7 @@ import { planFileRewrite } from "../generate.js";
 import { mintCode } from "../ids.js";
 import { findReuses, retiredHistory } from "../integrity.js";
 import { findDuplicates, reconcile, registryPath, serializeRegistry } from "../registry.js";
-import type { ErrorSite, FileScan } from "../scan.js";
+import type { ErrorSite, FileScan } from "../scan-types.js";
 import { splitSites } from "../sites.js";
 import { collectProjectValidSites } from "./diagnostics.js";
 import {
