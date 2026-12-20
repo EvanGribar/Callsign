@@ -6,10 +6,11 @@ import { matchesTargetPaths, resolveTargetPaths } from "./target-paths.js";
 import { BaselineError, baselinePath, compareBaseline, readBaseline, updateBaseline } from "./baseline.js";
 import { CONFIG_FILE, type Enforcement, type LoadedConfig } from "./config.js";
 import { generate, PROVISIONAL_NOTICE, type GenerateResult } from "./generate.js";
-import { fixHint, type FixHint } from "./hints.js";
+import { fixHint, orderedAutoFixActions, type AutoFixAction, type FixHint } from "./hints.js";
 import { compareWithBase, findReuses, readBaseRegistry, retiredHistory } from "./integrity.js";
 import { recover } from "./recover.js";
 import { emptyRegistry, findDuplicates, readRegistry, reconcile, registryPath, type Registry, type RegistryChange } from "./registry.js";
+import { detectCliRunner, formatCliJsonCommand } from "./runner.js";
 import { scanProject, type AmbiguousSite, type ErrorSite, type ScanResult } from "./scan.js";
 import { splitSites } from "./sites.js";
 import { compareSites, normalizeRelPosix } from "./util.js";
@@ -99,6 +100,8 @@ export interface CheckResult {
   ok: boolean;
   /** True when every reported issue can be fixed by safe remediation actions (`callsign check --fix`). */
   autoFixable: boolean;
+  /** Ordered safe auto-fixable actions present in `issues`. */
+  autoFixActions: AutoFixAction[];
   issues: CheckIssue[];
   summary: { filesAnalyzed: number; errorLocations: number; identified: number; ambiguous: number; throws: ThrowSummary };
   scope: CheckScope;
@@ -286,6 +289,7 @@ export async function check(loaded: LoadedConfig, options: CheckOptions = {}): P
 export async function checkAndFix(loaded: LoadedConfig, options: CheckOptions & CheckFixOptions = {}): Promise<CheckResult> {
   const dryRun = Boolean(options.dryRun);
   const unsafe = Boolean(options.unsafe);
+  const { runner } = detectCliRunner(loaded.root);
   const initial = await check(loaded, options);
   const appliedFixes: AppliedFix[] = [];
   let preview: CheckFixPreview | undefined;
@@ -296,10 +300,10 @@ export async function checkAndFix(loaded: LoadedConfig, options: CheckOptions & 
     const recoverIssue = initial.issues.find((i) => i.fix.action === "restore-registry-history" && i.fix.autoFixable);
     if (recoverIssue && options.base !== undefined) {
       const r = await recover(loaded, { from: [options.base], dryRun });
-      if (r.problems.length === 0 && (r.recovered.length > 0 || r.registry.changed)) {
+      if (r.problems.length === 0 && r.failures.length === 0 && (r.recovered.length > 0 || r.registry.changed)) {
         appliedFixes.push({
           action: "restore-registry-history",
-          command: recoverIssue.fix.command ?? `callsign recover --from ${options.base} --json`,
+          command: recoverIssue.fix.command ?? formatCliJsonCommand(runner, `recover --from ${options.base}`),
           summary: `${r.recovered.length} codes ${dryRun ? "would be recovered" : "recovered"} from ${options.base}`,
           dryRun,
         });
@@ -324,13 +328,12 @@ export async function checkAndFix(loaded: LoadedConfig, options: CheckOptions & 
           parts.push(`${r.recodedReused.length} reused retired ${r.recodedReused.length === 1 ? "code" : "codes"} ${dryRun ? "would be recoded" : "recoded"}`);
         }
         parts.push(`registry ${r.registry.changed ? (dryRun ? "would be updated" : "updated") : "unchanged"}`);
-        const cmdParts = ["callsign generate"];
-        if (unsafe && r.recoded.length > 0) cmdParts.push("--fix-duplicates");
-        if (unsafe && r.recodedReused.length > 0) cmdParts.push("--fix-reused");
-        cmdParts.push("--json");
+        const cmdArgs = ["generate"];
+        if (unsafe && r.recoded.length > 0) cmdArgs.push("--fix-duplicates");
+        if (unsafe && r.recodedReused.length > 0) cmdArgs.push("--fix-reused");
         appliedFixes.push({
           action: "generate",
-          command: cmdParts.join(" "),
+          command: formatCliJsonCommand(runner, cmdArgs.join(" ")),
           summary: parts.join(", "),
           dryRun,
         });
@@ -353,7 +356,7 @@ export async function checkAndFix(loaded: LoadedConfig, options: CheckOptions & 
       if (r.removed.length > 0 || r.changed) {
         appliedFixes.push({
           action: "prune-baseline",
-          command: "callsign baseline --prune --json",
+          command: formatCliJsonCommand(runner, "baseline --prune"),
           summary: `${r.removed.length} stale baseline ${r.removed.length === 1 ? "entry" : "entries"} ${dryRun ? "would be removed" : "removed"}`,
           dryRun,
         });
@@ -435,10 +438,12 @@ export async function checkProject(
           ? limitToPaths(issues, targetPaths, registryFile, baselineFile)
           : { reported: issues, scope: FULL };
 
-  const withFixes = reported.map((i) => ({ ...i, fix: fixHint(i, { registryFile, baselineFile, configFile: CONFIG_FILE, base: options.base }) }));
+  const { runner } = detectCliRunner(loaded.root);
+  const withFixes = reported.map((i) => ({ ...i, fix: fixHint(i, { registryFile, baselineFile, configFile: CONFIG_FILE, base: options.base, runner }) }));
   const result: CheckResult = {
     ok: withFixes.length === 0,
     autoFixable: withFixes.length > 0 && withFixes.every((i) => i.fix.autoFixable),
+    autoFixActions: orderedAutoFixActions(withFixes),
     issues: withFixes,
     summary: {
       filesAnalyzed: scan.files.length,

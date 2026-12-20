@@ -8,6 +8,7 @@ import { checkProject, type CheckIssue } from "./check.js";
 import type { LoadedConfig } from "./config.js";
 import { CODE_PATTERN, NAMESPACE_PATTERN } from "./ids.js";
 import { emptyRegistry } from "./registry.js";
+import { detectCliRunner, formatCliCommand } from "./runner.js";
 import { formatIssues, versionProblem } from "./util.js";
 
 const manifestSchema = z.strictObject({
@@ -32,8 +33,8 @@ const manifestSchema = z.strictObject({
 export type ManifestFile = z.output<typeof manifestSchema>;
 
 export class ManifestError extends Error {
-  constructor(readonly issues: CheckIssue[]) {
-    super(`Cannot build a release manifest: the project has ${issues.length} consistency issue(s). Run \`callsign check\`.`);
+  constructor(readonly issues: CheckIssue[], runner = "callsign") {
+    super(`Cannot build a release manifest: the project has ${issues.length} consistency issue(s). Run \`${formatCliCommand(runner, "check")}\`.`);
     this.name = "ManifestError";
   }
 }
@@ -45,7 +46,7 @@ export class ManifestError extends Error {
  */
 export async function manifest(loaded: LoadedConfig, release: string): Promise<ManifestFile> {
   const { result, scan, registry: read } = await checkProject(loaded);
-  if (!result.ok) throw new ManifestError(result.issues);
+  if (!result.ok) throw new ManifestError(result.issues, detectCliRunner(loaded.root).runner);
 
   const registry = read ?? emptyRegistry(loaded.config.namespace);
   const errors: ManifestFile["errors"] = {};

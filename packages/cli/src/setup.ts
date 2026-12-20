@@ -114,6 +114,7 @@ export async function setup(root: string, version: string, options: SetupOptions
   return withWorkspaceCache(async () => {
   root = resolve(root);
   const pkg = readPackageJson(root);
+  const cli = detectCliRunner(root);
   const ws = findWorkspace(root);
   const isSingleRootExisting = existsSync(join(root, CONFIG_FILE)) && isRootProjectConfig(root) && ws !== null && ws.packages.every((p) => !p.hasConfig);
   if (ws && ws.root === root && ws.packages.length > 0 && !options.singleProject && !isSingleRootExisting) {
@@ -121,7 +122,6 @@ export async function setup(root: string, version: string, options: SetupOptions
   }
 
   const steps: SetupStep[] = [];
-  const cli = detectCliRunner(root);
   const namespace = options.namespace ?? suggestNamespace(suggestProjectName(root)) ?? "APP";
 
   // 1. Config

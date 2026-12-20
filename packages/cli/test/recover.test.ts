@@ -247,14 +247,16 @@ describe("callsign recover", () => {
     expect(existsSync(join(fx.root, ".callsign/errors.json.corrupt"))).toBe(false);
   });
 
-  it("skips bad revisions and other namespaces instead of failing or using them", async () => {
+  it("fails and leaves the registry untouched on bad --from revisions while skipping other namespaces", async () => {
     await lifecycle();
     fx.remove(REGISTRY);
     fx.write("callsign-manifest-9.json", JSON.stringify({ schemaVersion: 1, namespace: "XYZ", release: "9", commit: null, errors: { "XYZ-00000001": { file: "x.ts", line: 1, symbol: null, kind: null, message: null } } }));
     const r = await fx.cli("recover", "--from", "no-such-branch", "--from", "--upload-pack=evil", "--json");
-    expect(r.code).toBe(0);
+    expect(r.code).toBe(1);
+    expect(r.json.ok).toBe(false);
+    expect(r.json.failures.map((f: any) => f.source).sort()).toEqual(["--upload-pack=evil", "no-such-branch"]);
     expect(r.json.skipped.map((s: any) => s.source).sort()).toEqual(["--upload-pack=evil", "callsign-manifest-9.json", "no-such-branch"]);
-    expect(Object.keys(errors())).toEqual(["APP-0000000A", "APP-0000000B", "APP-0000000C"]);
+    expect(existsSync(join(fx.root, REGISTRY))).toBe(false);
   });
 
   it("changes nothing when a file cannot be parsed", async () => {
@@ -442,15 +444,18 @@ describe("callsign recover", () => {
     }
   });
 
-  it("handles --history in a non-git directory cleanly without crashing", async () => {
+  it("fails cleanly on --history in a non-git directory without crashing or writing the registry", async () => {
     fx = fixture({ "src/a.ts": throwing("APP-0000000A", "alpha", "alpha") });
     await fx.cli("generate");
     await fx.cli("manifest", "--release", "1.0.0", "--out", "callsign-manifest-1.0.0.json");
     fx.remove(REGISTRY);
     const r = await fx.cli("recover", "--history", "--json");
-    expect(r.code).toBe(0);
+    expect(r.code).toBe(1);
+    expect(r.json.ok).toBe(false);
+    expect(r.json.failures).toEqual([expect.objectContaining({ source: "git history" })]);
     expect(r.json.skipped).toEqual([expect.objectContaining({ source: "git history" })]);
     expect(r.json.sources).toEqual([expect.objectContaining({ kind: "manifest", codes: 1 })]);
+    expect(existsSync(join(fx.root, REGISTRY))).toBe(false);
   });
 
   it("handles git cat-file --batch exit errors without crashing or hanging", async () => {

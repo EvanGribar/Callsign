@@ -10,6 +10,7 @@ import type { FailureReport } from "./failures.js";
 import { languageOf } from "./languages/catalog.js";
 import { buildForeignIndex } from "./languages/foreign.js";
 import { splitSites, viewSite, type SiteView } from "./sites.js";
+import { detectCliRunner, formatCliCommand, formatCliJsonCommand } from "./runner.js";
 import { configFor, detectLanguages, type LanguageUse } from "./languages/detect.js";
 
 // ---------------------------------------------------------------- init
@@ -47,7 +48,7 @@ export interface InitResult {
 const STRICT_MAX = 5;
 const EXAMPLES = 5;
 
-function adviseEnforcement(summary: ScanSummary, current: EnforcementLevel): InitAdvice {
+function adviseEnforcement(summary: ScanSummary, current: EnforcementLevel, runner: string): InitAdvice {
   const unproven = summary.throws.filter((t) => t.outcome === "ambiguous");
   const base = {
     unprovenThrows: unproven.length,
@@ -58,25 +59,26 @@ function adviseEnforcement(summary: ScanSummary, current: EnforcementLevel): Ini
     return { ...base, recommended: current, reason: "Every throw Callsign found is either registered, ready for a code or deliberately skipped, so the default is enough.", nextSteps: [] };
   }
   const n = `${unproven.length} throw${unproven.length === 1 ? "" : "s"}`;
+  const checkCmd = formatCliCommand(runner, "check");
   if (current !== "default") {
-    return { ...base, recommended: current, reason: `${n} cannot be proven to create an error; \`${current}\` enforcement is already on, so \`callsign check\` reports them.`, nextSteps: [] };
+    return { ...base, recommended: current, reason: `${n} cannot be proven to create an error; \`${current}\` enforcement is already on, so \`${checkCmd}\` reports them.`, nextSteps: [] };
   }
-  const resolve = "Look at them with `callsign scan --json` (the `ambiguous` list and `throws` with outcome `ambiguous`), and resolve each: make it provable (import the error class or factory directly, or add the package to `packageErrors`), add `// callsign-track` on the line above and run `callsign generate`, or mark it `// callsign-ignore`.";
+  const resolve = `Look at them with \`${formatCliJsonCommand(runner, "scan")}\` (the \`ambiguous\` list and \`throws\` with outcome \`ambiguous\`), and resolve each: make it provable (import the error class or factory directly, or add the package to \`packageErrors\`), add \`// callsign-track\` on the line above and run \`${formatCliCommand(runner, "generate")}\`, or mark it \`// callsign-ignore\`.`;
   if (unproven.length <= STRICT_MAX) {
     return {
       ...base,
       recommended: "strict",
-      reason: `${n} cannot be proven to create an error and the default lets \`callsign check\` pass over them silently. There are few enough to resolve now, then \`strict\` keeps new ones from slipping in.`,
-      nextSteps: [resolve, 'Set "enforcement": "strict" in callsign.config.json (ask the project owner), then run `callsign check`.'],
+      reason: `${n} cannot be proven to create an error and the default lets \`${checkCmd}\` pass over them silently. There are few enough to resolve now, then \`strict\` keeps new ones from slipping in.`,
+      nextSteps: [resolve, `Set "enforcement": "strict" in callsign.config.json (ask the project owner), then run \`${checkCmd}\`.`],
     };
   }
   return {
     ...base,
     recommended: "baseline",
-    reason: `${n} cannot be proven to create an error and the default lets \`callsign check\` pass over them silently. That is too many to resolve at once; \`baseline\` accepts today's and fails only on new ones.`,
+    reason: `${n} cannot be proven to create an error and the default lets \`${checkCmd}\` pass over them silently. That is too many to resolve at once; \`baseline\` accepts today's and fails only on new ones.`,
     nextSteps: [
       'Set "enforcement": "baseline" in callsign.config.json (ask the project owner).',
-      "Run `callsign baseline` to record today's unproven throws in .callsign/baseline.json, and commit it.",
+      `Run \`${formatCliCommand(runner, "baseline")}\` to record today's unproven throws in .callsign/baseline.json, and commit it.`,
       resolve.replace("Look at them", "Over time, look at them"),
     ],
   };
@@ -111,7 +113,8 @@ export async function initWithScan(
     });
   }
   const summary = summarizeScan(loaded, scan);
-  const advice = adviseEnforcement(summary, loaded.config.enforcement);
+  const { runner } = detectCliRunner(loaded.root);
+  const advice = adviseEnforcement(summary, loaded.config.enforcement, runner);
   return {
     result: { configPath: CONFIG_FILE, configCreated, namespace: loaded.config.namespace, summary, advice, languages },
     loaded,
@@ -178,6 +181,10 @@ export interface InspectResult {
   source: { file: string; line: number | null; column: number | null; symbol: string | null };
   /** False when the registry says active but the code was not found in source. */
   sourceVerified: boolean;
+}
+
+export function hasRegistry(loaded: LoadedConfig): boolean {
+  return existsSync(registryPath(loaded.root, loaded.config.registry));
 }
 
 function readRegistryOrEmpty(loaded: LoadedConfig): Registry {

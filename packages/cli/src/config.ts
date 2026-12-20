@@ -359,7 +359,12 @@ export function writeDefaultConfig(root: string, namespace: string, layout?: { i
   const path = resolveInside(root, CONFIG_FILE, CONFIG_FILE);
   const parsed = configSchema.safeParse({ namespace });
   if (!parsed.success) {
-    throw new ConfigError("Invalid namespace", parsed.error.issues.map((i) => i.message));
+    const details = parsed.error.issues.map((i) => i.message);
+    const upper = namespace.toUpperCase();
+    if (upper !== namespace && configSchema.safeParse({ namespace: upper }).success) {
+      details.push(`Did you mean "${upper}"?`);
+    }
+    throw new ConfigError("Invalid namespace", details);
   }
   const body = {
     $schema: CONFIG_SCHEMA_URL,
