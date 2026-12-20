@@ -55,10 +55,12 @@ See [docs/security.md](docs/security.md).
 
 - Settings, Actions, General: turn on **Allow GitHub Actions to create and approve pull requests**,
   so release-please can open its PR.
-- Optional: add a fine-grained personal access token for this repository (Contents and Pull
-  requests: read and write) as the secret `RELEASE_PLEASE_TOKEN`. Without it, release-please uses
-  the default `GITHUB_TOKEN`, and GitHub doesn't run CI on PRs that token opens. The release PR
-  then shows no checks; the Release workflow still runs the full verification before publishing.
+- Checks on the release PR need no secret. GitHub doesn't start workflows for PRs that the default
+  `GITHUB_TOKEN` opens, so after each update the `release-pr-checks` job in `release-please.yml`
+  starts CI and CodeQL on the release PR branch with `workflow_dispatch`, which GitHub does allow.
+  Their results are the PR's required checks. Optional: a fine-grained personal access token for
+  this repository (Contents and Pull requests: read and write) as the secret `RELEASE_PLEASE_TOKEN`
+  is still used when set.
 
 ## First release (v0.1.0)
 

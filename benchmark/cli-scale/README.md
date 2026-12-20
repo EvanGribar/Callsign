@@ -52,7 +52,7 @@ Full tables: [`results/report.md`](results/report.md) (4-core x64 server, Node 2
 ### Incremental scanning and caching: not justified
 
 A cache would save at most the 1 to 10 seconds a CI run spends on `check`, only for projects far
-larger than the compatibility suite's (Next.js is about 25k locations). It would also add a place
+larger than the compatibility suite's (Next.js has 1,303 throws and 1,077 identified sites). It would also add a place
 where stale data can make `check` pass wrongly, which is the one failure Callsign must not have.
 Revisit it if a real project reports `check` over about 30 seconds. Until then the cheaper
 levers are enough: narrow `include`, use `exclude`, or split a monorepo into workspace packages.

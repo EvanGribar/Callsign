@@ -36,7 +36,7 @@ Each operation calibrates its iteration count from 64 toward 30 ms, warms up for
 three rounds, then runs 21 rounds interleaved with the other scenarios. Each pair
 subtracts the baseline time per operation in that round. The median additional
 time for identifying a new Error, throwing and catching it was 787, 698 and
-428 ns in three processes. Negative rounds were 5, 4 and 2 of 21. Short timings
+740 ns in three processes. Negative rounds were 5, 4 and 0 of 21. Short timings
 can fall below the measurement noise. Individual samples include iteration counts,
 and the first run also reports quartiles. Adapters use synthetic request objects.
 

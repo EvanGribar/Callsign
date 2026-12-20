@@ -5,6 +5,7 @@ coverage/
 .DS_Store
 release/
 npm-shrinkwrap.json
+packages/cli/config.schema.json
 
 # Runtime libraries for other languages
 runtimes/jvm/target/

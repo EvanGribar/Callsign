@@ -24,13 +24,15 @@ Three patterns, nothing else yet:
 
 | Pattern | What it is |
 | --- | --- |
-| `catch-block` | A `catch` block or `.catch()` handler that ignores the failure (`empty`), continues with a default (`default-value`), or only logs it (`log-only`). A handler that returns a message (`return "Error adding item to cart"`, `return { error: "..." }`) is reported first only when it is in a **server action** (`"use server"`, in the file or the function), because a returned string alone does not show that a person sees it (evidence `returns-message`, confidence low or medium, reason says "not verified"). A validation-looking call (`parse`, `validate`, `check...`) lowers the priority but is not assumed to be an expected outcome; input probes such as `JSON.parse` stay expected. Handlers that rethrow, report to an error tracker (Sentry and similar) or do real work with the error are not failure sites |
+| `catch-block` | A `catch` block or `.catch()` handler that ignores the failure (`empty`), continues with a default (`default-value`), or only logs it (`log-only`). A handler that returns a message (`return "Error adding item to cart"`, `return { error: "..." }`) is reported first only when it is in a **server action** (`"use server"`, in the file or the function), because a returned string alone does not show that a person sees it (evidence `returns-message`, confidence low or medium, reason says "not verified"). A validation-looking call (`parse`, `validate`, `check...`) lowers the priority but is not assumed to be an expected outcome; input probes such as `JSON.parse` stay expected. Catch blocks around a recognized dependency that wrap and rethrow, report to an error tracker (Sentry and similar), or show a user-facing error (`toast.error`, `setError`, …) are reported as `secondary`, `low`-confidence `surfaced` candidates; bare rethrows and other handled catches are not reported |
 | `failed-http-request` (experimental) | `if (!res.ok)` (or `res.ok ? … : null`) on a response, answered with a default or by logging and continuing. A not-ok branch that throws, shows the user a message or returns a failure result is handled, so it is not reported |
 | `server-5xx-response` | A server response with a literal 5xx status (`res.status(500)`, `NextResponse.json(…, { status: 503 })`, `new Response(…, { status: 502 })`, Hono `c.json(…, 500)`, Koa `ctx.status = 500`, Fastify `reply.code(500)`). 4xx responses are not reported |
 
-Returned failure objects (`{ success: false }`) and user-facing states (`toast.error`, `setError`)
-are not failure sites yet. They are only noted as context: a not-ok branch that shows a message or
-returns a failure result is treated as handled.
+Plain returned failure objects (`{ success: false }`, outside a server-action message return) are not
+failure sites yet. For `failed-http-request`, a not-ok branch that shows a user-facing message or
+returns a failure result is treated as handled and not reported; in `catch-block`, user-facing error
+calls (`toast.error`, `setError`, …) around a recognized dependency are reported as `secondary`,
+`low`-confidence `surfaced` candidates.
 
 ## How it decides
 
@@ -87,8 +89,8 @@ from the original 172-site holdout. See the [quality audit](../benchmark/failure
 
 | Measure (fresh sample) | Result |
 | --- | --- |
-| Catch-block candidates that labelers called real failures | **61%** (25 of 41), roughly ±15 points |
-| ...by confidence | medium 25 of 39; high 0 of 2 (too few to say). Confidence does not yet predict precision |
+| Catch-block candidates that labelers called real failures | **60.5%** (26 of 43), roughly ±15 points |
+| ...by confidence | high 0 of 2, medium 25 of 39, low 1 of 2 (high and low have too few sites to say). Confidence does not yet predict precision |
 | Reported expected outcomes that labelers agreed were expected | **88%** (52 of 59) |
 | Swallowed failures among catch blocks the tool did not report | 7 of 59 (12%) |
 
