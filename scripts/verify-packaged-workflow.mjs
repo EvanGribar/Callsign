@@ -142,7 +142,7 @@ try {
     eq(sums.includes(f), true, `SHA256SUMS lists ${f}`);
     eq(JSON.parse(readFileSync(join(releaseDir, f), "utf8")).bomFormat, "CycloneDX", `${f} is a CycloneDX document`);
   }
-  eq(readdirSync(releaseDir).filter((f) => f.endsWith(".cdx.json")).length, 2, "one SBOM per package");
+  eq(readdirSync(releaseDir).filter((f) => f.endsWith(".cdx.json")).length, 3, "one SBOM per package (CLI, runtime, Python wheel)");
   const cliSbom = JSON.parse(readFileSync(join(releaseDir, `callsign-cli-${version}.cdx.json`), "utf8"));
   for (const dep of ["@babel/parser", "commander", "ignore", "tinyglobby", "zod"]) {
     eq(cliSbom.components.some((c) => c.name === dep), true, `CLI SBOM lists bundled dependency ${dep}`);
