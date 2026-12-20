@@ -72,6 +72,19 @@ describe("GitHub Action", () => {
     }
   });
 
+  it("does not embed GitHub Actions expressions in action.yml description fields", () => {
+    const lines = readFileSync(join(repo, "action.yml"), "utf8").replace(/\r\n/g, "\n").split("\n");
+    for (const [index, line] of lines.entries()) {
+      if (/^\s*description\s*:/.test(line)) {
+        assert.doesNotMatch(
+          line,
+          /\$\{\{/,
+          `action.yml:${index + 1} description must not contain GitHub Actions expressions (\${{ ... }})`,
+        );
+      }
+    }
+  });
+
   it("enforces Node.js >=22.12 (#147)", () => {
     assert.equal(isSupportedNodeVersion("21.7.3"), false);
     assert.equal(isSupportedNodeVersion("22.11.0"), false);
