@@ -52,13 +52,20 @@ export function ensureBase(cwd, base, env = process.env, depth = 1000) {
   const baseRef = `origin/${base}`;
   const have = () => git(["rev-parse", "--verify", "--quiet", baseRef]).status === 0 && git(["merge-base", baseRef, "HEAD"]).status === 0;
   if (have()) return true;
-  const head = git(["rev-parse", "HEAD"]).stdout.trim();
+  const isShallow = () => git(["rev-parse", "--is-shallow-repository"]).stdout?.trim() === "true";
   const baseSpec = `+refs/heads/${base}:refs/remotes/origin/${base}`;
-  // Fetch the base branch, and HEAD again at the same depth: the merge base can be older than
-  // the one commit a shallow checkout has.
-  git(["fetch", "--no-tags", `--depth=${depth}`, "origin", baseSpec, ...(head ? [head] : [])]);
+  // Fetch the base branch on its own first so an unpushed local or fork HEAD cannot abort it.
+  git(["fetch", "--no-tags", ...(isShallow() ? [`--depth=${depth}`] : []), "origin", baseSpec]);
   if (have()) return true;
-  if (git(["rev-parse", "--is-shallow-repository"]).stdout.trim() === "true") {
+  if (isShallow()) {
+    const head = git(["rev-parse", "HEAD"]).stdout?.trim();
+    if (head) {
+      // Deepen HEAD separately when a shallow checkout does not yet reach the merge base.
+      git(["fetch", "--no-tags", `--depth=${depth}`, "origin", head]);
+      if (have()) return true;
+    }
+  }
+  if (isShallow()) {
     git(["fetch", "--no-tags", "--unshallow", "origin", baseSpec]);
   }
   return have();

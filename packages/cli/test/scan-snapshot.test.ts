@@ -43,8 +43,9 @@ it("fuses failure analysis across the 512-file tree cache boundary with zero ext
     const loaded = loadConfig(fx.root);
     const expectedSummary = await scanSummary(loaded);
     const expectedFailures = await scanFailures(loaded);
+    const { VERSION } = await import("../src/cli.js");
     const expectedJson = JSON.stringify(
-      { schemaVersion: 1, command: "scan", ok: true, ...expectedSummary, failures: expectedFailures },
+      { schemaVersion: 1, cliVersion: VERSION, command: "scan", ok: true, ...expectedSummary, failures: expectedFailures },
       null,
       2,
     );

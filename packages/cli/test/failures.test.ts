@@ -403,8 +403,9 @@ describe("scan --failures", () => {
     const loaded = loadConfig(f.root);
     const expectedSummary = await scanSummary(loaded);
     const expectedFailures = await scanFailures(loaded);
+    const { VERSION } = await import("../src/cli.js");
     const expectedJson = JSON.stringify(
-      { schemaVersion: 1, command: "scan", ok: expectedSummary.problems.length === 0, ...expectedSummary, failures: expectedFailures },
+      { schemaVersion: 1, cliVersion: VERSION, command: "scan", ok: expectedSummary.problems.length === 0, ...expectedSummary, failures: expectedFailures },
       null,
       2,
     );

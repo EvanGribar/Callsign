@@ -66,7 +66,7 @@ const defaultIo: Io = {
 };
 
 function emitJson(io: Io, command: string, ok: boolean, data: object, compact = false): void {
-  const payload = { schemaVersion: 1, command, ok, ...data };
+  const payload = { schemaVersion: 1, cliVersion: VERSION, command, ok, ...data };
   io.out(compact ? JSON.stringify(payload) : JSON.stringify(payload, null, 2));
 }
 

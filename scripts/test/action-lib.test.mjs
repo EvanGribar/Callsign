@@ -164,6 +164,30 @@ describe("ensureBase", () => {
     git(dir, "clone", "-q", "--depth=1", "--branch", "pr", "--no-tags", url, work);
     assert.equal(ensureBase(work, "nope"), false);
   });
+
+  it("fetches the base branch on a non-shallow single-branch checkout with an unpushed local commit on HEAD", () => {
+    const { dir, url } = remote();
+    const work = join(dir, "work");
+    git(dir, "clone", "-q", "--single-branch", "--branch", "pr", "--no-tags", url, work);
+    assert.equal(git(work, "rev-parse", "--is-shallow-repository"), "false");
+    writeFileSync(join(work, "local-ci.txt"), "local commit\n");
+    git(work, "add", ".");
+    git(work, "commit", "-q", "-m", "local CI commit");
+    assert.equal(ensureBase(work, "main"), true);
+    assert.ok(git(work, "merge-base", "origin/main", "HEAD"));
+  });
+
+  it("recovers the merge base on a shallow checkout with an unpushed local commit on HEAD", () => {
+    const { dir, url } = remote();
+    const work = join(dir, "work");
+    git(dir, "clone", "-q", "--depth=1", "--branch", "pr", "--no-tags", url, work);
+    assert.equal(git(work, "rev-parse", "--is-shallow-repository"), "true");
+    writeFileSync(join(work, "local-ci.txt"), "local commit\n");
+    git(work, "add", ".");
+    git(work, "commit", "-q", "-m", "local CI commit");
+    assert.equal(ensureBase(work, "main"), true);
+    assert.ok(git(work, "merge-base", "origin/main", "HEAD"));
+  });
 });
 
 describe("parseCheckJson and combineRawOutput", () => {
