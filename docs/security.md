@@ -53,8 +53,10 @@ permissions:
   contents: read
 ```
 
-Add `pull-requests: write` only if you set `comment: true`. The token is handed to the Action only
-in that case, and is never passed to the CLI or to git. The Action does not use `pull_request_target`,
+Add `pull-requests: write` only if you set `comment: true`. `action.yml` passes `INPUT_GITHUB_TOKEN`
+(defaulting to `${{ github.token }}`) to `action/run.mjs` on every run, `action/run.mjs` reads it
+only when `comment` is enabled, and deletes it from `childEnv` before spawning `callsign` or `git`.
+The Action does not use `pull_request_target`,
 needs no secrets, and refuses a `working-directory` outside the checkout. It runs the CLI with
 npm scripts disabled.
 

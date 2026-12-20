@@ -128,7 +128,13 @@ function jvmRuntime(semicolon: boolean) {
     const callees = [fq, ...(imported ? ["Callsign.identify"] : []), ...(staticImport ? ["identify"] : [])];
     const free = !identifiersIn(lx.mask).has("Callsign");
     const callee = imported ? "Callsign.identify" : free ? "Callsign.identify" : fq;
-    const importEdit = imported || !free ? null : insertAfter(lx, /^import\s[^\n]*/gm, /^package\s[^\n]*/m, `import ${JVM_PACKAGE}.Callsign${end}`);
+    const importEdit = imported || !free ? null : insertAfter(
+      lx,
+      /^import\s[^\n]*/gm,
+      /^package\s[^\n]*/m,
+      `import ${JVM_PACKAGE}.Callsign${end}`,
+      !semicolon ? { skipKotlinFileAnnotations: true } : undefined,
+    );
     return { callees, instrument: { wrap: (expr, code) => `${callee}(${expr}, "${code}")`, importEdit } };
   };
 }

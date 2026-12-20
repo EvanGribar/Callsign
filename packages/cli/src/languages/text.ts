@@ -166,9 +166,3 @@ export function indentAt(text: string, start: number): number {
 export function identifiersIn(mask: string): Set<string> {
   return new Set(mask.match(/[\p{L}_][\p{L}\p{N}_]*/gu) ?? []);
 }
-
-/** The offset just after the line holding `offset` (past its newline). */
-export function nextLineStart(text: string, offset: number): number {
-  const nl = text.indexOf("\n", offset);
-  return nl < 0 ? text.length : nl + 1;
-}

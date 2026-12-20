@@ -61,7 +61,7 @@ function adviseEnforcement(summary: ScanSummary, current: EnforcementLevel): Ini
   if (current !== "default") {
     return { ...base, recommended: current, reason: `${n} cannot be proven to create an error; \`${current}\` enforcement is already on, so \`callsign check\` reports them.`, nextSteps: [] };
   }
-  const resolve = "Look at them with `callsign scan --json` (the `ambiguous` list and `throws` with outcome `ambiguous`), and make each provable: import the error class directly, add the package to `packageErrors`, or wrap it with `identify()`; or mark it `// callsign-ignore`.";
+  const resolve = "Look at them with `callsign scan --json` (the `ambiguous` list and `throws` with outcome `ambiguous`), and resolve each: make it provable (import the error class or factory directly, or add the package to `packageErrors`), add `// callsign-track` on the line above and run `callsign generate`, or mark it `// callsign-ignore`.";
   if (unproven.length <= STRICT_MAX) {
     return {
       ...base,
