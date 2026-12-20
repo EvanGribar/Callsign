@@ -174,6 +174,122 @@ describe("generate rejects registry namespace mismatch (#151)", () => {
   });
 });
 
+describe("generate preserves cross-file fresh branches during rewrite verification", () => {
+  it("instruments unrelated sites and skips only a shadowed cross-file helper site", async () => {
+    fx = fixture({
+      "src/a.ts": `import { identify } from "@callsign/runtime";
+export function toError(err: unknown, identify?: (x: unknown) => void) {
+  if (err instanceof Error) return err;
+  return new Error("shadowed-helper");
+}
+export function fail() {
+  throw new Error("unrelated");
+}
+`,
+      "src/b.ts": `import { toError } from "./a";
+export function run(err: unknown) {
+  throw toError(err);
+}
+`,
+    });
+
+    const r = await fx.cli("generate", "--json");
+    expect(r.code).toBe(1);
+    expect(r.json.assigned.map((s: { message: string }) => s.message)).toEqual(["unrelated"]);
+    expect(r.json.skipped).toEqual([
+      expect.objectContaining({
+        file: "src/a.ts",
+        line: 4,
+        reason: expect.stringContaining("shadowed"),
+      }),
+    ]);
+
+    const outA = fx.read("src/a.ts");
+    expect(outA).toContain('return new Error("shadowed-helper");');
+    expect(outA).toMatch(new RegExp(`throw identify\\(new Error\\("unrelated"\\), "${CODE}"\\);`));
+
+    const chk = await fx.cli("check", "--json");
+    expect(chk.code).toBe(1);
+    expect(chk.json.issues).toEqual([
+      expect.objectContaining({ type: "missing-identifier", file: "src/a.ts", line: 4 }),
+    ]);
+
+    // Once the shadowing parameter is renamed, generate wraps the helper site and check passes.
+    fx.write("src/a.ts", outA.replace("identify?: (x: unknown) => void", "tag?: (x: unknown) => void"));
+    const r2 = await fx.cli("generate", "--json");
+    expect(r2.code).toBe(0);
+    expect(r2.json.skipped).toEqual([]);
+    expect((await fx.cli("check")).code).toBe(0);
+  });
+
+  it("shifts cross-file fresh-branch offsets across edits before and after a skipped site", async () => {
+    fx = fixture({
+      "src/a.ts": `import { identify } from "@callsign/runtime";
+export function before() {
+  throw new Error("before");
+}
+export function toError(err: unknown, identify?: (x: unknown) => void) {
+  if (err instanceof Error) return err;
+  return new Error("shadowed-helper");
+}
+export function after() {
+  throw new Error("after");
+}
+`,
+      "src/b.ts": `import { toError } from "./a";
+export function run(err: unknown) {
+  throw toError(err);
+}
+`,
+    });
+
+    const r = await fx.cli("generate", "--json");
+    expect(r.code).toBe(1);
+    expect(r.json.assigned.map((s: { message: string }) => s.message)).toEqual(["before", "after"]);
+    expect(r.json.skipped).toEqual([
+      expect.objectContaining({
+        file: "src/a.ts",
+        line: 7,
+        reason: expect.stringContaining("shadowed"),
+      }),
+    ]);
+
+    const outA = fx.read("src/a.ts");
+    expect(outA).toMatch(new RegExp(`throw identify\\(new Error\\("before"\\), "${CODE}"\\);`));
+    expect(outA).toContain('return new Error("shadowed-helper");');
+    expect(outA).toMatch(new RegExp(`throw identify\\(new Error\\("after"\\), "${CODE}"\\);`));
+  });
+
+  it("inserts an import before a cross-file fresh-branch site and wraps a site after it without double-counting", async () => {
+    fx = fixture({
+      "src/a.ts": `export function toError(err: unknown) {
+  if (err instanceof Error) return err;
+  return new Error("helper-fresh");
+}
+export function after() {
+  throw new Error("after");
+}
+`,
+      "src/b.ts": `import { toError } from "./a";
+export function run(err: unknown) {
+  throw toError(err);
+}
+`,
+    });
+
+    const r = await fx.cli("generate", "--json");
+    expect(r.code).toBe(0);
+    expect(r.json.skipped).toEqual([]);
+    expect(r.json.assigned.map((s: { message: string }) => s.message)).toEqual(["helper-fresh", "after"]);
+
+    const outA = fx.read("src/a.ts");
+    expect(outA).toContain('import { identify } from "@callsign/runtime";');
+    expect(outA).toMatch(new RegExp(`return identify\\(new Error\\("helper-fresh"\\), "${CODE}"\\);`));
+    expect(outA).toMatch(new RegExp(`throw identify\\(new Error\\("after"\\), "${CODE}"\\);`));
+    expect((await fx.cli("check")).code).toBe(0);
+  });
+});
+
 describe("generate excludes identify() code spans when updating shown codes", () => {
   it("recodes a duplicate failure mark and shown string without altering a same-function identify() call", async () => {
     fx = fixture({

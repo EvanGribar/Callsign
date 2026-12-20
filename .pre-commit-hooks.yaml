@@ -1,0 +1,16 @@
+- id: callsign-check
+  name: callsign check
+  description: Validate Callsign error identifiers and registry for modified files.
+  entry: callsign check
+  language: system
+  types: [text]
+  pass_filenames: true
+  require_serial: true
+- id: callsign-check-staged
+  name: callsign check (staged)
+  description: Validate Callsign error identifiers and registry across staged changes (including workspaces and deletions).
+  entry: callsign check --staged
+  language: system
+  pass_filenames: false
+  always_run: true
+  require_serial: true
