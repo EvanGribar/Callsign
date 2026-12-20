@@ -13,6 +13,10 @@
     "schemaVersion": {
       "const": 1
     },
+    "cliVersion": {
+      "type": "string",
+      "description": "Version of the Callsign CLI that produced this result."
+    },
     "command": {
       "const": "diff"
     },
