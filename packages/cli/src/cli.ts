@@ -6,7 +6,7 @@ import { ConfigError, loadConfig } from "./config.js";
 import { isValidCode } from "./ids.js";
 import { recover, type RecoverResult } from "./recover.js";
 import { BaselineError, updateBaseline, type BaselineEntry, type BaselineResult } from "./baseline.js";
-import { check, checkAndFix, type CheckFixPreview, type CheckResult } from "./check.js";
+import { check, checkAndFix, formatCheckJson, type CheckFixPreview, type CheckResult } from "./check.js";
 import { formatGithub } from "./github.js";
 import { formatSarif } from "./sarif.js";
 import { generate, type GenerateResult } from "./generate.js";
@@ -34,6 +34,7 @@ import {
   checkWorkspaceAndFix,
   describeProject,
   diffWorkspace,
+  formatWorkspaceCheckJson,
   fromRoot,
   generateWorkspace,
   loadProjects,
@@ -90,22 +91,29 @@ interface JsonErrorPayload {
   docs?: string;
 }
 
-function emitJson(io: Io, command: string, ok: boolean, data: object): void {
-  io.out(JSON.stringify({ schemaVersion: 1, cliVersion: VERSION, command, ok, ...data }, null, 2));
+function emitJson(io: Io, command: string, ok: boolean, data: object, compact = false): void {
+  const payload = { schemaVersion: 1, cliVersion: VERSION, command, ok, ...data };
+  io.out(compact ? JSON.stringify(payload) : JSON.stringify(payload, null, 2));
 }
 
-function emitJsonError(io: Io, command: string, error: JsonErrorPayload, extra: object = {}): void {
-  emitJson(io, command, false, {
-    error: {
-      type: error.type,
-      message: error.message,
-      details: error.details ?? [],
-      ...(error.workspace !== undefined ? { workspace: error.workspace } : {}),
-      ...(error.hint !== undefined ? { hint: error.hint } : {}),
-      ...(error.docs !== undefined ? { docs: error.docs } : {}),
+function emitJsonError(io: Io, command: string, error: JsonErrorPayload, extra: object = {}, compact = false): void {
+  emitJson(
+    io,
+    command,
+    false,
+    {
+      error: {
+        type: error.type,
+        message: error.message,
+        details: error.details ?? [],
+        ...(error.workspace !== undefined ? { workspace: error.workspace } : {}),
+        ...(error.hint !== undefined ? { hint: error.hint } : {}),
+        ...(error.docs !== undefined ? { docs: error.docs } : {}),
+      },
+      ...extra,
     },
-    ...extra,
-  });
+    compact,
+  );
 }
 
 function loc(s: { file: string; line: number | null }): string {
@@ -216,12 +224,14 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
   let exitCode: number = EXIT.ok;
   const program = new Command();
   const jsonRequested = argv.includes("--json") || isFormatJsonArg(argv);
+  const compactRequested = argv.includes("--compact");
   program
     .name("callsign")
     .description("Automatic, persistent error identifiers for humans and agents.")
     .version(VERSION)
     .option("--cwd <dir>", "project root", ".")
     .option("--json", "machine-readable output")
+    .option("--compact", "emit single-line JSON without indentation (and deduplicated fixes on check)")
     .configureHelp({ showGlobalOptions: true })
     .showHelpAfterError("(run with --help for usage)")
     .addHelpText(
@@ -238,6 +248,9 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
   const root = () => resolvePath(program.opts<{ cwd: string }>().cwd);
   const wantsJson = (opts?: { json?: boolean }): boolean => Boolean(program.opts<{ json?: boolean }>().json || opts?.json);
+  const isCompact = () => Boolean(program.opts<{ compact?: boolean }>().compact);
+  const emit = (command: string, ok: boolean, data: object) => emitJson(io, command, ok, data, isCompact());
+  const emitError = (command: string, error: JsonErrorPayload, extra: object = {}) => emitJsonError(io, command, error, extra, isCompact());
   /**
    * At a workspace root where packages have their own callsign.config.json, the
    * projects to run (each with its own namespace and registry); null otherwise,
@@ -265,7 +278,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         const workspace = (err as { workspace?: string }).workspace;
         const { hint, docs } = errorAdvice(err, VERSION, root());
         if (wantsJson(opts) || opts?.format === "json") {
-          emitJsonError(io, command, { type, message: (err as Error).message, details, workspace, hint, docs });
+          emitError(command, { type, message: (err as Error).message, details, workspace, hint, docs });
         } else {
           io.err(`Callsign: ${(err as Error).message}`);
           for (const d of details) io.err(`  ${d}`);
@@ -295,7 +308,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         if (wantsJson(opts)) {
           const summary: Partial<ScanSummary> = { ...r.summary };
           delete summary.sites;
-          emitJson(io, "init", r.summary.problems.length === 0, { ...r, summary });
+          emit("init", r.summary.problems.length === 0, { ...r, summary });
         } else {
           const runner = detectCliRunner(root()).runner;
           io.out("Callsign\n");
@@ -337,7 +350,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           singleProject: opts.singleProject,
           allowUnverifiedRuntime: opts.allowUnverifiedRuntime,
         });
-        if (wantsJson(opts)) emitJson(io, "setup", r.ok, r);
+        if (wantsJson(opts)) emit("setup", r.ok, r);
         else printSetup(io, r);
         return r.ok ? EXIT.ok : EXIT.failed;
       }),
@@ -375,7 +388,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
             };
           });
           const ok = results.every((r) => r.problems.length === 0);
-          if (wantsJson(opts)) emitJson(io, "scan", ok, { workspaces: results });
+          if (wantsJson(opts)) emit("scan", ok, { workspaces: results });
           else {
             ws.forEach((p, i) => {
               const s = results[i]!;
@@ -393,7 +406,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         const { summary: s, failures } = opts.failures
           ? await scanWithFailures(loaded)
           : { summary: await scanSummary(loaded), failures: null };
-        if (wantsJson(opts)) emitJson(io, "scan", s.problems.length === 0, failures ? { ...s, failures } : s);
+        if (wantsJson(opts)) emit("scan", s.problems.length === 0, failures ? { ...s, failures } : s);
         else {
           printSummary(io, s);
           for (const site of s.sites) io.out(`  ${site.code ?? "(none)".padEnd(12)}  ${describe(site)}`);
@@ -440,7 +453,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           const r = await planAnnotations(loaded, existing);
           writePlan(loaded, opts.file, r.plan);
           const counts = { entries: r.plan.entries.length, pending: r.plan.entries.filter((e) => e.decision === "pending").length, accepted: r.plan.entries.filter((e) => e.decision === "accept").length, rejected: r.plan.entries.filter((e) => e.decision === "reject").length };
-          if (wantsJson(opts)) emitJson(io, "annotate", true, { mode: "plan", file: opts.file, ...counts, skippedExperimental: r.skippedExperimental, skippedUnsupported: r.skippedUnsupported, alreadyMarked: r.alreadyMarked });
+          if (wantsJson(opts)) emit("annotate", true, { mode: "plan", file: opts.file, ...counts, skippedExperimental: r.skippedExperimental, skippedUnsupported: r.skippedUnsupported, alreadyMarked: r.alreadyMarked });
           else {
             io.out(`Wrote ${opts.file}: ${counts.entries} entries (${counts.pending} to review, ${counts.accepted} accepted, ${counts.rejected} rejected). No source changed.`);
             const skippedParts: string[] = [];
@@ -456,7 +469,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         const r = applyPlan(loaded, readPlan(resolveInside(loaded.root, opts.file, "--file")), write);
         const skipped = r.outcomes.filter((o) => o.status === "skipped").length;
         const ok = skipped === 0;
-        if (wantsJson(opts)) emitJson(io, "annotate", ok, { mode: "apply", write, dryRun: !!opts.dryRun, pending: r.pending, rejected: r.rejected, outcomes: r.outcomes });
+        if (wantsJson(opts)) emit("annotate", ok, { mode: "apply", write, dryRun: !!opts.dryRun, pending: r.pending, rejected: r.rejected, outcomes: r.outcomes });
         else {
           for (const o of r.outcomes) io.out(`  ${o.status === "skipped" ? `skipped (${o.reason})` : o.status}  ${o.file}:${o.line}  ${o.label}`);
           io.out(`${write ? "Annotated" : "Would annotate"} ${r.outcomes.length - skipped}, skipped ${skipped}, ${r.pending} still pending.`);
@@ -502,7 +515,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         if (ws) {
           const results = await generateWorkspace(ws, { workspaceRoot: root(), ...genOpts });
           const ok = results.every((r) => r.ok);
-          if (wantsJson(opts)) emitJson(io, "generate", ok, { workspaces: results });
+          if (wantsJson(opts)) emit("generate", ok, { workspaces: results });
           else
             ws.forEach((p, i) => {
               heading(p, i === 0);
@@ -512,7 +525,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         }
         const r = await generate(loadConfig(root()), genOpts);
         const ok = generated(r);
-        if (wantsJson(opts)) emitJson(io, "generate", ok, r);
+        if (wantsJson(opts)) emit("generate", ok, r);
         else printGenerate(io, r, runner);
         return ok ? EXIT.ok : EXIT.failed;
       }),
@@ -533,6 +546,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .option("--write", "alias for --fix")
     .option("--unsafe", "with --fix: also replace fixable duplicate identifiers and reused retired codes")
     .option("--dry-run", "with --fix: preview planned fixes without writing files (codes shown are provisional previews)")
+    .option("--max-issues <n>", "maximum number of issues to include in JSON output")
     .option("--format <format>", "output format: text, json, sarif or github")
     .option("--sarif-file <path>", "also write a SARIF 2.1.0 report to a project-relative file")
     .option("--json", "machine-readable output (alias for --format json)")
@@ -560,6 +574,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
             write?: boolean;
             unsafe?: boolean;
             dryRun?: boolean;
+            maxIssues?: string;
             format?: string;
             sarifFile?: string;
             json?: boolean;
@@ -576,6 +591,14 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           if (fix && opts.changed !== undefined) throw new UsageError("--fix cannot be used with --changed");
           if (fix && opts.staged) throw new UsageError("--fix cannot be used with --staged");
           if (fix && paths.length > 0) throw new UsageError("--fix cannot be used with positional paths");
+          let maxIssues: number | undefined;
+          if (opts.maxIssues !== undefined) {
+            const parsed = Number(opts.maxIssues);
+            if (!/^\d+$/.test(opts.maxIssues.trim()) || !Number.isSafeInteger(parsed) || parsed < 1) {
+              throw new UsageError("--max-issues must be a positive integer");
+            }
+            maxIssues = parsed;
+          }
           const format = resolveCheckFormat({ json: wantsJson(opts), format: opts.format });
           let sarifPath: string | undefined;
           if (opts.sarifFile !== undefined) {
@@ -585,14 +608,14 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           }
           const enforcement = opts.strict ? "strict" : opts.baseline ? "baseline" : undefined;
           const runner = detectCliRunner(root()).runner;
-          const emitCheckOutput = (r: CheckResult | WorkspaceCheckResult, printText: () => void): number => {
+          const emitCheckOutput = (r: CheckResult | WorkspaceCheckResult, formatJson: () => object, printText: () => void): number => {
             const sarifJson =
               format === "sarif" || sarifPath !== undefined ? JSON.stringify(formatSarif(r, { version: VERSION }), null, 2) : undefined;
             if (sarifPath !== undefined && sarifJson !== undefined) {
               mkdirSync(dirname(sarifPath), { recursive: true });
               writeFileSync(sarifPath, `${sarifJson}\n`);
             }
-            if (format === "json") emitJson(io, "check", r.ok, r);
+            if (format === "json") emit("check", r.ok, formatJson());
             else if (format === "sarif") io.out(sarifJson!);
             else if (format === "github") {
               const output = formatGithub(r, { root: root() });
@@ -613,7 +636,11 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
                   base: opts.base,
                   allowIdentifierChanges: opts.allowIdentifierChanges,
                 });
-            return emitCheckOutput(r, () => printWorkspaceCheck(io, r, runner));
+            return emitCheckOutput(
+              r,
+              () => formatWorkspaceCheckJson(r, { compact: isCompact(), maxIssues }),
+              () => printWorkspaceCheck(io, r, runner),
+            );
           }
           const r = fix
             ? await checkAndFix(loadConfig(root()), { enforcement, base: opts.base, allowIdentifierChanges: opts.allowIdentifierChanges, unsafe: opts.unsafe, dryRun: opts.dryRun })
@@ -625,7 +652,11 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
                 base: opts.base,
                 allowIdentifierChanges: opts.allowIdentifierChanges,
               });
-          return emitCheckOutput(r, () => printCheck(io, r, runner));
+          return emitCheckOutput(
+            r,
+            () => formatCheckJson(r, { compact: isCompact(), maxIssues }),
+            () => printCheck(io, r, runner),
+          );
         },
       ),
     );
@@ -649,7 +680,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         const ws = workspace();
         if (ws) {
           const results = await baselineWorkspace(ws, { prune: opts.prune, dryRun: opts.dryRun });
-          if (wantsJson(opts)) emitJson(io, "baseline", true, { workspaces: results });
+          if (wantsJson(opts)) emit("baseline", true, { workspaces: results });
           else
             ws.forEach((p, i) => {
               heading(p, i === 0);
@@ -658,7 +689,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           return EXIT.ok;
         }
         const r = await updateBaseline(loadConfig(root()), { prune: opts.prune, dryRun: opts.dryRun });
-        if (wantsJson(opts)) emitJson(io, "baseline", true, r);
+        if (wantsJson(opts)) emit("baseline", true, r);
         else printBaseline(io, r);
         return EXIT.ok;
       }),
@@ -689,7 +720,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         if (ws) {
           const results = await runInWorkspace(ws, async (p) => ({ ...describeProject(p), ...(await recover(p.loaded, options)) }));
           const ok = results.every((r) => r.problems.length === 0);
-          if (wantsJson(opts)) emitJson(io, "recover", ok, { workspaces: results });
+          if (wantsJson(opts)) emit("recover", ok, { workspaces: results });
           else
             ws.forEach((p, i) => {
               heading(p, i === 0);
@@ -698,7 +729,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           return ok ? EXIT.ok : EXIT.failed;
         }
         const r = await recover(loadConfig(root()), options);
-        if (wantsJson(opts)) emitJson(io, "recover", r.problems.length === 0, r);
+        if (wantsJson(opts)) emit("recover", r.problems.length === 0, r);
         else printRecover(io, r);
         return r.problems.length === 0 ? EXIT.ok : EXIT.failed;
       }),
@@ -735,7 +766,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         const project = owner ? { workspace: owner.dir } : {};
         const json = wantsJson(opts);
         const fail = (type: string, message: string, extra: object = {}) => {
-          if (json) emitJsonError(io, "inspect", { type, message }, extra);
+          if (json) emitError("inspect", { type, message }, extra);
           else io.err(message);
           return EXIT.failed;
         };
@@ -751,13 +782,13 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         if (manifestRef !== undefined) {
           const { result: rr, manifest: m } = await inspectRelease(active, code, manifestRef);
           if (!rr) return fail("not-in-manifest", `${code} is not in the manifest for release ${m.release} (${m.path})`, { manifest: m });
-          if (json) emitJson(io, "inspect", true, { ...project, ...rr });
+          if (json) emit("inspect", true, { ...project, ...rr });
           else printReleaseInspect(io, rr, runner);
           return EXIT.ok;
         }
         const r = await inspect(active, code);
         if (!r) return fail("not-found", `${code} is not in the registry${owner ? ` of ${owner.dir}` : ""}`, project);
-        if (json) emitJson(io, "inspect", true, { ...project, ...r });
+        if (json) emit("inspect", true, { ...project, ...r });
         else {
           if (owner) io.out(`Project: ${owner.dir === "." ? "workspace root" : owner.dir}`);
           printInspect(io, r, runner);
@@ -785,7 +816,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         if (ws) {
           const results = await runInWorkspace(ws, async (p) => ({ ...describeProject(p), ...(await exposureReport(p.loaded)) }));
           const ok = results.every(exposureOk);
-          if (wantsJson(opts)) emitJson(io, "exposure", ok, { workspaces: results });
+          if (wantsJson(opts)) emit("exposure", ok, { workspaces: results });
           else
             ws.forEach((p, i) => {
               heading(p, i === 0);
@@ -795,7 +826,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         }
         const report = await exposureReport(loadConfig(root()));
         const ok = exposureOk(report);
-        if (wantsJson(opts)) emitJson(io, "exposure", ok, { ...report });
+        if (wantsJson(opts)) emit("exposure", ok, { ...report });
         else printExposure(io, report);
         return ok ? EXIT.ok : EXIT.failed;
       }),
@@ -902,7 +933,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
                   ? { ...(item.workspace ? { workspace: item.workspace } : {}), ...item.result }
                   : { code: item.code, ok: false, error: item.error },
               );
-              emitJson(io, "context", ok, { count: results.length, results });
+              emit("context", ok, { count: results.length, results });
             } else {
               settled.forEach((item, i) => {
                 if (i > 0) io.out("\n---\n");
@@ -915,7 +946,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
 
           const rawCode = rawCodes[0];
           const fail = (type: string, message: string) => {
-            if (json) emitJsonError(io, "context", { type, message });
+            if (json) emitError("context", { type, message });
             else io.err(message);
             return EXIT.failed;
           };
@@ -929,7 +960,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           }
           const one = await lookupOne(resolved, event);
           if (!one.ok) return fail(one.error.type, one.error.message);
-          if (json) emitJson(io, "context", true, { ...(one.workspace ? { workspace: one.workspace } : {}), ...one.result });
+          if (json) emit("context", true, { ...(one.workspace ? { workspace: one.workspace } : {}), ...one.result });
           else printContext(io, one.result, runner);
           return EXIT.ok;
         },
@@ -1013,7 +1044,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
                 return limit === undefined ? all : all.slice(0, limit);
               })()
             : list(loadConfig(root()), filter);
-          if (wantsJson(opts)) emitJson(io, "list", true, { count: entries.length, errors: entries });
+          if (wantsJson(opts)) emit("list", true, { count: entries.length, errors: entries });
           else if (entries.length === 0) io.out("No registered errors.");
           else
             for (const e of entries) {
@@ -1060,7 +1091,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         } catch (err) {
           if (!(err instanceof ManifestError)) throw err;
           if (json) {
-            emitJsonError(io, "manifest", { type: "registry-inconsistent", message: err.message }, { issues: err.issues });
+            emitError("manifest", { type: "registry-inconsistent", message: err.message }, { issues: err.issues });
           } else {
             io.err(err.message);
             for (const i of err.issues) io.err(`  ${i.file ? `${i.file}${i.line ? `:${i.line}` : ""}: ` : ""}${i.message}`);
@@ -1072,10 +1103,10 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           const outPath = resolveInside(root(), opts.out, "--out");
           mkdirSync(dirname(outPath), { recursive: true });
           writeFileSync(outPath, body);
-          if (json) emitJson(io, "manifest", true, { path: opts.out, errors: Object.keys(m.errors).length });
+          if (json) emit("manifest", true, { path: opts.out, errors: Object.keys(m.errors).length });
           else io.out(`Wrote ${opts.out} (${Object.keys(m.errors).length} errors, release ${m.release})`);
         } else if (json) {
-          emitJson(io, "manifest", true, { manifest: m });
+          emit("manifest", true, { manifest: m });
         } else {
           io.out(body);
         }
@@ -1107,7 +1138,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         const ws = workspace();
         if (ws) {
           const results = diffWorkspace(root(), ws, from, to);
-          if (json) emitJson(io, "diff", true, { workspaces: results });
+          if (json) emit("diff", true, { workspaces: results });
           else if (opts.markdown) io.out(formatWorkspaceMarkdown(results));
           else
             ws.forEach((p, i) => {
@@ -1118,7 +1149,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           return EXIT.ok;
         }
         const r = diff(loadConfig(root()), from, to);
-        if (json) emitJson(io, "diff", true, r);
+        if (json) emit("diff", true, r);
         else io.out(opts.markdown ? formatMarkdown(r) : formatText(r));
         return EXIT.ok;
       }),
@@ -1146,7 +1177,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         if (projects) {
           const results = await runInWorkspace(projects, async (p) => ({ dir: p.dir, name: p.name, ...(await doctor(p.root, VERSION, { fix: opts.fix })) }));
           const ok = results.every((r) => r.ok);
-          if (json) emitJson(io, "doctor", ok, { version: VERSION, workspaces: results });
+          if (json) emit("doctor", ok, { version: VERSION, workspaces: results });
           else
             results.forEach((r, i) => {
               io.out(`${i === 0 ? "" : "\n"}── ${r.dir === "." ? "workspace root" : r.dir}`);
@@ -1155,7 +1186,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           return ok ? EXIT.ok : EXIT.failed;
         }
         const r = await doctor(root(), VERSION, { fix: opts.fix });
-        if (json) emitJson(io, "doctor", r.ok, r);
+        if (json) emit("doctor", r.ok, r);
         else printDoctor(io, r, runner);
         return r.ok ? EXIT.ok : EXIT.failed;
       }),
@@ -1178,12 +1209,12 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         const ws = workspace();
         if (ws) {
           const r = await ejectWorkspace(root(), ws, options);
-          if (opts.json) emitJson(io, "eject", r.ok, r);
+          if (wantsJson(opts)) emit("eject", r.ok, r);
           else printWorkspaceEject(io, r);
           return r.ok ? EXIT.ok : EXIT.failed;
         }
         const r = await eject(loadConfig(root()), options);
-        if (opts.json) emitJson(io, "eject", r.ok, r);
+        if (wantsJson(opts)) emit("eject", r.ok, r);
         else printEject(io, r);
         return r.ok ? EXIT.ok : EXIT.failed;
       }),
@@ -1210,7 +1241,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       // A usage error (missing argument, unknown option) under --json is still exit 2, with the JSON envelope.
       if (jsonRequested && err.exitCode !== 0 && err.code !== "commander.version") {
         const command = argv.find((a) => program.commands.some((c) => c.name() === a)) ?? "callsign";
-        emitJsonError(io, command, { type: "usage", message: err.message.replace(/^error: /, "") });
+        emitJsonError(io, command, { type: "usage", message: err.message.replace(/^error: /, "") }, {}, compactRequested);
         return EXIT.error;
       }
       return err.code === "commander.helpDisplayed" || err.code === "commander.version" || err.exitCode === 0
