@@ -240,11 +240,12 @@ skip this step if the file already has a "## Error codes (Callsign)" section.
 This project gives every error a permanent code like `APP-8F29C2A1`, using Callsign. The codes
 let anyone go from a bug report or log line straight to the code that failed, so keep them correct.
 
-- **Given an error code?** Run `npx --no -- callsign inspect <code> --json` first and start from
-  the file and line it reports. To match the error against a log line or report, use `message`;
-  when `message` is `null` (the text is built at run time), use `messagePattern` instead, for
-  example `Order ${…} not found`, where each `${…}` varies. A null `message` does not mean the
-  error has no message, and `messagePattern` is read from the source, never from the registry.
+- **Given an error code?** Run `npx --no -- callsign context <code> --json` first (or
+  `npx --no -- callsign inspect <code> --json` on CLI 0.5.0 or older) and start from the file and
+  line it reports. To match the error against a log line or report, use `message`; when `message`
+  is `null` (the text is built at run time), use `messagePattern` instead, for example
+  `Order ${…} not found`, where each `${…}` varies. A null `message` does not mean the error has
+  no message, and `messagePattern` is read from the source, never from the registry.
 - **Adding an error?** Raise or throw a plain error in the project's language (or a custom error
   class). Never copy, edit or invent a Callsign error code or wrapper call: Callsign assigns codes.
 - **Moving, renaming or rewording code?** Fine. Keep the existing Callsign wrapper or annotation;
