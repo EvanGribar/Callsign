@@ -14,6 +14,7 @@ Latest release this table knows: 0.6.0
 | --- | --- |
 | `callsign annotate` | 0.6.0 |
 | `callsign annotate --apply` | 0.6.0 |
+| `callsign annotate --dry-run` | unreleased |
 | `callsign annotate --file` | 0.6.0 |
 | `callsign annotate --json` | 0.6.0 |
 | `callsign annotate --plan` | 0.6.0 |

@@ -159,10 +159,10 @@ change anything, make the smallest fix, and add or update a test that reproduces
 - **Reviewing many candidates:** run `callsign annotate --plan`. It writes `.callsign/annotation-plan.json`
   and changes no source. Read each entry's `snippet`, `reasons` and `guarded` call, and the code around it, then set
   `decision` to `"accept"` only when a person would need to act on that failure (a real dependency
-  failed and the code carried on). Otherwise set `"reject"` with a short `note`. Edit `label` to say what
-  failed. Use `"pending"` for anything you cannot judge, and tell the user about those. Then
-  `callsign annotate --apply` previews, `--apply --write` adds the comments, and step 3
-  assigns the codes. Never edit `fileHash`, `file` or `line`.
+  failed and the code carried on). Otherwise set `"reject"` with a short `note`. Optionally set `intent` to
+  `"user-facing"` or `"internal"` and edit `label` to say what failed. Use `"pending"` for anything you cannot judge,
+  and tell the user about those. Then `callsign annotate --apply --dry-run` previews, `callsign annotate --apply` adds
+  the comments, and step 3 assigns the codes. Never edit `fileHash`, `file` or `line`.
 
 ## 3. Before you finish a task
 

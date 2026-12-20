@@ -219,7 +219,7 @@ describe("callsign exposure and check", () => {
     expect(r.out).not.toContain("proves");
   });
 
-  it("reports a stale reference without failing, and check only fails in strict mode", async () => {
+  it("exits 1 with ok: false on a stale reference, and check only fails in strict mode", async () => {
     fx = fixture({ "src/a.ts": MARKED('"Could not save"') });
     await fx.cli("generate");
     const code = /APP-[0-9A-F]{8}/.exec(fx.read("src/a.ts"))![0];
@@ -232,7 +232,9 @@ describe("callsign exposure and check", () => {
     fx.write("src/a.ts", fx.read("src/a.ts").replace('"Could not save"', `"Could not save (${oldCode})"`));
 
     const rep = await fx.cli("exposure", "--json");
-    expect(rep.code).toBe(0);
+    expect(rep.code).toBe(1);
+    expect(rep.json.ok).toBe(false);
+    expect(rep.json.summary.violations).toBe(1);
     expect(rep.json.findings[0]).toMatchObject({ code, status: "stale-reference", severity: "violation" });
     expect((await fx.cli("check")).code).toBe(0); // default: unchanged
 
@@ -245,6 +247,9 @@ describe("callsign exposure and check", () => {
     // Fixing the message clears it.
     fx.write("src/a.ts", fx.read("src/a.ts").replace(`(${oldCode})`, `(${code})`));
     expect((await fx.cli("check")).code).toBe(0);
+    const fixed = await fx.cli("exposure", "--json");
+    expect(fixed.code).toBe(0);
+    expect(fixed.json.ok).toBe(true);
   });
 
   it("strict mode never fails on warnings, ambiguity or unknown codes", async () => {
@@ -290,11 +295,46 @@ describe("callsign exposure and check", () => {
     expect(conflict.json.issues.map((i: any) => i.type)).toContain("registry-conflict");
   });
 
-  it("says plainly when there is nothing to check", async () => {
+  it("says plainly when there is nothing to check and points to scan --failures and annotate --plan", async () => {
     fx = fixture({ "src/a.ts": `export function f() {\n  throw new Error("x");\n}\n` });
     const r = await fx.cli("exposure");
     expect(r.code).toBe(0);
     expect(r.out).toContain("Failure annotations: 0");
+    expect(r.out).toContain("callsign scan --failures");
+    expect(r.out).toContain("callsign annotate --plan");
+  });
+
+  it("exits 1 with ok: false when an annotated file fails to parse", async () => {
+    fx = fixture({ "src/broken.ts": `// callsign:failure Broken\nexport function b( {\n` });
+    const r = await fx.cli("exposure", "--json");
+    expect(r.code).toBe(1);
+    expect(r.json.ok).toBe(false);
+    expect(r.json.problems).toHaveLength(1);
+    const text = await fx.cli("exposure");
+    expect(text.code).toBe(1);
+    expect(text.err).toContain("incomplete");
+    expect(text.err).toContain("src/broken.ts");
+  });
+
+  it("exits 1 with ok: false in workspace mode when any project has parse problems or violations", async () => {
+    fx = fixture(
+      {
+        "package.json": JSON.stringify({ name: "root", private: true }),
+        "pnpm-workspace.yaml": "packages:\n  - 'apps/*'\n",
+        "apps/ok/package.json": JSON.stringify({ name: "ok" }),
+        "apps/ok/callsign.config.json": JSON.stringify({ namespace: "OKA", include: ["src/**/*.ts"] }),
+        "apps/ok/src/a.ts": MARKED('"Could not save"'),
+        "apps/bad/package.json": JSON.stringify({ name: "bad" }),
+        "apps/bad/callsign.config.json": JSON.stringify({ namespace: "BAD", include: ["src/**/*.ts"] }),
+        "apps/bad/src/broken.ts": `// callsign:failure Broken\nexport function b( {\n`,
+      },
+      null,
+    );
+    const r = await fx.cli("exposure", "--json");
+    expect(r.code).toBe(1);
+    expect(r.json.ok).toBe(false);
+    expect(r.json.workspaces).toHaveLength(2);
+    expect(r.json.workspaces.find((w: any) => w.dir === "apps/bad").problems).toHaveLength(1);
   });
 });
 
