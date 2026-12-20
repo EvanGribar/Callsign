@@ -4,7 +4,6 @@
 //
 // Usage: node scripts/cli-surface.mjs <path-to-bin.js>   prints JSON {version, commands:{name:[flags]}}
 import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 
 /** @returns {{version: string, global: string[], commands: Record<string, string[]>}} */
 export function readSurface(bin) {
@@ -22,7 +21,7 @@ export function readSurface(bin) {
   };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] === import.meta.filename) {
   if (!process.argv[2]) throw new Error("usage: cli-surface.mjs <path-to-bin.js>");
   console.log(JSON.stringify(readSurface(process.argv[2]), null, 2));
 }

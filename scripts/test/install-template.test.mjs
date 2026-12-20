@@ -6,9 +6,8 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 
-const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const repo = resolve(import.meta.dirname, "../..");
 const version = JSON.parse(readFileSync(join(repo, "packages/cli/package.json"), "utf8")).version;
 const dirs = [];
 const counts = new Map();

@@ -10,7 +10,7 @@ import { check, type CheckResult } from "./check.js";
 import { formatSarif } from "./sarif.js";
 import { generate, type GenerateResult } from "./generate.js";
 import { doctor, type DoctorCheck, type DoctorResult } from "./doctor.js";
-import { CURRENT, DiffSourceError, diff, formatMarkdown, formatText } from "./diff.js";
+import { CURRENT, DiffSourceError, diff, formatMarkdown, formatText, formatWorkspaceMarkdown } from "./diff.js";
 import { ManifestError, ManifestFileError, manifest } from "./manifests.js";
 import { context, eventCode, EventFileError, parseEvent, readEventFile, type ContextResult } from "./context.js";
 import type { LanguageUse } from "./languages/detect.js";
@@ -609,14 +609,12 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         if (ws) {
           const results = diffWorkspace(root(), ws, from, to);
           if (opts.json) emitJson(io, "diff", true, { workspaces: results });
+          else if (opts.markdown) io.out(formatWorkspaceMarkdown(results));
           else
             ws.forEach((p, i) => {
               const r = results[i]!;
-              if (opts.markdown) io.out(`${i === 0 ? "" : "\n"}### ${p.dir === "." ? "Workspace root" : p.dir} (${p.loaded.config.namespace})\n\n${"skipped" in r ? `Skipped: ${r.skipped.message}` : formatMarkdown(r)}`);
-              else {
-                heading(p, i === 0);
-                io.out("skipped" in r ? `Skipped: ${r.skipped.message}` : formatText(r));
-              }
+              heading(p, i === 0);
+              io.out("skipped" in r ? `Skipped: ${r.skipped.message}` : formatText(r));
             });
           return EXIT.ok;
         }
