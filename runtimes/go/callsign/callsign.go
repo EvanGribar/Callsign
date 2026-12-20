@@ -51,10 +51,10 @@ func (e *identified) Format(s fmt.State, verb rune) {
 }
 
 // Identify attaches a Callsign code to err. It returns nil for a nil error, and err unchanged
-// when err already carries a code directly (the first code wins).
+// when code is empty or err already carries a code directly (the first code wins).
 func Identify(err error, code string) error {
-	if err == nil {
-		return nil
+	if err == nil || code == "" {
+		return err
 	}
 	if _, ok := GetErrorCode(err); ok {
 		return err
@@ -64,7 +64,7 @@ func Identify(err error, code string) error {
 
 // GetErrorCode returns the code attached directly to err by Identify. It never invents one.
 func GetErrorCode(err error) (string, bool) {
-	if e, ok := err.(*identified); ok && e != nil {
+	if e, ok := err.(*identified); ok && e != nil && e.code != "" {
 		return e.code, true
 	}
 	return "", false
