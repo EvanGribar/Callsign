@@ -113,6 +113,19 @@ describe("GitHub Actions workflow command reporter (--format github)", () => {
       "::error file=packages/web/.callsign/errors.json,title=Callsign (registry-missing)::Registry file does not exist Fix: Run generate.",
       "::error title=Callsign (integrity-base-unavailable)::Could not read base registry Fix: Fetch base history.",
     ]);
+
+    const normalized = formatGithub(synthetic, { repoPrefix: "././packages/web///" });
+    expect(normalized.split("\n")[0]).toBe(lines[0]);
+
+    const emptyPrefix = formatGithub(synthetic, { repoPrefix: "././" });
+    expect(emptyPrefix.split("\n")[0]).toBe(
+      "::error file=src/a%3Ab%2Cc%251.ts,line=12,title=Callsign (missing-identifier)::Missing 100%25%0A::warning::spoof Fix: Run generate%0D%0Anow.",
+    );
+
+    const start = performance.now();
+    const slashHeavy = formatGithub(synthetic, { repoPrefix: `${"/".repeat(50_000)}pkg///` });
+    expect(performance.now() - start).toBeLessThan(1_000);
+    expect(slashHeavy.split("\n")[0]).toContain("file=/pkg/src/a%3Ab%2Cc%251.ts,");
   });
 
   it("resolves --cwd paths relative to the git repository root and falls back outside git", async () => {

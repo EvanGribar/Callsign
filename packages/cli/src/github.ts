@@ -31,9 +31,16 @@ export function escapeGithubMessage(value: string): string {
 }
 
 function normalizePrefix(prefix: string): string {
-  const clean = toPosix(prefix)
-    .replace(/^(?:\.\/)+/, "")
-    .replace(/\/+$/, "");
+  const posix = toPosix(prefix);
+  let start = 0;
+  while (posix.startsWith("./", start)) {
+    start += 2;
+  }
+  let end = posix.length;
+  while (end > start && posix.charCodeAt(end - 1) === 47 /* "/" */) {
+    end--;
+  }
+  const clean = posix.slice(start, end);
   return clean === "." ? "" : clean;
 }
 
