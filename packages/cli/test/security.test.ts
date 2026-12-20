@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { formatWorkspaceMarkdown } from "../src/diff.js";
 import { stripControls } from "../src/util.js";
 import { fixture, type Fixture } from "./helpers.js";
 
@@ -186,6 +187,76 @@ describe("hostile source text in output", () => {
     expect(outsideCode).not.toMatch(/[<>\[\]@]/);
     expect(row).not.toMatch(/[\u0000-\u0008\u000b-\u001f]/);
     expect(row.split(/(?<!\\)\|/).length).toBe(7); // the pipe in the message did not add a column
+  });
+
+  it("workspace diff --markdown sanitizes package headings and skipped messages", async () => {
+    const htmlPart = process.platform === "win32" ? "" : " <img alt=inert src=x>";
+    const skipHtmlPart = process.platform === "win32" ? "" : " <img alt=skip src=x>";
+    const demoDir = `packages/demo [inert-link](#inert)${htmlPart} @example-team`;
+    const skipRegistry = `.callsign/[skip-link](#inert)${skipHtmlPart} @skip-team.json`;
+
+    fx = fixture({}, null);
+    fx.write("package.json", JSON.stringify({ name: "root", private: true, workspaces: ["packages/*"] }));
+    fx.write(`${demoDir}/package.json`, JSON.stringify({ name: "demo" }));
+    fx.write(`${demoDir}/callsign.config.json`, JSON.stringify({ namespace: "DEMO" }));
+    fx.write(`${demoDir}/src/a.ts`, THROW);
+    fx.write("packages/skipcase/package.json", JSON.stringify({ name: "skipcase" }));
+    fx.write("packages/skipcase/callsign.config.json", JSON.stringify({ namespace: "SKIP", registry: skipRegistry }));
+    fx.write(`packages/skipcase/${skipRegistry}`, "{ invalid json");
+
+    git("init", "-q");
+    git("add", "-A");
+    git("commit", "-q", "-m", "base");
+    fx.remove(`packages/skipcase/${skipRegistry}`);
+
+    const r = await fx.cli("diff", "HEAD", "--markdown");
+    expect(r.code).toBe(0);
+
+    const headingLine = r.out.split("\n").find((l) => l.startsWith("### packages/demo"))!;
+    expect(headingLine).toBeDefined();
+    expect(headingLine).not.toContain("[inert-link](#inert)");
+    expect(headingLine).not.toContain("<img");
+    expect(headingLine).not.toContain("@example-team");
+    expect(headingLine).toContain("\\[inert-link\\]\\(\\#inert\\)");
+    expect(headingLine).toContain("@\u200bexample-team");
+    if (process.platform !== "win32") expect(headingLine).toContain("&lt;img alt=inert src=x&gt;");
+
+    const skippedLine = r.out.split("\n").find((l) => l.startsWith("Skipped:"))!;
+    expect(skippedLine).toBeDefined();
+    expect(skippedLine).not.toContain("[skip-link](#inert)");
+    expect(skippedLine).not.toContain("<img");
+    expect(skippedLine).not.toContain("@skip-team");
+    expect(skippedLine).toContain("\\[skip-link\\]\\(\\#inert\\)");
+    expect(skippedLine).toContain("@\u200bskip-team");
+    if (process.platform !== "win32") expect(skippedLine).toContain("&lt;img alt=skip src=x&gt;");
+  });
+
+  it("formatWorkspaceMarkdown preserves Workspace root and neutralizes control, bidi, newline, and markup characters", () => {
+    const out = formatWorkspaceMarkdown([
+      {
+        dir: ".",
+        namespace: "ROOT",
+        skipped: {
+          message: "line1\r\n# heading\u001b[31m\u0007\u202e [skip-link](#inert) <img alt=skip src=x> @skip-team",
+        },
+      },
+      {
+        dir: "packages/nested/demo [inert-link](#inert) <img alt=inert src=x> @example-team\u202e\n## injected",
+        namespace: "DEMO",
+        skipped: { message: "simple" },
+      },
+    ]);
+
+    expect(out).toContain("### Workspace root (ROOT)\n\nSkipped: ");
+    expect(out).toContain("### packages/nested/demo \\[inert-link\\]\\(\\#inert\\) &lt;img alt=inert src=x&gt; @\u200bexample-team \\#\\# injected (DEMO)");
+    expect(out).not.toContain("[inert-link](#inert)");
+    expect(out).not.toContain("[skip-link](#inert)");
+    expect(out).not.toContain("<img");
+    expect(out).not.toContain("@example-team");
+    expect(out).not.toContain("@skip-team");
+    expect(out).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u202a-\u202e\u2066-\u2069]/);
+    // Newlines in untrusted heading and skipped message must not create new Markdown headings.
+    expect(out.split("\n").filter((l) => l.startsWith("#"))).toHaveLength(2);
   });
 });
 

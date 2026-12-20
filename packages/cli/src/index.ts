@@ -10,5 +10,5 @@ export { check, type CheckResult, type CheckIssue, type CheckIssueType, type Che
 export { updateBaseline, readBaseline, compareBaseline, BaselineError, type Baseline, type BaselineEntry, type BaselineResult } from "./baseline.js";
 export { resolveDuplicate, type DuplicateResolution } from "./duplicates.js";
 export { manifest, locateManifest, readManifest, ManifestFileError, type ManifestFile } from "./manifests.js";
-export { diff, formatMarkdown, formatText, DiffSourceError, CURRENT, type DiffResult, type DiffSource, type DiffEntry, type ChangedCode } from "./diff.js";
+export { diff, formatMarkdown, formatWorkspaceMarkdown, formatText, DiffSourceError, CURRENT, type DiffResult, type DiffSource, type DiffEntry, type ChangedCode, type WorkspaceMarkdownEntry } from "./diff.js";
 export { recover, type RecoverResult, type RecoverOptions } from "./recover.js";
