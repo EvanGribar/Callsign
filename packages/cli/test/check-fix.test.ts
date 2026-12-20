@@ -57,17 +57,17 @@ describe("callsign check --fix", () => {
 
     const unsafeOnly = await fx.cli("check", "--unsafe", "--json");
     expect(unsafeOnly.code).toBe(2);
-    expect(unsafeOnly.json.error.type).toBe("config-invalid");
+    expect(unsafeOnly.json.error.type).toBe("usage");
     expect(unsafeOnly.json.error.message).toContain("--unsafe needs --fix");
 
     const dryRunOnly = await fx.cli("check", "--dry-run", "--json");
     expect(dryRunOnly.code).toBe(2);
-    expect(dryRunOnly.json.error.type).toBe("config-invalid");
+    expect(dryRunOnly.json.error.type).toBe("usage");
     expect(dryRunOnly.json.error.message).toContain("--dry-run needs --fix");
 
     const changedAndFix = await fx.cli("check", "--fix", "--changed", "--json");
     expect(changedAndFix.code).toBe(2);
-    expect(changedAndFix.json.error.type).toBe("config-invalid");
+    expect(changedAndFix.json.error.type).toBe("usage");
     expect(changedAndFix.json.error.message).toContain("--fix cannot be used with --changed");
   });
 

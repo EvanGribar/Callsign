@@ -18,22 +18,20 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0   # lets the action compare with the base branch
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
       - uses: EvanGribar/Callsign@v0.6.0
 ```
 
 The tag you write after `@` is the Callsign release that runs. `@v0.6.0` runs CLI 0.6.0, always.
-Needs Node.js ^22.18.0 or >=24.11.0 on the runner (hence `setup-node`). For organizations that require
-commit-SHA pinning, see [Troubleshooting](#troubleshooting).
+Runs directly on GitHub's native Node 24 action runtime — no `actions/setup-node` step is required.
+For organizations that require commit-SHA pinning, see [Troubleshooting](#troubleshooting).
 
 ## What it does
 
-1. Downloads that release's `@callsign/cli` tarball from its GitHub Release and checks its
-   SHA-256 against the hash written in the action's own repository. It never uses npm for Callsign
-   itself, and stops without installing if the hash differs. The CLI's own small dependencies
-   (parser, argument parsing) come from the npm registry, installed outside your project.
+1. Downloads that release's standalone `@callsign/cli` bundle from its GitHub Release and checks its
+   SHA-256 against the hash written in the action's own repository (falling back to the pinned CLI
+   tarball on older releases that predate the bundle). It never uses npm for Callsign itself, makes
+   no per-run `npm ci` calls when running the bundle, and stops before executing anything if the
+   hash differs.
 2. Runs `callsign check --json` in your project. The job fails when the check fails, with readable
    output in the workflow log and job summary (including configuration or registry error details on
    exit code 2). For located issues, the action emits inline file and line pull request annotations
@@ -53,6 +51,7 @@ commit-SHA pinning, see [Troubleshooting](#troubleshooting).
 | `registry-history` | `true` | On pull requests, also run [`check --base`](cli.md#check) against the base branch: fail if a code was removed, a retired record was rewritten or an error's identifier was replaced. `fetch-depth: 0` is the reliable setup; a shallow checkout is deepened automatically, and if the base branch still cannot be found it warns and skips. |
 | `allow-identifier-changes` | `false` | With `registry-history`, accept a deliberate replacement of an error's code. |
 | `diff` | `true` | On pull requests, add `callsign diff` against the base branch to the job summary. |
+| `annotations` | `true` | Emit inline file and line pull request annotations (`::error file=...,line=...,title=...::...`) on failed checks. Set to `false` to keep only the workflow log, job summary, and summary error line. |
 | `comment` | `false` | Also post the diff as a pull request comment, updated in place on each push. Requires `diff: true` on pull requests (setting `comment: true` with `diff: false` emits a warning and skips posting a comment). Needs `pull-requests: write`. Each `working-directory` gets its own comment, so one step per app in a monorepo does not overwrite the others. Accepts `true`, `1` or `yes`. |
 | `github-token` | `${{ github.token }}` | Token used to post the pull request comment. Passed to `action/run.mjs` on every run, read only when `comment` is enabled, and stripped from the environment before running `callsign` or `git`. |
 
@@ -65,8 +64,6 @@ Output: `ok` is `true` when the check passed (useful with `if: always()` steps).
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - uses: actions/setup-node@v4
-        with: { node-version: 24 }
       - uses: EvanGribar/Callsign@v0.6.0
         with:
           enforcement: baseline
@@ -75,9 +72,9 @@ Output: `ok` is `true` when the check passed (useful with `if: always()` steps).
 ```
 
 Permissions: `contents: read` is all the action needs. Add `pull-requests: write` only for
-`comment: true`. `action.yml` passes `INPUT_GITHUB_TOKEN` (defaulting to `${{ github.token }}`) on
-every run, `action/run.mjs` reads it only when `comment` is enabled, and strips it from `childEnv`
-before spawning `callsign` or `git`. Everything from your source (messages,
+`comment: true`. GitHub Actions passes `INPUT_GITHUB-TOKEN` (defaulting to `${{ github.token }}`) on
+every run, `action/run.mjs` reads it only when `comment` is enabled, and strips both
+`INPUT_GITHUB-TOKEN` and `INPUT_GITHUB_TOKEN` from `childEnv` before spawning `callsign` or `git`. Everything from your source (messages,
 file names) is shown in code spans, so a pull request cannot add links or mentions to the comment.
 See [Security](security.md).
 

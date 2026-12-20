@@ -53,21 +53,23 @@ permissions:
   contents: read
 ```
 
-Add `pull-requests: write` only if you set `comment: true`. `action.yml` passes `INPUT_GITHUB_TOKEN`
+Add `pull-requests: write` only if you set `comment: true`. GitHub Actions passes `INPUT_GITHUB-TOKEN`
 (defaulting to `${{ github.token }}`) to `action/run.mjs` on every run, `action/run.mjs` reads it
-only when `comment` is enabled, and deletes it from `childEnv` before spawning `callsign` or `git`.
+only when `comment` is enabled, and deletes both `INPUT_GITHUB-TOKEN` and `INPUT_GITHUB_TOKEN` from
+`childEnv` before spawning `callsign` or `git`.
 The Action does not use `pull_request_target`,
-needs no secrets, and refuses a `working-directory` outside the checkout. It runs the CLI with
-npm scripts disabled.
+needs no secrets, and refuses a `working-directory` outside the checkout.
 
 Pin the Action to a release tag, or to the full commit SHA of that tag if your organization requires
-SHA pinning. The CLI it installs is fixed by the Action's own version: the Action checks the
-tarball's SHA-256 against the hash committed in this repository before installing anything.
-The CLI tarball bundles all of its pure-JavaScript runtime dependencies into `dist/` and declares no
-runtime `dependencies` in its packed `package.json`, so direct tarball installs (`npm`, `pnpm`,
-`yarn`, `bun`), `callsign-install.mjs`, and the Action run offline without querying the npm
-registry. Every bundled package and its SHA-512 hash remain recorded in `callsign-cli-X.Y.Z.cdx.json`,
-and third-party license notices ship inside the tarball as `THIRD-PARTY-LICENSES.txt`.
+SHA pinning. The CLI it runs is fixed by the Action's own version: the Action checks the standalone
+CLI bundle's SHA-256 against the hash committed in this repository before executing anything
+(falling back on older releases to the hash-pinned CLI tarball). The CLI tarball also bundles all
+of its pure-JavaScript runtime dependencies into `dist/` and declares no runtime `dependencies` in
+its packed `package.json`, so direct tarball installs (`npm`, `pnpm`, `yarn`, `bun`),
+`callsign-install.mjs`, and the Action run offline without querying the npm registry (older
+unbundled tarballs fall back to `npm ci --ignore-scripts`). Every bundled package and its SHA-512
+hash remain recorded in `callsign-cli-X.Y.Z.cdx.json`, and third-party license notices ship inside
+the tarball as `THIRD-PARTY-LICENSES.txt`.
 
 ## How releases are built
 

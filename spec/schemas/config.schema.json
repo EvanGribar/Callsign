@@ -10,6 +10,11 @@
       "type": "string",
       "description": "JSON Schema URL or local path for editor autocomplete and validation. Ignored by Callsign at runtime."
     },
+    "extends": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Inherit shared settings from the nearest workspace root config (\"//\") or a workspace-relative path to another config file."
+    },
     "namespace": {
       "type": "string",
       "pattern": "^[A-Z][A-Z0-9]{1,9}$",

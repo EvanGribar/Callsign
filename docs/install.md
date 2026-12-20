@@ -182,6 +182,23 @@ sha256sum --check --ignore-missing SHA256SUMS
 
 ## Removing Callsign
 
-Uninstalling the packages leaves `identify(...)` calls in your source, which need the runtime. To
-remove Callsign completely, replace each `identify(<error>, "CODE")` with `<error>`, remove the
-`@callsign/runtime` imports, and delete `callsign.config.json` and `.callsign/`.
+Run `callsign eject --dry-run` to preview every `identify(...)` unwrap, runtime import removal,
+setup artifact deletion, and manual follow-up before changing any files, then run `callsign eject`
+to apply the changes:
+
+```bash
+npx --no -- callsign eject --dry-run
+npx --no -- callsign eject
+```
+
+`callsign eject` unwraps `identify(...)` calls across JavaScript/TypeScript and all supported
+native languages, removes Callsign runtime imports (preserving mixed imports for any other runtime
+helpers and listing them as manual follow-ups), removes `callsign.config.json`, `.callsign/`,
+`.github/workflows/callsign.yml` (when it contains no custom non-Callsign jobs), and strips the
+`## Error codes (Callsign)` section from `AGENTS.md` or `CLAUDE.md`. Use `--keep-artifacts` to
+keep config and setup files, or `--remove-comments` to also remove `callsign:failure` and
+`callsign-ignore` comments.
+
+After reviewing the git diff, uninstall the CLI and runtime packages using the package manager
+commands printed by `callsign eject` (for example, `npm uninstall @callsign/runtime @callsign/cli`).
+

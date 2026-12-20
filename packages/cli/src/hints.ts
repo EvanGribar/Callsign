@@ -15,7 +15,7 @@ export function fixHint(
         command: "callsign generate --fix-reused --json",
         autoFixable: false,
         instructions:
-          "A retired code is never given to another error. Run generate --fix-reused: it gives this error a new code and leaves the retired record as it is. If the code is not a plain string literal, change it by hand to a new code (remove the identify() wrapper and run generate). Do not edit the registry.",
+          "A retired code is never given to another error. Run generate --fix-reused: it gives this error a new code and leaves the retired record as it is. If it cannot be rewritten automatically, remove the identify() wrapper or the code in the `callsign:failure` comment by hand and run generate. Do not edit the registry.",
       };
     case "registry-code-removed":
     case "registry-history-modified": {
@@ -99,7 +99,7 @@ export function fixHint(
         command: "callsign generate --fix-duplicates --json",
         autoFixable: false,
         instructions:
-          "Run generate --fix-duplicates: it keeps the code on the original (the location the registry names) and gives copies new codes. If the duplicate is reported with fixable: false, remove the identify() wrapper from the copy by hand (check git log), then run generate.",
+          "Run generate --fix-duplicates: it keeps the code on the original (the location the registry names) and gives copies new codes. If the duplicate is reported with fixable: false, remove the identify() wrapper or the code in the `callsign:failure` comment from the copy by hand (check git log), then run generate.",
       };
     case "invalid-identifier":
       return {
@@ -107,7 +107,7 @@ export function fixHint(
         command: GENERATE,
         autoFixable: false,
         instructions:
-          "Remove this identify() wrapper by hand (never invent a code). If the error is ambiguous, add `// callsign-track` on the line above it. Then run generate to assign a valid code.",
+          "Remove this identify() wrapper or the code in the `callsign:failure` comment by hand (never invent a code). If the error is ambiguous, add `// callsign-track` on the line above it. Then run generate to assign a valid code.",
       };
     case "unresolved-error":
       return {

@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 import {
   createWorkDir,
   formatCodeBlock,
+  getInput,
   hasRuntimeDependencies,
   isMainModule,
   isSupportedNodeVersion,
@@ -62,10 +63,14 @@ describe("GitHub Action", () => {
   });
 
   it("declares every input the script reads", () => {
-    const yml = readFileSync(join(repo, "action.yml"), "utf8");
+    const yml = readFileSync(join(repo, "action.yml"), "utf8").replace(/\r\n/g, "\n");
+    const inputsBlock = /^inputs:\n((?:  .*\n?)*)/m.exec(yml)?.[1] ?? "";
+    const declared = new Set([...inputsBlock.matchAll(/^  ([a-z0-9-]+):/gm)].map((m) => m[1]));
     const script = readFileSync(join(repo, "action/run.mjs"), "utf8");
-    for (const [, name] of script.matchAll(/INPUT_([A-Z_]+)/g)) {
-      assert.ok(yml.includes(`INPUT_${name}:`), `action.yml does not pass INPUT_${name}`);
+    const readInputs = [...script.matchAll(/\b(?:getInput|flag)\("([a-z0-9-]+)"\)/g)].map((m) => m[1]);
+    assert.ok(readInputs.length > 0, "expected to find getInput/flag calls in action/run.mjs");
+    for (const name of readInputs) {
+      assert.ok(declared.has(name), `action.yml does not declare input "${name}"`);
     }
   });
 
@@ -195,12 +200,27 @@ describe("GitHub Action", () => {
     assert.doesNotMatch(r.stdout + r.stderr, /npm should not be invoked|npm-shrinkwrap/);
   });
 
-  it("declares sarif-file input and output in action.yml without third-party upload steps", () => {
-    const yml = readFileSync(join(repo, "action.yml"), "utf8");
-    assert.match(yml, /^\s+sarif-file:/m);
-    assert.match(yml, /steps\.run\.outputs\.sarif-file/);
+  it("declares native node24 runtime and sarif-file input/output without third-party upload steps", () => {
+    const yml = readFileSync(join(repo, "action.yml"), "utf8").replace(/\r\n/g, "\n");
+    assert.match(yml, /^runs:\n  using: node24\n  main: action\/run\.mjs$/m);
+    const outputsBlock = /^outputs:\n((?:  .*\n?)*)/m.exec(yml)?.[1] ?? "";
+    assert.match(outputsBlock, /^  ok:/m);
+    assert.match(outputsBlock, /^  sarif-file:/m);
+    assert.doesNotMatch(outputsBlock, /^\s+value:/m, "node24 action outputs must not declare composite value:");
     assert.ok(!yml.includes("upload-sarif"), "action.yml must not bundle upload-sarif");
     assert.ok(!yml.includes("security-events"), "action.yml must not request security-events permissions");
+  });
+
+  it("reads native hyphenated INPUT_* variables with underscore fallbacks", () => {
+    assert.equal(getInput("working-directory", { "INPUT_WORKING-DIRECTORY": "apps/web" }), "apps/web");
+    assert.equal(getInput("working-directory", { INPUT_WORKING_DIRECTORY: "apps/api" }), "apps/api");
+    assert.equal(
+      getInput("working-directory", { "INPUT_WORKING-DIRECTORY": "apps/web", INPUT_WORKING_DIRECTORY: "apps/api" }),
+      "apps/web",
+    );
+    assert.equal(getInput("github-token", { "INPUT_GITHUB-TOKEN": "ghs_hyphen" }), "ghs_hyphen");
+    assert.equal(getInput("github-token", { INPUT_GITHUB_TOKEN: "ghs_under" }), "ghs_under");
+    assert.equal(getInput("sarif-file", {}), "");
   });
 
   it("resolves sarif-file inside working-directory and rejects escapes", () => {
@@ -395,6 +415,45 @@ describe("GitHub Action", () => {
     assert.match(ghSummary, /Inline annotations are capped at 10 per step; 14 additional located issues/);
   });
 
+  it("suppresses inline annotations and cap notice when annotations input is false", () => {
+    const { root, outputFile, summaryFile } = sandboxWithStubCli(
+      [
+        'const issues = Array.from({ length: 12 }, (_, i) => ({',
+        '  type: "missing-identifier",',
+        '  file: `src/file-${i + 1}.ts`,',
+        '  line: i + 1,',
+        '  message: `Missing code #${i + 1}`,',
+        '  fix: { action: "generate", command: "callsign generate --json", autoFixable: true, instructions: "Run generate." },',
+        '}));',
+        'process.stdout.write(JSON.stringify({',
+        '  schemaVersion: 1,',
+        '  command: "check",',
+        '  ok: false,',
+        '  autoFixable: true,',
+        '  issues,',
+        '}) + "\\n");',
+        'process.exit(1);',
+      ].join("\n"),
+    );
+
+    const r = run(root, {
+      INPUT_ANNOTATIONS: "false",
+      GITHUB_OUTPUT: outputFile,
+      GITHUB_STEP_SUMMARY: summaryFile,
+    });
+
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    const inlineErrors = r.stdout.split("\n").filter((line) => line.startsWith("::error file="));
+    assert.equal(inlineErrors.length, 0, `expected 0 inline annotations when annotations=false, got ${inlineErrors.length}`);
+    assert.match(r.stdout, /::error::callsign check failed .*Run `callsign generate`/);
+
+    const ghOut = readFileSync(outputFile, "utf8");
+    assert.match(ghOut, /^ok=false$/m);
+    const ghSummary = readFileSync(summaryFile, "utf8");
+    assert.match(ghSummary, /Callsign check: failed/);
+    assert.doesNotMatch(ghSummary, /Inline annotations are capped/);
+  });
+
   it("falls back safely on non-JSON output and reports omitted line counts in Job Summary", () => {
     const { root, outputFile, summaryFile } = sandboxWithStubCli(
       [
@@ -441,6 +500,75 @@ describe("GitHub Action", () => {
 
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /::warning::comment: true requires diff: true on pull requests/);
+  });
+
+  it("verifies and executes a pinned cli-bundle directly without tar or npm, and strips both token keys from childEnv", () => {
+    const root = sandbox();
+    const bundlePath = join(root, "tarballs/callsign-cli-bundle-1.0.0.mjs");
+    writeFileSync(
+      bundlePath,
+      [
+        'const hasHyphenToken = "INPUT_GITHUB-TOKEN" in process.env;',
+        'const hasUnderToken = "INPUT_GITHUB_TOKEN" in process.env;',
+        'if (hasHyphenToken || hasUnderToken) {',
+        '  process.stderr.write(`token leaked: hyphen=${hasHyphenToken} under=${hasUnderToken}\\n`);',
+        '  process.exit(2);',
+        '}',
+        'const args = process.argv.slice(2);',
+        'const cwdIdx = args.indexOf("--cwd");',
+        'const cwd = cwdIdx >= 0 ? args[cwdIdx + 1] : "";',
+        'process.stdout.write(JSON.stringify({',
+        '  schemaVersion: 1,',
+        '  command: "check",',
+        '  ok: true,',
+        '  autoFixable: false,',
+        '  issues: [],',
+        '  summary: { filesAnalyzed: 1, errorLocations: 1, identified: 1, ambiguous: 0 },',
+        '  cwd,',
+        '}) + "\\n");',
+        'process.exit(0);',
+      ].join("\n"),
+    );
+    const sha = createHash("sha256").update(readFileSync(bundlePath)).digest("hex");
+    // Pin both cli (invalid tarball content) and cli-bundle: the action must prefer cli-bundle
+    // and never touch tar or npm.
+    writeFileSync(
+      join(root, "skills/callsign-setup/SKILL.md"),
+      [
+        `| cli | https://example.com/v1.0.0/callsign-cli-1.0.0.tgz | \`${"0".repeat(64)}\` |`,
+        `| cli-bundle | https://example.com/v1.0.0/callsign-cli-bundle-1.0.0.mjs | \`${sha}\` |`,
+      ].join("\n") + "\n",
+    );
+
+    const pkgDir = join(root, "work/apps/web");
+    mkdirSync(pkgDir, { recursive: true });
+    const outputFile = join(root, "github-output.txt");
+    const summaryFile = join(root, "github-summary.md");
+    writeFileSync(outputFile, "");
+    writeFileSync(summaryFile, "");
+
+    const r = run(root, {
+      "INPUT_WORKING-DIRECTORY": "apps/web",
+      "INPUT_GITHUB-TOKEN": "ghs_secret_hyphen",
+      INPUT_GITHUB_TOKEN: "ghs_secret_under",
+      GITHUB_OUTPUT: outputFile,
+      GITHUB_STEP_SUMMARY: summaryFile,
+    });
+
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(readFileSync(outputFile, "utf8"), /^ok=true$/m);
+    assert.match(readFileSync(summaryFile, "utf8"), /Callsign check: passed/);
+
+    // Tampered bundle must be rejected before executing anything.
+    writeFileSync(bundlePath, 'throw new Error("tampered bundle must never run");\n');
+    const bad = run(root, {
+      "INPUT_WORKING-DIRECTORY": "apps/web",
+      GITHUB_OUTPUT: outputFile,
+      GITHUB_STEP_SUMMARY: summaryFile,
+    });
+    assert.equal(bad.status, 1);
+    assert.match(bad.stdout + bad.stderr, new RegExp(`expected ${sha}\\. Not installing it`));
+    assert.doesNotMatch(bad.stdout + bad.stderr, /tampered bundle must never run/);
   });
 
   it("canonicalizes entry paths for symlinks and Windows drive-letter casing", () => {

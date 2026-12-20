@@ -11,18 +11,20 @@ print JSON for scripts and coding agents.
 | [`callsign init`](#init) | Create `callsign.config.json` and report what Callsign would identify | Creates the config if missing |
 | [`callsign setup`](#setup) | One step from "installed" to "`check` passes in CI": config, identifiers, a CI check and agent instructions | Yes |
 | [`callsign scan`](#scan) | List every supported error location | No |
-| [`callsign annotate`](#annotate) | Add [failure annotations](failure-annotations.md) after review (`--plan`, then `--apply`) | Only with `--apply --write` |
+| [`callsign annotate`](#annotate) | Add [failure annotations](failure-annotations.md) after review (`--plan`, then `--apply`) | Yes with `--apply` (not with `--dry-run`) |
 | [`callsign generate`](#generate) | Assign codes to new errors and update the registry | Yes (not with `--dry-run`) |
 | [`callsign check`](#check) | Validate codes and registry, with a fix for each problem; exit 1 on problems | No |
 | [`callsign doctor`](#doctor) | Check the whole setup (packages, config, registry, CI, agent instructions, monitoring, framework adapters) and say how to fix each problem | Only with `--fix` |
 | [`callsign baseline`](#baseline) | Record existing ambiguous locations so only new ones fail ([baseline enforcement](#enforcement-levels)) | Yes (not with `--dry-run`) |
 | [`callsign recover`](#recover) | Rebuild a lost or damaged registry from git history and release manifests, losing no code | Yes (not with `--dry-run`) |
 | [`callsign inspect <code>`](#inspect) | Look up one code | No |
-| [`callsign exposure`](#exposure) | Check, from source only, that each failure annotation's code is written in its function | No |
+| [`callsign exposure`](#exposure) | Check, from source only, that each failure annotation's code is written in its function; exit 1 on violations or parse errors | No |
 | [`callsign context [code]`](#context) | Everything to debug one code in one answer: location, source, history, release and a Sentry event | No |
 | [`callsign list`](#list) | List registered codes | No |
 | [`callsign manifest`](#manifest) | Snapshot codes and their lines for a release | Only with `--out` |
 | [`callsign diff <from> [to]`](#diff) | Show codes added, retired, relocated or modified between releases or branches | No |
+| [`callsign eject`](#eject) | Remove Callsign: unwrap `identify()` calls, remove runtime imports, and clean up setup artifacts | Yes (not with `--dry-run`) |
+| [`callsign lsp`](#lsp) | Start the Language Server Protocol (LSP) server over stdio for real-time editor diagnostics, quick fixes, hover, and definitions | Editor-driven (via workspace edits) |
 
 Run the CLI that is installed in your project: `npx --no -- callsign <command>` or
 `pnpm exec callsign <command>` (see [why](install.md#why-npx---no)).
@@ -83,10 +85,10 @@ When a command cannot run (exit code 2), the result carries an `error` instead:
 | `registry-invalid` | The registry is not valid JSON or fails validation |
 | `outside-project` | A configured or given path resolves outside the project root |
 | `baseline-invalid` | The baseline file is not valid JSON or fails validation |
-| `manifest-not-found` | (`inspect --manifest`, `context --release`) The manifest file or release cannot be found |
-| `manifest-invalid` | (`inspect --manifest`, `context --release`, `diff`) The manifest file is not valid JSON or fails validation |
+| `manifest-not-found` | (`inspect --manifest`/`--release`, `context --release`/`--manifest`) The manifest file or release cannot be found |
+| `manifest-invalid` | (`inspect --manifest`/`--release`, `context --release`/`--manifest`, `diff`) The manifest file is not valid JSON or fails validation |
 | `diff-source-not-found` | (`diff`) The `<from>` or `[to]` release, manifest file, or git revision cannot be found |
-| `usage` | The command line itself is wrong (a missing required argument or option, an unknown flag). With `--json` this is the same envelope, on stdout, and nothing is written to stderr |
+| `usage` | The command line itself is wrong (a missing required argument or option, an unknown flag, an invalid flag value, or conflicting flags). With `--json` this is the same envelope, on stdout, and nothing is written to stderr |
 | `event-invalid` | (`context --event`) The event file is missing, not a regular file, over 8 MB, or not a JSON object |
 | `workspace-root` | (`setup`, `annotate`, `manifest`) Run at a workspace root; run in a single package with `--cwd <package>` (or pass `--single-project` for `setup`) |
 | `internal` | Anything else; please report it |
@@ -216,10 +218,10 @@ Exit 1 if `problems` is not empty. Ambiguous locations are reported but never ca
 
 Add [failure annotations](failure-annotations.md#marking-after-review-callsign-annotate-experimental-opt-in) after review. Exactly one of:
 
-- `callsign annotate --plan [--file F]` writes a review file (default `.callsign/annotation-plan.json`) of primary failure candidates. Changes no source. Existing decisions in the file are kept.
-- `callsign annotate --apply [--write] [--file F]` adds a `// callsign:failure <label>` comment for each entry with `decision: "accept"`. A dry run unless `--write`.
+- `callsign annotate --plan [--file F]` writes a review file (default `.callsign/annotation-plan.json`) of primary failure candidates, each with an `intent` field (`"user-facing"`, `"internal"`, or `"unspecified"`). Changes no source. Existing decisions and intents in the file are kept while the site's code is unchanged. Text output also prints non-zero counts of already-marked, experimental, and unsupported sites omitted from the plan.
+- `callsign annotate --apply [--dry-run] [--file F]` adds a `// callsign:failure <label>` comment (or `// callsign:failure[user-facing] <label>` / `// callsign:failure[internal] <label>` when `intent` is set) for each entry with `decision: "accept"`. Writes files by default; pass `--dry-run` to preview without writing. `--write` is accepted as a deprecated no-op alias (cannot be combined with `--dry-run`).
 
-`--json` output (`schemaVersion` 1, `command: "annotate"`): for plan, `mode`, `file`, `entries`, `pending`, `accepted`, `rejected`, `skippedExperimental`, `skippedUnsupported`, `alreadyMarked`; for apply, `mode`, `write`, `pending`, `rejected`, `outcomes` (`{ key, file, line, label, status: annotated | would-annotate | skipped, reason? }`). Exit 0 on success, 2 for a bad plan or config.
+`--json` output (`schemaVersion` 1, `command: "annotate"`): for plan, `mode`, `file`, `entries`, `pending`, `accepted`, `rejected`, `skippedExperimental`, `skippedUnsupported`, `alreadyMarked`; for apply, `mode`, `write`, `dryRun`, `pending`, `rejected`, `outcomes` (`{ key, file, line, label, status: annotated | would-annotate | skipped, reason? }`). Exit `0` (`ok: true`) on success, `1` (`ok: false`) when `--apply` skips one or more accepted entries, and `2` for a bad plan or config.
 
 ## generate
 
@@ -319,12 +321,16 @@ by hand (`git log` usually shows which is newer), then run `generate`.
 ## check
 
 ```bash
-callsign check [--changed [base]] [--base <ref> [--allow-identifier-changes]] [--strict | --baseline] [--fix | --write] [--unsafe] [--dry-run] [--json]
+callsign check [--changed [base]] [--base <ref> [--allow-identifier-changes]] [--strict | --baseline] [--fix | --write] [--unsafe] [--dry-run] [--format text|json|sarif|github] [--sarif-file <path>] [--json]
 ```
 
 Validates the project without modifying anything by default. Run it without `--fix` in CI. Exit 0
 when everything is consistent, 1 otherwise. `--strict` and `--baseline` choose how ambiguous
 locations are enforced (also `"enforcement"` in the config); see [Enforcement levels](#enforcement-levels).
+Use `--format github` in custom GitHub Actions workflows to emit one escaped `::error` workflow
+command per issue with repository-relative POSIX file paths and line numbers, `--format sarif` (or
+`--sarif-file <path>`) for SARIF 2.1.0 output, or `--format json` (alias `--json`) for structured
+JSON.
 
 Pass `--fix` (or its alias `--write`) to apply safe automatic fixes in deterministic order and then
 re-run `check`:
@@ -688,12 +694,13 @@ expressions in the same function are two entries.
 ## inspect
 
 ```bash
-callsign inspect <code> [--manifest <file|release>] [--json]
+callsign inspect <code> [--manifest <file|release> | --release <file|release>] [--json]
 ```
 
 Looks up one code and resolves its **current** line from source. The code is case-insensitive.
-With `--manifest`, it also shows where the code was in an older release (see
-[below](#errors-from-older-releases)).
+With `--manifest` (or its alias `--release`), it also shows where the code was in an older release (see
+[below](#errors-from-older-releases)). Passing both `--manifest` and `--release` with different
+values exits with code 2 (`usage`).
 
 ```json
 {
@@ -773,7 +780,7 @@ covers failure annotations, not every error Callsign manages (throws are not cov
 callsign exposure [--json]
 ```
 
-Exit code `0` unless Callsign could not run. At a workspace root it reports every project, like [`check`](#check).
+Exit code `0` (`ok: true`) when no violations or parse errors are found (warnings, `info` findings, and `invalid-intent` diagnostics are non-blocking), `1` (`ok: false`) when `problems` is non-empty or `summary.violations > 0`, and `2` when Callsign could not run. At a workspace root it reports every project, like [`check`](#check), and exits `1` (`ok: false`) if any project has problems or violations.
 
 | Status | Meaning |
 |---|---|
@@ -810,19 +817,20 @@ on that file, where the code was in the release the failure came from, and a sho
 Sentry event. It works offline. Nothing is sent anywhere and no Sentry token is needed.
 
 ```bash
-callsign context <code> [--release <file|release>] [--lines <n>] [--json]
-callsign context --event <file|-> [--release <file|release>] [--lines <n>] [--json]
+callsign context <code> [--release <file|release> | --manifest <file|release>] [--lines <n>] [--json]
+callsign context --event <file|-> [--release <file|release> | --manifest <file|release>] [--lines <n>] [--json]
 ```
 
 `--event` takes a Sentry event as JSON (saved from the Sentry UI, fetched from the Sentry API, or
 returned by a Sentry tool the agent already has; `-` reads standard input). Callsign reads the
 `callsign.code` tag (an object, `[key, value]` pairs or `{ key, value }` objects all work) and the
-event's `release`. Give a `<code>` as well to override the event's. `--release` names a release
-(or a manifest file) when the event has none. `--lines` is how many lines of source to show on each
+event's `release`. Give a `<code>` as well to override the event's. `--release` (or its alias
+`--manifest`) names a release (or a manifest file) when the event has none; passing both with
+different values exits with code 2 (`usage`). `--lines` is how many lines of source to show on each
 side of the location (default 8).
 
 A release read from an event is treated only as a release name (letters, digits and `. _ + @ -`),
-never as a file path; only `--release` can point at a manifest file.
+never as a file path; only `--release` / `--manifest` can point at a manifest file.
 
 `--json` prints `{ code, type, inspect, excerpt, history, release, event, notes }`:
 
@@ -858,9 +866,11 @@ callsign manifest --release <version> [--out <file>] [--json]
 ```
 
 Writes a snapshot of every active code with its file and **line** for one release, so an error
-reported from that version can still be found after the code has moved on. Without `--out` it
-prints the manifest to stdout. With `--out` it writes the file (inside the project) and prints a
-short confirmation, `{ path, errors }` with `--json`.
+reported from that version can still be found after the code has moved on. Without `--out` and
+without `--json`, it prints the raw manifest JSON to stdout (suitable for redirecting to a file).
+With `--json` and without `--out`, it prints the shared JSON envelope
+`{ schemaVersion: 1, command: "manifest", ok: true, manifest }`. With `--out` it writes the file
+(inside the project) and prints a short confirmation, `{ path, errors }` with `--json`.
 
 It refuses to run unless `check` passes (exit 1, `registry-inconsistent`), so a manifest never
 records missing, duplicated or stale codes. See the [manifest format](configuration.md#release-manifest).
@@ -878,7 +888,7 @@ Parent folders of `--out` are created if needed.
 ## diff
 
 ```bash
-callsign diff <from> [to] [--markdown] [--json]
+callsign diff <from> [to] [--markdown | --json]
 ```
 
 **In short:** shows how your error codes changed between two points in time: which codes are new,
@@ -918,7 +928,8 @@ Callsign diff: release 1.0.0 → working tree
 ```
 
 `--markdown` prints GitHub-flavored Markdown with a summary table and one table per category, ready
-for a pull request comment or a job summary. For example, in GitHub Actions (fetch enough history
+for a pull request comment or a job summary. `--markdown` and `--json` are mutually exclusive;
+passing both exits with code 2 (`usage`). For example, in GitHub Actions (fetch enough history
 for the base branch):
 
 ```yaml
@@ -937,3 +948,54 @@ commit, namespace }`), `summary` (counts of `added`, `retired`, `relocated`, `mo
 fields that differ), and `notes` (for example a namespace change). `diff` reports and never fails
 on changes: it exits 0, or 2 when a side cannot be found (`diff-source-not-found`) or read
 (`manifest-invalid`, `registry-invalid`).
+
+## eject
+
+```bash
+callsign eject [--dry-run] [--keep-artifacts] [--remove-comments] [--json]
+```
+
+**In short:** reverses `callsign setup` and `callsign generate` across JavaScript/TypeScript and
+all seven native languages (Python, Go, Java, Kotlin, C#, PHP, Ruby), as well as monorepo
+workspaces.
+
+- Unwraps every `identify(<expr>, "CODE")` call back to `<expr>`, including aliased and namespace calls.
+- Removes Callsign runtime imports when no other Callsign helper remains used in the file, and
+  prunes only `identify` from mixed imports while listing remaining helpers as manual follow-ups.
+- Unless `--keep-artifacts` is set, removes `callsign.config.json`, `.callsign/`,
+  `.github/workflows/callsign.yml` (only when it contains no custom non-Callsign jobs), and the
+  `## Error codes (Callsign)` section in `AGENTS.md` or `CLAUDE.md` (deleting the file only if
+  removing that section leaves it empty).
+- By default, strips assigned codes from `callsign:failure` comments and reports remaining
+  comment annotations; pass `--remove-comments` to delete `callsign:failure` and `callsign-ignore`
+  comments across all catalog languages.
+- Verifies every rewritten source file parses cleanly with zero remaining `identify` calls before
+  writing. Never runs package manager uninstall commands automatically; prints the exact uninstall
+  commands for detected packages instead.
+
+## `lsp`
+
+Starts a Language Server Protocol (LSP) server over stdio (`Content-Length` JSON-RPC 2.0) so any
+LSP-capable editor gets real-time diagnostics, quick fixes, hover cards, and Go to Definition
+without leaving the editor.
+
+```bash
+callsign lsp
+callsign --cwd apps/web lsp
+```
+
+- **Diagnostics:** Publishes inline diagnostics on open, debounced edit, and save for
+  `missing-identifier`, `duplicate-identifier`, `invalid-identifier`, `retired-code-reused`,
+  `unresolved-error` (under `strict` or `baseline` enforcement), `stale-code-reference` (under
+  `exposure: "strict"`), and `parse-error`.
+- **Code actions:** Provides `quickfix` actions to assign codes to unidentified errors, recode
+  fixable duplicate copies, or replace reused retired codes, plus `source.fixAll` /
+  `source.fixAll.callsign` to fix all issues in a file and update the registry in one atomic
+  workspace edit.
+- **Hover and Go to Definition:** Hovering over any Callsign code in a string literal or
+  `callsign:failure` comment shows its status, error kind, enclosing symbol, location, and message
+  or template pattern; Go to Definition jumps directly to the error site in source.
+- **Workspaces & watching:** Automatically discovers single projects and monorepo workspace
+  packages, enforces project root path boundaries, and watches `callsign.config.json`, the
+  registry, and the baseline for external changes.
+

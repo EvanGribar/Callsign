@@ -1,5 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { createIncidentId, findErrorCode, getErrorCode, identify, isIdentified } from "../src/index.js";
+import {
+  attachIncidentId,
+  createIncidentId,
+  findErrorCode,
+  findIncidentId,
+  getErrorCode,
+  getIncidentId,
+  identify,
+  isIdentified,
+} from "../src/index.js";
 
 describe("identify", () => {
   it("returns the same error object with type, message, stack and cause intact", () => {
@@ -70,6 +79,112 @@ describe("getErrorCode / findErrorCode", () => {
     const b = new Error("b", { cause: a });
     a.cause = b;
     expect(findErrorCode(a)).toBeUndefined();
+  });
+});
+
+describe("attachIncidentId / getIncidentId / findIncidentId", () => {
+  const INCIDENT = "01M9HQN008CAYR3G26A1";
+  const OTHER = "01M9HQN008CAYR3G26A2";
+  const INCIDENT_KEY = Symbol.for("callsign.incident_id");
+
+  it("attaches a non-enumerable symbol without modifying error properties or serialization", () => {
+    const err = Object.assign(new Error("boom"), { status: 500 });
+    expect(attachIncidentId(err, INCIDENT)).toBe(err);
+    expect(getIncidentId(err)).toBe(INCIDENT);
+    expect(findIncidentId(err)).toBe(INCIDENT);
+    expect(Object.keys(err)).toEqual(["status"]);
+    expect(JSON.stringify(err)).toBe('{"status":500}');
+    expect((err as Record<symbol, unknown>)[INCIDENT_KEY]).toBe(INCIDENT);
+  });
+
+  it("keeps the first non-empty incidentId and ignores empty or non-string values", () => {
+    const err = new Error("x");
+    expect(attachIncidentId(err, "")).toBe(err);
+    expect(attachIncidentId(err, 123 as unknown as string)).toBe(err);
+    expect(getIncidentId(err)).toBeUndefined();
+    attachIncidentId(err, INCIDENT);
+    attachIncidentId(err, OTHER);
+    expect(getIncidentId(err)).toBe(INCIDENT);
+  });
+
+  it("walks cause chains and AggregateError.errors safely", () => {
+    const inner = attachIncidentId(new Error("db"), INCIDENT);
+    const outer = new Error("wrapper", { cause: new Error("mid", { cause: inner }) });
+    expect(getIncidentId(outer)).toBeUndefined();
+    expect(findIncidentId(outer)).toBe(INCIDENT);
+
+    const agg = new AggregateError([new Error("plain"), attachIncidentId(new Error("leaf"), OTHER)], "agg");
+    expect(findIncidentId(agg)).toBe(OTHER);
+
+    const a: Error & { cause?: unknown } = new Error("a");
+    const b = new Error("b", { cause: a });
+    a.cause = b;
+    expect(findIncidentId(a)).toBeUndefined();
+  });
+
+  it("falls back to valid CODE:INCIDENT digests and prefers symbol over digest", () => {
+    const digestOnly = Object.assign(new Error("rsc"), { digest: `APP-8F29C2A1:${INCIDENT}` });
+    expect(getIncidentId(digestOnly)).toBeUndefined();
+    expect(findIncidentId(digestOnly)).toBe(INCIDENT);
+    expect(findIncidentId(new Error("outer", { cause: digestOnly }))).toBe(INCIDENT);
+
+    const both = Object.assign(attachIncidentId(new Error("x"), OTHER), { digest: `APP-8F29C2A1:${INCIDENT}` });
+    expect(findIncidentId(both)).toBe(OTHER);
+
+    const mismatched = Object.assign(identify(new Error("x"), "APP-11111111"), {
+      digest: `APP-22222222:${INCIDENT}`,
+    });
+    expect(findIncidentId(mismatched)).toBeUndefined();
+
+    expect(findIncidentId(Object.assign(new Error("x"), { digest: "2492184921" }))).toBeUndefined();
+    expect(findIncidentId(Object.assign(new Error("x"), { digest: "APP-8F29C2A1" }))).toBeUndefined();
+    expect(findIncidentId(Object.assign(new Error("x"), { digest: "APP-8F29C2A1:invalid" }))).toBeUndefined();
+  });
+
+  it("never throws on primitives, frozen/sealed objects, proxies, throwing getters, or inherited symbols", () => {
+    for (const v of [null, undefined, "boom", 42, Symbol("s")]) {
+      expect(attachIncidentId(v, INCIDENT)).toBe(v);
+      expect(getIncidentId(v)).toBeUndefined();
+      expect(findIncidentId(v)).toBeUndefined();
+    }
+
+    const frozen = Object.freeze(new Error("frozen"));
+    expect(attachIncidentId(frozen, INCIDENT)).toBe(frozen);
+    expect(getIncidentId(frozen)).toBeUndefined();
+
+    const sealed = Object.seal(new Error("sealed"));
+    expect(attachIncidentId(sealed, INCIDENT)).toBe(sealed);
+    expect(getIncidentId(sealed)).toBeUndefined();
+
+    const parent = attachIncidentId(new Error("parent"), INCIDENT);
+    const child = Object.create(parent);
+    expect(getIncidentId(child)).toBeUndefined();
+    expect(findIncidentId(child)).toBeUndefined();
+
+    let getterCalls = 0;
+    const accessor = new Error("x");
+    Object.defineProperty(accessor, INCIDENT_KEY, { get: () => (getterCalls++, INCIDENT) });
+    expect(getIncidentId(accessor)).toBeUndefined();
+    expect(getterCalls).toBe(0);
+
+    const throwingDigest = new Error("bad", { cause: Object.assign(new Error("inner"), { digest: `APP-8F29C2A1:${INCIDENT}` }) });
+    Object.defineProperty(throwingDigest, "digest", { get() { throw new Error("boom"); } });
+    expect(findIncidentId(throwingDigest)).toBe(INCIDENT);
+
+    const hostile = new Proxy(new Error("x"), {
+      getOwnPropertyDescriptor() { throw new Error("trap"); },
+      defineProperty() { throw new Error("trap"); },
+      get() { throw new Error("trap"); },
+    });
+    expect(() => attachIncidentId(hostile, INCIDENT)).not.toThrow();
+    expect(getIncidentId(hostile)).toBeUndefined();
+    expect(findIncidentId(hostile)).toBeUndefined();
+
+    const { proxy, revoke } = Proxy.revocable(new Error("x"), {});
+    revoke();
+    expect(() => attachIncidentId(proxy, INCIDENT)).not.toThrow();
+    expect(getIncidentId(proxy)).toBeUndefined();
+    expect(findIncidentId(proxy)).toBeUndefined();
   });
 });
 

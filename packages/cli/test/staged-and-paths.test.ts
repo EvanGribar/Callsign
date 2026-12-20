@@ -323,7 +323,7 @@ describe("conflicting scope flags fail with exit code 2", () => {
     for (const args of cases) {
       const r = await fx.cli(...args);
       expect(r.code, args.join(" ")).toBe(2);
-      expect(r.json.error.type, args.join(" ")).toBe("config-invalid");
+      expect(r.json.error.type, args.join(" ")).toBe("usage");
     }
 
     // Also verify non-JSON text mode exits 2 with a clear message on stderr.

@@ -37,10 +37,11 @@ const git = (cwd, ...args) => {
 
 describe("action.yml and run.mjs agree on the comment input", () => {
   it("hands the token to the script whatever spelling of `comment` is used", () => {
-    const yml = readFileSync(join(repo, "action.yml"), "utf8");
-    const line = /INPUT_GITHUB_TOKEN:\s*(.*)/.exec(yml)[1];
-    assert.match(line, /inputs\.github-token/);
-    assert.doesNotMatch(line, /inputs\.comment/, "the token must not depend on how `comment` is spelled");
+    const yml = readFileSync(join(repo, "action.yml"), "utf8").replace(/\r\n/g, "\n");
+    assert.match(yml, /^runs:\n  using: node24\n  main: action\/run\.mjs$/m);
+    const tokenBlock = /^  github-token:\n((?:    .*\n?)*)/m.exec(yml)?.[1] ?? "";
+    assert.match(tokenBlock, /default:\s*\$\{\{\s*github\.token\s*\}\}/);
+    assert.doesNotMatch(tokenBlock, /inputs\.comment/, "the token must not depend on how `comment` is spelled");
   });
 });
 
@@ -426,6 +427,10 @@ describe("formatCheckOutput and formatCheckSummary", () => {
     const md = formatCheckSummary({ ok: false, scope: "the whole project", parsed, exitCode: 1 });
     assert.match(md, /5 more issues omitted \(showing first 20 of 25\)/);
     assert.match(md, /Inline annotations are capped at 10 per step; 15 additional located issues/);
+
+    const mdNoAnnotations = formatCheckSummary({ ok: false, scope: "the whole project", parsed, exitCode: 1, annotations: false });
+    assert.match(mdNoAnnotations, /5 more issues omitted \(showing first 20 of 25\)/);
+    assert.doesNotMatch(mdNoAnnotations, /Inline annotations are capped/);
 
     const rawLong = Array.from({ length: 75 }, (_, i) => `line ${i + 1}`).join("\n");
     const rawMd = formatCheckSummary({ ok: false, scope: "the whole project", parsed: null, rawOutput: rawLong, exitCode: 1 });

@@ -10,7 +10,6 @@ import type { FailureReport } from "./failures.js";
 import { languageOf } from "./languages/catalog.js";
 import { buildForeignIndex } from "./languages/foreign.js";
 import { splitSites, viewSite, type SiteView } from "./sites.js";
-import { toPosix } from "./util.js";
 import { configFor, detectLanguages, type LanguageUse } from "./languages/detect.js";
 
 // ---------------------------------------------------------------- init
@@ -84,13 +83,14 @@ function adviseEnforcement(summary: ScanSummary, current: EnforcementLevel): Ini
 }
 
 export async function init(root: string, namespace = "APP"): Promise<InitResult> {
-  return (await initWithScan(root, namespace)).result;
+  return (await initWithScan(root, namespace, { includeSource: false })).result;
 }
 
 /** Internal to setup: also returns the loaded config and initial scan snapshot. */
 export async function initWithScan(
   root: string,
   namespace = "APP",
+  options: { includeSource?: boolean } = {},
 ): Promise<{ result: InitResult; loaded: LoadedConfig; scan: ScanResult }> {
   let configCreated = false;
   let languages = detectLanguages(root);
@@ -99,7 +99,7 @@ export async function initWithScan(
     configCreated = true;
   }
   const loaded = loadConfig(root);
-  const scan = await scanProject(loaded);
+  const scan = await scanProject(loaded, { includeSource: options.includeSource ?? true });
   if (!configCreated) {
     // An existing config decides what is covered: report that, not what a new one would do.
     const covered = new Set<string>();
@@ -265,36 +265,4 @@ export async function inspectRelease(
   };
 }
 
-export interface ListEntry extends RegistryEntry {
-  code: string;
-}
-
-export interface ListFilter {
-  status?: "active" | "retired";
-  file?: string;
-  search?: string;
-  symbol?: string;
-  kind?: string;
-  limit?: number;
-}
-
-export function list(loaded: LoadedConfig, filter: ListFilter = {}): ListEntry[] {
-  const registry = readRegistryOrEmpty(loaded);
-  const prefix = filter.file === undefined ? undefined : toPosix(filter.file).replace(/^\.\//, "");
-  const search = filter.search === undefined || filter.search.length === 0 ? undefined : filter.search.toLowerCase();
-  const symbol = filter.symbol === undefined || filter.symbol.length === 0 ? undefined : filter.symbol.toLowerCase();
-  const kind = filter.kind === undefined || filter.kind.length === 0 ? undefined : filter.kind.toLowerCase();
-  const entries = Object.keys(registry.errors)
-    .sort()
-    .map((code) => ({ code, ...registry.errors[code]! }))
-    .filter((e) => !filter.status || e.status === filter.status)
-    .filter((e) => !prefix || e.file.startsWith(prefix))
-    .filter((e) => !symbol || (e.symbol !== null && e.symbol.toLowerCase().includes(symbol)))
-    .filter((e) => !kind || (e.kind !== null && e.kind.toLowerCase() === kind))
-    .filter(
-      (e) =>
-        !search ||
-        [e.code, e.file, e.symbol, e.kind, e.message].some((v) => typeof v === "string" && v.toLowerCase().includes(search)),
-    );
-  return filter.limit === undefined ? entries : entries.slice(0, filter.limit);
-}
+export { list, type ListEntry, type ListFilter } from "./list.js";

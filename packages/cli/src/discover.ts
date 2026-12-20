@@ -2,12 +2,17 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import ignore, { type Ignore } from "ignore";
 import { globSync } from "tinyglobby";
-import { insideRootChecker, isInsideRoot } from "./boundary.js";
+import { insideRootChecker } from "./boundary.js";
 import { CONFIG_FILE, type LoadedConfig } from "./config.js";
 import { toPosix } from "./util.js";
 
+export interface DiscoveryResult {
+  files: string[];
+  nested: string[];
+}
+
 export async function discoverFiles(loaded: LoadedConfig): Promise<string[]> {
-  return discoverFilesSync(loaded);
+  return discoverProjectFilesSync(loaded).files;
 }
 
 /**
@@ -29,9 +34,10 @@ export function nestedProjects(loaded: LoadedConfig): string[] {
     .sort();
 }
 
-export function discoverFilesSync(loaded: LoadedConfig): string[] {
-  const nested = nestedProjects(loaded).map((d) => `${d}/`);
-  const files = globSync(loaded.config.include, {
+export function discoverProjectFilesSync(loaded: LoadedConfig): DiscoveryResult {
+  const patterns = [...loaded.config.include, `**/${CONFIG_FILE}`];
+  if (loaded.config.gitignore) patterns.push("**/.gitignore");
+  const raw = globSync(patterns, {
     cwd: loaded.root,
     ignore: ["**/.git/**", ...loaded.exclude],
     onlyFiles: true,
@@ -39,17 +45,39 @@ export function discoverFilesSync(loaded: LoadedConfig): string[] {
     expandDirectories: false,
     followSymbolicLinks: false,
   });
+
+  const configSuffix = `/${CONFIG_FILE}`;
+  const nestedDirs: string[] = [];
+  const ignoreFiles: string[] = [];
+  const candidates: string[] = [];
+  for (const entry of raw) {
+    const f = toPosix(entry);
+    if (f === CONFIG_FILE) continue;
+    if (f.endsWith(configSuffix)) {
+      nestedDirs.push(f.slice(0, -configSuffix.length));
+    } else if (loaded.config.gitignore && (f === ".gitignore" || f.endsWith("/.gitignore"))) {
+      ignoreFiles.push(f);
+    } else {
+      candidates.push(f);
+    }
+  }
+  nestedDirs.sort();
+  const nestedPrefixes = nestedDirs.map((d) => `${d}/`);
+
   // Never read or rewrite anything outside the project, or reached through a symlink
   // (a symlink can point outside the root, or alias a file that is already scanned).
   const insideRoot = insideRootChecker(loaded.root, { rejectSymlinks: true });
-  const normalized = files
-    .map(toPosix)
-    .filter((f) => {
-      const abs = join(loaded.root, f);
-      return insideRoot(abs) && !nested.some((d) => f.startsWith(d));
-    });
-  const filtered = loaded.config.gitignore ? applyGitignore(loaded, normalized) : normalized;
-  return filtered.sort();
+  const normalized = candidates.filter((f) => {
+    const abs = join(loaded.root, f);
+    return insideRoot(abs) && !nestedPrefixes.some((d) => f.startsWith(d));
+  });
+  const projectIgnoreFiles = nestedPrefixes.length
+    ? ignoreFiles.filter((f) => !nestedPrefixes.some((d) => f.startsWith(d)))
+    : ignoreFiles;
+  const filtered = loaded.config.gitignore
+    ? applyGitignore(loaded, normalized, projectIgnoreFiles, insideRoot)
+    : normalized;
+  return { files: filtered.sort(), nested: nestedDirs };
 }
 
 interface IgnoreScope {
@@ -76,15 +104,12 @@ function findRepoRoot(root: string): string | null {
  * directory of the file that declares them, deeper files take precedence, and
  * negations (`!pattern`) re-include files.
  */
-function applyGitignore(loaded: LoadedConfig, files: string[]): string[] {
-  const ignoreFiles = globSync(["**/.gitignore"], {
-    cwd: loaded.root,
-    ignore: ["**/.git/**", "**/node_modules/**"],
-    dot: true,
-    onlyFiles: true,
-    expandDirectories: false,
-    followSymbolicLinks: false,
-  });
+function applyGitignore(
+  loaded: LoadedConfig,
+  files: string[],
+  ignoreFiles: string[],
+  insideRoot: (target: string) => boolean,
+): string[] {
   const scopes: IgnoreScope[] = [];
   // When the project sits inside a larger repository (a package of a monorepo), git also applies the
   // ignore files of every directory above it, up to the repository root, and the repository's exclude file.
@@ -106,12 +131,12 @@ function applyGitignore(loaded: LoadedConfig, files: string[]): string[] {
   };
   const baseFrom = (d: string) => `${toPosix(relative(d, rootAbs))}/`;
   if (repoRoot && repoRoot !== rootAbs) addIgnoreFile(join(repoRoot, ".git/info/exclude"), { dir: "", base: baseFrom(repoRoot) });
-  else if (isInsideRoot(loaded.root, join(loaded.root, ".git/info/exclude"))) addIgnoreFile(join(loaded.root, ".git/info/exclude"), { dir: "" });
+  else if (insideRoot(join(loaded.root, ".git/info/exclude"))) addIgnoreFile(join(loaded.root, ".git/info/exclude"), { dir: "" });
   for (const d of above) addIgnoreFile(join(d, ".gitignore"), { dir: "", base: baseFrom(d) });
-  for (const f of ignoreFiles.map(toPosix)) {
+  for (const f of ignoreFiles) {
     const dir = f.slice(0, f.length - ".gitignore".length);
     const path = join(loaded.root, f);
-    if (!isInsideRoot(loaded.root, path)) continue;
+    if (!insideRoot(path)) continue;
     addIgnoreFile(path, { dir });
   }
   scopes.sort((a, b) => a.dir.split("/").length - b.dir.split("/").length || a.dir.localeCompare(b.dir));

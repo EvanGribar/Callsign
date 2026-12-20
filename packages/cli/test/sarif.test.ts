@@ -388,11 +388,11 @@ describe("SARIF 2.1.0 formatting", () => {
 
     const conflictSarif = await fx.cli("check", "--json", "--format", "sarif");
     expect(conflictSarif.code).toBe(2);
-    expect(conflictSarif.json.error.type).toBe("config-invalid");
+    expect(conflictSarif.json.error.type).toBe("usage");
 
     const conflictText = await fx.cli("check", "--json", "--format", "text");
     expect(conflictText.code).toBe(2);
-    expect(conflictText.json.error.type).toBe("config-invalid");
+    expect(conflictText.json.error.type).toBe("usage");
 
     const invalidFormat = await fx.cli("check", "--format", "xml");
     expect(invalidFormat.code).toBe(2);

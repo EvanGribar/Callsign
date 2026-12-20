@@ -4,14 +4,13 @@ import { dirname, join, relative, resolve } from "node:path";
 import { updateBaseline } from "./baseline.js";
 import { checkProject, type CheckProjectResult, type CheckResult } from "./check.js";
 import { CONFIG_FILE, ConfigError, RUNTIME_MODULE, loadConfig, type LoadedConfig } from "./config.js";
+import { docsUrl, REPO_URL } from "./constants.js";
 import { isDirectory, readTextFile } from "./ci-coverage.js";
 import { generateFromScan } from "./generate.js";
 import { languageById } from "./languages/catalog.js";
 import {
-  REPO_URL,
   checkAgents,
   checkCi,
-  docsUrl,
   type DoctorCheck,
   type DoctorCheckId,
   type DoctorFix,
@@ -25,7 +24,6 @@ import { findWorkspace, listProjects, withWorkspaceCache, type Workspace } from 
 
 export {
   checkCi,
-  docsUrl,
   readPackageJson,
   type DoctorCheck,
   type DoctorCheckId,

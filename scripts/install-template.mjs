@@ -23,7 +23,7 @@
 // It changes nothing outside the project except a temporary download folder.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { inflateRawSync } from "node:zlib";
@@ -106,32 +106,70 @@ try {
   };
   if (hasJs) {
     const pm = detectPackageManager(project);
-    const snapshot = snapshotProjectFiles(project);
+    const singleProject = args.includes("--single-project");
+    const workspace = singleProject ? null : discoverWorkspacePackages(project);
+    const wsPackages = workspace?.packages ?? [];
+    const snapshot = snapshotProjectFiles(project, wsPackages);
     try {
       const wsFlag = workspaceRootFlag(project, pm);
       const runtimeFile = downloaded.runtime.path;
       const cliFile = downloaded.cli.path;
-      // Install the verified local tarballs, not their URLs: no package manager accepts an
-      // integrity hash on `add` (URL fragments are ignored), so a URL install would download
-      // them again unverified. Yarn needs an explicit name@file: spec (Berry rejects a bare
-      // URL or path); the workspace-root flag is pnpm's -w or Classic Yarn's -W (Berry has
-      // none and rejects -W).
-      const plans = {
-        npm: [["install", runtimeFile], ["install", "--save-dev", cliFile]],
-        pnpm: [["add", ...wsFlag, runtimeFile], ["add", "-D", ...wsFlag, cliFile]],
-        yarn: [
-          ["add", ...wsFlag, `@callsign/runtime@file:${toPosix(runtimeFile)}`],
-          ["add", "-D", ...wsFlag, `@callsign/cli@file:${toPosix(cliFile)}`],
-        ],
-        bun: [["add", runtimeFile], ["add", "-d", cliFile]],
-      };
-      for (const a of plans[pm]) run(pm, a);
-      // Point package.json and the lockfile back at the release URLs, keeping the integrity
-      // the package manager computed from the verified bytes.
-      rewriteRecordedSpecs(project, pm, [
-        { name: "@callsign/runtime", url: urls.runtime, localPath: runtimeFile, ...downloaded.runtime },
-        { name: "@callsign/cli", url: urls.cli, localPath: cliFile, ...downloaded.cli },
-      ]);
+      const runtimeItem = { name: "@callsign/runtime", url: urls.runtime, localPath: runtimeFile, ...downloaded.runtime };
+      const cliItem = { name: "@callsign/cli", url: urls.cli, localPath: cliFile, ...downloaded.cli };
+      if (wsPackages.length > 0) {
+        // Workspace root: install @callsign/cli at the root and @callsign/runtime in each workspace package.
+        const cliPlans = {
+          npm: ["install", "--save-dev", cliFile],
+          pnpm: ["add", "-D", ...wsFlag, cliFile],
+          yarn: ["add", "-D", ...wsFlag, `@callsign/cli@file:${toPosix(cliFile)}`],
+          bun: ["add", "-d", cliFile],
+        };
+        run(pm, cliPlans[pm]);
+        if (pm === "npm" && workspace.source === "package.json") {
+          run("npm", ["install", ...wsPackages.flatMap((p) => ["-w", p.dir]), runtimeFile]);
+          rewriteRecordedWorkspaceSpecs(project, pm, wsPackages, cliItem, runtimeItem);
+        } else if (pm === "npm") {
+          rewriteRecordedSpecs(project, "npm", [cliItem]);
+          for (const p of wsPackages) {
+            const pkgDir = join(project, p.dir);
+            run("npm", ["install", runtimeFile], pkgDir);
+            rewriteRecordedSpecs(pkgDir, "npm", [runtimeItem]);
+          }
+        } else if (pm === "pnpm") {
+          for (const step of pnpmWorkspaceAddPlan(wsPackages, runtimeFile, workspace.source === "pnpm-workspace.yaml")) {
+            run("pnpm", step.args, step.cwd ? join(project, step.cwd) : project);
+          }
+          rewriteRecordedWorkspaceSpecs(project, pm, wsPackages, cliItem, runtimeItem);
+        } else if (pm === "yarn") {
+          for (const p of wsPackages) {
+            if (p.name) run("yarn", ["workspace", p.name, "add", `@callsign/runtime@file:${toPosix(runtimeFile)}`]);
+            else run("yarn", ["--cwd", p.dir, "add", `@callsign/runtime@file:${toPosix(runtimeFile)}`]);
+          }
+          rewriteRecordedWorkspaceSpecs(project, pm, wsPackages, cliItem, runtimeItem);
+        } else if (pm === "bun") {
+          for (const p of wsPackages) run("bun", ["add", runtimeFile], join(project, p.dir));
+          rewriteRecordedWorkspaceSpecs(project, pm, wsPackages, cliItem, runtimeItem);
+        }
+      } else {
+        // Install the verified local tarballs, not their URLs: no package manager accepts an
+        // integrity hash on `add` (URL fragments are ignored), so a URL install would download
+        // them again unverified. Yarn needs an explicit name@file: spec (Berry rejects a bare
+        // URL or path); the workspace-root flag is pnpm's -w or Classic Yarn's -W (Berry has
+        // none and rejects -W).
+        const plans = {
+          npm: [["install", runtimeFile], ["install", "--save-dev", cliFile]],
+          pnpm: [["add", ...wsFlag, runtimeFile], ["add", "-D", ...wsFlag, cliFile]],
+          yarn: [
+            ["add", ...wsFlag, `@callsign/runtime@file:${toPosix(runtimeFile)}`],
+            ["add", "-D", ...wsFlag, `@callsign/cli@file:${toPosix(cliFile)}`],
+          ],
+          bun: [["add", runtimeFile], ["add", "-d", cliFile]],
+        };
+        for (const a of plans[pm]) run(pm, a);
+        // Point package.json and the lockfile back at the release URLs, keeping the integrity
+        // the package manager computed from the verified bytes.
+        rewriteRecordedSpecs(project, pm, [runtimeItem, cliItem]);
+      }
     } catch (e) {
       restoreProjectFiles(project, snapshot);
       fail(`installing @callsign/runtime/@callsign/cli failed; your package.json and lockfiles were restored unchanged. (${e.message})`);
@@ -172,23 +210,67 @@ function run(cmd, argv, cwd = project) {
   if (r.status !== 0) throw new Error(`\`${cmd} ${argv[0]}\` failed (exit ${r.status}).`);
 }
 
-function installLocalCli(dir, cliUrl, cliFile) {
-  const cliDir = join(dir, ".callsign", "cli");
-  mkdirSync(cliDir, { recursive: true });
-  writeFileSync(join(cliDir, ".gitignore"), "node_modules/\n");
-  // Record the verified local tarball first (see step 2): npm installs it without a second,
-  // unverified download, then the recorded spec is rewritten to the release URL.
-  writeFileSync(
-    join(cliDir, "package.json"),
-    JSON.stringify({ name: "callsign-cli-local", private: true, type: "module", dependencies: { "@callsign/cli": cliFile.path } }, null, 2) + "\n",
-  );
-  writeFileSync(join(cliDir, "callsign.js"), '#!/usr/bin/env node\nimport "./node_modules/@callsign/cli/dist/bin.js";\n');
+function renameWithRetry(from, to) {
+  const retryable = new Set(["EPERM", "EBUSY", "EACCES"]);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      renameSync(from, to);
+      return;
+    } catch (e) {
+      if (!retryable.has(e?.code) || attempt >= 5) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50 * (attempt + 1));
+    }
+  }
+}
+
+function writeFileAtomic(targetPath, bytes) {
+  const parent = dirname(targetPath);
+  mkdirSync(parent, { recursive: true });
+  const tmpPath = join(parent, `.callsign-tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`);
   try {
-    run("npm", ["install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], cliDir);
-    rewriteRecordedSpecs(cliDir, "npm", [{ name: "@callsign/cli", url: cliUrl, localPath: cliFile.path, ...cliFile }]);
+    writeFileSync(tmpPath, bytes);
+    renameWithRetry(tmpPath, targetPath);
   } catch (e) {
-    rmSync(cliDir, { recursive: true, force: true });
+    rmSync(tmpPath, { force: true, maxRetries: 3, retryDelay: 50 });
     throw e;
+  }
+}
+
+function installLocalCli(dir, cliUrl, cliFile) {
+  const callsignDir = join(dir, ".callsign");
+  const cliDir = join(callsignDir, "cli");
+  mkdirSync(callsignDir, { recursive: true });
+  const stageDir = mkdtempSync(join(callsignDir, "cli-stage-"));
+  const backupDir = join(callsignDir, `cli-backup-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`);
+  let movedToBackup = false;
+  try {
+    writeFileSync(join(stageDir, ".gitignore"), "node_modules/\n");
+    // Record the verified local tarball first (see step 2): npm installs it without a second,
+    // unverified download, then the recorded spec is rewritten to the release URL.
+    writeFileSync(
+      join(stageDir, "package.json"),
+      JSON.stringify({ name: "callsign-cli-local", private: true, type: "module", dependencies: { "@callsign/cli": cliFile.path } }, null, 2) + "\n",
+    );
+    writeFileSync(join(stageDir, "callsign.js"), '#!/usr/bin/env node\nimport "./node_modules/@callsign/cli/dist/bin.js";\n');
+    run("npm", ["install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], stageDir);
+    rewriteRecordedSpecs(stageDir, "npm", [{ name: "@callsign/cli", url: cliUrl, localPath: cliFile.path, ...cliFile }]);
+
+    if (existsSync(cliDir)) {
+      renameWithRetry(cliDir, backupDir);
+      movedToBackup = true;
+    }
+    renameWithRetry(stageDir, cliDir);
+  } catch (e) {
+    rmSync(stageDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+    if (movedToBackup && existsSync(backupDir) && !existsSync(cliDir)) {
+      try {
+        renameWithRetry(backupDir, cliDir);
+      } catch {}
+    }
+    throw e;
+  }
+  if (movedToBackup) {
+    rmSync(backupDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
   }
   console.log("Installed @callsign/cli into .callsign/cli/ (run with `node .callsign/cli/callsign.js`).");
 }
@@ -211,7 +293,7 @@ function quoteWindowsShellArg(arg) {
   return `"${s.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"`;
 }
 function prepareSpawn(cmd, argv = [], { platform = "linux", windowsShell = false, ...rest } = {}) {
-  const useShell = Boolean(windowsShell) && platform === "win32";
+  const useShell = platform === "win32" && (Boolean(windowsShell) || /\.(?:cmd|bat)$/i.test(String(cmd)));
   if (useShell) {
     return {
       cmd: quoteWindowsShellArg(cmd),
@@ -256,6 +338,41 @@ function workspaceRootFlagFor({ pm, berry, hasPnpmWorkspace, pkgWorkspaces }) {
   if (pm === "yarn" && !berry) return pkgWorkspaces ? ["-W"] : [];
   return [];
 }
+function pnpmWorkspaceAddPlan(wsPackages, runtimeFile, isPnpmWorkspace = true) {
+  if (!isPnpmWorkspace) {
+    return wsPackages.map((p) => ({ cwd: p.dir, args: ["add", runtimeFile] }));
+  }
+  const counts = new Map();
+  for (const p of wsPackages) {
+    if (typeof p.name === "string" && p.name.length > 0) {
+      counts.set(p.name, (counts.get(p.name) ?? 0) + 1);
+    }
+  }
+  const safeName = (name) =>
+    typeof name === "string" &&
+    name.length > 0 &&
+    !name.startsWith(".") &&
+    !/[*?{}^!,[\]\s]/.test(name) &&
+    counts.get(name) === 1;
+  // Prefer package-name filters over `./<dir>` location filters: on Windows (e.g. GitHub Actions),
+  // cwd can use 8.3 short paths (`RUNNER~1`) while pnpm resolves workspaceDir to the long path,
+  // causing location filters to match zero projects. Fall back to per-directory `pnpm add` for
+  // unnamed or duplicate-named packages.
+  const named = [];
+  const byDir = [];
+  for (const p of wsPackages) {
+    if (safeName(p.name)) named.push(p);
+    else byDir.push(p);
+  }
+  const steps = [];
+  if (named.length > 0) {
+    steps.push({ cwd: null, args: [...named.flatMap((p) => ["--filter", p.name]), "add", runtimeFile] });
+  }
+  for (const p of byDir) {
+    steps.push({ cwd: p.dir, args: ["add", runtimeFile] });
+  }
+  return steps;
+}
 function runnerForPackageManager(pm) {
   if (pm === "pnpm") return "pnpm exec callsign";
   if (pm === "yarn") return "yarn callsign";
@@ -284,7 +401,111 @@ function npmLockSpecStrings(lock, name) {
 }
 function npmLockIntegrity(lock, name) {
   const entry = lock?.packages?.[`node_modules/${name}`];
-  return typeof entry?.integrity === "string" ? entry.integrity : null;
+  if (typeof entry?.integrity === "string") return entry.integrity;
+  for (const [key, val] of Object.entries(lock?.packages ?? {})) {
+    if (key.endsWith(`/node_modules/${name}`) && typeof val?.integrity === "string") return val.integrity;
+  }
+  return null;
+}
+function npmLockIntegrities(lock, name) {
+  const out = [];
+  for (const [key, val] of Object.entries(lock?.packages ?? {})) {
+    if ((key === `node_modules/${name}` || key.endsWith(`/node_modules/${name}`)) && typeof val?.integrity === "string") {
+      out.push(val.integrity);
+    }
+  }
+  return [...new Set(out)];
+}
+function parsePnpmWorkspaceText(text) {
+  const lines = String(text || "").split(/\r?\n/);
+  const start = lines.findIndex((l) => /^packages\s*:/.test(l));
+  if (start < 0) return [];
+  const unquote = (s) => s.trim().replace(/\s+#.*$/, "").replace(/^(['"])(.*)\1$/, "$2").trim();
+  const stripComment = (l) => l.replace(/^\s*#.*$/, "").replace(/\s+#.*$/, "");
+  const inline = stripComment(lines[start].replace(/^packages\s*:/, "")).trim();
+  if (inline.startsWith("[")) {
+    let flow = inline;
+    for (let i = start + 1; i < lines.length && !flow.includes("]"); i++) flow += ` ${stripComment(lines[i])}`;
+    return flow.replace(/^\[|\].*$/g, "").split(",").map(unquote).filter(Boolean);
+  }
+  const out = [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^\s*(#.*)?$/.test(line)) continue;
+    if (/^\S/.test(line) && !/^-(\s|$)/.test(line)) break;
+    const m = /^\s*-\s*(.+)$/.exec(line);
+    if (m) out.push(unquote(m[1]));
+  }
+  return out.filter(Boolean);
+}
+function stripJsoncComments(text) {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === '"') {
+      const start = i++;
+      while (i < text.length && text[i] !== '"') i += text[i] === "\\" ? 2 : 1;
+      out += text.slice(start, ++i);
+    } else if (c === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+    } else if (c === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      i = end < 0 ? text.length : end + 2;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  let res = "";
+  for (let j = 0; j < out.length; j++) {
+    const ch = out[j];
+    if (ch === '"') {
+      const start = j++;
+      while (j < out.length && out[j] !== '"') j += out[j] === "\\" ? 2 : 1;
+      res += out.slice(start, j + 1);
+      continue;
+    }
+    if (ch === ",") {
+      let k = j + 1;
+      while (k < out.length && /\s/.test(out[k])) k++;
+      if (out[k] === "}" || out[k] === "]") continue;
+    }
+    res += ch;
+  }
+  return res;
+}
+function globToRegExp(pattern) {
+  const clean = pattern.replace(/^\.\//, "").replace(/\/+$/, "");
+  let rx = "^";
+  for (let i = 0; i < clean.length; i++) {
+    if (clean[i] === "*" && clean[i + 1] === "*") {
+      if (clean[i + 2] === "/") {
+        rx += "(?:.*/)?";
+        i += 2;
+      } else {
+        rx += ".*";
+        i += 1;
+      }
+    } else if (clean[i] === "*") {
+      rx += "[^/]*";
+    } else if (clean[i] === "?") {
+      rx += "[^/]";
+    } else {
+      rx += escapeRegExp(clean[i]);
+    }
+  }
+  return new RegExp(`${rx}$`);
+}
+function matchWorkspaceDirs(dirs, patterns) {
+  const positive = patterns.filter((p) => !p.startsWith("!")).map(globToRegExp);
+  const negative = patterns.filter((p) => p.startsWith("!")).map((p) => {
+    const raw = p.slice(1).replace(/^\.\//, "");
+    const dir = raw.replace(/\/+$/, "");
+    const rxs = [globToRegExp(dir)];
+    if (raw.endsWith("/") && !dir.endsWith("/**")) rxs.push(globToRegExp(`${dir}/**`));
+    return rxs;
+  }).flat();
+  return dirs.filter((d) => positive.some((r) => r.test(d)) && !negative.some((r) => r.test(d)));
 }
 function findYarnBerryChecksum(text, header) {
   const at = text.indexOf(header);
@@ -302,7 +523,15 @@ function rewriteTextLockfile(text, kind, item, forms) {
     return out;
   }
   for (const form of forms) out = replaceAllText(out, form, item.url);
+  // pnpm can record the tarball under a path none of the forms spell, such as a Windows 8.3 short
+  // name (C:\Users\RUNNER~1) reached from the project's long name. Rewrite any file: path that ends
+  // in this tarball's own file name; the lockfile's integrity check still has to match afterwards.
+  if (kind === "pnpm" && item.localPath) out = out.replace(pnpmFileSpecPattern(item.localPath), item.url);
   return out;
+}
+/** A pnpm-lock.yaml `file:` path, quoted or not, that ends in the tarball's own file name. */
+function pnpmFileSpecPattern(localPath) {
+  return new RegExp(`file:[^'"\\n{},]*?(?<=^|[/\\\\:])${escapeRegExp(String(localPath).split(/[\\/]/).pop())}(?=['"\\s},]|$)`, "gm");
 }
 function detectManualRuntimeIds(files) {
   const names = files.map((f) => f.split("/").pop());
@@ -337,23 +566,178 @@ function manualRuntimeGuidance(ids, runnerCmd = "node .callsign/cli/callsign.js"
   }
   return lines;
 }
+function tokenizeGoModLine(line) {
+  const tokens = [];
+  let i = 0;
+  while (i < line.length) {
+    while (i < line.length && /\s/.test(line[i])) i++;
+    if (i >= line.length) break;
+    if (line[i] === "/" && line[i + 1] === "/") break;
+    if (line[i] === '"' || line[i] === "`") {
+      const q = line[i++];
+      let tok = "";
+      while (i < line.length && line[i] !== q) {
+        if (q === '"' && line[i] === "\\" && i + 1 < line.length) i++;
+        tok += line[i++];
+      }
+      if (i < line.length && line[i] === q) i++;
+      tokens.push(tok);
+    } else if (line[i] === "=" && line[i + 1] === ">") {
+      tokens.push("=>");
+      i += 2;
+    } else if (line[i] === "(" || line[i] === ")") {
+      tokens.push(line[i++]);
+    } else {
+      let tok = "";
+      while (i < line.length && !/[\s()"`]/.test(line[i]) && !(line[i] === "/" && line[i + 1] === "/") && !(line[i] === "=" && line[i + 1] === ">")) {
+        tok += line[i++];
+      }
+      tokens.push(tok);
+    }
+  }
+  return tokens;
+}
+function inspectGoMod(text, modulePath) {
+  let requiredVersion = null;
+  let replaceTarget = null;
+  let block = null;
+  for (const raw of (text || "").split(/\r?\n/)) {
+    const tokens = tokenizeGoModLine(raw);
+    if (tokens.length === 0) continue;
+    if (block) {
+      if (tokens[0] === ")") {
+        block = null;
+        continue;
+      }
+      if (block === "require" && tokens[0] === modulePath && tokens[1]) {
+        requiredVersion = tokens[1];
+      } else if (block === "replace" && tokens[0] === modulePath) {
+        const arrow = tokens.indexOf("=>");
+        if (arrow !== -1 && tokens[arrow + 1]) replaceTarget = tokens[arrow + 1];
+      }
+      continue;
+    }
+    if (tokens[0] === "require" || tokens[0] === "replace") {
+      const kind = tokens[0];
+      if (tokens[1] === "(") {
+        if (!tokens.includes(")")) block = kind;
+        continue;
+      }
+      if (kind === "require" && tokens[1] === modulePath && tokens[2]) {
+        requiredVersion = tokens[2];
+      } else if (kind === "replace" && tokens[1] === modulePath) {
+        const arrow = tokens.indexOf("=>");
+        if (arrow !== -1 && tokens[arrow + 1]) replaceTarget = tokens[arrow + 1];
+      }
+    }
+  }
+  return { requiredVersion, replaceTarget };
+}
 // installer-pure-helpers:end
 
-function snapshotProjectFiles(dir) {
+function snapshotFiles(dir, files) {
   const snapshot = {};
-  for (const f of PROJECT_FILES) {
+  for (const f of files) {
     const p = join(dir, f);
     snapshot[f] = existsSync(p) ? readFileSync(p) : null;
   }
   return snapshot;
 }
 
-function restoreProjectFiles(dir, snapshot) {
-  for (const f of PROJECT_FILES) {
+function restoreFiles(dir, snapshot) {
+  for (const [f, data] of Object.entries(snapshot)) {
     const p = join(dir, f);
-    if (snapshot[f]) writeFileSync(p, snapshot[f]);
+    if (data !== null) writeFileSync(p, data);
     else rmSync(p, { force: true });
   }
+}
+
+function snapshotProjectFiles(dir, wsPackages = []) {
+  const files = [...PROJECT_FILES];
+  for (const wsPkg of wsPackages) {
+    files.push(`${wsPkg.dir}/package.json`, `${wsPkg.dir}/package-lock.json`);
+  }
+  return snapshotFiles(dir, files);
+}
+
+function restoreProjectFiles(dir, snapshot) {
+  restoreFiles(dir, snapshot);
+}
+
+function collectDirsWithFile(root, targetFile, rel = "", out = []) {
+  let entries;
+  try {
+    entries = readdirSync(rel ? join(root, rel) : root, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const e of entries) {
+    if (!e.isDirectory() || e.isSymbolicLink()) continue;
+    if (e.name.startsWith(".") || /^(node_modules|dist|build|out|coverage|target|vendor)$/.test(e.name)) continue;
+    const sub = rel ? `${rel}/${e.name}` : e.name;
+    if (existsSync(join(root, sub, targetFile))) out.push(sub);
+    collectDirsWithFile(root, targetFile, sub, out);
+  }
+  return out;
+}
+
+function readJsonObj(filePath, jsonc = false) {
+  try {
+    const raw = readFileSync(filePath, "utf8");
+    const v = JSON.parse(jsonc ? stripJsoncComments(raw) : raw);
+    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function discoverWorkspacePackages(dir) {
+  let declared = null;
+  const pnpmPath = join(dir, "pnpm-workspace.yaml");
+  if (existsSync(pnpmPath)) {
+    try {
+      declared = { source: "pnpm-workspace.yaml", patterns: parsePnpmWorkspaceText(readFileSync(pnpmPath, "utf8")) };
+    } catch {}
+  }
+  if (!declared) {
+    const pkg = readJsonObj(join(dir, "package.json"));
+    const ws = pkg?.workspaces;
+    const list = Array.isArray(ws) ? ws : ws && typeof ws === "object" ? ws.packages : undefined;
+    if (Array.isArray(list)) {
+      declared = { source: "package.json", patterns: list.filter((p) => typeof p === "string" && p.length > 0) };
+    }
+  }
+  if (!declared) {
+    const lerna = readJsonObj(join(dir, "lerna.json"));
+    if (lerna) {
+      const pkgs = Array.isArray(lerna.packages)
+        ? lerna.packages.filter((p) => typeof p === "string" && p.length > 0)
+        : lerna.useWorkspaces === true
+          ? null
+          : ["packages/*"];
+      if (pkgs) declared = { source: "lerna.json", patterns: pkgs };
+    }
+  }
+  if (!declared) {
+    const rush = readJsonObj(join(dir, "rush.json"), true);
+    if (rush && Array.isArray(rush.projects)) {
+      const folders = rush.projects.map((p) => p?.projectFolder).filter((p) => typeof p === "string" && p.length > 0);
+      declared = { source: "rush.json", patterns: folders };
+    }
+  }
+  if (!declared && existsSync(join(dir, "nx.json"))) {
+    const nxDirs = collectDirsWithFile(dir, "project.json").filter((d) => existsSync(join(dir, d, "package.json"))).sort();
+    const packages = nxDirs.map((d) => ({ dir: d, name: typeof readJsonObj(join(dir, d, "package.json"))?.name === "string" ? readJsonObj(join(dir, d, "package.json")).name : null }));
+    return packages.length > 0 ? { source: "nx.json", packages } : null;
+  }
+  if (!declared || declared.patterns.length === 0) return null;
+  const allDirs = collectDirsWithFile(dir, "package.json");
+  const matched = matchWorkspaceDirs(allDirs, declared.patterns).sort();
+  const packages = matched.map((d) => {
+    const pkg = readJsonObj(join(dir, d, "package.json"));
+    return { dir: d, name: typeof pkg?.name === "string" ? pkg.name : null };
+  });
+  return packages.length > 0 ? { source: declared.source, packages } : null;
 }
 
 function isBerryYarn(dir) {
@@ -420,6 +804,9 @@ function rewriteRecordedSpecs(dir, pm, items) {
     for (const form of item.forms) {
       if (lockText.includes(form)) throw new Error(`${lockName}: local tarball path for ${item.name} remains after rewriting (${form})`);
     }
+    if (kind === "pnpm" && pnpmFileSpecPattern(item.localPath).test(lockText)) {
+      throw new Error(`${lockName}: a file: path for ${item.name} remains after rewriting`);
+    }
     if (kind === "yarn-berry") {
       if (new RegExp(`"${escapeRegExp(item.name)}@file:`).test(lockText)) throw new Error(`${lockName}: a file: descriptor for ${item.name} remains after rewriting`);
       const after = findYarnBerryChecksum(lockText, `"${item.name}@${item.url}"`);
@@ -440,6 +827,114 @@ function rewriteRecordedSpecs(dir, pm, items) {
     }
   }
   writeFileSync(pkgPath, pkgText);
+  writeFileSync(lockPath, lockText);
+}
+
+function rewriteRecordedWorkspaceSpecs(dir, pm, wsPackages, cliItem, runtimeItem) {
+  const berry = pm === "yarn" && isBerryYarn(dir);
+  const kind = pm === "npm" ? "npm" : pm === "pnpm" ? "pnpm" : pm === "bun" ? "bun" : berry ? "yarn-berry" : "yarn-classic";
+  const lockName = { npm: "package-lock.json", pnpm: "pnpm-lock.yaml", yarn: "yarn.lock", bun: "bun.lock" }[pm];
+  if (pm === "bun" && !existsSync(join(dir, "bun.lock")) && existsSync(join(dir, "bun.lockb"))) {
+    throw new Error("bun.lockb is a binary lockfile and cannot be rewritten to the release URL safely; run `bun install` once to migrate it to bun.lock, then re-run the installer");
+  }
+  const items = [cliItem, runtimeItem];
+  const rootPkgPath = join(dir, "package.json");
+  const lockPath = join(dir, lockName);
+  let rootPkgText = readFileSync(rootPkgPath, "utf8");
+  let lockText = readFileSync(lockPath, "utf8");
+  const rootPkg = JSON.parse(rootPkgText);
+  const lock = kind === "npm" ? JSON.parse(lockText) : null;
+  const checksums = new Map();
+
+  // Rewrite root package.json (@callsign/cli)
+  const cliSpec = packageJsonSpec(rootPkg, cliItem.name);
+  if (!cliSpec) throw new Error(`package.json: no ${cliItem.name} spec recorded by ${pm}`);
+  rootPkgText = replaceAllText(rootPkgText, escapeJsonStringContent(cliSpec), escapeJsonStringContent(cliItem.url));
+  const cliFormsSet = new Set(localSpecForms(cliItem.localPath, relative(dir, cliItem.localPath)));
+  if (cliSpec !== cliItem.url) {
+    cliFormsSet.add(cliSpec);
+    cliFormsSet.add(toPosix(cliSpec));
+  }
+
+  // Rewrite each workspace package's package.json (@callsign/runtime)
+  const rewrittenPkgs = [];
+  const runtimeFormsSet = new Set(localSpecForms(runtimeItem.localPath, relative(dir, runtimeItem.localPath)));
+  for (const wsPkg of wsPackages) {
+    const pkgPath = join(dir, wsPkg.dir, "package.json");
+    let pkgText = readFileSync(pkgPath, "utf8");
+    const pkg = JSON.parse(pkgText);
+    const spec = packageJsonSpec(pkg, runtimeItem.name);
+    if (!spec) throw new Error(`${wsPkg.dir}/package.json: no ${runtimeItem.name} spec recorded by ${pm}`);
+    pkgText = replaceAllText(pkgText, escapeJsonStringContent(spec), escapeJsonStringContent(runtimeItem.url));
+    if (spec !== runtimeItem.url) {
+      runtimeFormsSet.add(spec);
+      runtimeFormsSet.add(toPosix(spec));
+    }
+    for (const form of localSpecForms(runtimeItem.localPath, relative(join(dir, wsPkg.dir), runtimeItem.localPath))) {
+      runtimeFormsSet.add(form);
+    }
+    rewrittenPkgs.push({ dir: wsPkg.dir, path: pkgPath, text: pkgText });
+  }
+
+  for (const item of items) {
+    if (kind === "npm") {
+      item.specs = npmLockSpecStrings(lock, item.name);
+      const integrities = npmLockIntegrities(lock, item.name);
+      if (integrities.length === 0) throw new Error(`package-lock.json: no integrity recorded for ${item.name}`);
+      if (integrities.some((i) => i !== item.sha512)) throw new Error(`package-lock.json integrity for ${item.name} does not match the verified tarball`);
+    }
+    if (kind === "yarn-berry") checksums.set(item.name, findYarnBerryChecksum(lockText, `"${item.name}@file:`) ?? findYarnBerryChecksum(lockText, `"${item.name}@`));
+  }
+
+  cliItem.forms = [...cliFormsSet].sort((a, b) => b.length - a.length);
+  runtimeItem.forms = [...runtimeFormsSet].sort((a, b) => b.length - a.length);
+  for (const item of items) {
+    lockText = rewriteTextLockfile(lockText, kind, item, item.forms);
+  }
+
+  // Verify before writing anything back: URLs recorded, no local path left, integrity unchanged.
+  if (packageJsonSpec(JSON.parse(rootPkgText), cliItem.name) !== cliItem.url) {
+    throw new Error(`package.json: ${cliItem.name} was not rewritten to its release URL`);
+  }
+  for (const p of rewrittenPkgs) {
+    if (packageJsonSpec(JSON.parse(p.text), runtimeItem.name) !== runtimeItem.url) {
+      throw new Error(`${p.dir}/package.json: ${runtimeItem.name} was not rewritten to its release URL`);
+    }
+  }
+  for (const item of items) {
+    if (!lockText.includes(item.url)) throw new Error(`${lockName}: ${item.name} was not rewritten to its release URL`);
+    for (const form of item.forms) {
+      if (lockText.includes(form)) throw new Error(`${lockName}: local tarball path for ${item.name} remains after rewriting (${form})`);
+    }
+    if (kind === "pnpm" && pnpmFileSpecPattern(item.localPath).test(lockText)) {
+      throw new Error(`${lockName}: a file: path for ${item.name} remains after rewriting`);
+    }
+    if (kind === "yarn-berry") {
+      if (new RegExp(`"${escapeRegExp(item.name)}@file:`).test(lockText)) throw new Error(`${lockName}: a file: descriptor for ${item.name} remains after rewriting`);
+      const after = findYarnBerryChecksum(lockText, `"${item.name}@${item.url}"`);
+      if (!after || after !== checksums.get(item.name)) throw new Error(`${lockName}: checksum for ${item.name} changed while rewriting`);
+    } else if (kind === "pnpm" && !lockText.includes(`integrity: ${item.sha512}`)) {
+      throw new Error(`${lockName}: no integrity for ${item.name} matching the verified tarball`);
+    } else if (kind === "bun" && !lockText.includes(item.sha512)) {
+      throw new Error(`${lockName}: no integrity for ${item.name} matching the verified tarball`);
+    } else if (kind === "yarn-classic" && !lockText.includes(`${item.url}#${item.sha1}`)) {
+      throw new Error(`${lockName}: ${item.name} is not pinned to the verified tarball's SHA-1`);
+    }
+  }
+  if (kind === "npm") {
+    const newLock = JSON.parse(lockText);
+    for (const item of items) {
+      const integrities = npmLockIntegrities(newLock, item.name);
+      if (integrities.length === 0 || integrities.some((i) => i !== item.sha512)) {
+        throw new Error(`package-lock.json integrity for ${item.name} changed while rewriting`);
+      }
+      if (npmLockSpecStrings(newLock, item.name).some((s) => s !== item.url)) {
+        throw new Error(`package-lock.json: a spec for ${item.name} does not point at its release URL`);
+      }
+    }
+  }
+  writeFileSync(rootPkgPath, rootPkgText);
+  for (const p of rewrittenPkgs) writeFileSync(p.path, p.text);
   writeFileSync(lockPath, lockText);
 }
 
@@ -504,15 +999,39 @@ function findVenvPython(dir) {
 }
 
 function installPythonRuntime(dir, wheelPath, wheelUrl, vendor) {
-  if (vendor && wheelPath) {
+  const vendoredPath = join(dir, "callsign", "__init__.py");
+  const topLevelPath = join(dir, "callsign.py");
+  const isVendored = existsSync(vendoredPath);
+
+  if (vendor || isVendored) {
+    if (!wheelPath) {
+      console.log(
+        `Vendored Python runtime detected at callsign/__init__.py, but no wheel was downloaded.\n` +
+          `  Update it manually from runtimes/python/src/callsign/__init__.py (v${VERSION}).`,
+      );
+      return;
+    }
     const bytes = extractZipEntry(readFileSync(wheelPath), "callsign/__init__.py");
-    mkdirSync(join(dir, "callsign"), { recursive: true });
-    writeFileSync(join(dir, "callsign", "__init__.py"), bytes);
+    if (isVendored) {
+      const existing = readFileSync(vendoredPath);
+      if (existing.equals(bytes)) {
+        console.log(`Vendored Python runtime at callsign/__init__.py is already up to date (${VERSION}).`);
+        return;
+      }
+      writeFileAtomic(vendoredPath, bytes);
+      console.log(`Updated vendored Python runtime at callsign/__init__.py to ${VERSION}.`);
+      return;
+    }
+    writeFileAtomic(vendoredPath, bytes);
     console.log("Vendored Python runtime at callsign/__init__.py.");
     return;
   }
-  if (existsSync(join(dir, "callsign.py")) || existsSync(join(dir, "callsign", "__init__.py"))) {
-    console.log("Python runtime already present locally.");
+  if (existsSync(topLevelPath)) {
+    console.log(
+      `Local callsign.py detected; leaving it unchanged.\n` +
+        `  To update it to Callsign ${VERSION}, replace callsign.py manually from runtimes/python/src/callsign/__init__.py\n` +
+        `  or re-run with --vendor-python to vendor callsign/__init__.py instead.`,
+    );
     return;
   }
   if (!wheelPath) {
@@ -548,25 +1067,49 @@ function installGoRuntime(dir) {
     console.log(`Go runtime: initialize a module (\`go mod init ...\`), then run \`go get ${GO_MODULE}@v${VERSION}\`.`);
     return;
   }
-  if (readFileSync(modPath, "utf8").includes(GO_MODULE)) {
-    console.log("Go runtime already declared in go.mod.");
+  const targetVersion = `v${VERSION}`;
+  const replaceDir = process.env.CALLSIGN_GO_REPLACE;
+  const state = inspectGoMod(readFileSync(modPath, "utf8"), GO_MODULE);
+  const hasMatchingReplace = Boolean(
+    replaceDir &&
+      state.requiredVersion &&
+      state.replaceTarget &&
+      (state.replaceTarget === replaceDir || resolve(dir, state.replaceTarget) === resolve(dir, replaceDir)),
+  );
+  if (replaceDir ? hasMatchingReplace : state.requiredVersion === targetVersion && !state.replaceTarget) {
+    console.log(
+      replaceDir
+        ? `Go runtime already wired in go.mod (${replaceDir}).`
+        : `Go runtime already at ${GO_MODULE}@${targetVersion} in go.mod.`,
+    );
     return;
   }
   const goBin = process.env.CALLSIGN_GO || "go";
-  if (spawnCommand(goBin, ["version"], { stdio: "ignore" }).status === 0) {
-    const replaceDir = process.env.CALLSIGN_GO_REPLACE;
-    if (replaceDir) {
-      const r = spawnCommand(goBin, ["mod", "edit", `-require=${GO_MODULE}@v0.0.0`, `-replace=${GO_MODULE}=${replaceDir}`], { cwd: dir, stdio: "inherit" });
-      if (r.status === 0) {
-        console.log(`Wired Go runtime in go.mod (${replaceDir}).`);
-        return;
+  if (spawnCommand(goBin, ["version"], { stdio: "ignore", windowsShell: true }).status === 0) {
+    const snapshot = snapshotFiles(dir, ["go.mod", "go.sum"]);
+    try {
+      if (replaceDir) {
+        const r = spawnCommand(goBin, ["mod", "edit", `-require=${GO_MODULE}@v0.0.0`, `-replace=${GO_MODULE}=${replaceDir}`], { cwd: dir, stdio: "inherit", windowsShell: true });
+        if (r.status === 0) {
+          console.log(`Wired Go runtime in go.mod (${replaceDir}).`);
+          return;
+        }
+      } else {
+        const r = spawnCommand(goBin, ["get", `${GO_MODULE}@${targetVersion}`], { cwd: dir, stdio: "inherit", windowsShell: true });
+        if (r.status === 0) {
+          console.log(`${state.requiredVersion ? "Updated" : "Added"} ${GO_MODULE}@${targetVersion} in go.mod.`);
+          return;
+        }
       }
-    } else if (spawnCommand(goBin, ["get", `${GO_MODULE}@v${VERSION}`], { cwd: dir, stdio: "inherit" }).status === 0) {
-      console.log(`Added ${GO_MODULE}@v${VERSION} to go.mod.`);
-      return;
+      restoreFiles(dir, snapshot);
+    } catch (e) {
+      restoreFiles(dir, snapshot);
+      throw e;
     }
+    console.log(`Go runtime update failed; restored go.mod and go.sum unchanged. Run manually:\n  go get ${GO_MODULE}@${targetVersion}`);
+    return;
   }
-  console.log(`Go runtime: add it to go.mod with:\n  go get ${GO_MODULE}@v${VERSION}`);
+  console.log(`Go runtime: ${state.requiredVersion ? "update" : "add it to"} go.mod with:\n  go get ${GO_MODULE}@${targetVersion}`);
 }
 
 /** Extract one entry from a ZIP archive via its central directory (used for --vendor-python). */

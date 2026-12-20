@@ -1,21 +1,51 @@
-import type { ParserPlugin } from "@babel/parser";
+import { parse, type ParserPlugin } from "@babel/parser";
 import { staticString, type Node } from "./ast.js";
 
-export function pluginsFor(file: string): ParserPlugin[] {
-  // Decorators (NestJS, TypeORM, Angular, MobX) are common enough to always enable.
-  if (/\.(ts|mts|cts)$/.test(file)) return ["typescript", "decorators"];
-  if (/\.tsx$/.test(file)) return ["typescript", "jsx", "decorators"];
-  return ["jsx", "decorators"];
+const BASE_PLUGINS: ParserPlugin[] = ["decorators", "decoratorAutoAccessors", "deferredImportEvaluation"];
+
+function pluginsFor(file: string): ParserPlugin[] {
+  // Decorators (NestJS, TypeORM, Angular, MobX), auto-accessors (TS 4.9+), and deferred imports (TS 5.9+)
+  // are standard enough to always enable.
+  if (/\.(ts|mts|cts)$/.test(file)) return ["typescript", ...BASE_PLUGINS];
+  if (/\.tsx$/.test(file)) return ["typescript", "jsx", ...BASE_PLUGINS];
+  return ["jsx", ...BASE_PLUGINS];
 }
 
 /**
  * Errors Babel reports that leave a complete, correct syntax tree, so the file can
  * still be analyzed: TypeScript parameter decorators (`constructor(@Inject() x)`,
- * which only the legacy decorators proposal defines), and a name declared twice,
- * which Babel flags for valid TypeScript such as a `declare global { var x }` beside
- * `export const x` (scope analysis already treats such names as unknown).
+ * which only the legacy decorators proposal defines), decorated `declare` fields
+ * and decorated abstract methods (`DecoratorAbstractMethod`), and a name declared
+ * twice, which Babel flags for valid TypeScript such as a `declare global { var x }`
+ * beside `export const x` (scope analysis already treats such names as unknown).
  */
-export const RECOVERABLE = new Set(["UnsupportedParameterDecorator", "VarRedeclaration"]);
+const RECOVERABLE = new Set([
+  "UnsupportedParameterDecorator",
+  "VarRedeclaration",
+  "DecoratorAbstractMethod",
+]);
+
+export type ParsedComment = Node & {
+  value: string;
+  loc: { start: { line: number; column: number }; end: { line: number; column: number } };
+};
+
+export interface ParsedAst {
+  program: Node;
+  comments: ParsedComment[];
+}
+
+export function parseAst(file: string, source: string): ParsedAst {
+  const ast = parse(source, {
+    sourceType: "unambiguous",
+    plugins: pluginsFor(file),
+    allowReturnOutsideFunction: true,
+    errorRecovery: true,
+  }) as unknown as { program: Node; errors?: { reasonCode?: string }[]; comments?: ParsedComment[] };
+  const fatal = (ast.errors ?? []).find((e) => !RECOVERABLE.has(e.reasonCode ?? ""));
+  if (fatal) throw fatal;
+  return { program: ast.program, comments: ast.comments ?? [] };
+}
 
 function keyName(key: Node | undefined): string | null {
   if (!key) return null;

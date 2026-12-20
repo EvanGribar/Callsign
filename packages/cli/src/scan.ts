@@ -2,7 +2,6 @@ import type { SkipKind, ThrowAccount } from "./throws.js";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, posix, relative } from "node:path";
-import { parse } from "@babel/parser";
 import { CONFIG_FILE, ConfigError, loadConfig, RUNTIME_MODULE, type LoadedConfig } from "./config.js";
 import { forEachChild, messagePattern, staticString, unwrapTs, type Node } from "./ast.js";
 import { collectBindings, isRuntimeSource, ScopeIndex } from "./scope.js";
@@ -28,12 +27,12 @@ import { subpathImportResolver, withWorkspaceCache, workspaceModules } from "./w
 import { languageOf } from "./languages/catalog.js";
 import { buildForeignIndex, collectForeignFacts, scanForeign, type ForeignFacts } from "./languages/foreign.js";
 import type { Lexed } from "./languages/lexer.js";
-import { discoverFiles, discoverFilesSync, nestedProjects } from "./discover.js";
-import { enclosingSymbol, pluginsFor, RECOVERABLE } from "./parse-options.js";
+import { discoverFiles, discoverProjectFilesSync, nestedProjects } from "./discover.js";
+import { enclosingSymbol, parseAst, type ParsedAst, type ParsedComment } from "./parse-options.js";
 import type { AmbiguousSite, ErrorSite, FileScan, ForeignIndex, ScanProblem, ScanResult } from "./scan-types.js";
 
-export { SUPPORTED_CONSTRUCTORS, discoverFiles };
-export type { AmbiguousSite, ErrorSite, FileScan, ScanProblem, ScanResult };
+export { SUPPORTED_CONSTRUCTORS, discoverFiles, enclosingSymbol, parseAst };
+export type { AmbiguousSite, ErrorSite, FileScan, ParsedAst, ParsedComment, ScanProblem, ScanResult };
 
 export interface ScanOptions {
   /** Retain each file's full source string on `FileScan.source` (default: `true`). Pass `false` for read-only scans. */
@@ -45,14 +44,17 @@ export interface ScanOptions {
 export async function scanProject(loaded: LoadedConfig, options: ScanOptions = {}): Promise<ScanResult> {
   return withWorkspaceCache(async () => {
     const includeSource = options.includeSource ?? true;
-    const fileNames = discoverFilesSync(loaded);
+    const { files: fileNames, nested } = discoverProjectFilesSync(loaded);
     const reads = await readSources(loaded.root, fileNames);
     const failureCollector = options.failures ? createFailureCollector() : undefined;
-    const { extracted, foreign, problems, index } = indexProjectFrom(loaded, fileNames, reads, new Map(), {
-      extract: true,
-      includeSource,
-      failureCollector,
-    });
+    const { extracted, foreign, problems, index } = indexProjectFrom(
+      loaded,
+      fileNames,
+      reads,
+      new Map(),
+      { extract: true, includeSource, failureCollector },
+      nested,
+    );
     const foreignIndex = buildForeignIndex(foreign.map((f) => f.facts), loaded.config.errorClasses);
     const branches = new Map<string, Set<number>>();
     const jsFiles = extracted.map((ext) => resolveFile(ext, index, branches));
@@ -128,8 +130,8 @@ function readSourcesSync(root: string, fileNames: string[]): SourceRead[] {
 
 /** Parse a project's files and build its error index. */
 function indexProject(loaded: LoadedConfig, cache: IndexCache): { extracted: ExtractedFile[]; foreign: ForeignFile[]; problems: ScanProblem[]; index: ErrorIndex } {
-  const fileNames = discoverFilesSync(loaded);
-  return indexProjectFrom(loaded, fileNames, readSourcesSync(loaded.root, fileNames), cache, { extract: false, includeSource: false });
+  const { files: fileNames, nested } = discoverProjectFilesSync(loaded);
+  return indexProjectFrom(loaded, fileNames, readSourcesSync(loaded.root, fileNames), cache, { extract: false, includeSource: false }, nested);
 }
 
 function indexProjectFrom(
@@ -138,6 +140,7 @@ function indexProjectFrom(
   reads: SourceRead[],
   cache: IndexCache,
   options: { extract: boolean; includeSource: boolean; failureCollector?: FailureCollector },
+  nested?: string[],
 ): { extracted: ExtractedFile[]; foreign: ForeignFile[]; problems: ScanProblem[]; index: ErrorIndex } {
   const extracted: ExtractedFile[] = [];
   const factsByFile = new Map<string, FileFacts>();
@@ -187,7 +190,7 @@ function indexProjectFrom(
     aliases: aliasResolver(loaded.root, loaded.config.tsconfig),
     subpathImports: subpathImportResolver(loaded.root),
     packages: packageErrors(loaded.config.packageErrors),
-    workspace: workspaceHook(loaded, cache),
+    workspace: workspaceHook(loaded, cache, nested),
   });
   return { extracted, foreign, problems, index };
 }
@@ -208,8 +211,8 @@ interface ForeignFile {
  * project resolves to its scanned files; one outside it is indexed on demand
  * (read only, with its own config when it has one) and asked about the export.
  */
-function workspaceHook(loaded: LoadedConfig, cache: IndexCache): WorkspaceHook | null {
-  const modules = workspaceModules(loaded.root, () => nestedProjects(loaded));
+function workspaceHook(loaded: LoadedConfig, cache: IndexCache, nested?: string[]): WorkspaceHook | null {
+  const modules = workspaceModules(loaded.root, nested ? () => nested : () => nestedProjects(loaded));
   if (!modules) return null;
   return {
     paths(source) {
@@ -373,17 +376,6 @@ const IGNORE_COMMENT = /^\s*\*?\s*callsign-ignore\b/;
 
 /** Comment text that opts an ambiguous error location into `generate`: `// callsign-track` (optionally followed by a reason). */
 const TRACK_COMMENT = /^\s*\*?\s*callsign-track\b/;
-
-function parseAst(file: string, source: string): { program: Node; comments: Node[] } {
-  const ast = parse(source, {
-    sourceType: "unambiguous",
-    plugins: pluginsFor(file),
-    errorRecovery: true,
-  }) as unknown as { program: Node; errors?: { reasonCode?: string }[]; comments?: Node[] };
-  const fatal = (ast.errors ?? []).find((e) => !RECOVERABLE.has(e.reasonCode ?? ""));
-  if (fatal) throw fatal;
-  return { program: ast.program, comments: ast.comments ?? [] };
-}
 
 function makeIsRuntimeIdentify(scope: ScopeIndex): (callee: Node | undefined) => boolean {
   return (callee: Node | undefined) => {

@@ -20,11 +20,10 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parse } from "@babel/parser";
 import { forEachChild, staticString, unwrapTs, walk, type Node } from "./ast.js";
 import type { LoadedConfig } from "./config.js";
 import { discoverFiles } from "./discover.js";
-import { enclosingSymbol, pluginsFor, RECOVERABLE } from "./parse-options.js";
+import { enclosingSymbol, parseAst } from "./parse-options.js";
 import { languageOf } from "./languages/catalog.js";
 
 export type FailurePattern = "catch-block" | "failed-http-request" | "server-5xx-response";
@@ -509,13 +508,7 @@ export function createFailureCollector(): FailureCollector {
 }
 
 export function scanFailureSource(file: string, source: string): FailureFileResult {
-  const ast = parse(source, { sourceType: "unambiguous", plugins: pluginsFor(file), errorRecovery: true }) as unknown as {
-    program: Node;
-    errors?: { reasonCode?: string }[];
-    comments?: RawComment[];
-  };
-  const fatal = (ast.errors ?? []).find((e) => !RECOVERABLE.has(e.reasonCode ?? ""));
-  if (fatal) throw fatal;
+  const ast = parseAst(file, source);
   return scanFailureAst(file, source, ast.program, ast.comments ?? []);
 }
 

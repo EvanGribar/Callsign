@@ -3,24 +3,25 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { renderAgentsSnippet } from "./agents-snippet.js";
 import { resolveInside } from "./boundary.js";
 import { checkProject, type CheckResult } from "./check.js";
-import { CONFIG_FILE, ConfigError, loadConfig } from "./config.js";
+import { CONFIG_FILE, ConfigError, loadConfig, writeExtendedConfig, writeWorkspaceRootConfig, type LoadedConfig } from "./config.js";
 import { doctor, foreignRuntimeDetails } from "./doctor.js";
 import { AGENTS_HEADING, checkAgents, checkCi } from "./repo-checks.js";
-import { generateFromScan, type GenerateResult } from "./generate.js";
+import { generate, generateFromScan, type GenerateResult } from "./generate.js";
 import { languageById } from "./languages/catalog.js";
+import { configFor, detectLanguages } from "./languages/detect.js";
 import { initWithScan, type InitResult } from "./project.js";
 import {
   detectCliRunner,
-  formatCliCmd,
   readPackageJson,
   suggestNamespace,
   suggestProjectName,
   upToRepoRoot,
   type PackageManager,
 } from "./runner.js";
+import { discoverFiles } from "./discover.js";
 import { toPosix } from "./util.js";
-import { findWorkspace, withWorkspaceCache } from "./workspaces.js";
-import { WorkspaceRootError } from "./workspace-run.js";
+import { checkWorkspace, fromRoot, loadProjects, type WorkspaceCheckResult } from "./workspace-run.js";
+import { clearWorkspaceCache, findWorkspace, isRootProjectConfig, listProjects, withWorkspaceCache, type Workspace } from "./workspaces.js";
 
 export { detectCliRunner, suggestNamespace, type PackageManager };
 
@@ -54,6 +55,49 @@ export interface SetupResult {
   nextSteps: string[];
 }
 
+export interface WorkspaceSetupPackage {
+  dir: string;
+  name: string | null;
+  namespace: string;
+  configCreated: boolean;
+  generate: GenerateResult | null;
+}
+
+export interface WorkspaceSetupResult {
+  ok: boolean;
+  workspace: { root: string; source: Workspace["source"] };
+  /** What kind of project this is: the JS package manager, or null for non-JS projects. */
+  packageManager: PackageManager["name"] | null;
+  /** Command used to run the local Callsign CLI in this project. */
+  runner: string;
+  steps: SetupStep[];
+  workspaces: WorkspaceSetupPackage[];
+  check: WorkspaceCheckResult | null;
+  /** What is left to do, most important first: the warnings `doctor` still has. Empty when done. */
+  nextSteps: string[];
+}
+
+export type AnySetupResult = SetupResult | WorkspaceSetupResult;
+
+export function isWorkspaceSetupResult(r: AnySetupResult): r is WorkspaceSetupResult {
+  return "workspaces" in r;
+}
+
+/** Pick a deterministic, valid namespace not in `used`, appending numeric suffixes (2, 3, ...) on collision. */
+function resolveUniqueNamespace(base: string, used: Set<string>): string {
+  if (!used.has(base)) {
+    used.add(base);
+    return base;
+  }
+  for (let n = 2; ; n++) {
+    const suffix = String(n);
+    const candidate = `${base.slice(0, Math.max(1, 10 - suffix.length))}${suffix}`;
+    if (!used.has(candidate)) {
+      used.add(candidate);
+      return candidate;
+    }
+  }
+}
 export interface SetupOptions {
   /** Defaults to one made from package.json, pyproject.toml or go.mod, or APP. Ignored when the config exists. */
   namespace?: string;
@@ -61,23 +105,20 @@ export interface SetupOptions {
   ci?: "auto" | "none";
   /** Do not touch AGENTS.md / CLAUDE.md. */
   agents?: boolean;
-  /** Treat a workspace root as one project instead of asking for a setup per package. */
+  /** Treat a workspace root as one project instead of setting up each package. */
   singleProject?: boolean;
   /** Run `generate` even when a detected native language runtime is not verified. */
   allowUnverifiedRuntime?: boolean;
 }
 
-export async function setup(root: string, version: string, options: SetupOptions = {}): Promise<SetupResult> {
+export async function setup(root: string, version: string, options: SetupOptions = {}): Promise<AnySetupResult> {
   return withWorkspaceCache(async () => {
   root = resolve(root);
   const pkg = readPackageJson(root);
   const ws = findWorkspace(root);
-  if (ws && ws.root === root && ws.packages.length > 0 && !options.singleProject && !existsSync(join(root, CONFIG_FILE))) {
-    const dirs = ws.packages.map((p) => formatCliCmd(root, `--cwd ${p.dir} setup --namespace ${suggestNamespace(p.name ?? basename(p.dir)) ?? "APP"}`));
-    throw new WorkspaceRootError(
-      `This is a workspace root with ${ws.packages.length} packages. Each package that throws errors gets its own namespace, so set them up one at a time (or pass --single-project to give the whole repository one namespace).`,
-      dirs,
-    );
+  const isSingleRootExisting = existsSync(join(root, CONFIG_FILE)) && isRootProjectConfig(root) && ws !== null && ws.packages.every((p) => !p.hasConfig);
+  if (ws && ws.root === root && ws.packages.length > 0 && !options.singleProject && !isSingleRootExisting) {
+    return setupWorkspace(root, ws, pkg, version, options);
   }
 
   const steps: SetupStep[] = [];
@@ -164,6 +205,158 @@ export async function setup(root: string, version: string, options: SetupOptions
   });
 }
 
+async function setupWorkspace(
+  root: string,
+  ws: Workspace,
+  pkg: ReturnType<typeof readPackageJson>,
+  version: string,
+  options: SetupOptions,
+): Promise<WorkspaceSetupResult> {
+  const steps: SetupStep[] = [];
+  const cli = detectCliRunner(root);
+  const configFiles: string[] = [];
+  const createdByDir = new Set<string>();
+
+  // Collect namespaces already assigned so we never collide with or alter existing configs.
+  const usedNamespaces = new Set<string>();
+  if (isRootProjectConfig(root)) {
+    try {
+      usedNamespaces.add(loadConfig(root).config.namespace);
+    } catch {}
+  }
+  for (const p of ws.packages) {
+    if (!p.hasConfig) continue;
+    try {
+      usedNamespaces.add(loadConfig(join(root, p.dir)).config.namespace);
+    } catch {}
+  }
+
+  // 1. Root shared config + thin per-package configs
+  let rootCreated = false;
+  if (!existsSync(join(root, CONFIG_FILE))) {
+    writeWorkspaceRootConfig(root);
+    rootCreated = true;
+    configFiles.push(CONFIG_FILE);
+  }
+  const rootLoaded = loadConfig(root);
+
+  for (const p of ws.packages) {
+    if (p.hasConfig) continue;
+    const pkgRoot = join(root, p.dir);
+    const langs = detectLanguages(pkgRoot);
+    const layout = configFor(langs);
+    const probe: LoadedConfig = {
+      root: pkgRoot,
+      config: { ...rootLoaded.config, include: layout.include },
+      fromFile: false,
+      exclude: [...new Set([...rootLoaded.exclude, ...layout.exclude])],
+    };
+    const files = await discoverFiles(probe);
+    if (files.length === 0) continue;
+    const base = suggestNamespace(p.name) ?? suggestNamespace(basename(p.dir)) ?? "APP";
+    const ns = resolveUniqueNamespace(base, usedNamespaces);
+    writeExtendedConfig(pkgRoot, ns, layout.include);
+    createdByDir.add(p.dir);
+    configFiles.push(fromRoot(p.dir, CONFIG_FILE));
+  }
+
+  clearWorkspaceCache();
+  const projects = listProjects(root) ?? [];
+  const loadedProjects = loadProjects(projects);
+
+  steps.push({
+    id: "config",
+    status: configFiles.length > 0 ? "done" : "skipped",
+    message:
+      configFiles.length > 0
+        ? `Configured ${loadedProjects.length} workspace ${loadedProjects.length === 1 ? "package" : "packages"}${rootCreated ? ` with shared ${CONFIG_FILE}` : ""}`
+        : `Using existing workspace configuration (${loadedProjects.length} ${loadedProjects.length === 1 ? "package" : "packages"})`,
+    files: configFiles,
+  });
+
+  // 2. Identifiers across all configured projects
+  const workspacePackages: WorkspaceSetupPackage[] = [];
+  const genFiles: string[] = [];
+  let totalAssigned = 0;
+  let totalPreserved = 0;
+  let anyChanged = false;
+  let anyFailed = false;
+
+  for (const p of loadedProjects) {
+    const gen = await generate(p.loaded);
+    const ok = gen.problems.length === 0 && gen.duplicates.length === 0 && gen.skipped.length === 0 && gen.invalid.length === 0 && gen.reused.length === 0;
+    workspacePackages.push({
+      dir: p.dir,
+      name: p.name,
+      namespace: p.loaded.config.namespace,
+      configCreated: createdByDir.has(p.dir),
+      generate: gen,
+    });
+    if (!ok) {
+      anyFailed = true;
+    } else {
+      totalAssigned += gen.assigned.length;
+      totalPreserved += gen.preserved;
+      if (gen.assigned.length > 0 || gen.registry.changed) anyChanged = true;
+      for (const f of gen.filesChanged) genFiles.push(fromRoot(p.dir, f));
+      if (gen.registry.changed) genFiles.push(fromRoot(p.dir, gen.registry.path));
+    }
+  }
+
+  steps.push({
+    id: "generate",
+    status: anyFailed ? "failed" : anyChanged ? "done" : "skipped",
+    message: anyFailed
+      ? "Could not finish generating identifiers; fix what is reported and run setup again"
+      : `${totalAssigned} errors got identifiers, ${totalPreserved} existing preserved across ${loadedProjects.length} ${loadedProjects.length === 1 ? "package" : "packages"}`,
+    files: anyFailed ? [] : genFiles,
+  });
+
+  if (anyFailed) {
+    return {
+      ok: false,
+      workspace: { root: ws.root, source: ws.source },
+      packageManager: cli.packageManager,
+      runner: cli.runner,
+      steps,
+      workspaces: workspacePackages,
+      check: null,
+      nextSteps: [],
+    };
+  }
+
+  // 3. Root-level CI
+  steps.push(options.ci === "none" ? { id: "ci", status: "skipped", message: "CI left alone (--ci none)", files: [] } : setupCi(root, pkg, version, cli.runner));
+
+  // 4. Root-level agent instructions
+  const sampleNs = loadedProjects[0]?.loaded.config.namespace ?? "APP";
+  steps.push(options.agents === false ? { id: "agents", status: "skipped", message: "Agent instructions left alone (--no-agents)", files: [] } : setupAgents(root, version, cli.runner, sampleNs));
+
+  // 5. Verify with checkWorkspace and collect doctor next steps
+  const checked = await checkWorkspace(loadedProjects, {});
+  const nextStepsSet = new Set<string>();
+  for (const p of loadedProjects) {
+    const report = await doctor(p.root, version);
+    for (const c of report.checks) {
+      if ((c.status === "warn" || c.status === "fail") && c.fix) {
+        const prefix = p.dir === "." ? "" : `${p.dir}: `;
+        nextStepsSet.add(`${prefix}${c.message}. ${c.fix.instructions}`);
+      }
+    }
+  }
+
+  return {
+    ok: checked.ok && steps.every((s) => s.status !== "failed"),
+    workspace: { root: ws.root, source: ws.source },
+    packageManager: cli.packageManager,
+    runner: cli.runner,
+    steps,
+    workspaces: workspacePackages,
+    check: checked,
+    nextSteps: [...nextStepsSet],
+  };
+}
+
 // ---------------------------------------------------------------- CI
 
 function gitRootOf(root: string): string {
@@ -208,9 +401,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # lets the action compare with the base branch
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
       - uses: EvanGribar/Callsign@v${version}${workingDirBlock}
 `;
 }

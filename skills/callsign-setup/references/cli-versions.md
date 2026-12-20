@@ -15,6 +15,7 @@ Latest release this table knows: 0.6.0
 | --- | --- |
 | `callsign annotate` | 0.6.0 |
 | `callsign annotate --apply` | 0.6.0 |
+| `callsign annotate --dry-run` | unreleased |
 | `callsign annotate --file` | 0.6.0 |
 | `callsign annotate --json` | 0.6.0 |
 | `callsign annotate --plan` | 0.6.0 |
@@ -32,6 +33,7 @@ Latest release this table knows: 0.6.0
 | `callsign check --fix` | unreleased |
 | `callsign check --format` | unreleased |
 | `callsign check --json` | 0.2.0 |
+| `callsign check --max-issues` | unreleased |
 | `callsign check --sarif-file` | unreleased |
 | `callsign check --staged` | unreleased |
 | `callsign check --strict` | 0.3.0 |
@@ -49,6 +51,11 @@ Latest release this table knows: 0.6.0
 | `callsign doctor` | 0.3.0 |
 | `callsign doctor --fix` | 0.3.0 |
 | `callsign doctor --json` | 0.3.0 |
+| `callsign eject` | unreleased |
+| `callsign eject --dry-run` | unreleased |
+| `callsign eject --json` | unreleased |
+| `callsign eject --keep-artifacts` | unreleased |
+| `callsign eject --remove-comments` | unreleased |
 | `callsign exposure` | 0.6.0 |
 | `callsign exposure --json` | 0.6.0 |
 | `callsign generate` | 0.2.0 |
@@ -73,6 +80,7 @@ Latest release this table knows: 0.6.0
 | `callsign list --status` | 0.2.0 |
 | `callsign list --symbol` | unreleased |
 | `callsign list --verbose` | unreleased |
+| `callsign lsp` | unreleased |
 | `callsign manifest` | 0.2.0 |
 | `callsign manifest --json` | 0.2.0 |
 | `callsign manifest --out` | 0.2.0 |

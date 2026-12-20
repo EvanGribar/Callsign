@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { CiCoverage, isDirectory, readTextFile, type CiProject } from "./ci-coverage.js";
+import { docsUrl } from "./constants.js";
 import { detectCliRunner, readPackageJson, suggestNamespace, suggestProjectName, upToRepoRoot, type PackageJson } from "./runner.js";
 import { toPosix } from "./util.js";
 import { findWorkspace } from "./workspaces.js";
@@ -48,13 +49,6 @@ export interface DoctorCheck {
   /** Extra lines: file names, counts, versions. */
   details: string[];
   fix: DoctorFix | null;
-}
-
-export const REPO_URL = "https://github.com/EvanGribar/Callsign";
-
-/** A documentation page as it was at `version`, readable without a checkout of the repository. */
-export function docsUrl(version: string, page: string): string {
-  return `${REPO_URL}/blob/v${version}/docs/${page}`;
 }
 
 export const AGENTS_HEADING = /^## Error codes \(Callsign\)\s*$/m;
