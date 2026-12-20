@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   combineRawOutput,
   ensureBase,
@@ -59,10 +60,13 @@ const warn = (msg) => console.log(`::warning::${escapeWorkflowMessage(msg)}`);
 const out = (key, value) => env.GITHUB_OUTPUT && appendFileSync(env.GITHUB_OUTPUT, `${key}=${value}\n`);
 const summary = (text) => env.GITHUB_STEP_SUMMARY && appendFileSync(env.GITHUB_STEP_SUMMARY, `${text}\n`);
 
-/** Returns whether a Node.js version string meets the >=22.12 requirement. */
+/** Returns whether a Node.js version string meets the ^22.18.0 || >=24.11.0 requirement. */
 export function isSupportedNodeVersion(version) {
-  const [major, minor = 0] = String(version).split(".").map(Number);
-  return major > 22 || (major === 22 && minor >= 12);
+  const match = /^\s*v?(\d+)\.(\d+)(?:\.\d+)?(?:[-+].*)?$/.exec(String(version ?? ""));
+  if (!match) return false;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  return (major === 22 && minor >= 18) || (major === 24 && minor >= 11) || major > 24;
 }
 
 /** Returns whether an unpacked CLI package manifest declares any runtime dependencies. */
@@ -123,7 +127,18 @@ export function createWorkDir(processEnv = env) {
   return mkdtempSync(join(base, "callsign-action-"));
 }
 
-const isMain = process.argv[1] && resolve(process.argv[1]) === import.meta.filename;
+/** Returns whether `argv1` refers to the same module as `moduleUrl`, resolving symlinks and Windows casing. */
+export function isMainModule(argv1, moduleUrl, platform = process.platform) {
+  if (!argv1) return false;
+  const entryPath = resolveReal(argv1);
+  const modulePath = resolveReal(fileURLToPath(moduleUrl));
+  if (platform === "win32") {
+    return entryPath.toLowerCase() === modulePath.toLowerCase();
+  }
+  return entryPath === modulePath;
+}
+
+const isMain = isMainModule(process.argv[1], import.meta.url);
 if (isMain) {
   await main();
 }
@@ -131,7 +146,7 @@ if (isMain) {
 async function main() {
 // ---- 1. the pinned CLI
 if (!isSupportedNodeVersion(process.versions.node)) {
-  fail(`Callsign needs Node.js 22.12 or newer (this runner has ${process.versions.node}). Add actions/setup-node with node-version: 22 before this step.`);
+  fail(`Callsign needs Node.js ^22.18.0 or >=24.11.0 (this runner has ${process.versions.node}). Add actions/setup-node with node-version: 22 or 24 before this step.`);
 }
 
 const pinText = readFileSync(join(root, "skills/callsign-setup/SKILL.md"), "utf8");

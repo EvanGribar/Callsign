@@ -26,7 +26,7 @@ unsupported instead of guessing.
 
 ### Python and Go (one command, no `package.json` required)
 
-You do not need npm or a `package.json` in your Python or Go repository (Node.js 22.12+ is only
+You do not need npm or a `package.json` in your Python or Go repository (Node.js ^22.18.0 or >=24.11.0 is only
 needed on the machine to run the installer and the local CLI). From the project root:
 
 ```bash
