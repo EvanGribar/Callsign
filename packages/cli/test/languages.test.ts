@@ -49,10 +49,91 @@ describe("lexer", () => {
   });
 
   it("never throws on unterminated input", () => {
-    for (const id of ["python", "rust", "lua", "csharp", "ruby", "sql"]) {
+    for (const id of ["python", "rust", "lua", "csharp", "ruby", "php", "sql"]) {
       const l = lexed(id, `x = "open\n/* never closed\n'`);
       expect(l.mask).toHaveLength(l.source.length);
     }
+    const unterminatedRegex = lexed("ruby", `x = /can't\nraise StandardError, "boom"\n`);
+    expect(unterminatedRegex.mask).toHaveLength(unterminatedRegex.source.length);
+    expect(unterminatedRegex.mask).toContain(`raise StandardError,`);
+
+    const unterminatedHeredoc = lexed("php", `<?php\n$s = <<<EOT\nDon't close`);
+    expect(unterminatedHeredoc.mask).toHaveLength(unterminatedHeredoc.source.length);
+  });
+
+  it("handles Ruby regex literals with apostrophes without misclassifying division", () => {
+    const src = [
+      `x = /can't/`,
+      `y = /'/`,
+      `z = / 'foo/`,
+      `esc = /a\\/b'c/i`,
+      `cls = /[/'a]/`,
+      `raise StandardError, "boom"`,
+      `# callsign:failure regex did not mask this`,
+    ].join("\n") + "\n";
+    const l = lexed("ruby", src);
+    expect(l.mask).toHaveLength(src.length);
+    expect(l.mask).toContain(`raise StandardError,`);
+    expect(l.comments.map((c) => c.value)).toEqual([" callsign:failure regex did not mask this"]);
+    expect(l.strings.map((s) => src.slice(s.start, s.end))).toEqual([`"boom"`]);
+
+    const scan = scanSource("service.rb", `def run\n  x = /can't/\n  y = /'/\n  # callsign:failure regex did not mask this\n  raise StandardError, "boom"\nend\n`);
+    expect(scan.sites.map((s) => [s.kind, s.message])).toEqual([
+      ["annotation", "regex did not mask this"],
+      ["StandardError", "boom"],
+    ]);
+
+    const divSrc = `q = a / b / c\nraise StandardError, "after division"\n`;
+    const divLex = lexed("ruby", divSrc);
+    expect(divLex.mask).toHaveLength(divSrc.length);
+    expect(divLex.mask.split("\n")[0]).toBe("q = a / b / c");
+    expect(divLex.mask).toContain(`raise StandardError,`);
+  });
+
+  it("handles PHP heredocs and nowdocs with apostrophes and indented closing markers", () => {
+    const heredocSrc = [
+      `<?php`,
+      `$a = <<<EOT`,
+      `Don't panic`,
+      `'leading quote`,
+      `EOT_NOT_END`,
+      `EOT;`,
+      `$b = <<<"DOC"`,
+      `    'indented heredoc`,
+      `    DOC;`,
+      `$c = <<<'NOW'`,
+      `    Don't interpolate 'here`,
+      `    NOW;`,
+      `// callsign:failure heredoc did not mask this`,
+      `throw new RuntimeException("boom");`,
+    ].join("\n") + "\n";
+    const l = lexed("php", heredocSrc);
+    expect(l.mask).toHaveLength(heredocSrc.length);
+    expect(l.mask).toContain(`throw new RuntimeException(`);
+    expect(l.comments.map((c) => c.value)).toEqual([" callsign:failure heredoc did not mask this"]);
+
+    const scan = scanSource("service.php", heredocSrc);
+    expect(scan.sites.map((s) => [s.kind, s.message])).toEqual([
+      ["annotation", "heredoc did not mask this"],
+      ["RuntimeException", "boom"],
+    ]);
+  });
+
+  it("blocks identifier-preceded quotes while preserving prefixed strings, Lua f[[...]], and multiline quotes", () => {
+    const lua = lexed("lua", `local x = f[[ -- not a comment ]]\n-- real comment\n`);
+    expect(lua.strings.map((s) => lua.source.slice(s.start, s.end))).toEqual([`[[ -- not a comment ]]`]);
+    expect(lua.comments.map((c) => c.value)).toEqual([" real comment"]);
+
+    const py = lexed("python", `a = r"raw"\nb = f'fmt'\n`);
+    expect(py.strings.map((s) => py.source.slice(s.start, s.end))).toEqual([`r"raw"`, `f'fmt'`]);
+
+    const rbMulti = lexed("ruby", `s = 'line 1\nraise StandardError, "masked"\nline 3'\nraise ArgumentError, "real"\n`);
+    expect(rbMulti.mask).not.toContain(`StandardError`);
+    expect(rbMulti.mask).toContain(`ArgumentError`);
+
+    const phpMulti = lexed("php", `<?php\n$s = 'line 1\nthrow new RuntimeException("masked");\nline 3';\nthrow new InvalidArgumentException("real");\n`);
+    expect(phpMulti.mask).not.toContain(`RuntimeException`);
+    expect(phpMulti.mask).toContain(`InvalidArgumentException`);
   });
 
   it("handles prefixed strings, triple-quote precedence, and identifier-adjacent prefixes/quotes", () => {
@@ -75,11 +156,10 @@ describe("lexer", () => {
       ["BR", "'''", "single triple"],
       ["u", '"', "uni"],
       ["t", '"', "tmpl"],
-      ["", '"', "not prefixed"],
     ]);
     for (const s of l.strings) expect(l.stringAt(s.start)).toBe(s);
     expect(l.mask).toHaveLength(src.length);
-    expect(l.mask).toContain("g = foo_r");
+    expect(l.mask).toContain(`g = foo_r"not prefixed"`);
 
     const hs = lexed("haskell", `f x' = it's -- comment`);
     expect(hs.comments.map((c) => c.value)).toEqual([" comment"]);
@@ -441,6 +521,38 @@ describe("Java, Kotlin, C# and PHP", () => {
     expect((await fx.cli("check")).code).toBe(0);
   });
 
+  it("Kotlin: places fallback import after leading @file: annotations", async () => {
+    const single = `@file:Suppress("UNUSED_PARAMETER")\n\nfun greet(name: String) {\n    throw IllegalArgumentException("bad")\n}\n`;
+    const multiple = `// license\n@file:JvmName("Helpers")\n\n// suppress unused\n@file:Suppress("UNUSED_PARAMETER")\n\nfun helper(x: Int) {\n    throw IllegalArgumentException("bad")\n}\n`;
+    const multiline = `@file:Suppress(\n    "UNUSED_PARAMETER",\n    "NOTHING_TO_INLINE",\n)\n@file:[\n    JvmName("Multi")\n    JvmMultifileClass\n]\n\nfun multi(x: Int) {\n    throw IllegalArgumentException("bad")\n}\n`;
+    const withDoc = `@file:Suppress("UNUSED_PARAMETER")\n/** Greets someone. */\nfun documented(name: String) {\n    throw IllegalArgumentException("bad")\n}\n`;
+    fx = fixture(
+      {
+        "src/Single.kt": single,
+        "src/Multiple.kt": multiple,
+        "src/Multiline.kt": multiline,
+        "src/WithDoc.kt": withDoc,
+      },
+      config(["**/*.kt"]),
+    );
+    const gen = await fx.cli("generate", "--json");
+    expect(gen.code).toBe(0);
+    expect(gen.json.assigned).toHaveLength(4);
+    expect(blind(fx.read("src/Single.kt"))).toBe(
+      `@file:Suppress("UNUSED_PARAMETER")\n\nimport io.github.evangribar.callsign.Callsign\n\nfun greet(name: String) {\n    throw Callsign.identify(IllegalArgumentException("bad"), "CODE")\n}\n`,
+    );
+    expect(blind(fx.read("src/Multiple.kt"))).toBe(
+      `// license\n@file:JvmName("Helpers")\n\n// suppress unused\n@file:Suppress("UNUSED_PARAMETER")\n\nimport io.github.evangribar.callsign.Callsign\n\nfun helper(x: Int) {\n    throw Callsign.identify(IllegalArgumentException("bad"), "CODE")\n}\n`,
+    );
+    expect(blind(fx.read("src/Multiline.kt"))).toBe(
+      `@file:Suppress(\n    "UNUSED_PARAMETER",\n    "NOTHING_TO_INLINE",\n)\n@file:[\n    JvmName("Multi")\n    JvmMultifileClass\n]\n\nimport io.github.evangribar.callsign.Callsign\n\nfun multi(x: Int) {\n    throw Callsign.identify(IllegalArgumentException("bad"), "CODE")\n}\n`,
+    );
+    expect(blind(fx.read("src/WithDoc.kt"))).toBe(
+      `@file:Suppress("UNUSED_PARAMETER")\n\nimport io.github.evangribar.callsign.Callsign\n/** Greets someone. */\nfun documented(name: String) {\n    throw Callsign.identify(IllegalArgumentException("bad"), "CODE")\n}\n`,
+    );
+    expect((await fx.cli("check")).code).toBe(0);
+  });
+
   it("C#: throw statements and expressions, using placement, rethrow", async () => {
     const src = `using System;\nusing System.Linq;\n\nnamespace Shop;\n\npublic class Orders\n{\n    public Orders(string id) : base()\n    {\n        Id = id ?? throw new ArgumentNullException(nameof(id));\n    }\n\n    public string Load(int id)\n    {\n        try { Run(); } catch (Exception) { throw; }\n        if (id == 1) throw new InvalidOperationException($"order {id} closed");\n        throw new OrderNotFoundException(@"C:\\orders\\" + id) { HelpLink = "x" };\n    }\n}\n`;
     fx = fixture({ "src/Orders.cs": src }, config(["**/*.cs"]));
@@ -566,7 +678,13 @@ describe("init", () => {
     fx = fixture({ "package.json": "{}", "src/a.ts": "export const a = 1;\n", "src/b.ts": "", "scripts/build.py": "print(1)\n" }, null);
     const r = await fx.cli("init", "--json");
     const cfg = JSON.parse(fx.read("callsign.config.json"));
-    expect(cfg).toEqual({ namespace: "APP", include: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"], exclude: ["**/*.test.*", "**/*.spec.*"], registry: ".callsign/errors.json" });
+    expect(cfg).toEqual({
+      $schema: "https://raw.githubusercontent.com/EvanGribar/Callsign/main/spec/schemas/config.schema.json",
+      namespace: "APP",
+      include: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+      exclude: ["**/*.test.*", "**/*.spec.*"],
+      registry: ".callsign/errors.json",
+    });
     expect(r.json.languages.find((l: any) => l.id === "python")).toMatchObject({ included: false, reason: expect.stringContaining("pyproject.toml") });
   });
 
@@ -638,7 +756,7 @@ describe("edge cases and cross-command integration", () => {
 
   it("lets doctor and setup pass on non-JavaScript projects instead of demanding @callsign/runtime", async () => {
     fx = fixture({ "pyproject.toml": "[project]\nname='x'\n", "app/a.py": `def f():\n    raise ValueError("x")\n` }, null);
-    const setupRes = await fx.cli("setup", "--json");
+    const setupRes = await fx.cli("setup", "--allow-unverified-runtime", "--json");
     expect(setupRes.code).toBe(0);
     expect(setupRes.json.ok).toBe(true);
     const doc = await fx.cli("doctor", "--json");

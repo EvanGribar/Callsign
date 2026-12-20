@@ -82,12 +82,17 @@ When a command cannot run (exit code 2), the result carries an `error` instead:
 | `config-invalid` | `callsign.config.json` is not valid JSON or fails validation |
 | `registry-invalid` | The registry is not valid JSON or fails validation |
 | `outside-project` | A configured or given path resolves outside the project root |
+| `baseline-invalid` | The baseline file is not valid JSON or fails validation |
+| `manifest-not-found` | (`inspect --manifest`, `context --release`) The manifest file or release cannot be found |
+| `manifest-invalid` | (`inspect --manifest`, `context --release`, `diff`) The manifest file is not valid JSON or fails validation |
+| `diff-source-not-found` | (`diff`) The `<from>` or `[to]` release, manifest file, or git revision cannot be found |
 | `usage` | The command line itself is wrong (a missing required argument or option, an unknown flag). With `--json` this is the same envelope, on stdout, and nothing is written to stderr |
 | `event-invalid` | (`context --event`) The event file is missing, not a regular file, over 8 MB, or not a JSON object |
-| `workspace-root` | (`manifest`) Run at a workspace root; a manifest is one project's release, so run it in a package |
+| `workspace-root` | (`setup`, `annotate`, `manifest`) Run at a workspace root; run in a single package with `--cwd <package>` (or pass `--single-project` for `setup`) |
 | `internal` | Anything else; please report it |
 | `invalid-identifier` | (`inspect`, exit 1) The argument is not a well-formed code |
 | `not-found` | (`inspect`, exit 1) The code is not in the registry |
+| `not-in-manifest` | (`inspect --manifest`, exit 1) The code is not in the given release manifest |
 | `no-code` | (`context`, exit 1) No code was given and the `--event` has no `callsign.code` tag |
 | `registry-inconsistent` | (`manifest`, exit 1) `check` does not pass; the `issues` field lists why |
 
@@ -128,7 +133,7 @@ files excluded), then scans the project and reports what it found. An existing c
 overwritten, and `--namespace` is ignored when one exists. Changes no source files.
 
 Exit 1 if any file fails to parse. JSON fields: `configPath`, `configCreated`, `namespace`,
-`summary` (the [`scan`](#scan) counts, without `sites`) and `advice`.
+`summary` (the [`scan`](#scan) counts, without `sites`), `advice` and `languages`.
 
 **Unproven throws.** Some `throw` statements look like they raise an error, but Callsign cannot
 prove they create a new one (`throw new C("x")` where `C` is a variable, or a conditional
@@ -140,7 +145,7 @@ counts them so that the choice is made on day one rather than discovered later. 
 | `unprovenThrows` | How many throws are unproven (the `ambiguous` count of `summary.throwSummary`) |
 | `examples` | The first five: `{ file, line, expression, reason }`. `callsign scan --json` lists all of them |
 | `enforcement` | The level the config has now (`default`, `strict` or `baseline`) |
-| `recommended` | `default` when there are none or the config already enforces; `strict` for five or fewer (resolve them, then keep new ones out); `baseline` for more (accept today's, fail only on new ones) |
+| `recommended` | The current enforcement level when there are none or the config already enforces (`strict` or `baseline`); `strict` for five or fewer (resolve them, then keep new ones out); `baseline` for more (accept today's, fail only on new ones) |
 | `reason` | One sentence saying why |
 | `nextSteps` | What to do to adopt the recommendation. Empty when there is nothing to change |
 
@@ -209,12 +214,12 @@ Exit 1 if `problems` is not empty. Ambiguous locations are reported but never ca
 
 ## annotate
 
-Add [failure annotations](failure-annotations.md#marking-after-review-callsign-annotate) after review. Exactly one of:
+Add [failure annotations](failure-annotations.md#marking-after-review-callsign-annotate-experimental-opt-in) after review. Exactly one of:
 
 - `callsign annotate --plan [--file F]` writes a review file (default `.callsign/annotation-plan.json`) of primary failure candidates. Changes no source. Existing decisions in the file are kept.
 - `callsign annotate --apply [--write] [--file F]` adds a `// callsign:failure <label>` comment for each entry with `decision: "accept"`. A dry run unless `--write`.
 
-`--json` output (`schemaVersion` 1, `command: "annotate"`): for plan, `mode`, `file`, `entries`, `pending`, `accepted`, `rejected`, `skippedExperimental`, `alreadyMarked`; for apply, `mode`, `write`, `pending`, `rejected`, `outcomes` (`{ key, file, line, label, status: annotated | would-annotate | skipped, reason? }`). Exit 0 on success, 2 for a bad plan or config.
+`--json` output (`schemaVersion` 1, `command: "annotate"`): for plan, `mode`, `file`, `entries`, `pending`, `accepted`, `rejected`, `skippedExperimental`, `skippedUnsupported`, `alreadyMarked`; for apply, `mode`, `write`, `pending`, `rejected`, `outcomes` (`{ key, file, line, label, status: annotated | would-annotate | skipped, reason? }`). Exit 0 on success, 2 for a bad plan or config.
 
 ## generate
 
@@ -229,7 +234,7 @@ source retired, and retired codes found again reactivated. Existing codes are ne
 `--dry-run` reports the same result without writing anything. **The codes it shows are provisional
 previews**: codes are random, and a real run mints different ones. Text output marks each one
 `(provisional)` and ends with a notice; JSON has `provisional: true`, a `provisionalNotice`, and
-`provisional: true` on every entry of `assigned` and `recoded` (`false` on a real run). Never quote
+`provisional: true` on every entry of `assigned`, `recoded` and `recodedReused` (`false` on a real run). Never quote
 or document a dry-run code; read the real ones from the output of `callsign generate`.
 
 Safety rules:
@@ -382,7 +387,7 @@ to protect. The result's `integrity` says what was compared: `{ base, commit, co
 | Issue `type` | Meaning | `fix.action` | Fix |
 |---|---|---|---|
 | `missing-identifier` | An error has no code | `generate` | Run `callsign generate` |
-| `invalid-identifier` | A code is malformed or uses another namespace | `replace-invalid-identifier` | Remove the `identify()` by hand, then `generate` |
+| `invalid-identifier` | A code is missing, dynamic, malformed or uses another namespace | `replace-invalid-identifier` | Remove the `identify()` wrapper by hand (add `// callsign-track` above if ambiguous), then `generate` |
 | `duplicate-identifier` | The same code appears in more than one place (one issue per place) | `remove-duplicate-identifier` | Run `callsign generate --fix-duplicates`; if it reports the duplicate as not fixable, remove the `identify()` wrapper from the copy, then `generate` |
 | `registry-missing` | Codes exist in source but the registry file does not | `generate` | Run `callsign generate` |
 | `registry-invalid` | The registry cannot be read or fails validation | `restore-registry` | Restore the file from git and run `generate` |
@@ -390,7 +395,7 @@ to protect. The result's `integrity` says what was compared: `{ base, commit, co
 | `registry-out-of-date` | The registry does not match the source (a code was added, moved, retired or reactivated) | `generate` | Run `callsign generate` |
 | `registry-conflict` | The registry has git merge conflict markers | `generate` | Run `callsign generate`, then `git add` the registry and finish the merge |
 | `parse-error` | A file could not be read or parsed | `fix-syntax-or-exclude` | Fix the syntax error, or exclude the file |
-| `unresolved-error` | (strict and baseline only) A location may raise an error, but Callsign cannot prove it creates one | `resolve-unresolved-error` | Make it provable (import the class directly, or add the package to `packageErrors`), wrap it with `identify()` by hand, or mark it `// callsign-ignore` |
+| `unresolved-error` | (strict and baseline only) A location may raise an error, but Callsign cannot prove it creates one | `resolve-unresolved-error` | Make it provable (import the class or factory directly, or add the package to `packageErrors`), add `// callsign-track` and run `callsign generate`, or mark it `// callsign-ignore` |
 | `baseline-stale` | (baseline only) A recorded location is gone, because it was fixed, moved or renamed | `prune-baseline` | Run `callsign baseline --prune` and commit the baseline |
 | `baseline-missing` | (baseline only) The baseline file does not exist | `record-baseline` | Run `callsign baseline` once, when adopting baseline enforcement |
 | `baseline-invalid` | (baseline only) The baseline file cannot be read | `restore-baseline` | Restore it from git |
@@ -456,8 +461,9 @@ for one run. The JSON output says which level ran in `enforcement`. `strict` is 
 `strict` and `baseline` (ambiguous locations were reported), and `baseline` is
 `{ "file", "entries", "covered", "stale" }` in baseline mode, otherwise `null`.
 
-Every `unresolved-error` has the same three ways out: make the error provable, wrap it with
-`identify()` and a new code by hand, or put a `// callsign-ignore` comment on the line above it.
+Every `unresolved-error` has the same three ways out: make the error provable (or add the package to
+`packageErrors`), add `// callsign-track` on the line above it and run `callsign generate`, or put a
+`// callsign-ignore` comment on the line above it.
 See [Ambiguous locations](supported-patterns.md#ambiguous-locations). `--changed` filters these
 like any other issue, so `check --changed --strict` only fails on unresolved errors in files you
 touched.
@@ -508,8 +514,9 @@ error in another), then filters what it reports:
 When Callsign cannot tell what changed, it never guesses. It checks the whole project, reports
 `"mode": "full"` with a `fallbackReason`, and prints that reason to stderr in human output.
 This happens when the project is not in a git repository, git is not installed, the base does not
-exist or shares no history with `HEAD`, or `callsign.config.json` itself changed (a new
-`include` or namespace can affect every file).
+exist or shares no history with `HEAD`, `callsign.config.json` itself changed (a new
+`include` or namespace can affect every file), or the configured baseline file changed (it can
+affect `unresolved-error` and `baseline-stale` in any file).
 
 ## doctor
 
@@ -535,7 +542,7 @@ Callsign doctor (0.2.0)
   ✓ Registry in sync with the source
       34 identified error locations in 128 files
   ! 3 ambiguous error locations are not enforced
-      Fix: Make them provable or wrap them with identify() by hand, or ask the project owner ...
+      Fix: Make them provable (import the class or factory directly, or add the package to packageErrors), add `// callsign-track` ...
   ✓ CI runs callsign check
       .github/workflows/ci.yml
   ✓ Agent instructions found
@@ -548,12 +555,13 @@ Callsign doctor (0.2.0)
 
 | Check `id` | Passes when | Otherwise |
 |---|---|---|
-| `config` | `callsign.config.json` exists and is valid | `warn` when it is missing (defaults are used), `fail` when it is invalid (then `check` and `ambiguous` are skipped) |
+| `config` | `callsign.config.json` exists and is valid | `warn` when it is missing (defaults are used), `fail` when it is invalid (then `check`, `ambiguous`, `exposure`, `monitoring` and `framework` are skipped) |
 | `workspace` | In a pnpm, npm, Yarn or Bun workspace: no other Callsign project uses the same namespace | `fail` on a shared namespace; `skip` outside a workspace. Details list every project and its namespace ([Monorepos](monorepos.md)) |
 | `cli` | `@callsign/cli` is in `package.json` (the package's or the workspace root's) and installed | `warn`: CI and teammates may not have the same CLI |
 | `runtime` | `@callsign/runtime` is a regular dependency, installed, at the CLI's version | `fail` when source calls `identify()` but the runtime is missing; otherwise `warn` (missing, a dev dependency, or a different version) |
 | `check` | `callsign check` passes, at the configured enforcement level | `fail`, with the issue counts by type |
 | `ambiguous` | There are no ambiguous locations, or `strict`/`baseline` enforcement covers them | `warn` under default enforcement |
+| `exposure` | Every failure annotation (`// callsign:failure`) has consistent code references with no parse errors, warnings, violations or diagnostics (source check only; visibility is unverified) | `warn` on parse errors, stale references, warnings or diagnostics; `skip` when there are no failure annotations (or when config is invalid) |
 | `ci` | A CI file runs `callsign check` for this project, directly or through a `package.json` script (in a monorepo: from the project, or from a workspace root that lists it; a `--cwd`, `working-directory` or `--filter` for another package does not count) | `warn` |
 | `agents` | `AGENTS.md` or `CLAUDE.md` has the [`## Error codes (Callsign)`](agents.md#add-callsign-to-your-agent-instructions) section | `warn` |
 | `monitoring` | Each Sentry, OpenTelemetry, Pino or PostHog dependency has its [`@callsign/runtime/observability`](runtime.md) helper in the scanned source | `warn` per tool without it; `skip` when the project uses none of them |
@@ -609,7 +617,7 @@ that explains the fix in more depth, as a URL pinned to the running release (for
 `https://github.com/EvanGribar/Callsign/blob/v0.3.1/docs/agents.md`). `instructions` is complete
 without it and never points at a path inside this repository, because the project that runs
 `doctor` has only the installed packages, not a copy of the repository. Its `action` is one of
-`create-config`, `fix-config`, `install-cli`, `install-runtime`, `match-versions`, `generate`,
+`create-config`, `choose-namespace`, `fix-config`, `install-cli`, `install-runtime`, `match-versions`, `generate`,
 `prune-baseline`, `fix-check-issues` (run `check --json` and follow each issue's fix),
 `choose-enforcement`, `add-ci-check`, `add-agent-instructions`, `add-monitoring-helper` and `add-framework-adapter`.
 `fixed` lists `{ id, action, command, summary }` for each fix `--fix` applied.

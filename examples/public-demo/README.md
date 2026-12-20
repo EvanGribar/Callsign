@@ -86,16 +86,6 @@ FINALE - one code, before and after
 Demo passed: 18 checks.
 ```
 
-## Watch it as a film
-
-The same three acts, recreated as product surfaces in React (checkout page, terminal, code
-morphs) with Remotion + Remocn, are in
-[`launch-video/`](../../launch-video/README.md#product-demo-film):
-[out/Callsign-Product-Demo.mp4](../../launch-video/out/Callsign-Product-Demo.mp4) (48s, silent,
-works muted). Rebuild there with `npm run product-demo`; `npm run product-demo:check` runs its
-frame gate. The film uses this demo's captured live-run values; this terminal demo remains the
-runnable ground truth.
-
 ## Keeping it honest
 
 `pnpm demo:test` runs the demo as a subprocess and asserts the three acts and the single
