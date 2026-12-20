@@ -8,11 +8,12 @@ import { addThrowSummaries, emptyThrowSummary, type ThrowSummary } from "./throw
 import { statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { BoundaryError, isInsideRoot, isSymlink } from "./boundary.js";
-import { changedFilesFor } from "./changed.js";
+import { changedFilesFor, stagedFilesFor } from "./changed.js";
 import { check, checkAndFix, type AppliedFix, type CheckFixOptions, type CheckIssue, type CheckOptions, type CheckResult } from "./check.js";
 import { CONFIG_FILE, ConfigError, loadConfig, type LoadedConfig } from "./config.js";
 import { CURRENT, DiffSourceError, diff, type DiffResult } from "./diff.js";
-import { PROVISIONAL_NOTICE } from "./generate.js";
+import { generate, PROVISIONAL_NOTICE, type GenerateOptions, type GenerateResult } from "./generate.js";
+import { routeWorkspacePaths } from "./target-paths.js";
 import type { FixHint } from "./hints.js";
 import { ManifestFileError, locateManifest, readManifest } from "./manifests.js";
 import type { WorkspaceProject } from "./workspaces.js";
@@ -116,15 +117,64 @@ function aggregateWorkspaceCheck(
   };
 }
 
-export async function checkWorkspace(projects: LoadedProject[], options: CheckOptions): Promise<WorkspaceCheckResult> {
+export async function checkWorkspace(
+  projects: LoadedProject[],
+  options: CheckOptions & { workspaceRoot?: string },
+): Promise<WorkspaceCheckResult> {
   const workspaces: WorkspaceCheckResult["workspaces"] = [];
-  // `--changed`: ask git once per repository, not once per package.
+  // `--changed` / `--staged`: ask git once per repository, not once per package.
   const changed = options.changed === undefined ? undefined : changedFilesFor(projects.map((p) => p.loaded.root), options.changed === true ? undefined : options.changed);
+  const staged = options.staged ? stagedFilesFor(projects.map((p) => p.loaded.root)) : undefined;
+  const routedPaths =
+    options.paths !== undefined
+      ? routeWorkspacePaths(options.workspaceRoot ?? process.cwd(), projects.map((p) => ({ root: p.loaded.root })), options.paths)
+      : undefined;
   for (const p of projects) {
     const changedResult = changed?.get(p.loaded.root);
-    workspaces.push({ ...describeProject(p), ...(await check(p.loaded, changedResult === undefined ? options : { ...options, changedResult })) });
+    const stagedResult = staged?.get(p.loaded.root);
+    const resolvedPaths = routedPaths?.get(p.loaded.root);
+    const projectOpts: CheckOptions = {
+      ...options,
+      ...(changedResult !== undefined ? { changedResult } : {}),
+      ...(stagedResult !== undefined ? { stagedResult } : {}),
+      ...(resolvedPaths !== undefined ? { paths: undefined, resolvedPaths } : {}),
+    };
+    workspaces.push({ ...describeProject(p), ...(await check(p.loaded, projectOpts)) });
   }
   return aggregateWorkspaceCheck(projects, workspaces);
+}
+
+export async function generateWorkspace(
+  workspaceRoot: string,
+  projects: LoadedProject[],
+  options: GenerateOptions,
+): Promise<({ dir: string; name: string | null; namespace: string; ok: boolean } & GenerateResult)[]> {
+  const staged = options.staged ? stagedFilesFor(projects.map((p) => p.loaded.root)) : undefined;
+  if (staged) {
+    for (const answer of staged.values()) {
+      if (!answer.ok) {
+        throw new ConfigError(`Cannot resolve --staged files: ${answer.reason}`);
+      }
+    }
+  }
+  const routedPaths =
+    options.paths !== undefined
+      ? routeWorkspacePaths(workspaceRoot, projects.map((p) => ({ root: p.loaded.root })), options.paths)
+      : undefined;
+  const results: ({ dir: string; name: string | null; namespace: string; ok: boolean } & GenerateResult)[] = [];
+  for (const p of projects) {
+    const stagedResult = staged?.get(p.loaded.root);
+    const resolvedPaths = routedPaths?.get(p.loaded.root);
+    const projectOpts: GenerateOptions = {
+      ...options,
+      ...(stagedResult !== undefined ? { stagedResult } : {}),
+      ...(resolvedPaths !== undefined ? { paths: undefined, resolvedPaths } : {}),
+    };
+    const r = await generate(p.loaded, projectOpts);
+    const ok = r.problems.length === 0 && r.duplicates.length === 0 && r.skipped.length === 0 && r.invalid.length === 0 && r.reused.length === 0;
+    results.push({ ...describeProject(p), ok, ...r });
+  }
+  return results;
 }
 
 export async function checkWorkspaceAndFix(projects: LoadedProject[], options: CheckOptions & CheckFixOptions): Promise<WorkspaceCheckResult> {

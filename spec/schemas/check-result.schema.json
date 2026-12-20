@@ -65,6 +65,24 @@
             "changedFiles": { "type": "array", "items": { "type": "string" } },
             "hiddenIssues": { "type": "integer", "minimum": 0 }
           }
+        },
+        {
+          "type": "object",
+          "required": ["mode", "stagedFiles", "hiddenIssues"],
+          "properties": {
+            "mode": { "const": "staged" },
+            "stagedFiles": { "type": "array", "items": { "type": "string" } },
+            "hiddenIssues": { "type": "integer", "minimum": 0 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["mode", "paths", "hiddenIssues"],
+          "properties": {
+            "mode": { "const": "paths" },
+            "paths": { "type": "array", "items": { "type": "string" } },
+            "hiddenIssues": { "type": "integer", "minimum": 0 }
+          }
         }
       ]
     },
