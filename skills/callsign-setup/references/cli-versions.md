@@ -33,6 +33,7 @@ Latest release this table knows: 0.6.0
 | `callsign check --format` | unreleased |
 | `callsign check --json` | 0.2.0 |
 | `callsign check --sarif-file` | unreleased |
+| `callsign check --staged` | unreleased |
 | `callsign check --strict` | 0.3.0 |
 | `callsign check --unsafe` | unreleased |
 | `callsign check --write` | unreleased |
@@ -60,6 +61,7 @@ Latest release this table knows: 0.6.0
 | `callsign generate --fix-duplicates` | 0.2.0 |
 | `callsign generate --fix-reused` | 0.5.0 |
 | `callsign generate --json` | 0.2.0 |
+| `callsign generate --staged` | unreleased |
 | `callsign init` | 0.2.0 |
 | `callsign init --json` | 0.2.0 |
 | `callsign init --namespace` | 0.2.0 |
