@@ -95,7 +95,7 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
   };
 
   // A partial scan could retire codes that still exist in an unreadable file.
-  const scan = await scanProject(loaded);
+  const scan = await scanProject(loaded, { includeSource: false });
   if (scan.problems.length > 0) {
     result.problems = scan.problems;
     return result;

@@ -126,10 +126,11 @@ export async function check(loaded: LoadedConfig, options: CheckOptions = {}): P
 /** `check`, also returning the scan and registry it read (so `manifest` does not read them twice). */
 export async function checkProject(
   loaded: LoadedConfig,
-  options: CheckOptions = {},
+  options: CheckOptions & { includeSource?: boolean } = {},
 ): Promise<{ result: CheckResult; scan: ScanResult; registry: Registry | null; exposure?: Awaited<ReturnType<typeof exposureReport>> }> {
   const { namespace } = loaded.config;
-  const scan = await scanProject(loaded);
+  const includeSource = options.includeSource ?? loaded.config.exposure === "strict";
+  const scan = await scanProject(loaded, { includeSource });
   const sites = splitSites(scan, namespace);
   const issues = sourceIssues(scan, sites, namespace);
   const enforcement = options.enforcement ?? loaded.config.enforcement;
