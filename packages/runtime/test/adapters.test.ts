@@ -4,10 +4,11 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { identify } from "../src/index.js";
+import { attachIncidentId, getIncidentId, identify } from "../src/index.js";
 import { callsignErrorHandler as expressHandler } from "../src/express.js";
 import { callsignErrorHandler as fastifyHandler } from "../src/fastify.js";
 import { callsignErrorHandler as honoHandler } from "../src/hono.js";
+import { INCIDENT_ID_ATTRIBUTE, sentryIntegration } from "../src/observability.js";
 
 const CODE = "BILLING-8F29C2A1";
 const registered = () => identify(new Error("card 4242 declined for alice@example.com"), CODE);
@@ -193,6 +194,94 @@ describe("fastify", () => {
 
     const invalid = await app.inject({ method: "POST", url: "/typed", payload: {} });
     await expectProblem(new Response(invalid.body, { status: invalid.statusCode, headers: invalid.headers as HeadersInit }), 400);
+    await app.close();
+  });
+});
+
+describe("incidentId propagation across Express, Hono, and Fastify", () => {
+  const EXISTING_INCIDENT = "01M9HQN008CAYR3G26A1";
+
+  it("Express attaches incidentId before onError so Sentry sees the same ID as the response, and reuses existing IDs", async () => {
+    const seen: Array<{ attached: string | undefined; infoId: string; sentryTag: unknown }> = [];
+    const app = express();
+    app.get("/fresh", () => {
+      throw registered();
+    });
+    app.get("/reused", () => {
+      throw attachIncidentId(registered(), EXISTING_INCIDENT);
+    });
+    app.use(
+      expressHandler({
+        onError: (err, info) => {
+          const event = sentryIntegration().processEvent({}, { originalException: err });
+          seen.push({ attached: getIncidentId(err), infoId: info.incidentId, sentryTag: event.tags?.[INCIDENT_ID_ATTRIBUTE] });
+        },
+      }),
+    );
+    const s = await serve(app);
+    try {
+      const freshBody = await expectProblem(await s.fetch("/fresh"), 500, CODE);
+      expect(seen[0]).toEqual({ attached: freshBody.incidentId, infoId: freshBody.incidentId, sentryTag: freshBody.incidentId });
+
+      const reusedBody = await expectProblem(await s.fetch("/reused"), 500, CODE);
+      expect(reusedBody.incidentId).toBe(EXISTING_INCIDENT);
+      expect(seen[1]).toEqual({ attached: EXISTING_INCIDENT, infoId: EXISTING_INCIDENT, sentryTag: EXISTING_INCIDENT });
+    } finally {
+      await s.close();
+    }
+  });
+
+  it("Hono attaches incidentId before onError and reuses existing IDs", async () => {
+    const seen: Array<{ attached: string | undefined; infoId: string; sentryTag: unknown }> = [];
+    const app = new Hono();
+    app.get("/fresh", () => {
+      throw registered();
+    });
+    app.get("/reused", () => {
+      throw attachIncidentId(registered(), EXISTING_INCIDENT);
+    });
+    app.onError(
+      honoHandler({
+        onError: (err, info) => {
+          const event = sentryIntegration().processEvent({}, { originalException: err });
+          seen.push({ attached: getIncidentId(err), infoId: info.incidentId, sentryTag: event.tags?.[INCIDENT_ID_ATTRIBUTE] });
+        },
+      }),
+    );
+    const freshBody = await expectProblem(await app.request("/fresh"), 500, CODE);
+    expect(seen[0]).toEqual({ attached: freshBody.incidentId, infoId: freshBody.incidentId, sentryTag: freshBody.incidentId });
+
+    const reusedBody = await expectProblem(await app.request("/reused"), 500, CODE);
+    expect(reusedBody.incidentId).toBe(EXISTING_INCIDENT);
+    expect(seen[1]).toEqual({ attached: EXISTING_INCIDENT, infoId: EXISTING_INCIDENT, sentryTag: EXISTING_INCIDENT });
+  });
+
+  it("Fastify attaches incidentId before onError and reuses existing IDs", async () => {
+    const seen: Array<{ attached: string | undefined; infoId: string; sentryTag: unknown }> = [];
+    const app = Fastify();
+    app.setErrorHandler(
+      fastifyHandler({
+        onError: (err, info) => {
+          const event = sentryIntegration().processEvent({}, { originalException: err });
+          seen.push({ attached: getIncidentId(err), infoId: info.incidentId, sentryTag: event.tags?.[INCIDENT_ID_ATTRIBUTE] });
+        },
+      }),
+    );
+    app.get("/fresh", async () => {
+      throw registered();
+    });
+    app.get("/reused", async () => {
+      throw attachIncidentId(registered(), EXISTING_INCIDENT);
+    });
+
+    const freshRes = await app.inject({ method: "GET", url: "/fresh" });
+    const freshBody = await expectProblem(new Response(freshRes.body, { status: freshRes.statusCode, headers: freshRes.headers as HeadersInit }), 500, CODE);
+    expect(seen[0]).toEqual({ attached: freshBody.incidentId, infoId: freshBody.incidentId, sentryTag: freshBody.incidentId });
+
+    const reusedRes = await app.inject({ method: "GET", url: "/reused" });
+    const reusedBody = await expectProblem(new Response(reusedRes.body, { status: reusedRes.statusCode, headers: reusedRes.headers as HeadersInit }), 500, CODE);
+    expect(reusedBody.incidentId).toBe(EXISTING_INCIDENT);
+    expect(seen[1]).toEqual({ attached: EXISTING_INCIDENT, infoId: EXISTING_INCIDENT, sentryTag: EXISTING_INCIDENT });
     await app.close();
   });
 });

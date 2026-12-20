@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { identify } from "../src/index.js";
+import { attachIncidentId, getIncidentId, identify } from "../src/index.js";
 import { PROBLEM_CONTENT_TYPE, problemResponse, toProblemDetails } from "../src/http.js";
 import {
   createOnRequestError,
@@ -120,6 +120,7 @@ describe("withCallsign (route handlers)", () => {
     });
     expect(onError).toHaveBeenCalledOnce();
     expect(onError.mock.calls[0]![1]).toEqual({ code: "APP-8F29C2A1", incidentId: body.incidentId, request });
+    expect(getIncidentId(onError.mock.calls[0]![0])).toBe(body.incidentId);
   });
 
   it("finds identifiers through wrapped causes", async () => {
@@ -276,6 +277,23 @@ describe("withCallsign (route handlers)", () => {
     expect(body.incidentId).toBe(existingIncident);
     expect(onError).toHaveBeenCalledOnce();
     expect(onError.mock.calls[0]![1].incidentId).toBe(existingIncident);
+    expect(getIncidentId(err)).toBe(existingIncident);
+  });
+
+  it("reuses a symbol-attached incident ID in withCallsign", async () => {
+    const existingIncident = "01M9HQN008CAYR3G26A1";
+    const onError = vi.fn();
+    const err = attachIncidentId(identify(new Error("boom"), "APP-8F29C2A1"), existingIncident);
+    const handler = withCallsign(
+      async () => {
+        throw err;
+      },
+      { onError },
+    );
+    const body = await (await handler(request)).json();
+    expect(body.incidentId).toBe(existingIncident);
+    expect(onError.mock.calls[0]![1].incidentId).toBe(existingIncident);
+    expect(getIncidentId(err)).toBe(existingIncident);
   });
 
   it("reuses the digest incident ID when the error has no own Callsign code", async () => {
@@ -416,6 +434,7 @@ describe("error boundary helpers", () => {
       digest: `APP-44444444:${incident}`,
     });
     hook(matching, { path: "/orders/1", method: "GET" }, { routeType: "render" });
+    expect(getIncidentId(matching)).toBe(incident);
     expect(log).toHaveBeenLastCalledWith({
       code: "APP-44444444",
       incidentId: incident,
@@ -424,6 +443,18 @@ describe("error boundary helpers", () => {
       method: "GET",
       routeType: "render",
       error: matching,
+    });
+
+    const symbolAttached = attachIncidentId(identify(new Error("x"), "APP-44444444"), incident);
+    hook(symbolAttached, { path: "/orders/sym", method: "POST" }, { routeType: "route" });
+    expect(log).toHaveBeenLastCalledWith({
+      code: "APP-44444444",
+      incidentId: incident,
+      digest: undefined,
+      path: "/orders/sym",
+      method: "POST",
+      routeType: "route",
+      error: symbolAttached,
     });
 
     const noOwnCode = Object.assign(new Error("x"), { digest: `APP-44444444:${incident}` });

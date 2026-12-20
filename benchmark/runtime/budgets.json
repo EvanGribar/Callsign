@@ -4,17 +4,17 @@
     ". { identify, getErrorCode }": 340,
     ". { identify, getErrorCode, findErrorCode, isIdentified, createIncidentId }": 830,
     "/http { toProblemDetails, problemResponse }": 1560,
-    "/next { withCallsign }": 2400,
-    "/next { exposeErrorCode, parseErrorDigest }": 1200,
-    "/next { identify }": 850,
-    "/next/client { readErrorReport }": 600,
-    "/express { callsignErrorHandler }": 1960,
-    "/hono { callsignErrorHandler }": 1960,
-    "/fastify { callsignErrorHandler }": 2020,
-    "/observability { sentryIntegration }": 800,
-    "/observability { recordSpanError }": 460,
-    "/observability { pinoLogFormatter }": 440,
-    "/observability { errorAttributes }": 650
+    "/next { withCallsign }": 2760,
+    "/next { exposeErrorCode, parseErrorDigest }": 1520,
+    "/next { identify }": 1150,
+    "/next/client { readErrorReport }": 660,
+    "/express { callsignErrorHandler }": 2400,
+    "/hono { callsignErrorHandler }": 2400,
+    "/fastify { callsignErrorHandler }": 2460,
+    "/observability { sentryIntegration }": 1000,
+    "/observability { recordSpanError }": 900,
+    "/observability { pinoLogFormatter }": 900,
+    "/observability { errorAttributes }": 840
   },
-  "distGzipBytes": 15000
+  "distGzipBytes": 18500
 }

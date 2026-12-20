@@ -2,7 +2,13 @@
 import type { Integration } from "@sentry/core";
 import type { Span } from "@opentelemetry/api";
 import type { LoggerOptions } from "pino";
-import { pinoLogFormatter, recordSpanError, sentryIntegration } from "../src/observability.js";
+import {
+  INCIDENT_ID_ATTRIBUTE,
+  callsignSpanProcessor,
+  pinoLogFormatter,
+  recordSpanError,
+  sentryIntegration,
+} from "../src/observability.js";
 import express from "express";
 import { Hono } from "hono";
 import Fastify from "fastify";
@@ -13,6 +19,13 @@ import { callsignErrorHandler as fastifyHandler } from "../src/fastify.js";
 export const integration: Integration = sentryIntegration({ groupByCode: true });
 export function record(span: Span, error: unknown): string | undefined {
   return recordSpanError(span, error);
+}
+export function attachProcessor(span: Span): string {
+  const processor = callsignSpanProcessor();
+  processor.onStart(span);
+  processor.onEnding?.(span);
+  processor.onEnd(span);
+  return INCIDENT_ID_ATTRIBUTE;
 }
 export const options: LoggerOptions = { formatters: { log: pinoLogFormatter() } };
 
