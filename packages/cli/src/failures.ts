@@ -574,17 +574,18 @@ export function scanFailureAst(file: string, source: string, program: Node, rawC
 
   const enclosingFn = (ancestors: Node[]): Node | undefined => [...ancestors].reverse().find(isFunctionNode);
 
-  const add = (node: Node, ancestors: Node[], s: Omit<FailureSite, "file" | "line" | "column" | "symbol">, above?: Node): void => {
-    if (seen.has(node.start)) return;
+  const add = (node: Node, ancestors: Node[], s: Omit<FailureSite, "file" | "line" | "column" | "symbol">, above?: Node): FailureSite | null => {
+    if (seen.has(node.start)) return null;
     seen.add(node.start);
     const line = node.loc.start.line;
     if (ignoreLines.has(line - 1) || ignoreLines.has(line) || (!!above && ignoreLines.has(above.loc.start.line - 1))) {
       counts.ignored++;
-      return;
+      return null;
     }
     const site: FailureSite = { file, line, column: node.loc.start.column + 1, symbol: enclosingSymbol(ancestors), ...s };
     sites.push(site);
     startOf.set(site, { start: node.start, fn: enclosingFn(ancestors) });
+    return site;
   };
 
   /** Predicate-style functions (`isX`, `hasX`, `supportsX`) answer a question; false is an answer. */
@@ -592,7 +593,7 @@ export function scanFailureAst(file: string, source: string, program: Node, rawC
 
   const classifyCatch = (handlerBody: Node[], guardRoot: Node | Node[] | null, siteNode: Node, rangeNode: Node, aboveNode: Node, ancestors: Node[]): void => {
     counts.catchBlocks++;
-    const addCatch = (s: Omit<FailureSite, "file" | "line" | "column" | "symbol">): void => add(siteNode, ancestors, s, aboveNode);
+    const addCatch = (s: Omit<FailureSite, "file" | "line" | "column" | "symbol">): FailureSite | null => add(siteNode, ancestors, s, aboveNode);
     const h = blockHandling(handlerBody, source);
     const guard = guardOf(guardRoot, source);
     // A handler that returns a message is only evidence, not proof, that a person sees the failure. It is
@@ -700,10 +701,9 @@ export function scanFailureAst(file: string, source: string, program: Node, rawC
       reasons.push(`${symbol} is a predicate: returning a default is its answer`);
     }
     if (classification === "expected-outcome") priority = "secondary";
-    addCatch({ pattern: "catch-block", handling: h.handling, classification, priority, confidence, dependency: guard.dependency, guarded: guard.guarded, reasons, evidence });
-    const added = sites[sites.length - 1];
+    const added = addCatch({ pattern: "catch-block", handling: h.handling, classification, priority, confidence, dependency: guard.dependency, guarded: guard.guarded, reasons, evidence });
     const guardNode = Array.isArray(guardRoot) ? null : guardRoot;
-    if (added && startOf.has(added) && guardNode && guardNode.type === "BlockStatement") tryBlocks.push({ site: added, start: guardNode.start, end: guardNode.end, fn });
+    if (added && guardNode && guardNode.type === "BlockStatement") tryBlocks.push({ site: added, start: guardNode.start, end: guardNode.end, fn });
   };
 
   /** Failure branch of an ok-check; null when `test` is not one. */
