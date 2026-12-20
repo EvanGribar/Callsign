@@ -29,7 +29,7 @@ export interface GenerateOptions {
 type Skipped = { file: string; line: number; reason: string };
 
 /** Shown with every `--dry-run`: the codes it lists are random previews. */
-const PROVISIONAL_NOTICE =
+export const PROVISIONAL_NOTICE =
   "These codes are provisional previews. A real `callsign generate` mints new random codes, so do not quote, document or commit the ones shown here.";
 
 export interface GenerateResult {
