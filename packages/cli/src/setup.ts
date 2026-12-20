@@ -2,11 +2,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { AGENTS_SNIPPET } from "./agents-snippet.js";
 import { resolveInside } from "./boundary.js";
-import { check, type CheckResult } from "./check.js";
+import { checkProject, type CheckResult } from "./check.js";
 import { CONFIG_FILE, ConfigError, loadConfig } from "./config.js";
 import { AGENTS_HEADING, checkAgents, checkCi, doctor, readPackageJson, upToRepoRoot } from "./doctor.js";
-import { generate, type GenerateResult } from "./generate.js";
-import { init, type InitResult } from "./project.js";
+import { generateFromScan, type GenerateResult } from "./generate.js";
+import { initWithScan, type InitResult } from "./project.js";
 import { toPosix } from "./util.js";
 import { findWorkspace } from "./workspaces.js";
 import { WorkspaceRootError } from "./workspace-run.js";
@@ -136,7 +136,7 @@ export async function setup(root: string, version: string, options: SetupOptions
   const namespace = options.namespace ?? suggestNamespace(suggestProjectName(root)) ?? "APP";
 
   // 1. Config
-  const initResult = await init(root, namespace);
+  const { result: initResult, loaded, scan: initialScan } = await initWithScan(root, namespace);
   steps.push({
     id: "config",
     status: initResult.configCreated ? "done" : "skipped",
@@ -145,8 +145,7 @@ export async function setup(root: string, version: string, options: SetupOptions
   });
 
   // 2. Identifiers
-  const loaded = loadConfig(root);
-  const gen = await generate(loaded);
+  const gen = await generateFromScan(loaded, {}, initialScan);
   const generated = gen.problems.length === 0 && gen.duplicates.length === 0 && gen.skipped.length === 0 && gen.invalid.length === 0 && gen.reused.length === 0;
   steps.push({
     id: "generate",
@@ -165,8 +164,11 @@ export async function setup(root: string, version: string, options: SetupOptions
   steps.push(options.agents === false ? { id: "agents", status: "skipped", message: "Agent instructions left alone (--no-agents)", files: [] } : setupAgents(root, version, cli.runner, initResult.namespace));
 
   // 5. Prove it works, then list what is left.
-  const checked = await check(loadConfig(root), {});
-  const report = await doctor(root, version);
+  const checkedProject = await checkProject(loadConfig(root), {
+    scan: gen.filesChanged.length === 0 ? initialScan : undefined,
+  });
+  const checked = checkedProject.result;
+  const report = await doctor(root, version, { checked: checkedProject });
   const nextSteps = [
     // The unproven-throw advice (init.advice) already has its own, more specific steps.
     ...report.checks.filter((c) => (c.status === "warn" || c.status === "fail") && c.fix && !(c.id === "ambiguous" && initResult.advice.nextSteps.length > 0)).map((c) => `${c.message}. ${c.fix!.instructions}`),

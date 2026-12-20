@@ -13,13 +13,13 @@ import { CURRENT, DiffSourceError, diff, formatMarkdown, formatText, formatWorks
 import { ManifestError, ManifestFileError, manifest } from "./manifests.js";
 import { context, eventCode, EventFileError, parseEvent, readEventFile, type ContextResult } from "./context.js";
 import type { LanguageUse } from "./languages/detect.js";
-import { init, inspect, type InitAdvice, inspectRelease, list, scanSummary, type InspectResult, type ListEntry, type ReleaseInspectResult, type ScanSummary } from "./project.js";
+import { init, inspect, type InitAdvice, inspectRelease, list, scanSummary, scanWithFailures, type InspectResult, type ListEntry, type ReleaseInspectResult, type ScanSummary } from "./project.js";
 import { describeThrowSummary, notableSkips } from "./throws.js";
 import { RegistryError, loadRegistry, registryPath } from "./registry.js";
 import { setup, type SetupResult } from "./setup.js";
 import type { AmbiguousSite } from "./scan.js";
 import { exposureReport, type ExposureReport } from "./exposure.js";
-import { scanFailures, type FailureReport } from "./failures.js";
+import type { FailureReport } from "./failures.js";
 import { applyPlan, DEFAULT_PLAN, planAnnotations, readPlan, writePlan } from "./annotate.js";
 import { existsSync } from "node:fs";
 import { describeSite as describe, stripControls } from "./util.js";
@@ -168,11 +168,16 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         if (opts.secondary && !opts.failures) throw new ConfigError("--secondary needs --failures");
         const ws = workspace();
         if (ws) {
-          const results = await inOrder(ws, async (p) => ({
-            ...describeProject(p),
-            ...(await scanSummary(p.loaded)),
-            ...(opts.failures ? { failures: await scanFailures(p.loaded) } : {}),
-          }));
+          const results = await inOrder(ws, async (p) => {
+            const { summary, failures } = opts.failures
+              ? await scanWithFailures(p.loaded)
+              : { summary: await scanSummary(p.loaded), failures: undefined };
+            return {
+              ...describeProject(p),
+              ...summary,
+              ...(failures ? { failures } : {}),
+            };
+          });
           const ok = results.every((r) => r.problems.length === 0);
           if (opts.json) emitJson(io, "scan", ok, { workspaces: results });
           else {
@@ -189,8 +194,9 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           return ok ? EXIT.ok : EXIT.failed;
         }
         const loaded = loadConfig(root());
-        const s = await scanSummary(loaded);
-        const failures = opts.failures ? await scanFailures(loaded) : null;
+        const { summary: s, failures } = opts.failures
+          ? await scanWithFailures(loaded)
+          : { summary: await scanSummary(loaded), failures: null };
         if (opts.json) emitJson(io, "scan", s.problems.length === 0, failures ? { ...s, failures } : s);
         else {
           printSummary(io, s);

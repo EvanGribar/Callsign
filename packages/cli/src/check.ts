@@ -123,13 +123,25 @@ export async function check(loaded: LoadedConfig, options: CheckOptions = {}): P
   return (await checkProject(loaded, options)).result;
 }
 
+export interface CheckProjectOptions extends CheckOptions {
+  /** Internal: reuse a precomputed scan snapshot when no source files changed since it was taken. */
+  scan?: ScanResult;
+}
+
+export type CheckProjectResult = {
+  result: CheckResult;
+  scan: ScanResult;
+  registry: Registry | null;
+  exposure?: Awaited<ReturnType<typeof exposureReport>>;
+};
+
 /** `check`, also returning the scan and registry it read (so `manifest` does not read them twice). */
 export async function checkProject(
   loaded: LoadedConfig,
-  options: CheckOptions = {},
-): Promise<{ result: CheckResult; scan: ScanResult; registry: Registry | null; exposure?: Awaited<ReturnType<typeof exposureReport>> }> {
+  options: CheckProjectOptions = {},
+): Promise<CheckProjectResult> {
   const { namespace } = loaded.config;
-  const scan = await scanProject(loaded);
+  const scan = options.scan ?? await scanProject(loaded);
   const sites = splitSites(scan, namespace);
   const issues = sourceIssues(scan, sites, namespace);
   const enforcement = options.enforcement ?? loaded.config.enforcement;

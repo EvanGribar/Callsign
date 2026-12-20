@@ -25,6 +25,7 @@ import {
 } from "./errors.js";
 import { packageErrors } from "./packages.js";
 import { ancestorsAt, collectMarks, FAILURE_SITE, MARK_KIND, type FailureMark } from "./failure-marks.js";
+import { createFailureCollector, isFailureFile, scanFailureAst, type FailureCollector, type FailureReport, type RawComment } from "./failures.js";
 import { toPosix } from "./util.js";
 import { workspaceModules } from "./workspaces.js";
 import { languageOf } from "./languages/catalog.js";
@@ -118,6 +119,11 @@ export interface ScanProblem {
   message: string;
 }
 
+export interface ScanProjectOptions {
+  /** Also analyze shipped JavaScript/TypeScript ASTs for failure candidates in the same pass. */
+  failures?: boolean;
+}
+
 export interface ScanResult {
   files: FileScan[];
   problems: ScanProblem[];
@@ -129,6 +135,8 @@ export interface ScanResult {
   index: ErrorIndex;
   /** Exception classes known across the scanned files in other languages. */
   foreignIndex: ForeignIndex;
+  /** Populated when `scanProject(loaded, { failures: true })` is called. */
+  failures?: FailureReport;
 }
 
 export async function discoverFiles(loaded: LoadedConfig): Promise<string[]> {
@@ -254,10 +262,11 @@ function applyGitignore(loaded: LoadedConfig, files: string[]): string[] {
   });
 }
 
-export async function scanProject(loaded: LoadedConfig): Promise<ScanResult> {
+export async function scanProject(loaded: LoadedConfig, options: ScanProjectOptions = {}): Promise<ScanResult> {
   const fileNames = discoverFilesSync(loaded);
   const reads = await readSources(loaded.root, fileNames);
-  const { parsed, foreign, problems, index } = indexProjectFrom(loaded, fileNames, reads, new Map());
+  const failureCollector = options.failures ? createFailureCollector() : undefined;
+  const { parsed, foreign, problems, index } = indexProjectFrom(loaded, fileNames, reads, new Map(), failureCollector);
   const foreignIndex = buildForeignIndex(foreign.map((f) => f.facts), loaded.config.errorClasses);
   const branches = new Map<string, Set<number>>();
   const jsFiles = parsed.map((p) => {
@@ -273,7 +282,16 @@ export async function scanProject(loaded: LoadedConfig): Promise<ScanResult> {
   const files = [...jsFiles, ...foreign.map((f) => scanForeign(f.file, f.source, languageOf(f.file)!, foreignIndex))].sort((a, b) =>
     a.file < b.file ? -1 : a.file > b.file ? 1 : 0,
   );
-  return { files, problems, sites: files.flatMap((f) => f.sites), ambiguous: files.flatMap((f) => f.ambiguous), throws: files.flatMap((f) => f.throws), index, foreignIndex };
+  return {
+    files,
+    problems,
+    sites: files.flatMap((f) => f.sites),
+    ambiguous: files.flatMap((f) => f.ambiguous),
+    throws: files.flatMap((f) => f.throws),
+    index,
+    foreignIndex,
+    ...(failureCollector ? { failures: failureCollector.finalize() } : {}),
+  };
 }
 
 /** Workspace package root -> its index (null while it is being built, to stop import cycles). */
@@ -325,6 +343,7 @@ function indexProjectFrom(
   fileNames: string[],
   reads: SourceRead[],
   cache: IndexCache,
+  failureCollector?: FailureCollector,
 ): { parsed: IndexedSource[]; foreign: ForeignFile[]; problems: ScanProblem[]; index: ErrorIndex } {
   const parsed: IndexedSource[] = [];
   const foreign: ForeignFile[] = [];
@@ -332,8 +351,11 @@ function indexProjectFrom(
   for (let i = 0; i < fileNames.length; i++) {
     const file = fileNames[i]!;
     const read = reads[i]!;
+    const trackFailure = failureCollector !== undefined && isFailureFile(file);
     if (read.error !== undefined) {
-      problems.push({ file, message: `Unreadable file: ${read.error}` });
+      const message = `Unreadable file: ${read.error}`;
+      problems.push({ file, message });
+      if (trackFailure) failureCollector.recordProblem(file, message);
       continue;
     }
     const source = read.source;
@@ -345,9 +367,15 @@ function indexProjectFrom(
     }
     try {
       const tree = parseFile(file, source);
+      if (trackFailure) {
+        failureCollector.record(scanFailureAst(file, source, tree.program, tree.comments));
+      }
+      tree.comments = undefined;
       parsed.push({ file, source, facts: tree.facts, tree: parsed.length < MAX_CACHED_TREES ? tree : undefined });
     } catch (err) {
-      problems.push({ file, message: `Parse error: ${(err as Error).message}` });
+      const message = `Parse error: ${(err as Error).message}`;
+      problems.push({ file, message });
+      if (trackFailure) failureCollector.recordProblem(file, message);
     }
   }
   const index = new ErrorIndex(new Map(parsed.map((p) => [p.file, p.facts])), {
@@ -491,6 +519,8 @@ interface ParsedFile {
   ignoreLines: Set<number>;
   /** Explicit `// callsign:failure` marks. */
   marks: FailureMark[];
+  /** Raw Babel comments, cleared immediately after optional failure analysis. */
+  comments?: RawComment[];
 }
 
 const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression", "ObjectMethod", "ClassMethod", "ClassPrivateMethod"]);
@@ -532,6 +562,7 @@ function parseFile(file: string, source: string): ParsedFile {
     constInits,
     ignoreLines,
     marks: collectMarks(ast.comments ?? [], source),
+    comments: ast.comments as unknown as RawComment[] | undefined,
   };
 }
 
