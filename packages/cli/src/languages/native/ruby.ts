@@ -15,8 +15,8 @@ import type { Lexed } from "../lexer.js";
 import { indentSymbols } from "../symbols.js";
 import { closeOf, lastSegment, lineStartOf, readName, skipSpaces, splitTop, standsAlone, trim, valueEnd } from "../text.js";
 import {
-  eolOf,
   findIdentifyCalls,
+  insertAfter,
   literalAt,
   messageOf,
   OTHER,
@@ -134,27 +134,9 @@ function detect({ lx, isErrorClass }: DetectInput): FileDetection {
     else raises.push({ start: at, values: [[vs, ve]] });
   }
 
-  const eol = eolOf(source);
-  let importEdit: { at: number; text: string } | null = null;
-  if (!/^[ \t]*require[ \t(]*["']callsign["']/m.test(source)) {
-    let at = -1;
-    for (const m of mask.matchAll(/^require(?:_relative)?\b[^\n]*/gm)) at = m.index! + m[0].length;
-    if (at >= 0) {
-      const nl = source.indexOf("\n", at);
-      importEdit = { at: nl < 0 ? source.length : nl + 1, text: `require "callsign"${eol}` };
-      if (nl < 0) importEdit.text = `${eol}require "callsign"${eol}`;
-    } else {
-      // After leading comments (magic comments, license) and blank lines.
-      let k = 0;
-      while (k < source.length) {
-        const lineEnd = source.indexOf("\n", k);
-        const line = mask.slice(k, lineEnd < 0 ? mask.length : lineEnd);
-        if (line.trim() !== "") break;
-        k = lineEnd < 0 ? source.length : lineEnd + 1;
-      }
-      importEdit = { at: k, text: `require "callsign"${eol}${eol}` };
-    }
-  }
+  const importEdit = /^[ \t]*require[ \t(]*["']callsign["']/m.test(source)
+    ? null
+    : insertAfter(lx, /^require(?:_relative)?\b[^\n]*/gm, null, 'require "callsign"');
 
   return {
     raises,
