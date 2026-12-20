@@ -347,7 +347,7 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
         while (k < len) {
           const ch = source.charCodeAt(k);
           if (rule.escapes && ch === 92) {
-            k += 2;
+            k += k + 2 < len && source.charCodeAt(k + 1) === 13 && source.charCodeAt(k + 2) === 10 ? 3 : 2;
             continue;
           }
           if (closeLen === 1 ? ch === closeCode : closeLen === 0 || (ch === closeCode && source.startsWith(close, k))) {
