@@ -13,7 +13,6 @@
  * the package is inside it, or else into the other package's source, read but
  * never written (see `WorkspaceModules`).
  */
-import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, posix, relative, resolve } from "node:path";
 import { globSync } from "tinyglobby";
@@ -21,6 +20,9 @@ import { stripJsonComments } from "./aliases.js";
 import { isInsideRoot, isSymlink } from "./boundary.js";
 import { CONFIG_FILE } from "./config.js";
 import { toPosix } from "./util.js";
+import { clearWorkspaceCache, registerWorkspaceRootFinder, withWorkspaceCache, workspaceCache } from "./workspace-cache.js";
+
+export { clearWorkspaceCache, withWorkspaceCache };
 
 export interface WorkspacePackage {
   /** Directory relative to the workspace root, with forward slashes ("." for the root). */
@@ -124,22 +126,6 @@ function patternsIn(dir: string): { patterns: string[]; source: Workspace["sourc
   return null;
 }
 
-const workspaceCache = new AsyncLocalStorage<Map<string, Workspace | null>>();
-
-/**
- * Run `fn` with a per-invocation workspace cache. Reuses the active scope if
- * one is already running in the current async context.
- */
-export function withWorkspaceCache<T>(fn: () => T): T {
-  if (workspaceCache.getStore()) return fn();
-  return workspaceCache.run(new Map(), fn);
-}
-
-/** Forget cached workspaces in the active invocation scope, if any. */
-export function clearWorkspaceCache(): void {
-  workspaceCache.getStore()?.clear();
-}
-
 /** Read the workspace rooted at `root` (absolute), or null when `root` declares no workspaces. */
 export function readWorkspace(root: string): Workspace | null {
   const key = resolve(root);
@@ -204,6 +190,8 @@ export function findWorkspace(dir: string): Workspace | null {
     current = parent;
   }
 }
+
+registerWorkspaceRootFinder((dir) => findWorkspace(dir)?.root ?? null);
 
 /** A Callsign project in a workspace. */
 export interface WorkspaceProject {

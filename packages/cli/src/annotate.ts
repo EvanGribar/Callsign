@@ -21,8 +21,10 @@ import { scanFailures, type FailureSite } from "./failures.js";
 import { parseAst, type ParsedAst } from "./scan.js";
 import { languageOf } from "./languages/catalog.js";
 
+import { DEFAULT_PLAN } from "./constants.js";
+
 const PLAN_KIND = "callsign-annotation-plan";
-export const DEFAULT_PLAN = ".callsign/annotation-plan.json";
+export { DEFAULT_PLAN };
 const MAX_LABEL = 120;
 
 export type Decision = "pending" | "accept" | "reject";
