@@ -2,7 +2,7 @@
 // docs/agents.md and skills/callsign-setup/SKILL.md; scripts/check-agent-docs.mjs fails CI if
 // the three differ. It is here so the advice is complete for someone who has only the installed
 // package, not a checkout of the repository.
-export const AGENTS_SNIPPET = `## Error codes (Callsign)
+const AGENTS_SNIPPET = `## Error codes (Callsign)
 
 This project gives every error a permanent code like \`APP-8F29C2A1\`, using Callsign. The codes
 let anyone go from a bug report or log line straight to the code that failed, so keep them correct.
@@ -13,10 +13,10 @@ let anyone go from a bug report or log line straight to the code that failed, so
   is \`null\` (the text is built at run time), use \`messagePattern\` instead, for example
   \`Order \${…} not found\`, where each \`\${…}\` varies. A null \`message\` does not mean the error has
   no message, and \`messagePattern\` is read from the source, never from the registry.
-- **Adding an error?** Write a plain \`throw new Error("...")\` (or a custom error class). Never
-  copy, edit or invent an \`identify(..., "CODE")\` call: Callsign assigns codes.
-- **Moving, renaming or rewording code?** Fine. Keep the \`identify(...)\` wrapper; the code moves
-  with it.
+- **Adding an error?** Raise or throw a plain error in the project's language (or a custom error
+  class). Never copy, edit or invent a Callsign error code or wrapper call: Callsign assigns codes.
+- **Moving, renaming or rewording code?** Fine. Keep the existing Callsign wrapper or annotation;
+  the code moves with it.
 - **Before finishing a task that changed source code:** run \`npx --no -- callsign check --json\`.
   If it fails, run \`npx --no -- callsign generate --json\`, then check again, and commit
   \`.callsign/errors.json\` with the source changes.

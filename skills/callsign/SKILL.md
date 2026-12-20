@@ -200,8 +200,10 @@ Then review what `generate` did and include it in your work:
   run replaces, so never quote them.
 - If `ambiguous` lists a location **you added**, Callsign could not prove it creates an error.
   Prefer a pattern it can prove (a class that extends `Error` in a project file, imported with a
-  relative path or a tsconfig path alias), or wrap it by hand with `identify()` and run `generate`
-  again. Leave ambiguous locations you did not touch alone.
+  relative path or a tsconfig path alias, or listing the package's error in `packageErrors`), or add
+  `// callsign-track` on the line above and run `callsign generate` to assign a code, or add
+  `// callsign-ignore: <reason>` if it should not get a code. Never wrap with `identify()` or invent
+  a code by hand. Leave ambiguous locations you did not touch alone.
 - `throwSummary` (also `summary.throws` in `check`) accounts for every `throw` statement: `registered`,
   `unregistered`, `ambiguous` or `skipped`. If a throw **you added** was skipped as `primitive`
   (`throw "text"`), change it to `throw new Error("text")` so it can get a code. Report skipped
