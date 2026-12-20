@@ -11,7 +11,8 @@ import {
   writeWorkspaceRootConfig,
   type LoadedConfig,
 } from "./config.js";
-import { AGENTS_HEADING, checkAgents, checkCi, doctor, foreignRuntimeDetails } from "./doctor.js";
+import { doctor, foreignRuntimeDetails } from "./doctor.js";
+import { AGENTS_HEADING, checkAgents, checkCi } from "./repo-checks.js";
 import { generate, generateFromScan, type GenerateResult } from "./generate.js";
 import { languageById } from "./languages/catalog.js";
 import { configFor, detectLanguages } from "./languages/detect.js";
@@ -24,7 +25,7 @@ import {
   upToRepoRoot,
   type PackageManager,
 } from "./runner.js";
-import { discoverFiles } from "./scan.js";
+import { discoverFiles } from "./discover.js";
 import { toPosix } from "./util.js";
 import { checkWorkspace, fromRoot, loadProjects, type WorkspaceCheckResult } from "./workspace-run.js";
 import {
@@ -131,9 +132,7 @@ export async function setup(root: string, version: string, options: SetupOptions
     const cli = detectCliRunner(root);
     const ws = findWorkspace(root);
     const isSingleRootExisting =
-      existsSync(join(root, CONFIG_FILE)) &&
-      isRootProjectConfig(root) &&
-      (ws?.packages.every((p) => !p.hasConfig) ?? false);
+      existsSync(join(root, CONFIG_FILE)) && isRootProjectConfig(root) && ws?.packages.every((p) => !p.hasConfig);
     if (ws && ws.root === root && ws.packages.length > 0 && !options.singleProject && !isSingleRootExisting) {
       return setupWorkspace(root, ws, pkg, version, options);
     }
@@ -440,7 +439,7 @@ function isGitHub(gitRoot: string): boolean {
 }
 
 const SAFE_WORKFLOW_VERSION = /^[0-9A-Za-z][0-9A-Za-z._+-]*$/;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: Reject control characters and line separators in GitHub Actions working-directory
+// biome-ignore lint/suspicious/noControlCharactersInRegex: Intentionally rejects ASCII/Unicode control characters in workflow workingDirectory
 const UNSAFE_WORKING_DIRECTORY = /[\r\n\x00-\x1f\x7f\u0085\u2028\u2029]/;
 
 export function workflowFor(version: string, workingDirectory: string): string {

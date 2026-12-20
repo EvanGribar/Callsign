@@ -18,7 +18,7 @@ import type { LoadedConfig } from "./config.js";
 import { ConfigError } from "./config.js";
 import { collectMarks, type FailureIntent, type FailureMark } from "./failure-marks.js";
 import { scanFailures, type FailureSite } from "./failures.js";
-import { parseAst, type ParsedAst } from "./scan.js";
+import { parseAst, type ParsedAst } from "./parse-options.js";
 import { languageOf } from "./languages/catalog.js";
 
 import { DEFAULT_PLAN } from "./constants.js";

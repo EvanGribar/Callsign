@@ -6,7 +6,8 @@ import { matchesTargetPaths, resolveTargetPaths } from "./target-paths.js";
 import { BaselineError, baselinePath, compareBaseline, readBaseline, updateBaseline } from "./baseline.js";
 import { CONFIG_FILE, type Enforcement, type LoadedConfig } from "./config.js";
 import { generate, PROVISIONAL_NOTICE, type GenerateResult } from "./generate.js";
-import { fixHint, orderedAutoFixActions, type AutoFixAction, type FixHint } from "./hints.js";
+import { fixHint, orderedAutoFixActions, type AutoFixAction } from "./hints.js";
+import type { CheckIssue, CheckIssueType, FixHint } from "./check-types.js";
 import { compareWithBase, findReuses, readBaseRegistry, retiredHistory } from "./integrity.js";
 import { recover } from "./recover.js";
 import {
@@ -23,48 +24,7 @@ import { scanProject, type AmbiguousSite, type ErrorSite, type ScanResult } from
 import { splitSites } from "./sites.js";
 import { compareSites, normalizeRelPosix } from "./util.js";
 
-export type CheckIssueType =
-  | "parse-error"
-  | "missing-identifier"
-  | "duplicate-identifier"
-  | "invalid-identifier"
-  | "registry-missing"
-  | "registry-invalid"
-  | "registry-conflict"
-  | "registry-out-of-date"
-  /** Strict or baseline enforcement: a location that may raise an error, but that Callsign cannot prove creates one. */
-  | "unresolved-error"
-  /** Baseline enforcement: the baseline file does not exist. */
-  | "baseline-missing"
-  /** Baseline enforcement: the baseline file cannot be read. */
-  | "baseline-invalid"
-  /** Baseline enforcement: a recorded location is gone (fixed or moved), so the baseline can shrink. */
-  | "baseline-stale"
-  /** A retired code is on an error that is not the one it was retired from. */
-  | "retired-code-reused"
-  /** Compared with `--base`: a code that was in the registry there is gone. */
-  | "registry-code-removed"
-  /** Compared with `--base`: a retired record, or the namespace, was changed. */
-  | "registry-history-modified"
-  /** Compared with `--base`: an error's code was replaced by a new one. */
-  | "identifier-changed"
-  /** `--base` was given but the registry at the base could not be read. */
-  | "integrity-base-unavailable"
-  /** Exposure strict: a failure annotation's function shows a retired code and not its own. */
-  | "stale-code-reference";
-
-export interface CheckIssue {
-  type: CheckIssueType;
-  message: string;
-  file?: string;
-  line?: number;
-  code?: string;
-  /** For unresolved-error and baseline-stale: the location's function and expression, as the baseline stores them. */
-  symbol?: string | null;
-  expression?: string;
-  /** How to fix this issue, for agents. */
-  fix: FixHint;
-}
+export type { CheckIssue, CheckIssueType, FixHint } from "./check-types.js";
 
 type Issue = Omit<CheckIssue, "fix">;
 

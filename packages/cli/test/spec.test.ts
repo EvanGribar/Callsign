@@ -153,9 +153,11 @@ describe("real output matches the schemas", () => {
           .matchAll(/"([a-z-]+)"/g),
       ].map((m) => m[1]!);
     expect([...schema.$defs.issue.properties.type.enum].sort()).toEqual(
-      union(src("check.ts"), "export type CheckIssueType").sort(),
+      union(src("check-types.ts"), "export type CheckIssueType").sort(),
     );
-    expect([...schema.$defs.fixHint.properties.action.enum].sort()).toEqual(union(src("hints.ts"), "action:").sort());
+    expect([...schema.$defs.fixHint.properties.action.enum].sort()).toEqual(
+      union(src("check-types.ts"), "action:").sort(),
+    );
   });
 });
 

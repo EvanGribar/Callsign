@@ -18,7 +18,7 @@ import type { LanguageUse } from "./languages/detect.js";
 import type { ListEntry } from "./list.js";
 import type { InitAdvice, InspectResult, ReleaseInspectResult, ScanSummary } from "./project.js";
 import type { RecoverResult } from "./recover.js";
-import type { AmbiguousSite } from "./scan.js";
+import type { AmbiguousSite } from "./scan-types.js";
 import type { AnySetupResult, WorkspaceSetupResult } from "./setup.js";
 import type { describeThrowSummary as describeThrowSummaryFn, notableSkips as notableSkipsFn } from "./throws.js";
 import type { LoadedProject } from "./workspace-helpers.js";

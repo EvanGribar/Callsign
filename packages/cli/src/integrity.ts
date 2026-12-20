@@ -17,7 +17,7 @@
 import { git } from "./changed.js";
 import type { LoadedConfig } from "./config.js";
 import { isSameError, parseRegistryText, type Location, type Registry, type RegistryEntry } from "./registry.js";
-import type { ErrorSite } from "./scan.js";
+import type { ErrorSite } from "./scan-types.js";
 import { normalizeRelPosix } from "./util.js";
 
 /** A retired code that source uses for a different error. */

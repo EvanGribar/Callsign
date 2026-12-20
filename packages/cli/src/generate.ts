@@ -22,8 +22,8 @@ import {
   type ReadRegistry,
   type RegistryChange,
 } from "./registry.js";
+import { parseAst } from "./parse-options.js";
 import {
-  parseAst,
   scanProject,
   scanSource,
   type AmbiguousSite,
