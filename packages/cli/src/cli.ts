@@ -23,7 +23,20 @@ import { scanFailures, type FailureReport } from "./failures.js";
 import { applyPlan, DEFAULT_PLAN, planAnnotations, readPlan, writePlan } from "./annotate.js";
 import { existsSync } from "node:fs";
 import { describeSite as describe, stripControls } from "./util.js";
-import { checkWorkspace, describeProject, diffWorkspace, fromRoot, loadProjects, WorkspaceRootError, type LoadedProject, type WorkspaceCheckResult } from "./workspace-run.js";
+import {
+  attributeWorkspaceError,
+  baselineWorkspace,
+  checkWorkspace,
+  describeProject,
+  diffWorkspace,
+  fromRoot,
+  generateWorkspace,
+  loadProjects,
+  runInWorkspace,
+  WorkspaceRootError,
+  type LoadedProject,
+  type WorkspaceCheckResult,
+} from "./workspace-run.js";
 import { clearWorkspaceCache, listProjects } from "./workspaces.js";
 
 /** The CLI version, from its package.json (release-please bumps it there). */
@@ -103,8 +116,9 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       } catch (err) {
         const type = errorType(err);
         const details = (err as { details?: string[] }).details ?? [];
+        const workspace = (err as { workspace?: string }).workspace;
         if (opts?.json) {
-          emitJson(io, command, false, { error: { type, message: (err as Error).message, details } });
+          emitJson(io, command, false, { error: { type, message: (err as Error).message, details, ...(workspace !== undefined ? { workspace } : {}) } });
         } else {
           io.err(`Callsign: ${(err as Error).message}`);
           for (const d of details) io.err(`  ${d}`);
@@ -168,7 +182,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         if (opts.secondary && !opts.failures) throw new ConfigError("--secondary needs --failures");
         const ws = workspace();
         if (ws) {
-          const results = await inOrder(ws, async (p) => ({
+          const results = await runInWorkspace(ws, async (p) => ({
             ...describeProject(p),
             ...(await scanSummary(p.loaded)),
             ...(opts.failures ? { failures: await scanFailures(p.loaded) } : {}),
@@ -258,10 +272,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
           r.problems.length === 0 && r.duplicates.length === 0 && r.skipped.length === 0 && r.invalid.length === 0 && r.reused.length === 0;
         const ws = workspace();
         if (ws) {
-          const results = await inOrder(ws, async (p) => {
-            const r = await generate(p.loaded, { dryRun: opts.dryRun, fixDuplicates: opts.fixDuplicates, fixReused: opts.fixReused });
-            return { ...describeProject(p), ok: generated(r), ...r };
-          });
+          const results = await generateWorkspace(ws, { dryRun: opts.dryRun, fixDuplicates: opts.fixDuplicates, fixReused: opts.fixReused });
           const ok = results.every((r) => r.ok);
           if (opts.json) emitJson(io, "generate", ok, { workspaces: results });
           else
@@ -317,7 +328,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       guard("baseline", async (opts: { prune?: boolean; dryRun?: boolean; json?: boolean }) => {
         const ws = workspace();
         if (ws) {
-          const results = await inOrder(ws, async (p) => ({ ...describeProject(p), ...(await updateBaseline(p.loaded, { prune: opts.prune, dryRun: opts.dryRun })) }));
+          const results = await baselineWorkspace(ws, { prune: opts.prune, dryRun: opts.dryRun });
           if (opts.json) emitJson(io, "baseline", true, { workspaces: results });
           else
             ws.forEach((p, i) => {
@@ -347,7 +358,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         const options = { from: opts.from, history: opts.history, maxCommits: opts.maxCommits, dryRun: opts.dryRun };
         const ws = workspace();
         if (ws) {
-          const results = await inOrder(ws, async (p) => ({ ...describeProject(p), ...(await recover(p.loaded, options)) }));
+          const results = await runInWorkspace(ws, async (p) => ({ ...describeProject(p), ...(await recover(p.loaded, options)) }));
           const ok = results.every((r) => r.problems.length === 0);
           if (opts.json) emitJson(io, "recover", ok, { workspaces: results });
           else
@@ -417,7 +428,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       guard("exposure", async (opts: { json?: boolean }) => {
         const ws = workspace();
         if (ws) {
-          const results = await inOrder(ws, async (p) => ({ ...describeProject(p), ...(await exposureReport(p.loaded)) }));
+          const results = await runInWorkspace(ws, async (p) => ({ ...describeProject(p), ...(await exposureReport(p.loaded)) }));
           if (opts.json) emitJson(io, "exposure", true, { workspaces: results });
           else
             ws.forEach((p, i) => {
@@ -487,9 +498,13 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         const entries: (ListEntry & { workspace?: string })[] = ws
           ? ws.flatMap((p) => {
               const prefix = filter.file === undefined ? undefined : filter.file.replace(/\\/g, "/").replace(/^\.\//, "");
-              return list(p.loaded, { status: filter.status })
-                .filter((e) => prefix === undefined || fromRoot(p.dir, e.file).startsWith(prefix))
-                .map((e) => ({ ...e, workspace: p.dir }));
+              try {
+                return list(p.loaded, { status: filter.status })
+                  .filter((e) => prefix === undefined || fromRoot(p.dir, e.file).startsWith(prefix))
+                  .map((e) => ({ ...e, workspace: p.dir }));
+              } catch (err) {
+                throw attributeWorkspaceError(p.dir, err);
+              }
             })
           : list(loadConfig(root()), filter);
         if (opts.json) emitJson(io, "list", true, { count: entries.length, errors: entries });
@@ -582,7 +597,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       guard("doctor", async (opts: { fix?: boolean; json?: boolean }) => {
         const projects = listProjects(root());
         if (projects) {
-          const results = await inOrder(projects, async (p) => ({ dir: p.dir, name: p.name, ...(await doctor(p.root, VERSION, { fix: opts.fix })) }));
+          const results = await runInWorkspace(projects, async (p) => ({ dir: p.dir, name: p.name, ...(await doctor(p.root, VERSION, { fix: opts.fix })) }));
           const ok = results.every((r) => r.ok);
           if (opts.json) emitJson(io, "doctor", ok, { version: VERSION, workspaces: results });
           else
@@ -717,13 +732,6 @@ function ownerOf(projects: LoadedProject[], code: string): LoadedProject | undef
   return sharing.find((p) => loadRegistry(registryPath(p.loaded.root, p.loaded.config.registry))?.errors[code] !== undefined) ?? sharing[0];
 }
 
-/** Run `fn` on each item, one after another (projects can share files, so never in parallel). */
-async function inOrder<T, R>(items: T[], fn: (item: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = [];
-  for (const item of items) out.push(await fn(item));
-  return out;
-}
-
 function printWorkspaceCheck(io: Io, r: WorkspaceCheckResult): void {
   for (const w of r.workspaces) {
     if (w.scope.mode === "full" && w.scope.fallbackReason) {
@@ -739,6 +747,21 @@ function printWorkspaceCheck(io: Io, r: WorkspaceCheckResult): void {
   if (r.ok) {
     io.out(`Callsign check passed (${projects})${scopeNote}. ${r.summary.identified} identified error locations in ${r.summary.filesAnalyzed} files.`);
     for (const w of r.workspaces) io.out(`  ${w.dir === "." ? "workspace root" : w.dir} (${w.namespace}): ${w.summary.identified} identified`);
+    for (const line of describeThrowSummary(r.summary.throws)) io.out(line);
+    const defaultAmbiguous = r.workspaces
+      .filter((w) => w.enforcement === "default")
+      .reduce((n, w) => n + w.summary.ambiguous, 0);
+    if (defaultAmbiguous) {
+      io.out(`${defaultAmbiguous} ambiguous locations were not checked (see \`callsign scan\`; use --strict or --baseline to fail on them).`);
+    }
+    const baselined = r.workspaces.filter((w) => w.baseline?.covered);
+    if (baselined.length === 1) {
+      const w = baselined[0]!;
+      io.out(`${w.baseline!.covered} ambiguous locations allowed by the baseline (${fromRoot(w.dir, w.baseline!.file)}).`);
+    } else if (baselined.length > 1) {
+      const covered = baselined.reduce((n, w) => n + w.baseline!.covered, 0);
+      io.out(`${covered} ambiguous locations allowed by baselines (${baselined.map((w) => fromRoot(w.dir, w.baseline!.file)).join(", ")}).`);
+    }
     const compared = r.workspaces.flatMap((w) => (w.integrity?.compared ? [w.integrity] : []));
     if (compared.length) io.out(`Registry history compared with ${compared[0]!.base} (${compared[0]!.commit?.slice(0, 12)}) in ${compared.length} of ${projects}: nothing lost or rewritten.`);
     return;

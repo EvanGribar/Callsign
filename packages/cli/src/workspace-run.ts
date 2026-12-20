@@ -8,16 +8,56 @@ import { addThrowSummaries, emptyThrowSummary, type ThrowSummary } from "./throw
 import { statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { BoundaryError, isInsideRoot, isSymlink } from "./boundary.js";
+import { applyBaseline, prepareBaseline, type BaselineResult } from "./baseline.js";
 import { changedFilesFor } from "./changed.js";
 import { check, type CheckIssue, type CheckOptions, type CheckResult } from "./check.js";
 import { CONFIG_FILE, ConfigError, loadConfig, type LoadedConfig } from "./config.js";
 import { CURRENT, DiffSourceError, diff, type DiffResult } from "./diff.js";
-import type { FixHint } from "./hints.js";
+import { generateFromScan, validateGenerateRegistry, type GenerateOptions, type GenerateResult } from "./generate.js";
+import { fixHint, type FixHint } from "./hints.js";
 import { ManifestFileError, locateManifest, readManifest } from "./manifests.js";
+import { normalizeRelPosix } from "./util.js";
 import type { WorkspaceProject } from "./workspaces.js";
 
 export interface LoadedProject extends WorkspaceProject {
   loaded: LoadedConfig;
+}
+
+/**
+ * Attribute a thrown error to the workspace project that failed, prefixing its message with the
+ * package directory and recording `workspace` for `--json` output while preserving the error class.
+ */
+export function attributeWorkspaceError(dir: string, err: unknown): unknown {
+  const label = dir === "." ? "workspace root" : dir;
+  if (err instanceof Error) {
+    if ((err as { workspace?: string }).workspace === undefined) {
+      err.message = `${label}: ${err.message}`;
+      (err as { workspace?: string }).workspace = dir;
+    }
+    return err;
+  }
+  const wrapped = new Error(`${label}: ${String(err)}`);
+  (wrapped as { workspace?: string }).workspace = dir;
+  return wrapped;
+}
+
+/**
+ * Run `fn` on each workspace project sequentially (projects can share files, so never in parallel),
+ * attributing any thrown error to the failing project directory.
+ */
+export async function runInWorkspace<T extends { dir: string }, R>(
+  projects: T[],
+  fn: (project: T) => Promise<R> | R,
+): Promise<R[]> {
+  const out: R[] = [];
+  for (const project of projects) {
+    try {
+      out.push(await fn(project));
+    } catch (err) {
+      throw attributeWorkspaceError(project.dir, err);
+    }
+  }
+  return out;
 }
 
 /** Load each project's config; an invalid one stops the command, naming the project. */
@@ -26,8 +66,12 @@ export function loadProjects(projects: WorkspaceProject[]): LoadedProject[] {
     try {
       return { ...p, loaded: loadConfig(p.root) };
     } catch (err) {
-      if (err instanceof ConfigError) throw new ConfigError(`${join(p.dir, CONFIG_FILE).replace(/\\/g, "/")}: ${err.message}`, err.details);
-      throw err;
+      if (err instanceof ConfigError) {
+        const wrapped = new ConfigError(`${join(p.dir, CONFIG_FILE).replace(/\\/g, "/")}: ${err.message}`, err.details);
+        (wrapped as { workspace?: string }).workspace = p.dir;
+        throw wrapped;
+      }
+      throw attributeWorkspaceError(p.dir, err);
     }
   });
 }
@@ -69,14 +113,51 @@ export interface WorkspaceCheckResult {
   workspaces: ({ dir: string; name: string | null; namespace: string } & CheckResult)[];
 }
 
+export type WorkspaceGenerateEntry = { dir: string; name: string | null; namespace: string; ok: boolean } & GenerateResult;
+
+/**
+ * `callsign generate` over every project at a workspace root. Validates every project's registry
+ * (parseability, boundary, namespace agreement) before writing any file, reusing the parsed
+ * snapshots so registries are not read twice.
+ */
+export async function generateWorkspace(projects: LoadedProject[], options: GenerateOptions = {}): Promise<WorkspaceGenerateEntry[]> {
+  const validated = await runInWorkspace(projects, (p) => validateGenerateRegistry(p.loaded));
+  const generated = (r: GenerateResult) =>
+    r.problems.length === 0 && r.duplicates.length === 0 && r.skipped.length === 0 && r.invalid.length === 0 && r.reused.length === 0;
+  return runInWorkspace(
+    projects.map((project, i) => ({ ...project, validated: validated[i]! })),
+    async (p) => {
+      const r = await generateFromScan(p.loaded, options, undefined, p.validated);
+      return { ...describeProject(p), ok: generated(r), ...r };
+    },
+  );
+}
+
+export type WorkspaceBaselineEntry = { dir: string; name: string | null; namespace: string } & BaselineResult;
+
+/**
+ * `callsign baseline` over every project at a workspace root. Reads and validates every project's
+ * baseline file and source parseability before writing any file, reusing the validated snapshots
+ * so projects are never scanned twice.
+ */
+export async function baselineWorkspace(
+  projects: LoadedProject[],
+  options: { prune?: boolean; dryRun?: boolean } = {},
+): Promise<WorkspaceBaselineEntry[]> {
+  const prepared = await runInWorkspace(projects, (p) => prepareBaseline(p.loaded, { prune: options.prune }));
+  return runInWorkspace(
+    projects.map((project, i) => ({ ...project, prepared: prepared[i]! })),
+    (p) => ({ ...describeProject(p), ...applyBaseline(p.loaded, options, p.prepared) }),
+  );
+}
+
 export async function checkWorkspace(projects: LoadedProject[], options: CheckOptions): Promise<WorkspaceCheckResult> {
-  const workspaces: WorkspaceCheckResult["workspaces"] = [];
   // `--changed`: ask git once per repository, not once per package.
   const changed = options.changed === undefined ? undefined : changedFilesFor(projects.map((p) => p.loaded.root), options.changed === true ? undefined : options.changed);
-  for (const p of projects) {
+  const workspaces = await runInWorkspace(projects, async (p) => {
     const changedResult = changed?.get(p.loaded.root);
-    workspaces.push({ ...describeProject(p), ...(await check(p.loaded, changedResult === undefined ? options : { ...options, changedResult })) });
-  }
+    return { ...describeProject(p), ...(await check(p.loaded, changedResult === undefined ? options : { ...options, changedResult })) };
+  });
   const issues: WorkspaceIssue[] = namespaceConflicts(projects).map((c) => ({
     type: "namespace-conflict",
     workspace: c.dirs[1]!,
@@ -89,9 +170,20 @@ export async function checkWorkspace(projects: LoadedProject[], options: CheckOp
       instructions: `Give each project its own namespace in its ${CONFIG_FILE}. Only change a namespace before its codes ship; otherwise ask the owner, because existing codes keep the old one.`,
     },
   }));
-  for (const w of workspaces) {
-    for (const i of w.issues) issues.push({ ...i, workspace: w.dir, ...(i.file !== undefined ? { file: fromRoot(w.dir, i.file) } : {}) });
-  }
+  workspaces.forEach((w, idx) => {
+    const p = projects[idx]!;
+    const registryFile = fromRoot(w.dir, normalizeRelPosix(p.loaded.config.registry));
+    const baselineFile = fromRoot(w.dir, normalizeRelPosix(p.loaded.config.baseline));
+    const configFile = fromRoot(w.dir, CONFIG_FILE);
+    for (const i of w.issues) {
+      issues.push({
+        ...i,
+        workspace: w.dir,
+        ...(i.file !== undefined ? { file: fromRoot(w.dir, i.file) } : {}),
+        fix: fixHint(i, { registryFile, baselineFile, configFile, base: options.base }),
+      });
+    }
+  });
   const sum = (k: "filesAnalyzed" | "errorLocations" | "identified" | "ambiguous") => workspaces.reduce((n, w) => n + w.summary[k], 0);
   return {
     ok: issues.length === 0,
@@ -168,7 +260,10 @@ export function diffWorkspace(workspaceRoot: string, projects: LoadedProject[], 
       }
       return { ...describeProject(p), ...diff(p.loaded, sides[0]!.ref, sides[1]!.ref, { manifestRoot: workspaceRoot }) };
     } catch (err) {
-      if (!(err instanceof DiffSourceError || err instanceof ManifestFileError)) throw err;
+      const skippable =
+        (err instanceof DiffSourceError && err.type === "diff-source-not-found") ||
+        (err instanceof ManifestFileError && err.type === "manifest-not-found");
+      if (!skippable) throw attributeWorkspaceError(p.dir, err);
       first.push(err);
       return { ...describeProject(p), skipped: { type: err.type, message: err.message, details: err.details } };
     }
