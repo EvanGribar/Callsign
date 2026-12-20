@@ -17,6 +17,9 @@ concurrency:
 
 jobs:
   test:
+    # Run the full Node 22/24 matrix on main pushes; PRs run the required Node 24 rows only to
+    # keep public-repo runner concurrency available for the merge backlog.
+    if: github.event_name == 'push' || matrix.node == 24
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -39,6 +42,7 @@ jobs:
 
   example:
     name: Next.js example (production build + e2e)
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -58,6 +62,7 @@ jobs:
 
   lifecycle:
     name: Lifecycle reference app (install to fixed release)
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -74,6 +79,7 @@ jobs:
 
   public-demo:
     name: Public demo (shopper, agent fix, refactor)
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -94,7 +100,7 @@ jobs:
     # A release PR pins a release that is not published yet, so the action cannot download it there.
     # The same goes for the commit that merges it: CI starts while the Release workflow is still
     # attaching the tarballs. The Release workflow verifies the published files itself.
-    if: "${{ !startsWith(github.head_ref, 'release-please--') && !startsWith(github.event.head_commit.message, 'chore(main): release') }}"
+    if: "${{ github.event_name == 'push' && !startsWith(github.head_ref, 'release-please--') && !startsWith(github.event.head_commit.message, 'chore(main): release') }}"
     timeout-minutes: 15
     # The action unpacks a tarball with whatever `tar` is on PATH (GNU tar on Windows runners, bsdtar on macOS).
     strategy:
@@ -163,6 +169,7 @@ jobs:
 
   cli-scale-benchmark:
     name: CLI scale benchmark (smoke run)
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -181,6 +188,7 @@ jobs:
 
   tarball-install:
     name: Install from release tarballs (${{ matrix.pm }})
+    if: github.event_name == 'push' || matrix.pm == 'npm'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -214,6 +222,7 @@ jobs:
 
   next-error-pages:
     name: Next.js error pages (production build, Next ${{ matrix.next }})
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -242,6 +251,7 @@ jobs:
 
   languages:
     name: Other languages (runtime libraries + generate, check, compile, run)
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
