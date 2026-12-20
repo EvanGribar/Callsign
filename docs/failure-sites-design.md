@@ -40,8 +40,9 @@ Use the field, with a lazy version bump.
   `// callsign:failure` comment, so the existing identity matching (kind plus symbol plus message)
   can tell two sites in one function apart. Entries for errors have no `type` at all: the schema
   accepts only `"failure-site"`, never `"error"`.
-- Release manifests, baselines, `diff`, `recover` and `check --base` read the same `type` field.
-  Each needs a schema update, a spec section and a compatibility record when this ships.
+- Release manifests, `diff`, `recover` and `check --base` read the same `type` field (baselines
+  store only `{ file, symbol, expression }` for ambiguous error locations under `version` 1 and do
+  not carry `type`). Each carries a schema update, a spec section and a compatibility record.
 
 Why not the prefix: it is smaller today, but it puts a second meaning into `kind` that every
 future reader must remember, and it fails open with older CLIs. The field costs one version bump
@@ -49,6 +50,7 @@ that only the projects using the feature ever see.
 
 ## Not decided here
 
-How a site is marked: a `// callsign:failure` comment, see [failure annotations](failure-annotations.md). Still open: whether `check` can be
-configured to require review of unmarked candidates, and the manifest representation. Those wait
+How a site is marked: a `// callsign:failure` comment, see [failure annotations](failure-annotations.md).
+Release manifests already represent failure sites with `type: "failure-site"` under `schemaVersion` 2.
+Still open: whether `check` can be configured to require review of unmarked candidates. That waits
 for review of real `scan --failures` output.
