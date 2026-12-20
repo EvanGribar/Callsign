@@ -9,9 +9,10 @@ import { statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { BoundaryError, isInsideRoot, isSymlink } from "./boundary.js";
 import { changedFilesFor } from "./changed.js";
-import { check, type CheckIssue, type CheckOptions, type CheckResult } from "./check.js";
+import { check, checkAndFix, type AppliedFix, type CheckFixOptions, type CheckIssue, type CheckOptions, type CheckResult } from "./check.js";
 import { CONFIG_FILE, ConfigError, loadConfig, type LoadedConfig } from "./config.js";
 import { CURRENT, DiffSourceError, diff, type DiffResult } from "./diff.js";
+import { PROVISIONAL_NOTICE } from "./generate.js";
 import type { FixHint } from "./hints.js";
 import { ManifestFileError, locateManifest, readManifest } from "./manifests.js";
 import type { WorkspaceProject } from "./workspaces.js";
@@ -61,22 +62,27 @@ export type WorkspaceIssue = Omit<CheckIssue, "type" | "fix"> & {
 
 export interface WorkspaceCheckResult {
   ok: boolean;
-  /** True when every issue can be fixed by running `callsign generate` at the workspace root. */
+  /** True when every issue can be fixed by running `callsign check --fix` at the workspace root. */
   autoFixable: boolean;
   /** Every issue, with `file` relative to the workspace root and `workspace` naming its project. */
   issues: WorkspaceIssue[];
   summary: { projects: number; filesAnalyzed: number; errorLocations: number; identified: number; ambiguous: number; throws: ThrowSummary };
   workspaces: ({ dir: string; name: string | null; namespace: string } & CheckResult)[];
+  /** Present with `--fix`: remediation actions applied (or planned when `--dry-run`) across workspace projects. */
+  appliedFixes?: AppliedFix[];
+  /** Present with `--fix --dry-run`: true when no files were written. */
+  dryRun?: boolean;
+  /** Present with `--fix --dry-run` when any project would mint provisional preview codes. */
+  provisional?: boolean;
+  /** Present with `--fix --dry-run` when any project would mint provisional preview codes. */
+  provisionalNotice?: string | null;
 }
 
-export async function checkWorkspace(projects: LoadedProject[], options: CheckOptions): Promise<WorkspaceCheckResult> {
-  const workspaces: WorkspaceCheckResult["workspaces"] = [];
-  // `--changed`: ask git once per repository, not once per package.
-  const changed = options.changed === undefined ? undefined : changedFilesFor(projects.map((p) => p.loaded.root), options.changed === true ? undefined : options.changed);
-  for (const p of projects) {
-    const changedResult = changed?.get(p.loaded.root);
-    workspaces.push({ ...describeProject(p), ...(await check(p.loaded, changedResult === undefined ? options : { ...options, changedResult })) });
-  }
+function aggregateWorkspaceCheck(
+  projects: LoadedProject[],
+  workspaces: WorkspaceCheckResult["workspaces"],
+  extra: Partial<Pick<WorkspaceCheckResult, "appliedFixes" | "dryRun" | "provisional" | "provisionalNotice">> = {},
+): WorkspaceCheckResult {
   const issues: WorkspaceIssue[] = namespaceConflicts(projects).map((c) => ({
     type: "namespace-conflict",
     workspace: c.dirs[1]!,
@@ -95,7 +101,7 @@ export async function checkWorkspace(projects: LoadedProject[], options: CheckOp
   const sum = (k: "filesAnalyzed" | "errorLocations" | "identified" | "ambiguous") => workspaces.reduce((n, w) => n + w.summary[k], 0);
   return {
     ok: issues.length === 0,
-    autoFixable: issues.length > 0 && issues.every((i) => i.fix.autoFixable && i.fix.action === "generate"),
+    autoFixable: issues.length > 0 && issues.every((i) => i.fix.autoFixable),
     issues,
     summary: {
       projects: workspaces.length,
@@ -106,7 +112,35 @@ export async function checkWorkspace(projects: LoadedProject[], options: CheckOp
       throws: workspaces.reduce((acc, w) => addThrowSummaries(acc, w.summary.throws), emptyThrowSummary()),
     },
     workspaces,
+    ...extra,
   };
+}
+
+export async function checkWorkspace(projects: LoadedProject[], options: CheckOptions): Promise<WorkspaceCheckResult> {
+  const workspaces: WorkspaceCheckResult["workspaces"] = [];
+  // `--changed`: ask git once per repository, not once per package.
+  const changed = options.changed === undefined ? undefined : changedFilesFor(projects.map((p) => p.loaded.root), options.changed === true ? undefined : options.changed);
+  for (const p of projects) {
+    const changedResult = changed?.get(p.loaded.root);
+    workspaces.push({ ...describeProject(p), ...(await check(p.loaded, changedResult === undefined ? options : { ...options, changedResult })) });
+  }
+  return aggregateWorkspaceCheck(projects, workspaces);
+}
+
+export async function checkWorkspaceAndFix(projects: LoadedProject[], options: CheckOptions & CheckFixOptions): Promise<WorkspaceCheckResult> {
+  const workspaces: WorkspaceCheckResult["workspaces"] = [];
+  const appliedFixes: AppliedFix[] = [];
+  for (const p of projects) {
+    const r = await checkAndFix(p.loaded, options);
+    workspaces.push({ ...describeProject(p), ...r });
+    for (const f of r.appliedFixes ?? []) appliedFixes.push({ ...f, workspace: p.dir });
+  }
+  const dryRun = Boolean(options.dryRun);
+  const provisional = dryRun && workspaces.some((w) => w.provisional);
+  return aggregateWorkspaceCheck(projects, workspaces, {
+    appliedFixes,
+    ...(dryRun ? { dryRun: true, ...(provisional ? { provisional: true, provisionalNotice: PROVISIONAL_NOTICE } : {}) } : {}),
+  });
 }
 
 /** One project's part of `callsign diff` at a workspace root: the comparison, or why it could not be made. */

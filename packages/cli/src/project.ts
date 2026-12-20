@@ -13,6 +13,9 @@ import { toPosix } from "./util.js";
 import { configFor, detectLanguages, type LanguageUse } from "./languages/detect.js";
 import { clearWorkspaceCache, findWorkspace } from "./workspaces.js";
 import { WorkspaceRootError } from "./workspace-run.js";
+import { suggestNamespace, suggestProjectName } from "./runner.js";
+
+export { suggestNamespace, suggestProjectName };
 
 // ---------------------------------------------------------------- init
 
@@ -84,46 +87,6 @@ export function adviseEnforcement(summary: ScanSummary, current: EnforcementLeve
   };
 }
 
-/** Read a project name from package.json, pyproject.toml, or go.mod to derive a default namespace. */
-export function suggestProjectName(root: string): string | null {
-  const pkgPath = join(root, "package.json");
-  if (existsSync(pkgPath)) {
-    try {
-      const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { name?: unknown };
-      if (typeof pkg?.name === "string" && pkg.name) return pkg.name;
-    } catch {}
-  }
-  const pyproject = join(root, "pyproject.toml");
-  if (existsSync(pyproject)) {
-    try {
-      const text = readFileSync(pyproject, "utf8");
-      const section = /^\[(?:project|tool\.poetry)\][ \t]*\r?$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(text)?.[1] ?? "";
-      const name = /^\s*name\s*=\s*["']([^"']+)["']/m.exec(section)?.[1];
-      if (name) return name;
-    } catch {}
-  }
-  const gomod = join(root, "go.mod");
-  if (existsSync(gomod)) {
-    try {
-      const mod = /^\s*module\s+(\S+)/m.exec(readFileSync(gomod, "utf8"))?.[1];
-      if (mod) {
-        const parts = mod.replace(/^["']|["']$/g, "").split("/").filter(Boolean);
-        const last = parts.at(-1);
-        const seg = last && /^v\d+$/.test(last) ? parts.at(-2) : last;
-        if (seg) return seg;
-      }
-    } catch {}
-  }
-  return null;
-}
-
-/** A valid namespace from a package name (`@acme/billing-api` -> `BILLINGAPI`), or null. */
-export function suggestNamespace(packageName: string | null | undefined): string | null {
-  const base = (packageName ?? "").replace(/^@[^/]+\//, "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-  const ns = base.replace(/^[0-9]+/, "").slice(0, 10);
-  return ns.length >= 2 ? ns : null;
-}
-
 export interface InitOptions {
   /** Treat a workspace root as one project instead of asking for one config per package. */
   singleProject?: boolean;
@@ -186,7 +149,7 @@ export interface ScanSummary {
 }
 
 export async function scanSummary(loaded: LoadedConfig): Promise<ScanSummary> {
-  const scan = await scanProject(loaded);
+  const scan = await scanProject(loaded, { includeSource: false });
   const { identified, invalid, missing } = splitSites(scan, loaded.config.namespace);
   return {
     filesAnalyzed: scan.files.length,
@@ -246,7 +209,7 @@ export async function inspect(loaded: LoadedConfig, code: string): Promise<Inspe
     }
     // A single-file scan cannot resolve an error class or factory imported from another file (its kind,
     // message and messagePattern stay null), so fall back to the project scan, as `scan` would report it.
-    if (!site || site.kind === null) site = (await scanProject(loaded)).sites.find((s) => s.code === code) ?? site;
+    if (!site || site.kind === null) site = (await scanProject(loaded, { includeSource: false })).sites.find((s) => s.code === code) ?? site;
   }
 
   return {
@@ -309,12 +272,32 @@ export interface ListEntry extends RegistryEntry {
   code: string;
 }
 
-export function list(loaded: LoadedConfig, filter: { status?: "active" | "retired"; file?: string } = {}): ListEntry[] {
+export interface ListFilter {
+  status?: "active" | "retired";
+  file?: string;
+  search?: string;
+  symbol?: string;
+  kind?: string;
+  limit?: number;
+}
+
+export function list(loaded: LoadedConfig, filter: ListFilter = {}): ListEntry[] {
   const registry = readRegistryOrEmpty(loaded);
   const prefix = filter.file === undefined ? undefined : toPosix(filter.file).replace(/^\.\//, "");
-  return Object.keys(registry.errors)
+  const search = filter.search === undefined || filter.search.length === 0 ? undefined : filter.search.toLowerCase();
+  const symbol = filter.symbol === undefined || filter.symbol.length === 0 ? undefined : filter.symbol.toLowerCase();
+  const kind = filter.kind === undefined || filter.kind.length === 0 ? undefined : filter.kind.toLowerCase();
+  const entries = Object.keys(registry.errors)
     .sort()
     .map((code) => ({ code, ...registry.errors[code]! }))
     .filter((e) => !filter.status || e.status === filter.status)
-    .filter((e) => !prefix || e.file.startsWith(prefix));
+    .filter((e) => !prefix || e.file.startsWith(prefix))
+    .filter((e) => !symbol || (e.symbol !== null && e.symbol.toLowerCase().includes(symbol)))
+    .filter((e) => !kind || (e.kind !== null && e.kind.toLowerCase() === kind))
+    .filter(
+      (e) =>
+        !search ||
+        [e.code, e.file, e.symbol, e.kind, e.message].some((v) => typeof v === "string" && v.toLowerCase().includes(search)),
+    );
+  return filter.limit === undefined ? entries : entries.slice(0, filter.limit);
 }
