@@ -632,7 +632,7 @@ function checkAmbiguous(r: CheckResult): DoctorCheck {
         command: null,
         autoFixable: false,
         instructions:
-          'Make them provable or wrap them with identify() by hand, or ask the project owner whether to set "enforcement": "strict" or "baseline" (then run callsign baseline) in callsign.config.json.',
+          'Make them provable (import the class or factory directly, or add the package to packageErrors), add `// callsign-track` on the line above and run `callsign generate`, or mark them `// callsign-ignore`; or ask the project owner whether to set "enforcement": "strict" or "baseline" (then run callsign baseline) in callsign.config.json.',
       },
     };
   }
