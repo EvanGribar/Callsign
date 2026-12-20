@@ -13,7 +13,7 @@ module and CommonJS builds. It has eight entry points:
 | `@callsign/runtime` | Attaching and reading codes, and making incident ids |
 | `@callsign/runtime/http` | Safe error responses for any HTTP framework ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details) |
 | `@callsign/runtime/next` | Next.js App Router helpers |
-| `@callsign/runtime/next/client` | `readErrorReport`: read the code and reference on a Next.js error page, with none of the server helpers |
+| `@callsign/runtime/next/client` | `readErrorReport`: read the code and incident id on a Next.js error page, with none of the server helpers |
 | `@callsign/runtime/express`, `/hono`, `/fastify` | One-line error handlers for Express, Hono and Fastify |
 | `@callsign/runtime/observability` | Putting codes into Sentry, OpenTelemetry, Pino and PostHog |
 
@@ -122,14 +122,15 @@ When the handler throws, `withCallsign`:
 2. logs the error with its code and a new incident id (by default
    `console.error("[callsign] APP-8F29C2A1 incident=01M98…", error)`);
 3. responds with problem details carrying the code, the incident id and the request path as
-   `instance`.
+   `instance`. An error with an integer `status` or `statusCode` from 400 to 599 keeps that status
+   (anything else becomes `500`), while messages and stack traces are never sent.
 
 Options:
 
 | Option | Meaning |
 |---|---|
 | `onError(error, { code, incidentId, request })` | Replace the default log, for example to send to your logger or error tracker. If it throws, the response is still sent. |
-| `problem` | Problem options, or a function `(error, info) => options`, to map known errors to 4xx statuses. If the function throws, the response falls back to a 500. |
+| `problem` | Problem options, or a function `(error, info) => options`, to override the status or add a client-safe `detail`. By default an error's integer `status` or `statusCode` (400 to 599) is kept, and anything else is `500`. If the function throws, the response falls back to the default. |
 | `rethrow` | Called first with each error; throw to let Next.js handle it. Pass `unstable_rethrow` from `next/navigation` for exact parity with your Next.js version. |
 
 ```ts
@@ -182,20 +183,21 @@ the code degrades to Next.js's hash and nothing unsafe is shown; the CI job abov
 import { readErrorReport } from "@callsign/runtime/next/client";
 
 export default function ErrorPage({ error }: { error: Error & { digest?: string } }) {
-  const { code, reference } = readErrorReport(error); // each is null when there is none
-  return <p>Something went wrong.{code && ` Error code ${code}${reference ? `, ref ${reference}` : ""}`}</p>;
+  const { code, incidentId } = readErrorReport(error); // each is null when there is none
+  return <p>Something went wrong.{code && ` Error code ${code}${incidentId ? `, incident ${incidentId}` : ""}`}</p>;
 }
 ```
 
-`readErrorReport` never throws and never makes up a code. It also returns `digest`, Next.js's own
-hash, when the error has no code. It is in a separate entry, `@callsign/runtime/next/client`, that
+`readErrorReport` never throws and never makes up a code. It returns `{ code, incidentId, reference, digest }`
+(`reference` is a deprecated alias of `incidentId` with the same value) and puts Next.js's own hash in
+`digest` when the error has no code. It is in a separate entry, `@callsign/runtime/next/client`, that
 imports none of the server helpers, so it adds about 0.5 kB gzipped to a client bundle. The
-occurrence reference differs every time the failure happens; the code does not. The `digest` it
+occurrence `incidentId` differs every time the failure happens; the code does not. The `digest` it
 returns is an arbitrary string: it may be Next.js's hash or a value another library set, so treat it
 as opaque and never display it as a trusted message. A code is only reported when it has the
-Callsign format, and if the error's own code and the digest's code disagree, no reference is
+Callsign format, and if the error's own code and the digest's code disagree, no `incidentId` is
 returned. Sentry: with the real SDK the code tag and the `["callsign", code]` fingerprint are the
-same across occurrences and the reference is not in the grouping inputs (verified at SDK level in
+same across occurrences and the incident id is not in the grouping inputs (verified at SDK level in
 the tests). How the Sentry backend groups events was not run.
 `callsign exposure` lists your `error.tsx` and `global-error.tsx` files and notes the ones that never
 read a code (a note, never a failure; reading is not showing).
@@ -222,10 +224,11 @@ export const onRequestError = createOnRequestError();
 ```
 
 Next.js calls this for every server error (route handlers, Server Components, Server Actions,
-middleware). It logs `[callsign] APP-8F29C2A1 digest=… POST /api/checkout`, which connects the
-digest a user sees to the code. Pass your own function to log elsewhere; it receives
-`{ code, digest, path, method, routeType, error }`. Control errors are ignored, and the hook never
-throws.
+middleware). By default it logs `[callsign] APP-8F29C2A1 incident=01M98… POST /api/checkout`
+alongside the `error` object for Callsign errors (falling back to `digest=…` for non-Callsign
+hashes), which connects the incident id a user sees to the server log and stack trace. Pass your own
+function to log elsewhere; it receives `{ code, incidentId, digest, path, method, routeType, error }`.
+Control errors are ignored, and the hook never throws.
 
 `isNextControlError(error)` is also exported, if you need the same check elsewhere.
 
