@@ -7,7 +7,7 @@ name = "callsign-runtime"
 version = "0.6.0" # x-release-please-version
 description = "Callsign runtime for Python: carry persistent error codes on exceptions."
 readme = "README.md"
-license = "MIT"
+license = { text = "MIT" }
 requires-python = ">=3.8"
 authors = [{ name = "Evan Gribar" }]
 keywords = ["errors", "error-codes", "exceptions", "observability"]
