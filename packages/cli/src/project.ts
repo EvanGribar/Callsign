@@ -123,7 +123,7 @@ export interface ScanSummary {
 }
 
 export async function scanSummary(loaded: LoadedConfig): Promise<ScanSummary> {
-  const scan = await scanProject(loaded);
+  const scan = await scanProject(loaded, { includeSource: false });
   const { identified, invalid, missing } = splitSites(scan, loaded.config.namespace);
   return {
     filesAnalyzed: scan.files.length,
@@ -183,7 +183,7 @@ export async function inspect(loaded: LoadedConfig, code: string): Promise<Inspe
     }
     // A single-file scan cannot resolve an error class or factory imported from another file (its kind,
     // message and messagePattern stay null), so fall back to the project scan, as `scan` would report it.
-    if (!site || site.kind === null) site = (await scanProject(loaded)).sites.find((s) => s.code === code) ?? site;
+    if (!site || site.kind === null) site = (await scanProject(loaded, { includeSource: false })).sites.find((s) => s.code === code) ?? site;
   }
 
   return {
