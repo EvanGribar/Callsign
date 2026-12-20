@@ -4,7 +4,7 @@ export { CODE_PATTERN, isValidCode, mintCode } from "./ids.js";
 export { scanProject, scanSource, SUPPORTED_CONSTRUCTORS, type AmbiguousSite, type ErrorSite, type ScanOptions, type ScanResult } from "./scan.js";
 export { ErrorIndex } from "./errors.js";
 export { loadRegistry, readRegistry, serializeRegistry, reconcile, findDuplicates, RegistryError, type Registry } from "./registry.js";
-export { init, scanSummary, inspect, inspectRelease, list } from "./project.js";
+export { init, scanSummary, inspect, inspectRelease, list, type ListFilter } from "./project.js";
 export { generate, type GenerateResult } from "./generate.js";
 export { check, checkAndFix, type AppliedFix, type CheckFixOptions, type CheckFixPreview, type CheckResult, type CheckIssue, type CheckIssueType, type CheckScope } from "./check.js";
 export { updateBaseline, readBaseline, compareBaseline, BaselineError, type Baseline, type BaselineEntry, type BaselineResult } from "./baseline.js";
