@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { languageById, languageOf } from "../src/languages/catalog.js";
+import { detectLanguages } from "../src/languages/detect.js";
 import { lex } from "../src/languages/lexer.js";
 import { identifiersIn, isIdentStart, lastSegment } from "../src/languages/text.js";
 import { scanSource } from "../src/scan.js";
@@ -610,18 +611,20 @@ describe("Java, Kotlin, C# and PHP", () => {
     const multiple = `// license\n@file:JvmName("Helpers")\n\n// suppress unused\n@file:Suppress("UNUSED_PARAMETER")\n\nfun helper(x: Int) {\n    throw IllegalArgumentException("bad")\n}\n`;
     const multiline = `@file:Suppress(\n    "UNUSED_PARAMETER",\n    "NOTHING_TO_INLINE",\n)\n@file:[\n    JvmName("Multi")\n    JvmMultifileClass\n]\n\nfun multi(x: Int) {\n    throw IllegalArgumentException("bad")\n}\n`;
     const withDoc = `@file:Suppress("UNUSED_PARAMETER")\n/** Greets someone. */\nfun documented(name: String) {\n    throw IllegalArgumentException("bad")\n}\n`;
+    const crlf = `@file:Suppress("UNUSED_PARAMETER")\r\n\r\nfun win(name: String) {\r\n    throw IllegalArgumentException("bad")\r\n}\r\n`;
     fx = fixture(
       {
         "src/Single.kt": single,
         "src/Multiple.kt": multiple,
         "src/Multiline.kt": multiline,
         "src/WithDoc.kt": withDoc,
+        "src/Crlf.kt": crlf,
       },
       config(["**/*.kt"]),
     );
     const gen = await fx.cli("generate", "--json");
     expect(gen.code).toBe(0);
-    expect(gen.json.assigned).toHaveLength(4);
+    expect(gen.json.assigned).toHaveLength(5);
     expect(blind(fx.read("src/Single.kt"))).toBe(
       `@file:Suppress("UNUSED_PARAMETER")\n\nimport io.github.evangribar.callsign.Callsign\n\nfun greet(name: String) {\n    throw Callsign.identify(IllegalArgumentException("bad"), "CODE")\n}\n`,
     );
@@ -633,6 +636,9 @@ describe("Java, Kotlin, C# and PHP", () => {
     );
     expect(blind(fx.read("src/WithDoc.kt"))).toBe(
       `@file:Suppress("UNUSED_PARAMETER")\n\nimport io.github.evangribar.callsign.Callsign\n/** Greets someone. */\nfun documented(name: String) {\n    throw Callsign.identify(IllegalArgumentException("bad"), "CODE")\n}\n`,
+    );
+    expect(blind(fx.read("src/Crlf.kt"))).toBe(
+      `@file:Suppress("UNUSED_PARAMETER")\r\n\r\nimport io.github.evangribar.callsign.Callsign\r\n\r\nfun win(name: String) {\r\n    throw Callsign.identify(IllegalArgumentException("bad"), "CODE")\r\n}\r\n`,
     );
     expect((await fx.cli("check")).code).toBe(0);
   });
@@ -651,6 +657,48 @@ describe("Java, Kotlin, C# and PHP", () => {
     expect(out).toContain(`Id = id ?? throw Callsign.Identify(new ArgumentNullException(nameof(id)), "CODE");`);
     expect(out).toContain(`throw Callsign.Identify(new OrderNotFoundException(@"C:\\orders\\" + id) { HelpLink = "x" }, "CODE");`);
     expect(out).toContain(`catch (Exception) { throw; }`);
+    expect((await fx.cli("check")).code).toBe(0);
+  });
+
+  it("C#: places using directives outside #if preprocessor blocks", async () => {
+    const afterTop = `using System;\n#if DEBUG\nusing System.Diagnostics;\n#endif\n\npublic class AfterTop\n{\n    public void Run() { throw new InvalidOperationException("bad"); }\n}\n`;
+    const onlyConditional = `// license\n#if DEBUG\nusing System.Diagnostics;\n#endif\n\npublic class OnlyConditional\n{\n    public void Run() { throw new InvalidOperationException("bad"); }\n}\n`;
+    const nested = `using System;\n#if NET8_0_OR_GREATER\n#if DEBUG\nusing System.Diagnostics;\n#endif\nusing System.Runtime.CompilerServices;\n#else\nusing System.Text;\n#endif\n\npublic class Nested\n{\n    public void Run() { throw new InvalidOperationException("bad"); }\n}\n`;
+    const conditionalCallsign = `using System;\n#if DEBUG\nusing CallsignRuntime;\n#endif\n\npublic class ConditionalCallsign\n{\n    public void Run() { throw new InvalidOperationException("bad"); }\n}\n`;
+    const regionAndUnmatchedEndif = `#endif\n#region Imports\nusing System;\n#endregion\n#if DEBUG\nusing System.Diagnostics;\n#endif\n\npublic class RegionCase\n{\n    public void Run() { throw new InvalidOperationException("bad"); }\n}\n`;
+    const crlfConditional = `using System;\r\n#if DEBUG\r\nusing System.Diagnostics;\r\n#endif\r\n\r\npublic class CrlfCase\r\n{\r\n    public void Run() { throw new InvalidOperationException("bad"); }\r\n}\r\n`;
+    fx = fixture(
+      {
+        "src/AfterTop.cs": afterTop,
+        "src/OnlyConditional.cs": onlyConditional,
+        "src/Nested.cs": nested,
+        "src/ConditionalCallsign.cs": conditionalCallsign,
+        "src/RegionCase.cs": regionAndUnmatchedEndif,
+        "src/CrlfCase.cs": crlfConditional,
+      },
+      config(["**/*.cs"]),
+    );
+    const gen = await fx.cli("generate", "--json");
+    expect(gen.code).toBe(0);
+    expect(gen.json.assigned).toHaveLength(6);
+    expect(blind(fx.read("src/AfterTop.cs"))).toBe(
+      `using System;\nusing CallsignRuntime;\n#if DEBUG\nusing System.Diagnostics;\n#endif\n\npublic class AfterTop\n{\n    public void Run() { throw Callsign.Identify(new InvalidOperationException("bad"), "CODE"); }\n}\n`,
+    );
+    expect(blind(fx.read("src/OnlyConditional.cs"))).toBe(
+      `// license\nusing CallsignRuntime;\n\n#if DEBUG\nusing System.Diagnostics;\n#endif\n\npublic class OnlyConditional\n{\n    public void Run() { throw Callsign.Identify(new InvalidOperationException("bad"), "CODE"); }\n}\n`,
+    );
+    expect(blind(fx.read("src/Nested.cs"))).toBe(
+      `using System;\nusing CallsignRuntime;\n#if NET8_0_OR_GREATER\n#if DEBUG\nusing System.Diagnostics;\n#endif\nusing System.Runtime.CompilerServices;\n#else\nusing System.Text;\n#endif\n\npublic class Nested\n{\n    public void Run() { throw Callsign.Identify(new InvalidOperationException("bad"), "CODE"); }\n}\n`,
+    );
+    expect(blind(fx.read("src/ConditionalCallsign.cs"))).toBe(
+      `using System;\nusing CallsignRuntime;\n#if DEBUG\nusing CallsignRuntime;\n#endif\n\npublic class ConditionalCallsign\n{\n    public void Run() { throw Callsign.Identify(new InvalidOperationException("bad"), "CODE"); }\n}\n`,
+    );
+    expect(blind(fx.read("src/RegionCase.cs"))).toBe(
+      `#endif\n#region Imports\nusing System;\nusing CallsignRuntime;\n#endregion\n#if DEBUG\nusing System.Diagnostics;\n#endif\n\npublic class RegionCase\n{\n    public void Run() { throw Callsign.Identify(new InvalidOperationException("bad"), "CODE"); }\n}\n`,
+    );
+    expect(blind(fx.read("src/CrlfCase.cs"))).toBe(
+      `using System;\r\nusing CallsignRuntime;\r\n#if DEBUG\r\nusing System.Diagnostics;\r\n#endif\r\n\r\npublic class CrlfCase\r\n{\r\n    public void Run() { throw Callsign.Identify(new InvalidOperationException("bad"), "CODE"); }\r\n}\r\n`,
+    );
     expect((await fx.cli("check")).code).toBe(0);
   });
 
@@ -1030,5 +1078,36 @@ describe("Python and Go simplified setup and doctor", () => {
     fx.write("requirements.txt", "callsign-runtime\n");
     doc = (await fx.cli("doctor", "--json")).json;
     expect(doc.checks.find((c: any) => c.id === "runtime").status).toBe("pass");
+  });
+});
+
+describe("detectLanguages", () => {
+  it("excludes .d.ts, .d.mts, and .d.cts from file counts while keeping .ts, .mts, and .cts", () => {
+    fx = fixture(
+      {
+        "package.json": JSON.stringify({ name: "pkg" }),
+        "src/types.d.ts": "export const A: string;\n",
+        "src/types.d.mts": "export const B: string;\n",
+        "src/types.d.cts": "export const C: string;\n",
+        "src/index.ts": "export const a = 1;\n",
+        "src/index.mts": "export const b = 2;\n",
+        "src/utils.cts": "export const c = 3;\n",
+      },
+      null,
+    );
+    const langs = detectLanguages(fx.root);
+    expect(langs).toHaveLength(1);
+    expect(langs[0]).toMatchObject({ id: "javascript", files: 3, included: true });
+
+    fx.cleanup();
+    fx = fixture(
+      {
+        "src/types.d.ts": "export const A: string;\n",
+        "src/types.d.mts": "export const B: string;\n",
+        "src/types.d.cts": "export const C: string;\n",
+      },
+      null,
+    );
+    expect(detectLanguages(fx.root)).toEqual([]);
   });
 });
