@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "command": "exposure",
+  "ok": true,
+  "scope": "failure-annotations",
+  "summary": {
+    "failureAnnotations": 1,
+    "byStatus": {
+      "referenced": 0,
+      "not-referenced": 1,
+      "stale-reference": 0,
+      "ambiguous": 0,
+      "unassigned": 0
+    },
+    "byIntent": {
+      "user-facing": 1,
+      "internal": 0,
+      "unspecified": 0
+    },
+    "violations": 0,
+    "warnings": 0
+  },
+  "findings": [
+    {
+      "file": "src/a.ts",
+      "line": 3,
+      "symbol": "a",
+      "code": "APP-8F29C2A1",
+      "intent": "user-facing",
+      "status": "not-referenced",
+      "severity": "info",
+      "reason": "Code is not written in a string or constant in this function.",
+      "references": [],
+      "visibility": "unverified"
+    }
+  ],
+  "boundaries": [],
+  "problems": [],
+  "diagnostics": []
+}

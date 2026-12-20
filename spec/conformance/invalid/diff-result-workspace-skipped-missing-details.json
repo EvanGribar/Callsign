@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "command": "diff",
+  "ok": true,
+  "workspaces": [
+    {
+      "dir": "apps/api",
+      "name": "api",
+      "namespace": "API",
+      "skipped": {
+        "type": "diff-source-not-found",
+        "message": "Could not find diff source 1.0.0"
+      }
+    }
+  ]
+}

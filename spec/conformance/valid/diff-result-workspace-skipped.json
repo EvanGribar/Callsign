@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "command": "diff",
+  "ok": true,
+  "workspaces": [
+    {
+      "dir": "apps/web",
+      "name": "web",
+      "namespace": "WEB",
+      "summary": { "added": 1, "retired": 0, "relocated": 0, "modified": 0, "unchanged": 0 },
+      "added": [ { "code": "WEB-AAAAAAAA", "file": "src/a.ts", "symbol": null, "kind": "Error", "message": "x" } ],
+      "retired": [],
+      "relocated": [],
+      "modified": [],
+      "notes": []
+    },
+    {
+      "dir": "apps/api",
+      "name": "api",
+      "namespace": "API",
+      "skipped": {
+        "type": "diff-source-not-found",
+        "message": "Could not find diff source 1.0.0",
+        "details": []
+      }
+    }
+  ]
+}
