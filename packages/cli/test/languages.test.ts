@@ -59,6 +59,13 @@ describe("lexer", () => {
 
     const unterminatedHeredoc = lexed("php", `<?php\n$s = <<<EOT\nDon't close`);
     expect(unterminatedHeredoc.mask).toHaveLength(unterminatedHeredoc.source.length);
+
+    const unterminatedRubyHeredoc = lexed("ruby", `a, b = <<~FIRST, <<~SECOND\n  raise "fake"\n  Don't close`);
+    expect(unterminatedRubyHeredoc.mask).toHaveLength(unterminatedRubyHeredoc.source.length);
+    expect(unterminatedRubyHeredoc.mask).not.toContain(`raise`);
+
+    const rubyHeredocAtEof = lexed("ruby", `x = <<EOF`);
+    expect(rubyHeredocAtEof.mask).toHaveLength(rubyHeredocAtEof.source.length);
   });
 
   it("handles Ruby regex literals with apostrophes without misclassifying division", () => {
@@ -90,25 +97,102 @@ describe("lexer", () => {
     expect(divLex.mask).toContain(`raise StandardError,`);
   });
 
-  it("handles PHP heredocs and nowdocs with apostrophes and indented closing markers", () => {
+  it("handles Ruby heredocs (<<, <<-, <<~, quoted, multiple per line) without misreading shift/append", () => {
+    const src = [
+      `def load(arr, item)`,
+      `  arr << item`,
+      `  arr<<item`,
+      `  bits = 1 << 2`,
+      `  class << self; end`,
+      `  class <<self; end`,
+      `  out = foo() << bar`,
+      `  plain = <<EOF`,
+      `  EOF`,
+      `  raise StandardError, "fake in unindented"`,
+      `  don't panic`,
+      `EOF`,
+      `  dashed = <<-DASH.strip # callsign:failure opener line comment`,
+      `    raise StandardError, "fake in dashed"`,
+      `    # callsign:failure fake comment`,
+      `    DASH`,
+      `  squiggly = <<~SQL`,
+      `    SELECT * FROM users WHERE note = "don't"`,
+      `    SQL_NOT_END`,
+      `    raise StandardError, "fake in squiggly"`,
+      `  SQL`,
+      `  pair = [<<'SQ', <<"DQ", <<\`CMD\`]`,
+      `raise "fake in sq"`,
+      `SQ`,
+      `raise "fake in dq"`,
+      `DQ`,
+      `raise "fake in cmd"`,
+      `CMD`,
+      `  raise StandardError, "real after heredocs"`,
+      `end`,
+    ].join("\n") + "\n";
+
+    const l = lexed("ruby", src);
+    expect(l.mask).toHaveLength(src.length);
+    for (let idx = 0; idx < src.length; idx++) {
+      if (src[idx] === "\n" || src[idx] === "\r") expect(l.mask[idx]).toBe(src[idx]);
+    }
+    const maskLines = l.mask.split("\n");
+    expect(maskLines[1]).toBe("  arr << item");
+    expect(maskLines[2]).toBe("  arr<<item");
+    expect(maskLines[3]).toBe("  bits = 1 << 2");
+    expect(maskLines[4]).toBe("  class << self; end");
+    expect(maskLines[5]).toBe("  class <<self; end");
+    expect(maskLines[6]).toBe("  out = foo() << bar");
+    expect(l.mask).not.toContain("fake in unindented");
+    expect(l.mask).not.toContain("fake in dashed");
+    expect(l.mask).not.toContain("fake in squiggly");
+    expect(l.mask).not.toContain("fake in sq");
+    expect(l.mask).not.toContain("fake in dq");
+    expect(l.mask).not.toContain("fake in cmd");
+    expect(l.mask).toContain("raise StandardError,");
+    expect(l.comments.map((c) => c.value)).toEqual([" callsign:failure opener line comment"]);
+
+    const scan = scanSource("service.rb", src);
+    expect(scan.sites.map((s) => [s.kind, s.message])).toEqual([
+      ["annotation", "opener line comment"],
+      ["StandardError", "real after heredocs"],
+    ]);
+
+    const crlfSrc = `sql = <<~SQL\r\n  don't\r\n  raise "fake"\r\n  SQL\r\nraise StandardError, "real"\r\n`;
+    const crlfLex = lexed("ruby", crlfSrc);
+    expect(crlfLex.mask).toHaveLength(crlfSrc.length);
+    for (let idx = 0; idx < crlfSrc.length; idx++) {
+      if (crlfSrc[idx] === "\r" || crlfSrc[idx] === "\n") expect(crlfLex.mask[idx]).toBe(crlfSrc[idx]);
+    }
+    expect(scanSource("crlf.rb", crlfSrc).sites.map((s) => [s.kind, s.message])).toEqual([["StandardError", "real"]]);
+  });
+
+  it("handles PHP heredocs and nowdocs with apostrophes, fake throws, and indented closing markers", () => {
     const heredocSrc = [
       `<?php`,
       `$a = <<<EOT`,
       `Don't panic`,
       `'leading quote`,
+      `throw new RuntimeException("fake in heredoc");`,
+      `// callsign:failure fake comment`,
       `EOT_NOT_END`,
       `EOT;`,
       `$b = <<<"DOC"`,
       `    'indented heredoc`,
+      `    throw new RuntimeException("fake in dq heredoc");`,
       `    DOC;`,
       `$c = <<<'NOW'`,
       `    Don't interpolate 'here`,
+      `    throw new RuntimeException("fake in nowdoc");`,
       `    NOW;`,
       `// callsign:failure heredoc did not mask this`,
       `throw new RuntimeException("boom");`,
     ].join("\n") + "\n";
     const l = lexed("php", heredocSrc);
     expect(l.mask).toHaveLength(heredocSrc.length);
+    expect(l.mask).not.toContain("fake in heredoc");
+    expect(l.mask).not.toContain("fake in dq heredoc");
+    expect(l.mask).not.toContain("fake in nowdoc");
     expect(l.mask).toContain(`throw new RuntimeException(`);
     expect(l.comments.map((c) => c.value)).toEqual([" callsign:failure heredoc did not mask this"]);
 
@@ -667,6 +751,38 @@ class Orders
     expect(out).toContain(`$b = $bad ? throw \\Callsign\\identify(new OrderNotFound, 'CODE') : 42;`);
     expect((await fx.cli("check")).code).toBe(0);
   });
+
+  it("PHP: callsign generate instruments throws after heredocs/nowdocs and ignores fake throws inside them", async () => {
+    const src = [
+      `<?php`,
+      `class Reports`,
+      `{`,
+      `    public function build(): string`,
+      `    {`,
+      `        $html = <<<HTML`,
+      `            <p>Don't touch</p>`,
+      `            throw new RuntimeException("fake html");`,
+      `        HTML;`,
+      `        $sql = <<<'SQL'`,
+      `            SELECT 'it'`,
+      `            throw new InvalidArgumentException("fake sql");`,
+      `        SQL;`,
+      `        throw new RuntimeException("real after php heredoc");`,
+      `    }`,
+      `}`,
+    ].join("\n") + "\n";
+    fx = fixture({ "src/Reports.php": src }, config(["**/*.php"]));
+    const gen = await fx.cli("generate", "--json");
+    expect(gen.code).toBe(0);
+    expect(gen.json.assigned.map((s: any) => [s.kind, s.symbol, s.message])).toEqual([
+      ["RuntimeException", "Reports.build", "real after php heredoc"],
+    ]);
+    const out = blind(fx.read("src/Reports.php"));
+    expect(out).toContain(`throw new RuntimeException("fake html");`);
+    expect(out).toContain(`throw new InvalidArgumentException("fake sql");`);
+    expect(out).toContain(`throw \\Callsign\\identify(new RuntimeException("real after php heredoc"), 'CODE');`);
+    expect((await fx.cli("check")).code).toBe(0);
+  });
 });
 
 describe("Ruby", () => {
@@ -714,6 +830,32 @@ describe("Ruby", () => {
     expect(blind(fx.read("lib/existing.rb"))).toBe(
       `require "callsign"\nrequire "json"\n\ndef fail_now\n  raise Callsign.identify(RuntimeError.new("boom"), "CODE")\nend\n`,
     );
+    expect((await fx.cli("check")).code).toBe(0);
+  });
+
+  it("callsign generate instruments raises after Ruby regexes and heredocs without rewriting fake raises in heredocs", async () => {
+    const src = [
+      `class Queries`,
+      `  def run(input)`,
+      `    return if input =~ /don't\\/match[/'a]/i`,
+      `    ratio = 10 / 2 / 5`,
+      `    sql = <<~SQL.strip`,
+      `      SELECT * FROM orders WHERE note = "don't"`,
+      `      raise StandardError, "fake inside heredoc"`,
+      `    SQL`,
+      `    raise StandardError, "real after regex and heredoc"`,
+      `  end`,
+      `end`,
+    ].join("\n") + "\n";
+    fx = fixture({ "lib/queries.rb": src }, config(["**/*.rb"]));
+    const gen = await fx.cli("generate", "--json");
+    expect(gen.code).toBe(0);
+    expect(gen.json.assigned.map((s: any) => [s.kind, s.symbol, s.message])).toEqual([
+      ["StandardError", "Queries.run", "real after regex and heredoc"],
+    ]);
+    const out = blind(fx.read("lib/queries.rb"));
+    expect(out).toContain(`      raise StandardError, "fake inside heredoc"\n`);
+    expect(out).toContain(`    raise Callsign.identify(StandardError.new("real after regex and heredoc"), "CODE")\n`);
     expect((await fx.cli("check")).code).toBe(0);
   });
 });
