@@ -31,6 +31,7 @@ module Callsign
   }.freeze
 
   @codes = ObjectSpace::WeakMap.new
+  @interned = {}
   @lock = Mutex.new
 
   class << self
@@ -39,7 +40,16 @@ module Callsign
     def identify(error, code)
       return error unless error.is_a?(Exception) && code.is_a?(String)
 
-      @lock.synchronize { @codes[error] = code.dup.freeze unless @codes.key?(error) }
+      @lock.synchronize do
+        unless @codes.key?(error)
+          interned = @interned[code]
+          unless interned
+            interned = code.dup.freeze
+            @interned[interned] = interned
+          end
+          @codes[error] = interned
+        end
+      end
       error
     rescue StandardError
       error

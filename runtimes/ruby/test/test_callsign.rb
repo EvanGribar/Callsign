@@ -72,4 +72,58 @@ class CallsignTest < Minitest::Test
     assert_equal({ "callsign.code" => CODE }, Callsign.attributes(Callsign.identify(StandardError.new, CODE)))
     assert_equal({}, Callsign.attributes(StandardError.new))
   end
+
+  def test_code_survives_gc_and_compaction
+    dynamic_code = +"APP-"
+    dynamic_code << "1234ABCD"
+    e = OrderNotFound.new("gc")
+    Callsign.identify(e, dynamic_code)
+    dynamic_code << "-MUTATED"
+
+    e2 = OrderNotFound.new("gc-2")
+    Callsign.identify(e2, +"APP-1234ABCD")
+
+    GC.start(full_mark: true, immediate_sweep: true)
+    GC.compact if GC.respond_to?(:compact)
+    GC.start(full_mark: true, immediate_sweep: true)
+
+    assert_equal "APP-1234ABCD", Callsign.get_error_code(e)
+    assert Callsign.identified?(e)
+    assert Callsign.get_error_code(e).frozen?
+    assert_same Callsign.get_error_code(e), Callsign.get_error_code(e2)
+  end
+
+  def test_frozen_exception_is_identified_without_mutation
+    e = RuntimeError.new("x").freeze
+    assert_same e, Callsign.identify(e, +"APP-FROZEN01")
+
+    GC.start(full_mark: true, immediate_sweep: true)
+    GC.compact if GC.respond_to?(:compact)
+
+    assert_equal "APP-FROZEN01", Callsign.get_error_code(e)
+    assert_empty e.instance_variables
+    assert e.frozen?
+  end
+
+  def test_unreferenced_exceptions_are_reclaimed
+    tracker = ObjectSpace::WeakMap.new
+    create_transient_identified_exceptions(tracker, 50)
+
+    3.times { GC.start(full_mark: true, immediate_sweep: true) }
+
+    remaining = 0
+    tracker.each_key { remaining += 1 }
+    assert_operator remaining, :<, 50, "expected Callsign not to strongly retain exceptions"
+  end
+
+  private
+
+  def create_transient_identified_exceptions(tracker, count)
+    count.times do |i|
+      err = RuntimeError.new("transient-#{i}")
+      Callsign.identify(err, CODE)
+      tracker[err] = true
+    end
+    nil
+  end
 end
