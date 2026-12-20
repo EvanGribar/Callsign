@@ -4,7 +4,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>io.github.evangribar</groupId>
   <artifactId>callsign-runtime</artifactId>
-  <version>0.6.0</version> <!-- x-release-please-version -->
+  <version>0.7.0</version> <!-- x-release-please-version -->
   <name>Callsign runtime for the JVM</name>
   <description>Carry persistent Callsign error codes on Java and Kotlin exceptions.</description>
   <url>https://github.com/EvanGribar/Callsign</url>
