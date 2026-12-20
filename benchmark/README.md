@@ -6,7 +6,7 @@ dependency to one.
 | Benchmark | What it measures | Runs in CI |
 | --- | --- | --- |
 | [maintenance](maintenance/README.md) | Error-code lifecycle (new, copied, renamed, edited, removed errors, CI enforcement, parallel branches, release manifests), deterministic, no model | yes |
-| [compat](compat/README.md) | Detection and identification on real open-source projects | yes (nightly workflow) |
+| [compat](compat/README.md) | Detection and identification on real open-source projects | yes (monthly workflow) |
 | [runtime](runtime/README.md) | Runtime speed and size budgets | yes |
 | [cli-scale](cli-scale/README.md) | CLI speed at 1k, 10k and 100k error locations | yes (smoke run) |
 | [failures](failures/README.md) | Failure-site detection against labelled real code | no |

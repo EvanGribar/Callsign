@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, describe, it } from "node:test";
-import { runNode, createWorkDir, formatCodeBlock, hasRuntimeDependencies, isSupportedNodeVersion, resolveProjectDir } from "../../action/run.mjs";
+import { runNode, createWorkDir, formatCodeBlock, hasRuntimeDependencies, isSupportedNodeVersion, resolveProjectDir, resolveSarifOutputPath } from "../../action/run.mjs";
 
 const repo = resolve(import.meta.dirname, "../..");
 const dirs = [];
@@ -56,6 +56,33 @@ describe("GitHub Action", () => {
     const script = readFileSync(join(repo, "action/run.mjs"), "utf8");
     for (const [, name] of script.matchAll(/INPUT_([A-Z_]+)/g)) {
       assert.ok(yml.includes(`INPUT_${name}:`), `action.yml does not pass INPUT_${name}`);
+    }
+  });
+
+  it("documents every action.yml input in docs/github-action.md and skills/callsign-setup/SKILL.md", () => {
+    const yml = readFileSync(join(repo, "action.yml"), "utf8").replace(/\r\n/g, "\n");
+    const inputsBlock = /^inputs:\n([\s\S]*?)(?=^\S|\s*$)/m.exec(yml)?.[1] ?? "";
+    const inputs = [...inputsBlock.matchAll(/^  ([a-z0-9-]+):/gm)].map((m) => m[1]);
+    assert.ok(inputs.length > 0, "expected to parse inputs from action.yml");
+
+    const docs = readFileSync(join(repo, "docs/github-action.md"), "utf8");
+    const skill = readFileSync(join(repo, "skills/callsign-setup/SKILL.md"), "utf8");
+    for (const name of inputs) {
+      assert.ok(docs.includes(`| \`${name}\` |`), `docs/github-action.md Inputs table is missing \`${name}\``);
+      assert.ok(skill.includes(`\`${name}\``), `skills/callsign-setup/SKILL.md is missing \`${name}\``);
+    }
+  });
+
+  it("does not embed GitHub Actions expressions in action.yml description fields", () => {
+    const lines = readFileSync(join(repo, "action.yml"), "utf8").replace(/\r\n/g, "\n").split("\n");
+    for (const [index, line] of lines.entries()) {
+      if (/^\s*description\s*:/.test(line)) {
+        assert.doesNotMatch(
+          line,
+          /\$\{\{/,
+          `action.yml:${index + 1} description must not contain GitHub Actions expressions (\${{ ... }})`,
+        );
+      }
     }
   });
 
@@ -149,5 +176,99 @@ describe("GitHub Action", () => {
     assert.equal(r.status, 0, `expected exit 0, got ${r.status}\nstdout: ${r.stdout}\nstderr: ${r.stderr}`);
     assert.match(r.stdout, /bundled cli check ok/);
     assert.doesNotMatch(r.stdout + r.stderr, /npm should not be invoked|npm-shrinkwrap/);
+  });
+
+  it("declares sarif-file input and output in action.yml without third-party upload steps", () => {
+    const yml = readFileSync(join(repo, "action.yml"), "utf8");
+    assert.match(yml, /^\s+sarif-file:/m);
+    assert.match(yml, /steps\.run\.outputs\.sarif-file/);
+    assert.ok(!yml.includes("upload-sarif"), "action.yml must not bundle upload-sarif");
+    assert.ok(!yml.includes("security-events"), "action.yml must not request security-events permissions");
+  });
+
+  it("resolves sarif-file inside working-directory and rejects escapes", () => {
+    const root = sandbox();
+    const ws = join(root, "work");
+    const pkg = join(ws, "packages/app");
+    const outside = join(root, "outside");
+    mkdirSync(pkg, { recursive: true });
+    mkdirSync(outside, { recursive: true });
+
+    assert.equal(resolveSarifOutputPath(ws, ws, ""), null);
+    assert.equal(resolveSarifOutputPath(ws, ws, "   "), null);
+
+    const atRoot = resolveSarifOutputPath(ws, ws, "callsign.sarif");
+    assert.equal(atRoot.relWorkspace, "callsign.sarif");
+
+    const nested = resolveSarifOutputPath(ws, pkg, "reports/callsign.sarif");
+    assert.equal(nested.relWorkspace, "packages/app/reports/callsign.sarif");
+
+    assert.throws(() => resolveSarifOutputPath(ws, pkg, "../escape.sarif"), /must stay inside working-directory/);
+    assert.throws(() => resolveSarifOutputPath(ws, pkg, "."), /must stay inside working-directory/);
+    assert.throws(() => resolveSarifOutputPath(ws, pkg, join(root, "abs.sarif")), /must be a path relative to working-directory/);
+
+    const escapeLink = join(pkg, "out-link");
+    symlinkSync(outside, escapeLink, process.platform === "win32" ? "junction" : "dir");
+    assert.throws(() => resolveSarifOutputPath(ws, pkg, "out-link/report.sarif"), /must stay inside working-directory/);
+  });
+
+  it("writes sarif-file and GITHUB_OUTPUT even when callsign check exits 1", () => {
+    const root = sandbox();
+    const pkgSrc = join(root, "stub-pkg");
+    mkdirSync(join(pkgSrc, "dist"), { recursive: true });
+    writeFileSync(
+      join(pkgSrc, "package.json"),
+      JSON.stringify({ name: "@callsign/cli", version: "1.0.0", type: "module" }),
+    );
+    writeFileSync(
+      join(pkgSrc, "npm-shrinkwrap.json"),
+      JSON.stringify({ name: "@callsign/cli", version: "1.0.0", lockfileVersion: 3, requires: true, packages: { "": { name: "@callsign/cli", version: "1.0.0" } } }),
+    );
+    writeFileSync(
+      join(pkgSrc, "dist/bin.js"),
+      [
+        'import { mkdirSync, writeFileSync } from "node:fs";',
+        'import { dirname, resolve } from "node:path";',
+        'const args = process.argv.slice(2);',
+        'const cwdIdx = args.indexOf("--cwd");',
+        'const cwd = cwdIdx >= 0 ? args[cwdIdx + 1] : process.cwd();',
+        'const sarifIdx = args.indexOf("--sarif-file");',
+        'if (sarifIdx >= 0) {',
+        '  const outPath = resolve(cwd, args[sarifIdx + 1]);',
+        '  mkdirSync(dirname(outPath), { recursive: true });',
+        '  writeFileSync(outPath, JSON.stringify({ version: "2.1.0", runs: [] }) + "\\n");',
+        '}',
+        'process.stdout.write("Callsign check failed.\\n");',
+        'process.exit(1);',
+      ].join("\n"),
+    );
+
+    const tarballPath = join(root, "tarballs/callsign-cli-1.0.0.tgz");
+    const pack = spawnSync("tar", ["-czf", tarballPath, "-C", root, "stub-pkg"], { encoding: "utf8" });
+    assert.equal(pack.status, 0, pack.stderr);
+    const sha = createHash("sha256").update(readFileSync(tarballPath)).digest("hex");
+    writeFileSync(join(root, "skills/callsign-setup/SKILL.md"), pin(sha));
+
+    const pkgDir = join(root, "work/packages/app");
+    mkdirSync(pkgDir, { recursive: true });
+    const outputFile = join(root, "github-output.txt");
+    const summaryFile = join(root, "github-summary.md");
+    writeFileSync(outputFile, "");
+    writeFileSync(summaryFile, "");
+
+    const r = run(root, {
+      INPUT_WORKING_DIRECTORY: "packages/app",
+      INPUT_SARIF_FILE: "reports/callsign.sarif",
+      GITHUB_OUTPUT: outputFile,
+      GITHUB_STEP_SUMMARY: summaryFile,
+    });
+
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.equal(existsSync(join(pkgDir, "reports/callsign.sarif")), true);
+    const ghOut = readFileSync(outputFile, "utf8");
+    assert.match(ghOut, /^ok=false$/m);
+    assert.match(ghOut, /^sarif-file=packages\/app\/reports\/callsign\.sarif$/m);
+    const ghSummary = readFileSync(summaryFile, "utf8");
+    assert.match(ghSummary, /Callsign check: failed/);
   });
 });

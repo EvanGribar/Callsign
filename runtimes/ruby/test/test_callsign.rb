@@ -72,4 +72,38 @@ class CallsignTest < Minitest::Test
     assert_equal({ "callsign.code" => CODE }, Callsign.attributes(Callsign.identify(StandardError.new, CODE)))
     assert_equal({}, Callsign.attributes(StandardError.new))
   end
+
+  def test_code_survives_garbage_collection
+    code = +"APP-GC123456"
+    e = OrderNotFound.new("gone")
+    assert_same e, Callsign.identify(e, code)
+    code.replace("APP-MUTATED0")
+
+    3.times { GC.start }
+
+    assert_equal "APP-GC123456", Callsign.get_error_code(e)
+    assert Callsign.identified?(e)
+    assert_equal "APP-GC123456", Callsign.find_error_code(e)
+    assert_equal "APP-GC123456", Callsign.problem_details(e, status: 404)["code"]
+    assert_equal({ "callsign.code" => "APP-GC123456" }, Callsign.attributes(e))
+    assert_empty e.instance_variables
+    refute_includes e.inspect, "APP-GC123456"
+
+    # Duplicate identify after GC still keeps the original code.
+    Callsign.identify(e, "APP-00000000")
+    assert_equal "APP-GC123456", Callsign.get_error_code(e)
+  end
+
+  def test_frozen_exception_survives_garbage_collection
+    e = OrderNotFound.new("frozen").freeze
+    assert_same e, Callsign.identify(e, +"APP-FRZ99999")
+
+    3.times { GC.start }
+
+    assert_equal "APP-FRZ99999", Callsign.get_error_code(e)
+    assert Callsign.identified?(e)
+    assert_equal "APP-FRZ99999", Callsign.find_error_code(e)
+    assert_empty e.instance_variables
+    refute_includes e.inspect, "APP-FRZ99999"
+  end
 end

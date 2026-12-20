@@ -74,6 +74,24 @@ export function resolveProjectDir(workspaceDir, workingDirectory) {
   return { workspace, project, rel };
 }
 
+/** Resolves `sarifFile` inside `project` and returns its absolute and workspace-relative POSIX paths. */
+export function resolveSarifOutputPath(workspace, project, sarifFile) {
+  const trimmed = String(sarifFile ?? "").trim();
+  if (!trimmed) return null;
+  if (isAbsolute(trimmed)) {
+    throw new Error(`sarif-file must be a path relative to working-directory, got "${sarifFile}"`);
+  }
+  const realWorkspace = resolveReal(workspace);
+  const realProject = resolveReal(project);
+  const abs = resolveReal(resolve(realProject, trimmed));
+  const relProject = relative(realProject, abs);
+  if (relProject === "" || relProject === ".." || relProject.startsWith(`..${sep}`) || isAbsolute(relProject)) {
+    throw new Error(`sarif-file must stay inside working-directory, got "${sarifFile}"`);
+  }
+  const relWorkspace = relative(realWorkspace, abs).replace(/\\/g, "/");
+  return { input: trimmed, abs, relWorkspace };
+}
+
 /** Creates a unique temporary working directory for downloading and unpacking the CLI tarball. */
 export function createWorkDir(processEnv = env) {
   const base = processEnv.RUNNER_TEMP || processEnv.TMPDIR || tmpdir();
@@ -156,9 +174,15 @@ if (hasRuntimeDependencies(cliPkg)) {
   if (install.status !== 0) fail("installing the Callsign CLI's dependencies failed");
 }
 const bin = join(pkgDir, "dist/bin.js");
-let project, rel;
+let workspace, project, rel;
 try {
-  ({ project, rel } = resolveProjectDir(env.GITHUB_WORKSPACE || ".", env.INPUT_WORKING_DIRECTORY || "."));
+  ({ workspace, project, rel } = resolveProjectDir(env.GITHUB_WORKSPACE || ".", env.INPUT_WORKING_DIRECTORY || "."));
+} catch (err) {
+  fail(err.message);
+}
+let sarifTarget = null;
+try {
+  sarifTarget = resolveSarifOutputPath(workspace, project, env.INPUT_SARIF_FILE || "");
 } catch (err) {
   fail(err.message);
 }
@@ -196,11 +220,17 @@ if (flag("REGISTRY_HISTORY") && baseRef) {
     warn(`could not find ${baseRef}, so the registry history was not compared (use actions/checkout with fetch-depth: 0)`);
   }
 }
+if (sarifTarget) {
+  args.push("--sarif-file", sarifTarget.input);
+}
 const check = callsign(args);
 process.stdout.write(check.stdout ?? "");
 process.stderr.write(check.stderr ?? "");
 const ok = check.status === 0;
 out("ok", String(ok));
+if (sarifTarget && (check.status === 0 || check.status === 1) && existsSync(sarifTarget.abs)) {
+  out("sarif-file", sarifTarget.relWorkspace);
+}
 
 const lines = (check.stdout ?? "").trim().split("\n");
 summary(`### Callsign check: ${ok ? "passed" : "failed"}\n\nChecked ${scope}.\n\n${formatCodeBlock(lines.slice(0, 60).join("\n"), "text")}`);

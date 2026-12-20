@@ -21,7 +21,8 @@ from __future__ import annotations
 
 import os
 import time
-from typing import Any, Dict, Optional, TypeVar
+from collections import deque
+from typing import Any, Deque, Dict, Optional, Tuple, TypeVar
 
 __all__ = [
     "identify",
@@ -84,27 +85,41 @@ def is_identified(error: Any) -> bool:
 
 
 def find_error_code(error: Any, max_depth: int = 10) -> Optional[str]:
-    """Like :func:`get_error_code`, but also follows ``__cause__`` and ``__context__``.
+    """Like :func:`get_error_code`, but also follows ``__cause__``, ``__context__``, and ``.exceptions``.
 
-    Useful where registered errors get wrapped (``raise ApiError(...) from e``). Stops after
-    ``max_depth`` links and on cycles.
+    Useful where registered errors get wrapped (``raise ApiError(...) from e``) or grouped in
+    Python 3.11+ exception groups (such as ``asyncio.TaskGroup``). Stops after ``max_depth`` links
+    and on cycles.
     """
-    current = error
+    queue: Deque[Tuple[Any, int]] = deque([(error, 0)])
     seen = set()
-    depth = 0
-    while current is not None and depth <= max_depth and id(current) not in seen:
+    while queue:
+        current, depth = queue.popleft()
+        if current is None or depth > max_depth or id(current) in seen:
+            continue
         seen.add(id(current))
         code = _own_code(current)
         if code is not None:
             return code
+        if depth >= max_depth:
+            continue
         try:
             nxt = getattr(current, "__cause__", None)
             if nxt is None and not getattr(current, "__suppress_context__", False):
                 nxt = getattr(current, "__context__", None)
+            if nxt is not None:
+                queue.append((nxt, depth + 1))
         except Exception:
-            return None
-        current = nxt
-        depth += 1
+            pass
+        if isinstance(current, BaseException):
+            try:
+                exceptions = getattr(current, "exceptions", None)
+                if isinstance(exceptions, tuple):
+                    for sub in exceptions:
+                        if isinstance(sub, BaseException):
+                            queue.append((sub, depth + 1))
+            except Exception:
+                pass
     return None
 
 

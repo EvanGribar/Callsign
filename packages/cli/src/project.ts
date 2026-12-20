@@ -61,7 +61,7 @@ export function adviseEnforcement(summary: ScanSummary, current: EnforcementLeve
   if (current !== "default") {
     return { ...base, recommended: current, reason: `${n} cannot be proven to create an error; \`${current}\` enforcement is already on, so \`callsign check\` reports them.`, nextSteps: [] };
   }
-  const resolve = "Look at them with `callsign scan --json` (the `ambiguous` list and `throws` with outcome `ambiguous`), and make each provable: import the error class directly, add the package to `packageErrors`, or wrap it with `identify()`; or mark it `// callsign-ignore`.";
+  const resolve = "Look at them with `callsign scan --json` (the `ambiguous` list and `throws` with outcome `ambiguous`), and resolve each: make it provable (import the error class or factory directly, or add the package to `packageErrors`), add `// callsign-track` on the line above and run `callsign generate`, or mark it `// callsign-ignore`.";
   if (unproven.length <= STRICT_MAX) {
     return {
       ...base,
@@ -245,12 +245,32 @@ export interface ListEntry extends RegistryEntry {
   code: string;
 }
 
-export function list(loaded: LoadedConfig, filter: { status?: "active" | "retired"; file?: string } = {}): ListEntry[] {
+export interface ListFilter {
+  status?: "active" | "retired";
+  file?: string;
+  search?: string;
+  symbol?: string;
+  kind?: string;
+  limit?: number;
+}
+
+export function list(loaded: LoadedConfig, filter: ListFilter = {}): ListEntry[] {
   const registry = readRegistryOrEmpty(loaded);
   const prefix = filter.file === undefined ? undefined : toPosix(filter.file).replace(/^\.\//, "");
-  return Object.keys(registry.errors)
+  const search = filter.search === undefined || filter.search.length === 0 ? undefined : filter.search.toLowerCase();
+  const symbol = filter.symbol === undefined || filter.symbol.length === 0 ? undefined : filter.symbol.toLowerCase();
+  const kind = filter.kind === undefined || filter.kind.length === 0 ? undefined : filter.kind.toLowerCase();
+  const entries = Object.keys(registry.errors)
     .sort()
     .map((code) => ({ code, ...registry.errors[code]! }))
     .filter((e) => !filter.status || e.status === filter.status)
-    .filter((e) => !prefix || e.file.startsWith(prefix));
+    .filter((e) => !prefix || e.file.startsWith(prefix))
+    .filter((e) => !symbol || (e.symbol !== null && e.symbol.toLowerCase().includes(symbol)))
+    .filter((e) => !kind || (e.kind !== null && e.kind.toLowerCase() === kind))
+    .filter(
+      (e) =>
+        !search ||
+        [e.code, e.file, e.symbol, e.kind, e.message].some((v) => typeof v === "string" && v.toLowerCase().includes(search)),
+    );
+  return filter.limit === undefined ? entries : entries.slice(0, filter.limit);
 }
