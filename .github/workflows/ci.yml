@@ -194,15 +194,25 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - name: Cache npm registry packages
+        if: matrix.pm == 'npm'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-node24-tarball-npm-${{ hashFiles('examples/nextjs-app/package.json', 'scripts/verify-packaged-integrations.mjs') }}
+          restore-keys: |
+            ${{ runner.os }}-node24-tarball-npm-
       - run: pnpm install --frozen-lockfile
       - run: pnpm pack:release
       - run: node scripts/verify-tarball-install.mjs --serve release --pm ${{ matrix.pm }}
       # The reviewer's workflow against the packaged CLI in a clean TypeScript project: version
       # agreement, skill commands exist in the installed CLI, init/generate/check/inspect/doctor.
       - run: node scripts/verify-packaged-workflow.mjs release
+        if: matrix.pm == 'npm'
       # Real Express, Hono and Fastify with the packaged runtime, the Next.js handlers, the Sentry,
       # OpenTelemetry and Pino helpers, and a two-package monorepo, all from the tarballs.
       - run: node scripts/verify-packaged-integrations.mjs release
+        if: matrix.pm == 'npm'
       # Upgrade safety, with the published previous release: no existing code changes, and the old
       # CLI refuses (and changes nothing in) a project that uses failure annotations.
       - run: node scripts/verify-upgrade.mjs --new release
@@ -228,6 +238,14 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - name: Cache npm registry packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-node24-next-${{ matrix.next }}-react-${{ matrix.react }}-${{ hashFiles('scripts/verify-next-boundaries.mjs') }}
+          restore-keys: |
+            ${{ runner.os }}-node24-next-${{ matrix.next }}-react-${{ matrix.react }}-
+            ${{ runner.os }}-node24-next-
       - run: pnpm install --frozen-lockfile
       - run: pnpm pack:release
       # A real production build per Next.js version with the packed runtime: what every kind of error
