@@ -1,5 +1,6 @@
 import { lstatSync, readlinkSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
+import { isWindowsDevicePath, normalizeWindowsPath } from "./platform.js";
 
 /**
  * Project-boundary protection. Callsign only reads and writes files inside the
@@ -33,6 +34,10 @@ const MAX_LINKS = 40;
 function realpathLoose(p: string): string | null {
   const windows = sep === "\\";
   const separators = windows ? /[\\/]/ : "/";
+  if (windows) {
+    if (isWindowsDevicePath(p)) return null;
+    p = normalizeWindowsPath(p);
+  }
   const abs = resolve(p);
   let real = parse(abs).root;
   const pending = abs.slice(real.length).split(separators);
@@ -61,7 +66,10 @@ function realpathLoose(p: string): string | null {
       throw err;
     }
     // Windows collapses ".." in a link target as text; POSIX first follows the links before it.
-    if (windows) target = resolve(real, target);
+    if (windows) {
+      if (isWindowsDevicePath(target)) return null;
+      target = resolve(real, normalizeWindowsPath(target));
+    }
     if (isAbsolute(target)) {
       real = parse(target).root;
       target = target.slice(real.length);
@@ -73,6 +81,11 @@ function realpathLoose(p: string): string | null {
 
 /** True when `target` (absolute) is inside `root`, both lexically and after resolving symlinks. */
 export function isInsideRoot(root: string, target: string): boolean {
+  if (sep === "\\") {
+    if (isWindowsDevicePath(root) || isWindowsDevicePath(target)) return false;
+    root = normalizeWindowsPath(root);
+    target = normalizeWindowsPath(target);
+  }
   const absRoot = resolve(root);
   const abs = resolve(target);
   if (!within(absRoot, abs)) return false;
@@ -92,7 +105,9 @@ export function isInsideRoot(root: string, target: string): boolean {
  */
 export function insideRootChecker(root: string, options: { rejectSymlinks?: boolean } = {}): (target: string) => boolean {
   const rejectSymlinks = options.rejectSymlinks === true;
-  const absRoot = resolve(root);
+  const windows = sep === "\\";
+  if (windows && isWindowsDevicePath(root)) return () => false;
+  const absRoot = resolve(windows ? normalizeWindowsPath(root) : root);
   const realRoot = realpathLoose(absRoot);
   const dirs = new Map<string, string | null>();
   const realDir = (dir: string): string | null => {
@@ -104,6 +119,10 @@ export function insideRootChecker(root: string, options: { rejectSymlinks?: bool
     return real;
   };
   return (target) => {
+    if (windows) {
+      if (isWindowsDevicePath(target)) return false;
+      target = normalizeWindowsPath(target);
+    }
     const abs = resolve(target);
     if (!within(absRoot, abs)) return false;
     if (realRoot === null) return false;
