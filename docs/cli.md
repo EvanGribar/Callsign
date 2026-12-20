@@ -320,12 +320,16 @@ by hand (`git log` usually shows which is newer), then run `generate`.
 ## check
 
 ```bash
-callsign check [--changed [base]] [--base <ref> [--allow-identifier-changes]] [--strict | --baseline] [--fix | --write] [--unsafe] [--dry-run] [--json]
+callsign check [--changed [base]] [--base <ref> [--allow-identifier-changes]] [--strict | --baseline] [--fix | --write] [--unsafe] [--dry-run] [--format text|json|sarif|github] [--sarif-file <path>] [--json]
 ```
 
 Validates the project without modifying anything by default. Run it without `--fix` in CI. Exit 0
 when everything is consistent, 1 otherwise. `--strict` and `--baseline` choose how ambiguous
 locations are enforced (also `"enforcement"` in the config); see [Enforcement levels](#enforcement-levels).
+Use `--format github` in custom GitHub Actions workflows to emit one escaped `::error` workflow
+command per issue with repository-relative POSIX file paths and line numbers, `--format sarif` (or
+`--sarif-file <path>`) for SARIF 2.1.0 output, or `--format json` (alias `--json`) for structured
+JSON.
 
 Pass `--fix` (or its alias `--write`) to apply safe automatic fixes in deterministic order and then
 re-run `check`:

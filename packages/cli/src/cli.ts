@@ -7,6 +7,7 @@ import { isValidCode } from "./ids.js";
 import { recover, type RecoverResult } from "./recover.js";
 import { BaselineError, updateBaseline, type BaselineEntry, type BaselineResult } from "./baseline.js";
 import { check, checkAndFix, type CheckFixPreview, type CheckResult } from "./check.js";
+import { formatGithub } from "./github.js";
 import { formatSarif } from "./sarif.js";
 import { generate, type GenerateResult } from "./generate.js";
 import { doctor, docsUrl, type DoctorCheck, type DoctorResult } from "./doctor.js";
@@ -94,11 +95,11 @@ function isFormatJsonArg(argv: string[]): boolean {
   return false;
 }
 
-type CheckFormat = "text" | "json" | "sarif";
+type CheckFormat = "text" | "json" | "sarif" | "github";
 
 function resolveCheckFormat(opts: { json?: boolean; format?: string }): CheckFormat {
-  if (opts.format !== undefined && opts.format !== "text" && opts.format !== "json" && opts.format !== "sarif") {
-    throw new ConfigError('--format must be "text", "json" or "sarif"');
+  if (opts.format !== undefined && opts.format !== "text" && opts.format !== "json" && opts.format !== "sarif" && opts.format !== "github") {
+    throw new ConfigError('--format must be "text", "json", "sarif" or "github"');
   }
   if (opts.json && opts.format !== undefined && opts.format !== "json") {
     throw new ConfigError(`--json cannot be used together with --format ${opts.format}`);
@@ -484,7 +485,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .option("--write", "alias for --fix")
     .option("--unsafe", "with --fix: also replace fixable duplicate identifiers and reused retired codes")
     .option("--dry-run", "with --fix: preview planned fixes without writing files (codes shown are provisional previews)")
-    .option("--format <format>", "output format: text, json or sarif")
+    .option("--format <format>", "output format: text, json, sarif or github")
     .option("--sarif-file <path>", "also write a SARIF 2.1.0 report to a project-relative file")
     .option("--json", "machine-readable output (alias for --format json)")
     .addHelpText(
@@ -545,7 +546,10 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
             }
             if (format === "json") emitJson(io, "check", r.ok, r);
             else if (format === "sarif") io.out(sarifJson!);
-            else printText();
+            else if (format === "github") {
+              const output = formatGithub(r, { root: root() });
+              if (output) io.out(output);
+            } else printText();
             return r.ok ? EXIT.ok : EXIT.failed;
           };
           const ws = workspace();
