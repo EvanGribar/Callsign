@@ -28,18 +28,21 @@ const git = (f: Fixture, ...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: f.root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
 describe("workspace root: commands that need one project", () => {
-  it("annotate and setup report a workspace-root error, not a config error", async () => {
+  it("annotate reports a workspace-root error, while setup orchestrates the workspace", async () => {
     fx = workspace();
     const a = await fx.cli("annotate", "--plan", "--json");
     expect(a.code).toBe(2);
     expect(a.json.error.type).toBe("workspace-root");
     expect(a.json.error.details.join("\n")).toContain("--cwd <package dir> annotate --plan");
 
-    // No root config, several packages: setup asks for one package at a time.
-    const s = await fx.cli("setup", "--json");
-    expect(s.code).toBe(2);
-    expect(s.json.error.type).toBe("workspace-root");
-    expect(s.json.error.details.length).toBeGreaterThan(0);
+    // Setup at a workspace root preserves existing package configs and exits 0.
+    const s = await fx.cli("setup", "--ci", "none", "--no-agents", "--json");
+    expect(s.code).toBe(0);
+    expect(s.json.ok).toBe(true);
+    expect(s.json.workspaces.map((w: any) => [w.dir, w.namespace, w.configCreated])).toEqual([
+      ["apps/api", "API", false],
+      ["apps/web", "WEB", false],
+    ]);
   });
 
   it("exposure runs every project from the workspace root", async () => {

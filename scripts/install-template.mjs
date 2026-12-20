@@ -90,32 +90,68 @@ try {
   };
   if (hasJs) {
     const pm = detectPackageManager(project);
-    const snapshot = snapshotProjectFiles(project);
+    const singleProject = args.includes("--single-project");
+    const workspace = singleProject ? null : discoverWorkspacePackages(project);
+    const wsPackages = workspace?.packages ?? [];
+    const snapshot = snapshotProjectFiles(project, wsPackages);
     try {
       const wsFlag = workspaceRootFlag(project, pm);
       const runtimeFile = downloaded.runtime.path;
       const cliFile = downloaded.cli.path;
-      // Install the verified local tarballs, not their URLs: no package manager accepts an
-      // integrity hash on `add` (URL fragments are ignored), so a URL install would download
-      // them again unverified. Yarn needs an explicit name@file: spec (Berry rejects a bare
-      // URL or path); the workspace-root flag is pnpm's -w or Classic Yarn's -W (Berry has
-      // none and rejects -W).
-      const plans = {
-        npm: [["install", runtimeFile], ["install", "--save-dev", cliFile]],
-        pnpm: [["add", ...wsFlag, runtimeFile], ["add", "-D", ...wsFlag, cliFile]],
-        yarn: [
-          ["add", ...wsFlag, `@callsign/runtime@file:${toPosix(runtimeFile)}`],
-          ["add", "-D", ...wsFlag, `@callsign/cli@file:${toPosix(cliFile)}`],
-        ],
-        bun: [["add", runtimeFile], ["add", "-d", cliFile]],
-      };
-      for (const a of plans[pm]) run(pm, a);
-      // Point package.json and the lockfile back at the release URLs, keeping the integrity
-      // the package manager computed from the verified bytes.
-      rewriteRecordedSpecs(project, pm, [
-        { name: "@callsign/runtime", url: urls.runtime, localPath: runtimeFile, ...downloaded.runtime },
-        { name: "@callsign/cli", url: urls.cli, localPath: cliFile, ...downloaded.cli },
-      ]);
+      const runtimeItem = { name: "@callsign/runtime", url: urls.runtime, localPath: runtimeFile, ...downloaded.runtime };
+      const cliItem = { name: "@callsign/cli", url: urls.cli, localPath: cliFile, ...downloaded.cli };
+      if (wsPackages.length > 0) {
+        // Workspace root: install @callsign/cli at the root and @callsign/runtime in each workspace package.
+        const cliPlans = {
+          npm: ["install", "--save-dev", cliFile],
+          pnpm: ["add", "-D", ...wsFlag, cliFile],
+          yarn: ["add", "-D", ...wsFlag, `@callsign/cli@file:${toPosix(cliFile)}`],
+          bun: ["add", "-d", cliFile],
+        };
+        run(pm, cliPlans[pm]);
+        if (pm === "npm" && workspace.source === "package.json") {
+          run("npm", ["install", ...wsPackages.flatMap((p) => ["-w", p.dir]), runtimeFile]);
+          rewriteRecordedWorkspaceSpecs(project, pm, wsPackages, cliItem, runtimeItem);
+        } else if (pm === "npm") {
+          rewriteRecordedSpecs(project, "npm", [cliItem]);
+          for (const p of wsPackages) {
+            const pkgDir = join(project, p.dir);
+            run("npm", ["install", runtimeFile], pkgDir);
+            rewriteRecordedSpecs(pkgDir, "npm", [runtimeItem]);
+          }
+        } else if (pm === "pnpm") {
+          run("pnpm", [...wsPackages.flatMap((p) => ["--filter", `./${p.dir}`]), "add", runtimeFile]);
+          rewriteRecordedWorkspaceSpecs(project, pm, wsPackages, cliItem, runtimeItem);
+        } else if (pm === "yarn") {
+          for (const p of wsPackages) {
+            if (p.name) run("yarn", ["workspace", p.name, "add", `@callsign/runtime@file:${toPosix(runtimeFile)}`]);
+            else run("yarn", ["--cwd", p.dir, "add", `@callsign/runtime@file:${toPosix(runtimeFile)}`]);
+          }
+          rewriteRecordedWorkspaceSpecs(project, pm, wsPackages, cliItem, runtimeItem);
+        } else if (pm === "bun") {
+          for (const p of wsPackages) run("bun", ["add", runtimeFile], join(project, p.dir));
+          rewriteRecordedWorkspaceSpecs(project, pm, wsPackages, cliItem, runtimeItem);
+        }
+      } else {
+        // Install the verified local tarballs, not their URLs: no package manager accepts an
+        // integrity hash on `add` (URL fragments are ignored), so a URL install would download
+        // them again unverified. Yarn needs an explicit name@file: spec (Berry rejects a bare
+        // URL or path); the workspace-root flag is pnpm's -w or Classic Yarn's -W (Berry has
+        // none and rejects -W).
+        const plans = {
+          npm: [["install", runtimeFile], ["install", "--save-dev", cliFile]],
+          pnpm: [["add", ...wsFlag, runtimeFile], ["add", "-D", ...wsFlag, cliFile]],
+          yarn: [
+            ["add", ...wsFlag, `@callsign/runtime@file:${toPosix(runtimeFile)}`],
+            ["add", "-D", ...wsFlag, `@callsign/cli@file:${toPosix(cliFile)}`],
+          ],
+          bun: [["add", runtimeFile], ["add", "-d", cliFile]],
+        };
+        for (const a of plans[pm]) run(pm, a);
+        // Point package.json and the lockfile back at the release URLs, keeping the integrity
+        // the package manager computed from the verified bytes.
+        rewriteRecordedSpecs(project, pm, [runtimeItem, cliItem]);
+      }
     } catch (e) {
       restoreProjectFiles(project, snapshot);
       fail(`installing @callsign/runtime/@callsign/cli failed; your package.json and lockfiles were restored unchanged. (${e.message})`);
@@ -230,7 +266,111 @@ function npmLockSpecStrings(lock, name) {
 }
 function npmLockIntegrity(lock, name) {
   const entry = lock?.packages?.[`node_modules/${name}`];
-  return typeof entry?.integrity === "string" ? entry.integrity : null;
+  if (typeof entry?.integrity === "string") return entry.integrity;
+  for (const [key, val] of Object.entries(lock?.packages ?? {})) {
+    if (key.endsWith(`/node_modules/${name}`) && typeof val?.integrity === "string") return val.integrity;
+  }
+  return null;
+}
+function npmLockIntegrities(lock, name) {
+  const out = [];
+  for (const [key, val] of Object.entries(lock?.packages ?? {})) {
+    if ((key === `node_modules/${name}` || key.endsWith(`/node_modules/${name}`)) && typeof val?.integrity === "string") {
+      out.push(val.integrity);
+    }
+  }
+  return [...new Set(out)];
+}
+function parsePnpmWorkspaceText(text) {
+  const lines = String(text || "").split(/\r?\n/);
+  const start = lines.findIndex((l) => /^packages\s*:/.test(l));
+  if (start < 0) return [];
+  const unquote = (s) => s.trim().replace(/\s+#.*$/, "").replace(/^(['"])(.*)\1$/, "$2").trim();
+  const stripComment = (l) => l.replace(/^\s*#.*$/, "").replace(/\s+#.*$/, "");
+  const inline = stripComment(lines[start].replace(/^packages\s*:/, "")).trim();
+  if (inline.startsWith("[")) {
+    let flow = inline;
+    for (let i = start + 1; i < lines.length && !flow.includes("]"); i++) flow += ` ${stripComment(lines[i])}`;
+    return flow.replace(/^\[|\].*$/g, "").split(",").map(unquote).filter(Boolean);
+  }
+  const out = [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^\s*(#.*)?$/.test(line)) continue;
+    if (/^\S/.test(line) && !/^-(\s|$)/.test(line)) break;
+    const m = /^\s*-\s*(.+)$/.exec(line);
+    if (m) out.push(unquote(m[1]));
+  }
+  return out.filter(Boolean);
+}
+function stripJsoncComments(text) {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === '"') {
+      const start = i++;
+      while (i < text.length && text[i] !== '"') i += text[i] === "\\" ? 2 : 1;
+      out += text.slice(start, ++i);
+    } else if (c === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+    } else if (c === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      i = end < 0 ? text.length : end + 2;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  let res = "";
+  for (let j = 0; j < out.length; j++) {
+    const ch = out[j];
+    if (ch === '"') {
+      const start = j++;
+      while (j < out.length && out[j] !== '"') j += out[j] === "\\" ? 2 : 1;
+      res += out.slice(start, j + 1);
+      continue;
+    }
+    if (ch === ",") {
+      let k = j + 1;
+      while (k < out.length && /\s/.test(out[k])) k++;
+      if (out[k] === "}" || out[k] === "]") continue;
+    }
+    res += ch;
+  }
+  return res;
+}
+function globToRegExp(pattern) {
+  const clean = pattern.replace(/^\.\//, "").replace(/\/+$/, "");
+  let rx = "^";
+  for (let i = 0; i < clean.length; i++) {
+    if (clean[i] === "*" && clean[i + 1] === "*") {
+      if (clean[i + 2] === "/") {
+        rx += "(?:.*/)?";
+        i += 2;
+      } else {
+        rx += ".*";
+        i += 1;
+      }
+    } else if (clean[i] === "*") {
+      rx += "[^/]*";
+    } else if (clean[i] === "?") {
+      rx += "[^/]";
+    } else {
+      rx += escapeRegExp(clean[i]);
+    }
+  }
+  return new RegExp(`${rx}$`);
+}
+function matchWorkspaceDirs(dirs, patterns) {
+  const positive = patterns.filter((p) => !p.startsWith("!")).map(globToRegExp);
+  const negative = patterns.filter((p) => p.startsWith("!")).map((p) => {
+    const raw = p.slice(1).replace(/^\.\//, "");
+    const dir = raw.replace(/\/+$/, "");
+    const rxs = [globToRegExp(dir)];
+    if (raw.endsWith("/") && !dir.endsWith("/**")) rxs.push(globToRegExp(`${dir}/**`));
+    return rxs;
+  }).flat();
+  return dirs.filter((d) => positive.some((r) => r.test(d)) && !negative.some((r) => r.test(d)));
 }
 function findYarnBerryChecksum(text, header) {
   const at = text.indexOf(header);
@@ -252,21 +392,104 @@ function rewriteTextLockfile(text, kind, item, forms) {
 }
 // installer-pure-helpers:end
 
-function snapshotProjectFiles(dir) {
+function snapshotProjectFiles(dir, wsPackages = []) {
   const snapshot = {};
   for (const f of PROJECT_FILES) {
     const p = join(dir, f);
     snapshot[f] = existsSync(p) ? readFileSync(p) : null;
   }
+  for (const wsPkg of wsPackages) {
+    for (const f of ["package.json", "package-lock.json"]) {
+      const rel = `${wsPkg.dir}/${f}`;
+      const p = join(dir, wsPkg.dir, f);
+      snapshot[rel] = existsSync(p) ? readFileSync(p) : null;
+    }
+  }
   return snapshot;
 }
 
 function restoreProjectFiles(dir, snapshot) {
-  for (const f of PROJECT_FILES) {
-    const p = join(dir, f);
-    if (snapshot[f]) writeFileSync(p, snapshot[f]);
+  for (const [rel, data] of Object.entries(snapshot)) {
+    const p = join(dir, rel);
+    if (data) writeFileSync(p, data);
     else rmSync(p, { force: true });
   }
+}
+
+function collectDirsWithFile(root, targetFile, rel = "", out = []) {
+  let entries;
+  try {
+    entries = readdirSync(rel ? join(root, rel) : root, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const e of entries) {
+    if (!e.isDirectory() || e.isSymbolicLink()) continue;
+    if (e.name.startsWith(".") || /^(node_modules|dist|build|out|coverage|target|vendor)$/.test(e.name)) continue;
+    const sub = rel ? `${rel}/${e.name}` : e.name;
+    if (existsSync(join(root, sub, targetFile))) out.push(sub);
+    collectDirsWithFile(root, targetFile, sub, out);
+  }
+  return out;
+}
+
+function readJsonObj(filePath, jsonc = false) {
+  try {
+    const raw = readFileSync(filePath, "utf8");
+    const v = JSON.parse(jsonc ? stripJsoncComments(raw) : raw);
+    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function discoverWorkspacePackages(dir) {
+  let declared = null;
+  const pnpmPath = join(dir, "pnpm-workspace.yaml");
+  if (existsSync(pnpmPath)) {
+    try {
+      declared = { source: "pnpm-workspace.yaml", patterns: parsePnpmWorkspaceText(readFileSync(pnpmPath, "utf8")) };
+    } catch {}
+  }
+  if (!declared) {
+    const pkg = readJsonObj(join(dir, "package.json"));
+    const ws = pkg?.workspaces;
+    const list = Array.isArray(ws) ? ws : ws && typeof ws === "object" ? ws.packages : undefined;
+    if (Array.isArray(list)) {
+      declared = { source: "package.json", patterns: list.filter((p) => typeof p === "string" && p.length > 0) };
+    }
+  }
+  if (!declared) {
+    const lerna = readJsonObj(join(dir, "lerna.json"));
+    if (lerna) {
+      const pkgs = Array.isArray(lerna.packages)
+        ? lerna.packages.filter((p) => typeof p === "string" && p.length > 0)
+        : lerna.useWorkspaces === true
+          ? null
+          : ["packages/*"];
+      if (pkgs) declared = { source: "lerna.json", patterns: pkgs };
+    }
+  }
+  if (!declared) {
+    const rush = readJsonObj(join(dir, "rush.json"), true);
+    if (rush && Array.isArray(rush.projects)) {
+      const folders = rush.projects.map((p) => p?.projectFolder).filter((p) => typeof p === "string" && p.length > 0);
+      declared = { source: "rush.json", patterns: folders };
+    }
+  }
+  if (!declared && existsSync(join(dir, "nx.json"))) {
+    const nxDirs = collectDirsWithFile(dir, "project.json").filter((d) => existsSync(join(dir, d, "package.json"))).sort();
+    const packages = nxDirs.map((d) => ({ dir: d, name: typeof readJsonObj(join(dir, d, "package.json"))?.name === "string" ? readJsonObj(join(dir, d, "package.json")).name : null }));
+    return packages.length > 0 ? { source: "nx.json", packages } : null;
+  }
+  if (!declared || declared.patterns.length === 0) return null;
+  const allDirs = collectDirsWithFile(dir, "package.json");
+  const matched = matchWorkspaceDirs(allDirs, declared.patterns).sort();
+  const packages = matched.map((d) => {
+    const pkg = readJsonObj(join(dir, d, "package.json"));
+    return { dir: d, name: typeof pkg?.name === "string" ? pkg.name : null };
+  });
+  return packages.length > 0 ? { source: declared.source, packages } : null;
 }
 
 function isBerryYarn(dir) {
@@ -353,6 +576,102 @@ function rewriteRecordedSpecs(dir, pm, items) {
     }
   }
   writeFileSync(pkgPath, pkgText);
+  writeFileSync(lockPath, lockText);
+}
+
+function rewriteRecordedWorkspaceSpecs(dir, pm, wsPackages, cliItem, runtimeItem) {
+  const berry = pm === "yarn" && isBerryYarn(dir);
+  const kind = pm === "npm" ? "npm" : pm === "pnpm" ? "pnpm" : pm === "bun" ? "bun" : berry ? "yarn-berry" : "yarn-classic";
+  const lockName = { npm: "package-lock.json", pnpm: "pnpm-lock.yaml", yarn: "yarn.lock", bun: "bun.lock" }[pm];
+  if (pm === "bun" && !existsSync(join(dir, "bun.lock")) && existsSync(join(dir, "bun.lockb"))) {
+    throw new Error("bun.lockb is a binary lockfile and cannot be rewritten to the release URL safely; run `bun install` once to migrate it to bun.lock, then re-run the installer");
+  }
+  const items = [cliItem, runtimeItem];
+  const rootPkgPath = join(dir, "package.json");
+  const lockPath = join(dir, lockName);
+  let rootPkgText = readFileSync(rootPkgPath, "utf8");
+  let lockText = readFileSync(lockPath, "utf8");
+  const rootPkg = JSON.parse(rootPkgText);
+  const lock = kind === "npm" ? JSON.parse(lockText) : null;
+  const checksums = new Map();
+
+  // Rewrite root package.json (@callsign/cli)
+  const cliSpec = packageJsonSpec(rootPkg, cliItem.name);
+  if (!cliSpec) throw new Error(`package.json: no ${cliItem.name} spec recorded by ${pm}`);
+  rootPkgText = replaceAllText(rootPkgText, escapeJsonStringContent(cliSpec), escapeJsonStringContent(cliItem.url));
+
+  // Rewrite each workspace package's package.json (@callsign/runtime)
+  const rewrittenPkgs = [];
+  const runtimeFormsSet = new Set(localSpecForms(runtimeItem.localPath, relative(dir, runtimeItem.localPath)));
+  for (const wsPkg of wsPackages) {
+    const pkgPath = join(dir, wsPkg.dir, "package.json");
+    let pkgText = readFileSync(pkgPath, "utf8");
+    const pkg = JSON.parse(pkgText);
+    const spec = packageJsonSpec(pkg, runtimeItem.name);
+    if (!spec) throw new Error(`${wsPkg.dir}/package.json: no ${runtimeItem.name} spec recorded by ${pm}`);
+    pkgText = replaceAllText(pkgText, escapeJsonStringContent(spec), escapeJsonStringContent(runtimeItem.url));
+    for (const form of localSpecForms(runtimeItem.localPath, relative(join(dir, wsPkg.dir), runtimeItem.localPath))) {
+      runtimeFormsSet.add(form);
+    }
+    rewrittenPkgs.push({ dir: wsPkg.dir, path: pkgPath, text: pkgText });
+  }
+
+  for (const item of items) {
+    if (kind === "npm") {
+      item.specs = npmLockSpecStrings(lock, item.name);
+      const integrities = npmLockIntegrities(lock, item.name);
+      if (integrities.length === 0) throw new Error(`package-lock.json: no integrity recorded for ${item.name}`);
+      if (integrities.some((i) => i !== item.sha512)) throw new Error(`package-lock.json integrity for ${item.name} does not match the verified tarball`);
+    }
+    if (kind === "yarn-berry") checksums.set(item.name, findYarnBerryChecksum(lockText, `"${item.name}@file:`) ?? findYarnBerryChecksum(lockText, `"${item.name}@`));
+  }
+
+  cliItem.forms = localSpecForms(cliItem.localPath, relative(dir, cliItem.localPath));
+  runtimeItem.forms = [...runtimeFormsSet].sort((a, b) => b.length - a.length);
+  for (const item of items) {
+    lockText = rewriteTextLockfile(lockText, kind, item, item.forms);
+  }
+
+  // Verify before writing anything back: URLs recorded, no local path left, integrity unchanged.
+  if (packageJsonSpec(JSON.parse(rootPkgText), cliItem.name) !== cliItem.url) {
+    throw new Error(`package.json: ${cliItem.name} was not rewritten to its release URL`);
+  }
+  for (const p of rewrittenPkgs) {
+    if (packageJsonSpec(JSON.parse(p.text), runtimeItem.name) !== runtimeItem.url) {
+      throw new Error(`${p.dir}/package.json: ${runtimeItem.name} was not rewritten to its release URL`);
+    }
+  }
+  for (const item of items) {
+    if (!lockText.includes(item.url)) throw new Error(`${lockName}: ${item.name} was not rewritten to its release URL`);
+    for (const form of item.forms) {
+      if (lockText.includes(form)) throw new Error(`${lockName}: local tarball path for ${item.name} remains after rewriting (${form})`);
+    }
+    if (kind === "yarn-berry") {
+      if (new RegExp(`"${escapeRegExp(item.name)}@file:`).test(lockText)) throw new Error(`${lockName}: a file: descriptor for ${item.name} remains after rewriting`);
+      const after = findYarnBerryChecksum(lockText, `"${item.name}@${item.url}"`);
+      if (!after || after !== checksums.get(item.name)) throw new Error(`${lockName}: checksum for ${item.name} changed while rewriting`);
+    } else if (kind === "pnpm" && !lockText.includes(`integrity: ${item.sha512}`)) {
+      throw new Error(`${lockName}: no integrity for ${item.name} matching the verified tarball`);
+    } else if (kind === "bun" && !lockText.includes(item.sha512)) {
+      throw new Error(`${lockName}: no integrity for ${item.name} matching the verified tarball`);
+    } else if (kind === "yarn-classic" && !lockText.includes(`${item.url}#${item.sha1}`)) {
+      throw new Error(`${lockName}: ${item.name} is not pinned to the verified tarball's SHA-1`);
+    }
+  }
+  if (kind === "npm") {
+    const newLock = JSON.parse(lockText);
+    for (const item of items) {
+      const integrities = npmLockIntegrities(newLock, item.name);
+      if (integrities.length === 0 || integrities.some((i) => i !== item.sha512)) {
+        throw new Error(`package-lock.json integrity for ${item.name} changed while rewriting`);
+      }
+      if (npmLockSpecStrings(newLock, item.name).some((s) => s !== item.url)) {
+        throw new Error(`package-lock.json: a spec for ${item.name} does not point at its release URL`);
+      }
+    }
+  }
+  writeFileSync(rootPkgPath, rootPkgText);
+  for (const p of rewrittenPkgs) writeFileSync(p.path, p.text);
   writeFileSync(lockPath, lockText);
 }
 

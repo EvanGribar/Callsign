@@ -70,12 +70,166 @@ describe("callsign setup", () => {
     expect((await fx.cli("setup")).out).toContain("What is left");
   });
 
-  it("asks for one setup per package at a workspace root", async () => {
-    fx = fixture({ "package.json": JSON.stringify({ workspaces: ["packages/*"] }), "packages/api/package.json": JSON.stringify({ name: "@acme/api" }), "packages/api/src/a.ts": SRC }, null);
+  it("orchestrates workspace setup at a monorepo root with shared root config and extends: //", async () => {
+    fx = fixture(
+      {
+        "package.json": JSON.stringify({ name: "acme", private: true, workspaces: ["packages/*"] }),
+        "pnpm-workspace.yaml": "packages:\n  - 'packages/*'\n",
+        "pnpm-lock.yaml": "",
+        ".github/keep": "",
+        "packages/api/package.json": JSON.stringify({ name: "@acme/api" }),
+        "packages/api/src/a.ts": SRC,
+        "packages/web/package.json": JSON.stringify({ name: "@acme/web" }),
+        "packages/web/src/b.ts": SRC,
+        "packages/docs/package.json": JSON.stringify({ name: "@acme/docs" }),
+        "packages/docs/README.md": "# Docs only\n",
+      },
+      null,
+    );
     const r = await fx.cli("setup", "--json");
-    expect(r.code).toBe(2);
-    expect(r.json.error.details[0]).toBe("callsign --cwd packages/api setup --namespace API");
-    expect((await fx.cli("--cwd", join(fx.root, "packages/api"), "setup", "--json")).code).toBe(0);
+    expect(r.code).toBe(0);
+    expect(r.json.ok).toBe(true);
+    expect(r.json.workspace.source).toBe("pnpm-workspace.yaml");
+    expect(r.json.workspaces.map((w: any) => [w.dir, w.namespace, w.configCreated])).toEqual([
+      ["packages/api", "API", true],
+      ["packages/web", "WEB", true],
+    ]);
+    // Root config has shared defaults and no namespace
+    const rootCfg = JSON.parse(fx.read("callsign.config.json"));
+    expect(rootCfg.namespace).toBeUndefined();
+    expect(rootCfg.exclude).toEqual(["**/*.test.*", "**/*.spec.*"]);
+    // Package configs are thin and extend "//"
+    expect(JSON.parse(fx.read("packages/api/callsign.config.json"))).toEqual({ extends: "//", namespace: "API" });
+    expect(JSON.parse(fx.read("packages/web/callsign.config.json"))).toEqual({ extends: "//", namespace: "WEB" });
+    // Package with no scannable source files is skipped
+    expect(existsSync(join(fx.root, "packages/docs/callsign.config.json"))).toBe(false);
+    // One root CI workflow and one root AGENTS.md
+    expect(fx.read(".github/workflows/callsign.yml")).not.toContain("working-directory:");
+    expect(fx.read("AGENTS.md")).toContain("## Error codes (Callsign)");
+    // Check passes at root with zero conflicts
+    const checked = await fx.cli("check", "--json");
+    expect(checked.code).toBe(0);
+    expect(checked.json.summary.projects).toBe(2);
+
+    // Re-running setup is idempotent and does not overwrite configs or change namespaces
+    const again = await fx.cli("setup", "--json");
+    expect(again.code).toBe(0);
+    expect(again.json.ok).toBe(true);
+    expect(again.json.steps.every((s: any) => s.status === "skipped")).toBe(true);
+    expect(again.json.workspaces.every((w: any) => w.configCreated === false)).toBe(true);
+  });
+
+  it("resolves colliding auto-suggested namespaces deterministically during root setup", async () => {
+    fx = fixture(
+      {
+        "package.json": JSON.stringify({ workspaces: ["apps/*", "services/*"] }),
+        "apps/api/package.json": JSON.stringify({ name: "@acme/api" }),
+        "apps/api/src/a.ts": SRC,
+        "services/api/package.json": JSON.stringify({ name: "@other/api" }),
+        "services/api/src/a.ts": SRC,
+        "services/billing-api/package.json": JSON.stringify({ name: "@acme/billing-api" }),
+        "services/billing-api/src/a.ts": SRC,
+        "apps/billing-api/package.json": JSON.stringify({ name: "@other/billing-api" }),
+        "apps/billing-api/src/a.ts": SRC,
+      },
+      null,
+    );
+    const r = await fx.cli("setup", "--ci", "none", "--no-agents", "--json");
+    expect(r.code).toBe(0);
+    expect(r.json.ok).toBe(true);
+    expect(r.json.workspaces.map((w: any) => [w.dir, w.namespace])).toEqual([
+      ["apps/api", "API"],
+      ["apps/billing-api", "BILLINGAPI"],
+      ["services/api", "API2"],
+      ["services/billing-api", "BILLINGAP2"],
+    ]);
+    const checked = await fx.cli("check", "--json");
+    expect(checked.code).toBe(0);
+    expect(checked.json.issues).toEqual([]);
+  });
+
+  it("preserves --single-project at a workspace root and keeps human output readable", async () => {
+    fx = fixture(
+      {
+        "package.json": JSON.stringify({ name: "@acme/mono", workspaces: ["packages/*"] }),
+        "packages/api/package.json": JSON.stringify({ name: "@acme/api" }),
+        "packages/api/src/a.ts": SRC,
+      },
+      null,
+    );
+    const r = await fx.cli("setup", "--single-project", "--ci", "none", "--no-agents", "--json");
+    expect(r.code).toBe(0);
+    expect(r.json.ok).toBe(true);
+    expect(r.json.namespace).toBe("MONO");
+    expect(r.json.workspaces).toBeUndefined();
+    expect(existsSync(join(fx.root, "packages/api/callsign.config.json"))).toBe(false);
+    // Re-running without --single-project keeps single-project mode intact
+    const again = await fx.cli("setup", "--ci", "none", "--no-agents", "--json");
+    expect(again.code).toBe(0);
+    expect(again.json.namespace).toBe("MONO");
+    expect(again.json.workspaces).toBeUndefined();
+  });
+
+  it("sets up Lerna, Nx, and Rush monorepos from the root", async () => {
+    fx = fixture(
+      {
+        "nx.json": JSON.stringify({}),
+        "apps/web/project.json": JSON.stringify({ name: "web" }),
+        "apps/web/src/a.ts": SRC,
+        "libs/core/project.json": JSON.stringify({ name: "core" }),
+        "libs/core/src/b.ts": SRC,
+      },
+      null,
+    );
+    const text = await fx.cli("setup", "--ci", "none", "--no-agents");
+    expect(text.code).toBe(0);
+    expect(text.out).toContain("Callsign setup (workspace: 2 packages)");
+    expect(text.out).toContain("apps/web (WEB)");
+    expect(text.out).toContain("libs/core (CORE)");
+    expect((await fx.cli("check", "--json")).code).toBe(0);
+  });
+
+  it("passes callsign doctor workspace, cli, and runtime checks across all packages after root setup", async () => {
+    const cliVersion = (await import("../src/cli.js")).VERSION;
+    fx = fixture(
+      {
+        ".git/config": '[remote "origin"]\n  url = https://github.com/acme/repo.git\n',
+        ".github/keep": "",
+        "package.json": JSON.stringify({
+          name: "acme",
+          private: true,
+          workspaces: ["packages/*"],
+          devDependencies: { "@callsign/cli": `https://example.test/callsign-cli-${cliVersion}.tgz` },
+        }),
+        "node_modules/@callsign/cli/package.json": JSON.stringify({ name: "@callsign/cli", version: cliVersion }),
+        "node_modules/@callsign/runtime/package.json": JSON.stringify({ name: "@callsign/runtime", version: cliVersion }),
+        "packages/api/package.json": JSON.stringify({
+          name: "@acme/api",
+          dependencies: { "@callsign/runtime": `https://example.test/callsign-runtime-${cliVersion}.tgz` },
+        }),
+        "packages/api/src/a.ts": SRC,
+        "packages/web/package.json": JSON.stringify({
+          name: "@acme/web",
+          dependencies: { "@callsign/runtime": `https://example.test/callsign-runtime-${cliVersion}.tgz` },
+        }),
+        "packages/web/src/b.ts": SRC,
+      },
+      null,
+    );
+    const s = await fx.cli("setup", "--json");
+    expect(s.code).toBe(0);
+    expect(s.json.ok).toBe(true);
+
+    const d = await fx.cli("doctor", "--json");
+    expect(d.code).toBe(0);
+    expect(d.json.ok).toBe(true);
+    expect(d.json.workspaces).toHaveLength(2);
+    for (const wsReport of d.json.workspaces) {
+      expect(wsReport.ok).toBe(true);
+      for (const id of ["workspace", "cli", "runtime", "check", "ci", "agents"]) {
+        expect(wsReport.checks.find((c: any) => c.id === id)?.status, `${wsReport.dir} ${id}`).toBe("pass");
+      }
+    }
   });
 
   it("makes valid namespaces from package names and detects package managers", () => {

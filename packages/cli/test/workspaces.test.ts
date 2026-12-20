@@ -212,4 +212,72 @@ describe("workspaces", () => {
     expect(entryCandidates({ exports: { "./*": { import: "./dist/*.js" } } }, "./http")).toEqual(["dist/http.js", "src/http"]);
     expect(entryCandidates({ main: "lib/index.js", types: "lib/index.d.ts" }, ".")).toEqual(["lib/index.js", "src/index", "lib/index", "index"]);
   });
+
+  it("discovers packages from lerna.json", () => {
+    f = fixture(
+      {
+        "package.json": pkg("acme-lerna", { private: true }),
+        "lerna.json": JSON.stringify({ version: "1.0.0", packages: ["packages/*", "services/*"] }),
+        "packages/core/package.json": pkg("@acme/core"),
+        "services/auth/package.json": pkg("@acme/auth"),
+      },
+      null,
+    );
+    clearWorkspaceCache();
+    const ws = readWorkspace(f.root);
+    expect(ws?.source).toBe("lerna.json");
+    expect(ws?.packages.map((p) => [p.dir, p.name])).toEqual([
+      ["packages/core", "@acme/core"],
+      ["services/auth", "@acme/auth"],
+    ]);
+  });
+
+  it("discovers packages from nx.json and project.json", () => {
+    f = fixture(
+      {
+        "package.json": pkg("acme-nx", { private: true }),
+        "nx.json": JSON.stringify({ affected: { defaultBase: "main" } }),
+        "apps/web/project.json": JSON.stringify({ name: "web" }),
+        "apps/web/src/index.ts": 'throw new Error("web");\n',
+        "libs/shared/project.json": JSON.stringify({ name: "shared-proj" }),
+        "libs/shared/package.json": pkg("@acme/shared"),
+        "libs/shared/src/index.ts": 'throw new Error("shared");\n',
+      },
+      null,
+    );
+    clearWorkspaceCache();
+    const ws = readWorkspace(f.root);
+    expect(ws?.source).toBe("nx.json");
+    expect(ws?.packages.map((p) => [p.dir, p.name])).toEqual([
+      ["apps/web", "web"],
+      ["libs/shared", "@acme/shared"],
+    ]);
+  });
+
+  it("discovers packages from rush.json (including JSONC comments)", () => {
+    f = fixture(
+      {
+        "rush.json": `// Rush configuration\n{\n  /* project list */\n  "projects": [\n    { "packageName": "@acme/billing", "projectFolder": "apps/billing" },\n    { "packageName": "@acme/sdk", "projectFolder": "libs/sdk" },\n  ]\n}\n`,
+        "apps/billing/package.json": pkg("@acme/billing"),
+        "libs/sdk/package.json": pkg("@acme/sdk"),
+      },
+      null,
+    );
+    clearWorkspaceCache();
+    const ws = readWorkspace(f.root);
+    expect(ws?.source).toBe("rush.json");
+    expect(ws?.packages.map((p) => [p.dir, p.name])).toEqual([
+      ["apps/billing", "@acme/billing"],
+      ["libs/sdk", "@acme/sdk"],
+    ]);
+  });
+
+  it("treats a root callsign.config.json without namespace as a shared base config, not a separate project", async () => {
+    f = monorepo();
+    f.write("callsign.config.json", JSON.stringify({ exclude: ["**/*.test.*"], enforcement: "strict" }));
+    f.write("apps/api/callsign.config.json", JSON.stringify({ extends: "//", namespace: "API", include: ["src/**/*.ts"] }));
+    const g = await f.cli("generate", "--json");
+    expect(g.code).toBe(0);
+    expect(g.json.workspaces.map((w: any) => w.dir)).toEqual(["apps/api", "apps/web", "packages/errors"]);
+  });
 });

@@ -7,8 +7,9 @@ runs every one of them, so CI and agents need one command. When an app throws an
 a shared package (`import { NotFoundError } from "@acme/errors"`), Callsign follows the import
 into that package's source, the same way it follows a relative import.
 
-Callsign reads workspaces from `pnpm-workspace.yaml` (pnpm) or the `workspaces` field of the root
-`package.json` (npm, Yarn and Bun).
+Callsign reads workspaces from `pnpm-workspace.yaml` (pnpm), the `workspaces` field of the root
+`package.json` (npm, Yarn and Bun), `lerna.json` (Lerna), `nx.json` with `project.json` (Nx), or
+`rush.json` (Rush).
 
 ## Two ways to set it up
 
@@ -20,20 +21,38 @@ Callsign reads workspaces from `pnpm-workspace.yaml` (pnpm) or the `workspaces` 
 Both are supported, and you can start with one and move later: a namespace is only text in each
 code, so existing codes keep working wherever they are.
 
-### One config per package
+### One config per package (with shared root defaults)
 
 ```text
 acme/
 ├── pnpm-workspace.yaml
+├── callsign.config.json          { "exclude": ["**/*.test.*", "**/*.spec.*"] }
 ├── apps/
-│   ├── web/  callsign.config.json  { "namespace": "WEB" }  .callsign/errors.json
-│   └── api/  callsign.config.json  { "namespace": "API" }  .callsign/errors.json
+│   ├── web/  callsign.config.json  { "extends": "//", "namespace": "WEB" }  .callsign/errors.json
+│   └── api/  callsign.config.json  { "extends": "//", "namespace": "API" }  .callsign/errors.json
 └── packages/
-    ├── errors/  callsign.config.json  { "namespace": "ERR" }
+    ├── errors/  callsign.config.json  { "extends": "//", "namespace": "ERR" }  .callsign/errors.json
     └── ui/      (no config: Callsign never changes it, but reads it when an app imports it)
 ```
 
-Set each one up from its own folder (`init` works in the package, like in a single repository):
+Run `callsign setup` (or the release installer) once at the repository root:
+
+```bash
+pnpm exec callsign setup
+```
+
+At a workspace root, `callsign setup` creates a shared root `callsign.config.json`, writes a thin
+`callsign.config.json` with `"extends": "//"` and a unique `namespace` in each discovered package
+that has scannable source files (resolving colliding names deterministically with numeric suffixes),
+runs `generate`, adds one root CI workflow and one root `AGENTS.md` section, and verifies everything
+with `callsign check`. Re-running `callsign setup` is idempotent and never overwrites existing
+package configs or namespaces.
+
+The release installer (`callsign-install.mjs`) also understands workspace roots: it adds
+`@callsign/cli` at the repository root and `@callsign/runtime` in each workspace package before
+running `callsign setup`.
+
+You can also initialize individual packages manually:
 
 ```bash
 pnpm exec callsign --cwd apps/web init --namespace WEB --json
@@ -47,16 +66,49 @@ relative to that folder. Use a different namespace for each project: `check` at 
 a `namespace-conflict` issue when two projects share one, because their codes could not be told
 apart in logs and monitoring.
 
+### Shared root configuration (`extends`)
+
+Nested package configs can inherit shared rules from the workspace root or a workspace-relative
+base config using `"extends"`:
+
+```json
+{
+  "extends": "//",
+  "namespace": "API"
+}
+```
+
+- `"extends": "//"` resolves to `callsign.config.json` at the nearest workspace root.
+- Relative paths (such as `"../../callsign.base.json"`) resolve relative to the config file and must
+  stay inside the workspace root. Paths that escape the workspace root or form inheritance cycles
+  fail with a configuration error.
+- **Inherited fields:** `exclude`, `gitignore`, `tsconfig`, `packageErrors`, `errorClasses`,
+  `enforcement` (including legacy `strict`), and `exposure`. List/map fields (`exclude`,
+  `packageErrors`, `errorClasses`) merge parent and package entries; scalar fields let the package
+  override the parent.
+- **Local-only fields:** `namespace`, `registry`, `baseline`, and `include` always stay local to
+  each package and are never inherited from a parent config.
+- A root `callsign.config.json` without a `namespace` acts purely as a shared base config and is
+  not scanned as a separate project.
+
 ### One config at the root
+
+Pass `--single-project` to `callsign setup` at a workspace root (or create a single
+`callsign.config.json` with a `namespace` at the root and no per-package configs) to use one
+namespace and one registry for the whole repository:
+
+```bash
+pnpm exec callsign setup --single-project
+```
 
 A single `callsign.config.json` at the root, with `include` covering the packages, is a plain
 Callsign project: one namespace, one registry, every path relative to the root. Imports between
 the packages inside it (`@acme/errors`) are followed to the files Callsign scans there.
 
-If the root has a config **and** some packages have their own, each package with a config is its
-own project and the root project leaves its files alone (any folder below a project with its own
-`callsign.config.json` is skipped). Running at the root then runs the root project and every
-package project.
+If the root has a config **with a `namespace`** and some packages have their own, each package with
+a config is its own project and the root project leaves its files alone (any folder below a project
+with its own `callsign.config.json` is skipped). Running at the root then runs the root project and
+every package project.
 
 ## Running at the root
 
@@ -72,7 +124,7 @@ When the folder Callsign runs in is a workspace root and at least one workspace 
 | `doctor` | Runs in every project |
 | `recover` | Runs in every project; results are grouped by project |
 | `context [code]` | Goes to the project whose namespace the code has, like `inspect` |
-| `setup` | Stops with exit code 2 and prints one `callsign --cwd <package> setup --namespace <NS>` line per package, since each package gets its own namespace; `--single-project` gives the whole repository one |
+| `setup` | Creates a shared root `callsign.config.json`, thin per-package configs with `"extends": "//"` and unique namespaces, generates error codes, writes one root CI workflow and `AGENTS.md` section, and runs `check`; pass `--single-project` to give the whole repository one namespace |
 | `annotate` | Stops with exit code 2: run it inside one package (`callsign --cwd apps/web annotate`) |
 | `manifest` | Stops with exit code 2 (`workspace-root`): a manifest is one project's release, so run it in the package being released (`callsign --cwd apps/web manifest --release 1.4.0 --out callsign-manifest-1.4.0.json`) |
 | `init` | Unchanged: creates a config in the folder it runs in |
@@ -159,8 +211,10 @@ package imports it at run time.
 
 ## Limits
 
-- Workspaces come from `pnpm-workspace.yaml` or `package.json` `workspaces`. Lerna, Nx and Rush
-  project lists without those files are not read; use `--cwd` in each project instead.
-- A package is matched by its `name` in `package.json`. TypeScript path aliases that point at
-  another package work too (see [path aliases](configuration.md#path-aliases)), within one project.
+- Workspaces come from `pnpm-workspace.yaml`, `package.json` `workspaces`, `lerna.json`, `nx.json`
+  with `project.json`, or `rush.json`. Non-JS workspace layouts without those manifests are not
+  discovered automatically; use `--cwd` in each project instead.
+- A package is matched by its `name` in `package.json` (or `project.json` in Nx workspaces).
+  TypeScript path aliases that point at another package work too (see
+  [path aliases](configuration.md#path-aliases)), within one project.
 - Callsign only reads files inside the workspace root. Packages from `node_modules` are never read.

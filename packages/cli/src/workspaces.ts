@@ -16,6 +16,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, posix, relative, resolve } from "node:path";
 import { globSync } from "tinyglobby";
+import { stripJsonComments } from "./aliases.js";
 import { isInsideRoot, isSymlink } from "./boundary.js";
 import { CONFIG_FILE } from "./config.js";
 import { toPosix } from "./util.js";
@@ -33,7 +34,7 @@ export interface Workspace {
   /** Absolute path of the workspace root. */
   root: string;
   /** Where the workspace patterns came from. */
-  source: "pnpm-workspace.yaml" | "package.json";
+  source: "pnpm-workspace.yaml" | "package.json" | "lerna.json" | "nx.json" | "rush.json";
   packages: WorkspacePackage[];
 }
 
@@ -48,10 +49,11 @@ interface PackageJson {
   typings?: unknown;
 }
 
-function readJson(path: string): PackageJson | null {
+function readJson(path: string, jsonc = false): Record<string, unknown> | null {
   try {
-    const v = JSON.parse(readFileSync(path, "utf8")) as unknown;
-    return v && typeof v === "object" && !Array.isArray(v) ? (v as PackageJson) : null;
+    const raw = readFileSync(path, "utf8");
+    const v = JSON.parse(jsonc ? stripJsonComments(raw) : raw) as unknown;
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
   } catch {
     return null;
   }
@@ -82,7 +84,7 @@ export function parsePnpmWorkspace(text: string): string[] {
 }
 
 /** Workspace patterns declared in `dir`, or null when it is not a workspace root. */
-function patternsIn(dir: string): { patterns: string[]; source: Workspace["source"] } | null {
+function patternsIn(dir: string): { patterns: string[]; source: Workspace["source"]; manifestFile?: "package.json" | "project.json" } | null {
   const pnpm = join(dir, "pnpm-workspace.yaml");
   if (existsSync(pnpm)) {
     try {
@@ -91,11 +93,33 @@ function patternsIn(dir: string): { patterns: string[]; source: Workspace["sourc
       return null;
     }
   }
-  const pkg = readJson(join(dir, "package.json"));
+  const pkg = readJson(join(dir, "package.json")) as PackageJson | null;
   const ws = pkg?.workspaces;
   const list = Array.isArray(ws) ? ws : ws && typeof ws === "object" ? (ws as { packages?: unknown }).packages : undefined;
-  if (!Array.isArray(list)) return null;
-  return { patterns: list.filter((p): p is string => typeof p === "string" && p.length > 0), source: "package.json" };
+  if (Array.isArray(list)) {
+    return { patterns: list.filter((p): p is string => typeof p === "string" && p.length > 0), source: "package.json" };
+  }
+  const lerna = readJson(join(dir, "lerna.json"));
+  if (lerna) {
+    const pkgs = Array.isArray(lerna.packages)
+      ? lerna.packages.filter((p): p is string => typeof p === "string" && p.length > 0)
+      : lerna.useWorkspaces === true
+        ? null
+        : ["packages/*"];
+    if (pkgs) return { patterns: pkgs, source: "lerna.json" };
+  }
+  const rush = readJson(join(dir, "rush.json"), true);
+  if (rush && Array.isArray(rush.projects)) {
+    const folders = rush.projects
+      .map((p) => (p && typeof p === "object" ? (p as { projectFolder?: unknown }).projectFolder : undefined))
+      .filter((p): p is string => typeof p === "string" && p.length > 0);
+    return { patterns: folders, source: "rush.json" };
+  }
+  const nx = readJson(join(dir, "nx.json"));
+  if (nx) {
+    return { patterns: ["**"], source: "nx.json", manifestFile: "project.json" };
+  }
+  return null;
 }
 
 const cache = new Map<string, Workspace | null>();
@@ -112,17 +136,21 @@ export function readWorkspace(root: string): Workspace | null {
   const declared = patternsIn(key);
   let ws: Workspace | null = null;
   if (declared) {
+    const manifestFile = declared.manifestFile ?? "package.json";
     const positive = declared.patterns.filter((p) => !p.startsWith("!")).map((p) => p.replace(/^\.\//, "").replace(/\/+$/, ""));
     const negative = declared.patterns.filter((p) => p.startsWith("!")).map((p) => p.slice(1).replace(/^\.\//, ""));
     // `!dir/` names a directory: everything below it is excluded, not just its own package.json.
     const excluded = negative.flatMap((n) => {
       const dir = n.replace(/\/+$/, "");
-      return n.endsWith("/") && !dir.endsWith("/**") ? [`${dir}/package.json`, `${dir}/**`] : [`${dir}/package.json`];
+      return n.endsWith("/") && !dir.endsWith("/**") ? [`${dir}/${manifestFile}`, `${dir}/**`] : [`${dir}/${manifestFile}`];
     });
+    const baseIgnore = manifestFile === "project.json"
+      ? ["**/node_modules/**", "**/.git/**", "**/dist/**", "**/build/**", "**/out/**", "**/.nx/**"]
+      : ["**/node_modules/**", "**/.git/**"];
     const found = positive.length
-      ? globSync(positive.map((p) => `${p}/package.json`), {
+      ? globSync(positive.map((p) => `${p}/${manifestFile}`), {
           cwd: key,
-          ignore: ["**/node_modules/**", "**/.git/**", ...excluded],
+          ignore: [...baseIgnore, ...excluded],
           onlyFiles: true,
           dot: false,
           expandDirectories: false,
@@ -135,8 +163,10 @@ export function readWorkspace(root: string): Workspace | null {
       if (isSymlink(abs) || !isInsideRoot(key, abs)) continue;
       const dir = posix.dirname(f);
       if (dir === ".") continue;
-      const name = readJson(abs)?.name;
-      packages.push({ dir, name: typeof name === "string" ? name : null, hasConfig: existsSync(join(key, dir, CONFIG_FILE)) });
+      const pkgName = manifestFile === "project.json"
+        ? (readJson(join(key, dir, "package.json"))?.name ?? readJson(abs)?.name)
+        : readJson(abs)?.name;
+      packages.push({ dir, name: typeof pkgName === "string" ? pkgName : null, hasConfig: existsSync(join(key, dir, CONFIG_FILE)) });
     }
     ws = { root: key, source: declared.source, packages };
   }
@@ -173,11 +203,21 @@ export interface WorkspaceProject {
   name: string | null;
 }
 
+/** Whether a root callsign.config.json defines its own project (has an explicit `namespace`), rather than acting purely as a shared base config for `extends: "//"`. */
+export function isRootProjectConfig(root: string): boolean {
+  const path = join(root, CONFIG_FILE);
+  if (!existsSync(path)) return false;
+  const raw = readJson(path);
+  // If invalid JSON or explicitly has a namespace, treat it as a root project so errors are surfaced.
+  return raw === null || typeof raw.namespace === "string";
+}
+
 /**
  * The Callsign projects to run when a command starts in `cwd`, or null for a
  * plain single project (the behavior without workspaces). It is a list only when
  * `cwd` is a workspace root and at least one workspace package has its own
- * callsign.config.json; the root is included when it has a config too.
+ * callsign.config.json; the root is included when its config declares a
+ * namespace (a root config without `namespace` is a shared base config only).
  */
 export function listProjects(cwd: string): WorkspaceProject[] | null {
   const ws = readWorkspace(cwd);
@@ -185,7 +225,7 @@ export function listProjects(cwd: string): WorkspaceProject[] | null {
   const withConfig = ws.packages.filter((p) => p.hasConfig);
   if (withConfig.length === 0) return null;
   const projects: WorkspaceProject[] = withConfig.map((p) => ({ root: join(ws.root, p.dir), dir: p.dir, name: p.name }));
-  if (existsSync(join(ws.root, CONFIG_FILE))) {
+  if (isRootProjectConfig(ws.root)) {
     const name = readJson(join(ws.root, "package.json"))?.name;
     projects.unshift({ root: ws.root, dir: ".", name: typeof name === "string" ? name : null });
   }
@@ -287,7 +327,7 @@ export class WorkspaceModules {
   ) {
     for (const p of workspace.packages) {
       if (!p.name || this.byName.has(p.name)) continue;
-      const pkg = readJson(join(workspace.root, p.dir, "package.json"));
+      const pkg = readJson(join(workspace.root, p.dir, "package.json")) as PackageJson | null;
       if (pkg) this.byName.set(p.name, { dir: p.dir, pkg });
     }
   }
