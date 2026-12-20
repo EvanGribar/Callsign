@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   combineRawOutput,
   ensureBase,
@@ -116,7 +117,18 @@ export function createWorkDir(processEnv = env) {
   return mkdtempSync(join(base, "callsign-action-"));
 }
 
-const isMain = process.argv[1] && resolve(process.argv[1]) === import.meta.filename;
+/** Returns whether `argv1` refers to the same module as `moduleUrl`, resolving symlinks and Windows casing. */
+export function isMainModule(argv1, moduleUrl, platform = process.platform) {
+  if (!argv1) return false;
+  const entryPath = resolveReal(argv1);
+  const modulePath = resolveReal(fileURLToPath(moduleUrl));
+  if (platform === "win32") {
+    return entryPath.toLowerCase() === modulePath.toLowerCase();
+  }
+  return entryPath === modulePath;
+}
+
+const isMain = isMainModule(process.argv[1], import.meta.url);
 if (isMain) {
   await main();
 }

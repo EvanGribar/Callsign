@@ -5,7 +5,17 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, describe, it } from "node:test";
-import { runNode, createWorkDir, formatCodeBlock, hasRuntimeDependencies, isSupportedNodeVersion, resolveProjectDir, resolveSarifOutputPath } from "../../action/run.mjs";
+import { pathToFileURL } from "node:url";
+import {
+  createWorkDir,
+  formatCodeBlock,
+  hasRuntimeDependencies,
+  isMainModule,
+  isSupportedNodeVersion,
+  resolveProjectDir,
+  resolveSarifOutputPath,
+  runNode,
+} from "../../action/run.mjs";
 
 const repo = resolve(import.meta.dirname, "../..");
 const dirs = [];
@@ -431,5 +441,51 @@ describe("GitHub Action", () => {
 
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /::warning::comment: true requires diff: true on pull requests/);
+  });
+
+  it("canonicalizes entry paths for symlinks and Windows drive-letter casing", () => {
+    const root = sandbox();
+    const scriptPath = join(root, "action/run.mjs");
+    const moduleUrl = pathToFileURL(scriptPath).href;
+
+    assert.equal(isMainModule(undefined, moduleUrl), false);
+    assert.equal(isMainModule("", moduleUrl), false);
+    assert.equal(isMainModule(join(root, "action/other.mjs"), moduleUrl), false);
+    assert.equal(isMainModule(scriptPath, moduleUrl), true);
+
+    const linkedActionDir = join(root, "linked-action");
+    symlinkSync(join(root, "action"), linkedActionDir, process.platform === "win32" ? "junction" : "dir");
+    assert.equal(isMainModule(join(linkedActionDir, "run.mjs"), moduleUrl), true);
+
+    const winModuleUrl = "file:///C:/actions/Callsign/action/run.mjs";
+    const winLowerEntry = process.platform === "win32" ? "c:\\actions\\callsign\\action\\run.mjs" : "/c:/actions/callsign/action/run.mjs";
+    const winExactEntry = process.platform === "win32" ? "C:\\actions\\Callsign\\action\\run.mjs" : "/C:/actions/Callsign/action/run.mjs";
+    assert.equal(isMainModule(winLowerEntry, winModuleUrl, "win32"), true);
+    assert.equal(isMainModule(winLowerEntry, winModuleUrl, "linux"), false);
+    assert.equal(isMainModule(winExactEntry, winModuleUrl, "linux"), true);
+  });
+
+  it("executes main() when action/run.mjs is invoked through a symlink", () => {
+    const root = sandbox();
+    const linkedActionDir = join(root, "linked-action");
+    symlinkSync(join(root, "action"), linkedActionDir, process.platform === "win32" ? "junction" : "dir");
+
+    const dirLinkRun = spawnSync(process.execPath, [join(linkedActionDir, "run.mjs")], {
+      encoding: "utf8",
+      env: { ...process.env, GITHUB_WORKSPACE: join(root, "work"), RUNNER_TEMP: join(root, "tmp"), CALLSIGN_ACTION_TARBALL_DIR: join(root, "tarballs") },
+    });
+    assert.equal(dirLinkRun.status, 1, dirLinkRun.stdout + dirLinkRun.stderr);
+    assert.match(dirLinkRun.stdout + dirLinkRun.stderr, /no pinned CLI release/);
+
+    if (process.platform !== "win32") {
+      const fileLink = join(root, "run-link.mjs");
+      symlinkSync(join(root, "action/run.mjs"), fileLink);
+      const fileLinkRun = spawnSync(process.execPath, [fileLink], {
+        encoding: "utf8",
+        env: { ...process.env, GITHUB_WORKSPACE: join(root, "work"), RUNNER_TEMP: join(root, "tmp"), CALLSIGN_ACTION_TARBALL_DIR: join(root, "tarballs") },
+      });
+      assert.equal(fileLinkRun.status, 1, fileLinkRun.stdout + fileLinkRun.stderr);
+      assert.match(fileLinkRun.stdout + fileLinkRun.stderr, /no pinned CLI release/);
+    }
   });
 });
