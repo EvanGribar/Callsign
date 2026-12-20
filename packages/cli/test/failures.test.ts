@@ -253,6 +253,55 @@ describe("failure sites: failed HTTP requests", () => {
     expect(r.sites[0]!.pattern).toBe("catch-block");
     expect(r.sites[0]!.reasons.join(" ")).toContain("also checks");
   });
+
+  it("preserves an ok-check inside an ignored try block without corrupting an earlier catch site", () => {
+    const r = scan(`async function f() {
+      try {
+        await stripe.charges.create({});
+      } catch (e) {
+        console.error(e);
+      }
+      // callsign-ignore
+      try {
+        const res = await fetch("/a");
+        if (!res.ok) return null;
+        return await res.json();
+      } catch {
+        return null;
+      }
+    }`);
+    expect(r.counts.ignored).toBe(1);
+    expect(r.sites).toHaveLength(2);
+    expect(r.sites[0]!.pattern).toBe("catch-block");
+    expect(r.sites[0]!.guarded).toBe("stripe.charges.create");
+    expect(r.sites[0]!.reasons.join(" ")).not.toContain("also checks");
+    expect(r.sites[1]!.pattern).toBe("failed-http-request");
+    expect(r.sites[1]!.guarded).toBe("res");
+  });
+
+  it("preserves an ok-check when callsign-ignore sits above the catch clause", () => {
+    const r = scan(`async function f() {
+      try {
+        await stripe.charges.create({});
+      } catch (e) {
+        console.error(e);
+      }
+      try {
+        const res = await fetch("/a");
+        if (!res.ok) return null;
+        return await res.json();
+      }
+      // callsign-ignore
+      catch {
+        return null;
+      }
+    }`);
+    expect(r.counts.ignored).toBe(1);
+    expect(r.sites).toHaveLength(2);
+    expect(r.sites[0]!.pattern).toBe("catch-block");
+    expect(r.sites[0]!.reasons.join(" ")).not.toContain("also checks");
+    expect(r.sites[1]!.pattern).toBe("failed-http-request");
+  });
 });
 
 describe("failure sites: server 5xx responses", () => {
