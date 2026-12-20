@@ -33,6 +33,7 @@ const SEMVER = String.raw`\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?`;
 const versionPatterns = [
   new RegExp(String.raw`(releases/download/v)(${SEMVER})(/)`, "g"),
   new RegExp(String.raw`(callsign-(?:cli|runtime)-)(${SEMVER})(\.tgz)`, "g"),
+  new RegExp(String.raw`(callsign-cli-bundle-)(${SEMVER})(\.mjs)`, "g"),
   new RegExp(String.raw`(callsign_runtime-)(${SEMVER})(-py3-none-any\.whl)`, "g"),
   new RegExp(String.raw`(Callsign@v)(${SEMVER})(\b)`, "g"),
   new RegExp(String.raw`(runtimes/go/callsign@v)(${SEMVER})(\b)`, "g"),

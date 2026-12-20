@@ -37,25 +37,9 @@ inputs:
 outputs:
   ok:
     description: "`true` when callsign check passed."
-    value: ${{ steps.run.outputs.ok }}
   sarif-file:
     description: "Path to the generated SARIF 2.1.0 report (relative to the repository root), when `sarif-file` is set."
-    value: ${{ steps.run.outputs.sarif-file }}
 
 runs:
-  using: composite
-  steps:
-    - id: run
-      shell: bash
-      run: node "$GITHUB_ACTION_PATH/action/run.mjs"
-      env:
-        INPUT_WORKING_DIRECTORY: ${{ inputs.working-directory }}
-        INPUT_ENFORCEMENT: ${{ inputs.enforcement }}
-        INPUT_CHANGED_ONLY: ${{ inputs.changed-only }}
-        INPUT_REGISTRY_HISTORY: ${{ inputs.registry-history }}
-        INPUT_ALLOW_IDENTIFIER_CHANGES: ${{ inputs.allow-identifier-changes }}
-        INPUT_DIFF: ${{ inputs.diff }}
-        INPUT_COMMENT: ${{ inputs.comment }}
-        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
-        # The script reads it only when `comment` is on (true, 1 or yes, any case), and keeps it from the CLI and git.
-        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
+  using: node24
+  main: action/run.mjs

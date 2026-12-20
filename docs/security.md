@@ -53,19 +53,17 @@ permissions:
   contents: read
 ```
 
-Add `pull-requests: write` only if you set `comment: true`. `action.yml` passes `INPUT_GITHUB_TOKEN`
+Add `pull-requests: write` only if you set `comment: true`. GitHub Actions passes `INPUT_GITHUB-TOKEN`
 (defaulting to `${{ github.token }}`) to `action/run.mjs` on every run, `action/run.mjs` reads it
-only when `comment` is enabled, and deletes it from `childEnv` before spawning `callsign` or `git`.
+only when `comment` is enabled, and deletes both `INPUT_GITHUB-TOKEN` and `INPUT_GITHUB_TOKEN` from
+`childEnv` before spawning `callsign` or `git`.
 The Action does not use `pull_request_target`,
-needs no secrets, and refuses a `working-directory` outside the checkout. It runs the CLI with
-npm scripts disabled.
+needs no secrets, and refuses a `working-directory` outside the checkout.
 
 Pin the Action to a release tag, or to the full commit SHA of that tag if your organization requires
-SHA pinning. The CLI it installs is fixed by the Action's own version: the Action checks the
-tarball's SHA-256 against the hash committed in this repository before installing anything.
-From 0.5.0 the CLI tarball also contains an `npm-shrinkwrap.json` with the exact version and SHA-512
-of every dependency, and the Action installs it with `npm ci`, so those dependencies cannot change
-between runs.
+SHA pinning. The CLI it runs is fixed by the Action's own version: the Action checks the standalone
+CLI bundle's SHA-256 against the hash committed in this repository before executing anything (falling
+back on older releases to the hash-pinned tarball installed with `npm ci --ignore-scripts`).
 
 ## How releases are built
 
