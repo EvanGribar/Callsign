@@ -15,7 +15,7 @@ npx --no -- callsign check          # run in CI
 npx --no -- callsign inspect APP-8F29C2A1 --json
 ```
 
-Every command accepts `--json`. Requires Node.js 22.12 or newer.
+Every command accepts `--json`. Requires Node.js ^22.18.0 or >=24.11.0.
 
 See the [CLI reference](https://github.com/EvanGribar/Callsign/blob/main/docs/cli.md) for every
 command, flag, exit code and JSON field.
