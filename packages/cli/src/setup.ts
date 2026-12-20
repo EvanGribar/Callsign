@@ -9,7 +9,6 @@ import { generate, type GenerateResult } from "./generate.js";
 import { init, type InitResult } from "./project.js";
 import {
   detectCliRunner,
-  detectPackageManager,
   readPackageJson,
   suggestNamespace,
   suggestProjectName,
@@ -20,7 +19,7 @@ import { toPosix } from "./util.js";
 import { findWorkspace } from "./workspaces.js";
 import { WorkspaceRootError } from "./workspace-run.js";
 
-export { detectCliRunner, detectPackageManager, suggestNamespace, suggestProjectName, type PackageManager };
+export { detectCliRunner, suggestNamespace, suggestProjectName, type PackageManager };
 
 /**
  * `callsign setup`: everything between "the CLI is installed" and "`callsign check` passes in CI",

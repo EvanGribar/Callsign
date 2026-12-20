@@ -189,12 +189,6 @@ export function replaceInterpolations(raw: string, open: string, doubledEscape: 
   return out;
 }
 
-/** Where a new line can go after the line holding `offset`. */
-export function afterLine(text: string, offset: number): number {
-  const nl = text.indexOf("\n", offset);
-  return nl < 0 ? text.length : nl + 1;
-}
-
 /** Line ending used by a file. */
 export function eolOf(text: string): string {
   return text.includes("\r\n") ? "\r\n" : "\n";
