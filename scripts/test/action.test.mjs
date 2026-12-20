@@ -86,20 +86,27 @@ describe("GitHub Action", () => {
     }
   });
 
-  it("enforces Node.js >=22.12 (#147)", () => {
+  it("enforces Node.js ^22.18.0 || >=24.11.0 (#147)", () => {
     assert.equal(isSupportedNodeVersion("21.7.3"), false);
     assert.equal(isSupportedNodeVersion("22.11.0"), false);
-    assert.equal(isSupportedNodeVersion("22.12.0"), true);
-    assert.equal(isSupportedNodeVersion("23.0.0"), true);
+    assert.equal(isSupportedNodeVersion("22.17.9"), false);
+    assert.equal(isSupportedNodeVersion("23.0.0"), false);
+    assert.equal(isSupportedNodeVersion("24.10.9"), false);
+    assert.equal(isSupportedNodeVersion(""), false);
+    assert.equal(isSupportedNodeVersion("not-a-version"), false);
+    assert.equal(isSupportedNodeVersion("22.18.0"), true);
+    assert.equal(isSupportedNodeVersion("24.11.0"), true);
+    assert.equal(isSupportedNodeVersion("24.11.0-rc.1"), true);
+    assert.equal(isSupportedNodeVersion("25.0.0"), true);
 
-    const preload = "Object.defineProperty(process.versions, 'node', { value: '22.11.0' });";
+    const preload = "Object.defineProperty(process.versions, 'node', { value: '22.17.9' });";
     const r = spawnSync(
       process.execPath,
       ["--import", `data:text/javascript,${encodeURIComponent(preload)}`, join(sandbox(), "action/run.mjs")],
       { encoding: "utf8" },
     );
     assert.equal(r.status, 1);
-    assert.match(r.stderr, /Node\.js 22\.12 or newer.*22\.11\.0/);
+    assert.match(r.stderr, /Node\.js \^22\.18\.0 or >=24\.11\.0.*22\.17\.9/);
   });
 
   it("allows ..foo directories, rejects escapes and symlinks, and uses unique temp dirs (#148)", () => {

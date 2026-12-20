@@ -38,7 +38,7 @@ else ever claims the name. Install from the tarballs attached to a GitHub releas
 
 ## 1. Check the project
 
-- Node.js 22.12 or newer is required for the CLI (even in non-JavaScript repositories; no `package.json` is required).
+- Node.js ^22.18.0 or >=24.11.0 is required for the CLI (even in non-JavaScript repositories; no `package.json` is required).
 - If `callsign.config.json` already exists, Callsign is set up. Skip to step 5.
 - For JavaScript/TypeScript projects, find the package manager from the lockfile: `pnpm-lock.yaml` (pnpm), `package-lock.json` (npm),
   `yarn.lock` (yarn), `bun.lock` or `bun.lockb` (bun). In a monorepo (`pnpm-workspace.yaml` or
@@ -202,7 +202,7 @@ In a monorepo, run `init` once per app or package, each with its own namespace: 
 
 - **CI:** add `callsign check` (through the package runner) to the project's CI, next to the tests.
   On GitHub Actions, prefer the Callsign action: `uses: EvanGribar/Callsign@v<pinned release>` after
-  `actions/checkout` (with `fetch-depth: 0`) and `actions/setup-node` (Node 22.12+). It verifies its
+  `actions/checkout` (with `fetch-depth: 0`) and `actions/setup-node` (Node ^22.18.0 or >=24.11.0). It verifies its
   CLI by SHA-256, runs `check`, and adds `diff` to pull requests. Inputs: `working-directory`,
   `enforcement`, `changed-only`, `registry-history`, `allow-identifier-changes`, `diff`, `comment`,
   `github-token`.

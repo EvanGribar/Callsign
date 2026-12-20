@@ -1,6 +1,6 @@
 # Development
 
-**In short:** this page is for people working on Callsign itself. You need Node.js 22.12 or newer
+**In short:** this page is for people working on Callsign itself. You need Node.js ^22.18.0 or >=24.11.0
 and pnpm.
 
 ## Repository layout
