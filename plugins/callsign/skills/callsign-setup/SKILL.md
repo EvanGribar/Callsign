@@ -53,13 +53,15 @@ URLs are final, and you can download it without the GitHub API, `gh` or a login.
 release only if the user asks for one, and then read its notes first.
 
 <!-- callsign:pinned-release:start -->
-Pinned release: **v0.6.0**
+Pinned release: **v0.7.0**
 
 | File | URL | SHA-256 |
 | --- | --- | --- |
-| runtime | https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign-runtime-0.6.0.tgz | `95e105f0da770378bac24f0009c77895a0bb0748bd25890c2331dbbe403c0065` |
-| cli | https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign-cli-0.6.0.tgz | `0b1bcae3bfe2d1050de066ee439771c4ed6bef36f5f70eb10b0902ba0c716209` |
-| installer | https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign-install.mjs | `73a29cae1f8008787755f555272f585554b39150db9de67c056997362f4f5a78` |
+| runtime | https://github.com/EvanGribar/Callsign/releases/download/v0.7.0/callsign-runtime-0.7.0.tgz | `6d02aa721f0b62ecf45f2c826e57b275836e97ee2caa60989dce1d2f835c66d9` |
+| cli | https://github.com/EvanGribar/Callsign/releases/download/v0.7.0/callsign-cli-0.7.0.tgz | `87abef520e3647ed58524c13b57b69d73d6cff09b3cb16b50779d2e2896a1175` |
+| cli-bundle | https://github.com/EvanGribar/Callsign/releases/download/v0.7.0/callsign-cli-bundle-0.7.0.mjs | `e7dc5f8bd22723b62b16e60d990b8e8d6340d4e7bce6bd9167cab26f5ae3d3a5` |
+| installer | https://github.com/EvanGribar/Callsign/releases/download/v0.7.0/callsign-install.mjs | `5af6233e6254f595882cb008fbd22384ff6b17acca51eab8b70f71703589fec1` |
+| python | https://github.com/EvanGribar/Callsign/releases/download/v0.7.0/callsign_runtime-0.7.0-py3-none-any.whl | `8a43d94f944d7f056e64b59f6c70d4b227064c1d7f79df5f5e0b840d8b7957c4` |
 <!-- callsign:pinned-release:end -->
 
 Both packages share one version. Always install the runtime and the CLI from the same release, and

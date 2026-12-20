@@ -9,13 +9,13 @@ improvise or work around it: upgrade first (see "Upgrade" in the `callsign-setup
 the user. Rows marked `unreleased` are on the main branch but in no release yet: do not rely on
 them, and do not install Callsign from anything but a release.
 
-Latest release this table knows: 0.6.0
+Latest release this table knows: 0.7.0
 
 | Command or option | First release |
 | --- | --- |
 | `callsign annotate` | 0.6.0 |
 | `callsign annotate --apply` | 0.6.0 |
-| `callsign annotate --dry-run` | unreleased |
+| `callsign annotate --dry-run` | 0.7.0 |
 | `callsign annotate --file` | 0.6.0 |
 | `callsign annotate --json` | 0.6.0 |
 | `callsign annotate --plan` | 0.6.0 |
@@ -29,21 +29,21 @@ Latest release this table knows: 0.6.0
 | `callsign check --base` | 0.5.0 |
 | `callsign check --baseline` | 0.3.0 |
 | `callsign check --changed` | 0.2.0 |
-| `callsign check --dry-run` | unreleased |
-| `callsign check --fix` | unreleased |
-| `callsign check --format` | unreleased |
+| `callsign check --dry-run` | 0.7.0 |
+| `callsign check --fix` | 0.7.0 |
+| `callsign check --format` | 0.7.0 |
 | `callsign check --json` | 0.2.0 |
-| `callsign check --max-issues` | unreleased |
-| `callsign check --sarif-file` | unreleased |
-| `callsign check --staged` | unreleased |
+| `callsign check --max-issues` | 0.7.0 |
+| `callsign check --sarif-file` | 0.7.0 |
+| `callsign check --staged` | 0.7.0 |
 | `callsign check --strict` | 0.3.0 |
-| `callsign check --unsafe` | unreleased |
-| `callsign check --write` | unreleased |
+| `callsign check --unsafe` | 0.7.0 |
+| `callsign check --write` | 0.7.0 |
 | `callsign context` | 0.6.0 |
 | `callsign context --event` | 0.6.0 |
 | `callsign context --json` | 0.6.0 |
 | `callsign context --lines` | 0.6.0 |
-| `callsign context --manifest` | unreleased |
+| `callsign context --manifest` | 0.7.0 |
 | `callsign context --release` | 0.6.0 |
 | `callsign diff` | 0.3.0 |
 | `callsign diff --json` | 0.3.0 |
@@ -51,11 +51,11 @@ Latest release this table knows: 0.6.0
 | `callsign doctor` | 0.3.0 |
 | `callsign doctor --fix` | 0.3.0 |
 | `callsign doctor --json` | 0.3.0 |
-| `callsign eject` | unreleased |
-| `callsign eject --dry-run` | unreleased |
-| `callsign eject --json` | unreleased |
-| `callsign eject --keep-artifacts` | unreleased |
-| `callsign eject --remove-comments` | unreleased |
+| `callsign eject` | 0.7.0 |
+| `callsign eject --dry-run` | 0.7.0 |
+| `callsign eject --json` | 0.7.0 |
+| `callsign eject --keep-artifacts` | 0.7.0 |
+| `callsign eject --remove-comments` | 0.7.0 |
 | `callsign exposure` | 0.6.0 |
 | `callsign exposure --json` | 0.6.0 |
 | `callsign generate` | 0.2.0 |
@@ -63,24 +63,24 @@ Latest release this table knows: 0.6.0
 | `callsign generate --fix-duplicates` | 0.2.0 |
 | `callsign generate --fix-reused` | 0.5.0 |
 | `callsign generate --json` | 0.2.0 |
-| `callsign generate --staged` | unreleased |
+| `callsign generate --staged` | 0.7.0 |
 | `callsign init` | 0.2.0 |
 | `callsign init --json` | 0.2.0 |
 | `callsign init --namespace` | 0.2.0 |
 | `callsign inspect` | 0.2.0 |
 | `callsign inspect --json` | 0.2.0 |
 | `callsign inspect --manifest` | 0.2.0 |
-| `callsign inspect --release` | unreleased |
+| `callsign inspect --release` | 0.7.0 |
 | `callsign list` | 0.2.0 |
 | `callsign list --file` | 0.2.0 |
 | `callsign list --json` | 0.2.0 |
-| `callsign list --kind` | unreleased |
-| `callsign list --limit` | unreleased |
-| `callsign list --search` | unreleased |
+| `callsign list --kind` | 0.7.0 |
+| `callsign list --limit` | 0.7.0 |
+| `callsign list --search` | 0.7.0 |
 | `callsign list --status` | 0.2.0 |
-| `callsign list --symbol` | unreleased |
-| `callsign list --verbose` | unreleased |
-| `callsign lsp` | unreleased |
+| `callsign list --symbol` | 0.7.0 |
+| `callsign list --verbose` | 0.7.0 |
+| `callsign lsp` | 0.7.0 |
 | `callsign manifest` | 0.2.0 |
 | `callsign manifest --json` | 0.2.0 |
 | `callsign manifest --out` | 0.2.0 |
@@ -97,7 +97,7 @@ Latest release this table knows: 0.6.0
 | `callsign scan --json` | 0.2.0 |
 | `callsign scan --secondary` | 0.6.0 |
 | `callsign setup` | 0.4.0 |
-| `callsign setup --allow-unverified-runtime` | unreleased |
+| `callsign setup --allow-unverified-runtime` | 0.7.0 |
 | `callsign setup --ci` | 0.4.0 |
 | `callsign setup --json` | 0.4.0 |
 | `callsign setup --namespace` | 0.4.0 |

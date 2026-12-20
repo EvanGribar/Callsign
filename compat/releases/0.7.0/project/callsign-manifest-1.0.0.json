@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "namespace": "APP",
+  "release": "1.0.0",
+  "commit": null,
+  "errors": {
+    "APP-1EC557AC": {
+      "file": "src/users.ts",
+      "line": 5,
+      "symbol": "findUser",
+      "kind": "UserNotFound",
+      "message": null
+    },
+    "APP-64761832": {
+      "file": "src/payments.ts",
+      "line": 4,
+      "symbol": "charge",
+      "kind": "RangeError",
+      "message": "Amount must be positive"
+    },
+    "APP-E4021E27": {
+      "file": "src/payments.ts",
+      "line": 5,
+      "symbol": "charge",
+      "kind": "Error",
+      "message": "Payment provider unavailable"
+    }
+  }
+}

@@ -30,7 +30,7 @@ You do not need npm or a `package.json` in your Python or Go repository (Node.js
 needed on the machine to run the installer and the local CLI). From the project root:
 
 ```bash
-curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign-install.mjs
+curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v0.7.0/callsign-install.mjs
 node callsign-install.mjs
 ```
 
@@ -47,16 +47,16 @@ To install the runtime library by hand:
   the repository:
 
   ```bash
-  pip install https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign_runtime-0.6.0-py3-none-any.whl
+  pip install https://github.com/EvanGribar/Callsign/releases/download/v0.7.0/callsign_runtime-0.7.0-py3-none-any.whl
   ```
 
   In `pyproject.toml` or `requirements.txt`, use PEP 508 direct URL syntax:
-  `"callsign-runtime @ https://github.com/EvanGribar/Callsign/releases/download/v0.6.0/callsign_runtime-0.6.0-py3-none-any.whl"`.
+  `"callsign-runtime @ https://github.com/EvanGribar/Callsign/releases/download/v0.7.0/callsign_runtime-0.7.0-py3-none-any.whl"`.
 
 - **Go:** require the Go submodule directly from GitHub:
 
   ```bash
-  go get github.com/EvanGribar/Callsign/runtimes/go/callsign@v0.6.0
+  go get github.com/EvanGribar/Callsign/runtimes/go/callsign@v0.7.0
   ```
 
 ### Configuration and language discovery
