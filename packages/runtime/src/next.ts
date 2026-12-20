@@ -120,7 +120,7 @@ export function withCallsign<Args extends unknown[]>(
       const code = findErrorCode(error);
       const incidentId = digestIncidentId(readDigest(error), code) ?? createIncidentId();
       const info: CallsignErrorInfo = { code, incidentId, request };
-      void logSafely(() => onError(error, info));
+      logSafely(() => onError(error, info));
       let custom: ProblemOptions | undefined;
       try {
         custom = typeof options.problem === "function" ? options.problem(error, info) : options.problem;
@@ -198,7 +198,7 @@ export function createOnRequestError(
     context: { routeType?: string } | undefined,
   ): void => {
     if (isNextControlError(error)) return;
-    void logSafely(() => {
+    logSafely(() => {
       const code = findErrorCode(error);
       const digest = readDigest(error);
       const incidentId = digestIncidentId(digest, code);

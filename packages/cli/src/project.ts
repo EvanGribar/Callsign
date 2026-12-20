@@ -167,7 +167,7 @@ export interface ScanSummary {
 }
 
 export async function scanSummary(loaded: LoadedConfig): Promise<ScanSummary> {
-  const scan = await scanProject(loaded);
+  const scan = await scanProject(loaded, { includeSource: false });
   const { identified, invalid, missing } = splitSites(scan, loaded.config.namespace);
   return {
     filesAnalyzed: scan.files.length,
@@ -227,7 +227,8 @@ export async function inspect(loaded: LoadedConfig, code: string): Promise<Inspe
     }
     // A single-file scan cannot resolve an error class or factory imported from another file (its kind,
     // message and messagePattern stay null), so fall back to the project scan, as `scan` would report it.
-    if (!site || site.kind === null) site = (await scanProject(loaded)).sites.find((s) => s.code === code) ?? site;
+    if (!site || site.kind === null)
+      site = (await scanProject(loaded, { includeSource: false })).sites.find((s) => s.code === code) ?? site;
   }
 
   return {
@@ -296,12 +297,34 @@ export interface ListEntry extends RegistryEntry {
   code: string;
 }
 
-export function list(loaded: LoadedConfig, filter: { status?: "active" | "retired"; file?: string } = {}): ListEntry[] {
+export interface ListFilter {
+  status?: "active" | "retired";
+  file?: string;
+  search?: string;
+  symbol?: string;
+  kind?: string;
+  limit?: number;
+}
+
+export function list(loaded: LoadedConfig, filter: ListFilter = {}): ListEntry[] {
   const registry = readRegistryOrEmpty(loaded);
   const prefix = filter.file === undefined ? undefined : toPosix(filter.file).replace(/^\.\//, "");
-  return Object.keys(registry.errors)
+  const search = filter.search === undefined || filter.search.length === 0 ? undefined : filter.search.toLowerCase();
+  const symbol = filter.symbol === undefined || filter.symbol.length === 0 ? undefined : filter.symbol.toLowerCase();
+  const kind = filter.kind === undefined || filter.kind.length === 0 ? undefined : filter.kind.toLowerCase();
+  const entries = Object.keys(registry.errors)
     .sort()
     .map((code) => ({ code, ...registry.errors[code]! }))
     .filter((e) => !filter.status || e.status === filter.status)
-    .filter((e) => !prefix || e.file.startsWith(prefix));
+    .filter((e) => !prefix || e.file.startsWith(prefix))
+    .filter((e) => !symbol || Boolean(e.symbol?.toLowerCase().includes(symbol)))
+    .filter((e) => !kind || (e.kind !== null && e.kind.toLowerCase() === kind))
+    .filter(
+      (e) =>
+        !search ||
+        [e.code, e.file, e.symbol, e.kind, e.message].some(
+          (v) => typeof v === "string" && v.toLowerCase().includes(search),
+        ),
+    );
+  return filter.limit === undefined ? entries : entries.slice(0, filter.limit);
 }

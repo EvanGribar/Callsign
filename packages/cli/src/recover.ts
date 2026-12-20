@@ -9,6 +9,7 @@
  * manifests. This command gathers them, keeps every code, and settles each
  * one's status from the source as it is now. It never touches source files.
  */
+import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isInsideRoot, resolveInside } from "./boundary.js";
@@ -95,30 +96,38 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
   };
 
   // A partial scan could retire codes that still exist in an unreadable file.
-  const scan = await scanProject(loaded);
+  const scan = await scanProject(loaded, { includeSource: false });
   if (scan.problems.length > 0) {
     result.problems = scan.problems;
     return result;
   }
 
-  const candidates = new Map<string, Candidate[]>();
+  const candidates = new Map<string, Candidate>();
   /** A registry once written as version 2 (it held failure sites) is never written back as version 1. */
   let highestVersion: 1 | 2 = 1;
-  const add = (kind: SourceKind, ref: string, registry: Registry) => {
+  const ingestRegistry = (
+    ref: string,
+    registry: Registry,
+  ): { ok: true; codes: number } | { ok: false; reason: string } => {
     if (registry.namespace !== namespace) {
-      result.skipped.push({ source: ref, reason: `its namespace is ${registry.namespace}, not ${namespace}` });
-      return;
+      return { ok: false, reason: `its namespace is ${registry.namespace}, not ${namespace}` };
     }
     let n = 0;
     if (registry.schemaVersion > highestVersion) highestVersion = registry.schemaVersion;
     for (const [code, entry] of Object.entries(registry.errors)) {
       if (!isValidCode(code, namespace)) continue;
       n++;
-      const list = candidates.get(code) ?? [];
-      list.push({ entry, from: ref });
-      candidates.set(code, list);
+      if (!candidates.has(code)) candidates.set(code, { entry, from: ref });
     }
-    result.sources.push({ kind, ref, codes: n });
+    return { ok: true, codes: n };
+  };
+  const add = (kind: SourceKind, ref: string, registry: Registry) => {
+    const outcome = ingestRegistry(ref, registry);
+    if (!outcome.ok) {
+      result.skipped.push({ source: ref, reason: outcome.reason });
+      return;
+    }
+    result.sources.push({ kind, ref, codes: outcome.codes });
   };
   const addText = (kind: SourceKind, ref: string, text: string) => {
     try {
@@ -179,17 +188,49 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
   // 4. Every commit that changed it, newest first.
   if (options.history) {
     const max = Math.max(1, Math.floor(options.maxCommits ?? DEFAULT_MAX_COMMITS));
-    let commits: string[] = [];
+    let historyCommits: HistoryCommit[] = [];
     try {
-      commits = git(root, ["log", "--format=%H", "-n", String(max), "--", `./${regRel}`])
-        .split("\n")
-        .filter((h) => /^[0-9a-f]{40,64}$/.test(h));
+      historyCommits = readHistoryCommits(root, regRel, max);
     } catch {
       result.skipped.push({ source: "git history", reason: "git log failed (not a git repository?)" });
     }
-    for (const commit of commits) {
-      const text = show(commit);
-      if (text !== null) addText("history", commit.slice(0, 12), text);
+    if (historyCommits.length > 0) {
+      const uniqueSpecs: string[] = [];
+      const firstRefBySpec = new Map<string, string>();
+      for (const entry of historyCommits) {
+        if (entry.spec === null || firstRefBySpec.has(entry.spec)) continue;
+        firstRefBySpec.set(entry.spec, entry.commit.slice(0, 12));
+        uniqueSpecs.push(entry.spec);
+      }
+      if (uniqueSpecs.length > 0) {
+        const summaries = new Map<
+          string,
+          { ok: true; codes: number } | { ok: false; reason: string } | { missing: true }
+        >();
+        try {
+          await streamCatFileBatch(root, uniqueSpecs, (spec, text) => {
+            if (text === null) {
+              summaries.set(spec, { missing: true });
+              return;
+            }
+            try {
+              summaries.set(spec, ingestRegistry(firstRefBySpec.get(spec)!, parseRegistryText(text).registry));
+            } catch (err) {
+              summaries.set(spec, { ok: false, reason: (err as Error).message });
+            }
+          });
+        } catch (err) {
+          result.skipped.push({ source: "git history", reason: (err as Error).message });
+        }
+        for (const entry of historyCommits) {
+          if (entry.spec === null) continue;
+          const summary = summaries.get(entry.spec);
+          if (!summary || "missing" in summary) continue;
+          const ref = entry.commit.slice(0, 12);
+          if (summary.ok) result.sources.push({ kind: "history", ref, codes: summary.codes });
+          else result.skipped.push({ source: ref, reason: summary.reason });
+        }
+      }
     }
   }
 
@@ -220,7 +261,7 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
   // Merge: for each code, the first (best) record. Whatever the status, the source decides it below.
   const merged = emptyRegistry(namespace);
   merged.schemaVersion = highestVersion;
-  for (const [code, list] of candidates) merged.errors[code] = list[0]!.entry;
+  for (const [code, candidate] of candidates) merged.errors[code] = candidate.entry;
 
   const { valid } = splitSites(scan, namespace);
   const { registry, changes } = reconcile(namespace, valid, merged);
@@ -233,7 +274,7 @@ export async function recover(loaded: LoadedConfig, options: RecoverOptions = {}
     result.recovered.push({
       code,
       status: registry.errors[code]!.status,
-      from: candidates.get(code)?.[0]?.from ?? "source",
+      from: candidates.get(code)?.from ?? "source",
     });
   }
   const before = onDisk ? serializeRegistry(onDisk) : null;
@@ -316,4 +357,196 @@ function readdirSafe(dir: string): string[] {
   } catch {
     return [];
   }
+}
+
+interface HistoryCommit {
+  commit: string;
+  /** Blob OID (or `<commit>:./<regRel>` fallback), or null when the registry was deleted in this commit. */
+  spec: string | null;
+}
+
+const OID_RE = /^[0-9a-f]{40,64}$/;
+const ZERO_OID_RE = /^0+$/;
+const BATCH_HEADER_RE = /^([0-9a-f]{40,64}) (\S+) (\d+)$/;
+
+/**
+ * Collect up to `max` historical commits that touched `./${regRel}` along with the
+ * registry blob OID at each commit in a single `git log` invocation.
+ */
+function readHistoryCommits(root: string, regRel: string, max: number): HistoryCommit[] {
+  const out = git(root, [
+    "log",
+    "--format=%H",
+    "--raw",
+    "--no-abbrev",
+    "--no-renames",
+    "--cc",
+    "-n",
+    String(max),
+    "--",
+    `./${regRel}`,
+  ]);
+  const entries: { commit: string; spec: string | null | undefined }[] = [];
+  let current: { commit: string; spec: string | null | undefined } | null = null;
+  for (const rawLine of out.split(/\r?\n/)) {
+    if (OID_RE.test(rawLine)) {
+      current = { commit: rawLine, spec: undefined };
+      entries.push(current);
+      continue;
+    }
+    if (!current || current.spec !== undefined || !rawLine.startsWith(":")) continue;
+    const tab = rawLine.indexOf("\t");
+    if (tab === -1) continue;
+    const tokens = rawLine.slice(0, tab).split(" ");
+    const dstOid = tokens[tokens.length - 2];
+    if (dstOid && OID_RE.test(dstOid)) {
+      current.spec = ZERO_OID_RE.test(dstOid) ? null : dstOid;
+    }
+  }
+  return entries.map((e) => ({
+    commit: e.commit,
+    spec: e.spec === undefined ? `${e.commit}:./${regRel}` : e.spec,
+  }));
+}
+
+/**
+ * Stream git objects for `specs` through a single asynchronous `git cat-file --batch`
+ * process, parsing `<oid> <type> <size>` headers and exact byte payloads incrementally
+ * so peak memory stays bounded to a single blob.
+ */
+function streamCatFileBatch(
+  root: string,
+  specs: string[],
+  onObject: (spec: string, text: string | null) => void,
+): Promise<void> {
+  if (specs.length === 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const child = spawn("git", ["cat-file", "--batch"], { cwd: root, stdio: ["pipe", "pipe", "pipe"] });
+    let settled = false;
+    let specIndex = 0;
+    let state: "header" | "payload" | "trailing-lf" = "header";
+    let headerChunks: Buffer[] = [];
+    let payloadChunks: Buffer[] = [];
+    let expectedSize = 0;
+    let remaining = 0;
+    let currentType = "";
+    let currentSpec = "";
+    let stderrText = "";
+
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      child.stdin.destroy();
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+      reject(err);
+    };
+
+    const emitObject = (spec: string, text: string | null) => {
+      try {
+        onObject(spec, text);
+      } catch (err) {
+        fail(err instanceof Error ? err : new Error(String(err)));
+      }
+    };
+
+    child.stderr.on("data", (chunk: Buffer) => {
+      if (stderrText.length < 4096) stderrText += chunk.toString("utf8").slice(0, 4096 - stderrText.length);
+    });
+
+    child.stdout.on("data", (chunk: Buffer) => {
+      let offset = 0;
+      while (offset < chunk.length && !settled) {
+        if (state === "header") {
+          const nl = chunk.indexOf(0x0a, offset);
+          if (nl === -1) {
+            headerChunks.push(chunk.subarray(offset));
+            offset = chunk.length;
+            break;
+          }
+          let headerLine: string;
+          if (headerChunks.length > 0) {
+            headerChunks.push(chunk.subarray(offset, nl));
+            headerLine = Buffer.concat(headerChunks).toString("utf8");
+            headerChunks = [];
+          } else {
+            headerLine = chunk.subarray(offset, nl).toString("utf8");
+          }
+          offset = nl + 1;
+          if (headerLine.endsWith("\r")) headerLine = headerLine.slice(0, -1);
+
+          const spec = specs[specIndex++];
+          if (spec === undefined) {
+            fail(new Error("unexpected extra output from git cat-file --batch"));
+            return;
+          }
+          const match = BATCH_HEADER_RE.exec(headerLine);
+          if (!match) {
+            emitObject(spec, null);
+            continue;
+          }
+          currentSpec = spec;
+          currentType = match[2]!;
+          expectedSize = Number(match[3]!);
+          remaining = expectedSize;
+          if (expectedSize === 0) {
+            emitObject(currentSpec, currentType === "blob" ? "" : null);
+            state = "trailing-lf";
+          } else {
+            payloadChunks = [];
+            state = "payload";
+          }
+        } else if (state === "payload") {
+          const take = Math.min(remaining, chunk.length - offset);
+          payloadChunks.push(chunk.subarray(offset, offset + take));
+          offset += take;
+          remaining -= take;
+          if (remaining === 0) {
+            const buf = payloadChunks.length === 1 ? payloadChunks[0]! : Buffer.concat(payloadChunks, expectedSize);
+            payloadChunks = [];
+            emitObject(currentSpec, currentType === "blob" ? buf.toString("utf8") : null);
+            state = "trailing-lf";
+          }
+        } else {
+          // Consume the single LF terminator after the payload.
+          offset += 1;
+          state = "header";
+        }
+      }
+    });
+
+    // Ignore EPIPE on stdin if git exits early; `close` / `error` reports the root cause.
+    child.stdin.on("error", () => {});
+    child.on("error", (err) => fail(err));
+    child.on("close", (code, signal) => {
+      if (settled) return;
+      if (code !== 0 || signal !== null) {
+        const detail = stderrText.trim();
+        fail(new Error(`git cat-file --batch failed (${signal ?? `exit ${code}`})${detail ? `: ${detail}` : ""}`));
+        return;
+      }
+      if (specIndex !== specs.length || state !== "header") {
+        fail(new Error(`git cat-file --batch truncated output (${specIndex}/${specs.length} objects)`));
+        return;
+      }
+      settled = true;
+      resolve();
+    });
+
+    // Feed stdin concurrently with stdout consumption, respecting backpressure so large histories never deadlock.
+    const CHUNK_SPECS = 256;
+    let writeIndex = 0;
+    const writeNext = () => {
+      while (writeIndex < specs.length && !settled && !child.stdin.destroyed) {
+        const end = Math.min(writeIndex + CHUNK_SPECS, specs.length);
+        const batch = `${specs.slice(writeIndex, end).join("\n")}\n`;
+        writeIndex = end;
+        if (!child.stdin.write(batch)) {
+          child.stdin.once("drain", writeNext);
+          return;
+        }
+      }
+      if (!settled && !child.stdin.destroyed) child.stdin.end();
+    };
+    writeNext();
+  });
 }

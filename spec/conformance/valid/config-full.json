@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/EvanGribar/Callsign/main/spec/schemas/config.schema.json",
+  "namespace": "SHOP2",
+  "include": ["src/**/*.ts", "app/**/*.py"],
+  "exclude": ["**/*.test.ts"],
+  "registry": ".callsign/errors.json",
+  "gitignore": true,
+  "tsconfig": "tsconfig.app.json",
+  "packageErrors": {
+    "commander": {
+      "classes": ["InvalidArgumentError"]
+    },
+    "@acme/errors": {
+      "classes": ["AcmeError"],
+      "factories": ["createError", "default.notFound"],
+      "classFactories": ["defineError"]
+    }
+  },
+  "errorClasses": {
+    "python": ["requests.HTTPError"],
+    "ruby": ["ActiveRecord::RecordNotFound"]
+  },
+  "enforcement": "baseline",
+  "exposure": "strict",
+  "baseline": ".callsign/baseline.json"
+}

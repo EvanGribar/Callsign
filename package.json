@@ -8,13 +8,14 @@
     "node": ">=22.12"
   },
   "scripts": {
+    "prepare": "node scripts/setup-git-hooks.mjs",
     "build": "pnpm --filter \"./packages/*\" build",
     "lint": "biome lint --error-on-warnings",
     "format:check": "biome format --error-on-warnings",
     "format": "biome format --write",
     "test": "pnpm build && vitest run",
     "typecheck": "pnpm --filter \"./packages/*\" typecheck",
-    "verify": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && node --test \"scripts/test/*.test.mjs\" && pnpm skills:check && node scripts/check-workflows.mjs",
+    "verify": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && node --test \"scripts/test/*.test.mjs\" && pnpm skills:check && node scripts/check-workflows.mjs && node scripts/check-benchmark-docs.mjs",
     "verify:full": "pnpm verify && pnpm bench:cli-scale:check && pnpm bench:maintenance:check && node --test \"benchmark/runtime/test/*.test.mjs\" && node benchmark/runtime/run.mjs --check && pnpm lifecycle:e2e && pnpm demo:test",
     "project:changes": "node scripts/project-changes.mjs",
     "example:build": "pnpm build && pnpm --filter callsign-example-nextjs build",

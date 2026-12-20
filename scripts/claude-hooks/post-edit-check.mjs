@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Cross-platform Claude Code PostToolUse hook for fast, deterministic repo checks.
-// Reads tool payload JSON from stdin and runs only the check relevant to the edited file.
-import { execFileSync } from "node:child_process";
+// Reads tool payload JSON from stdin and runs only the checks relevant to the edited file.
 import { readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { resolve } from "node:path";
+import { normalizeRepoPath, runChecks, selectChecksForPaths } from "../hook-checks.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 
@@ -25,31 +25,16 @@ try {
 const filePath = payload?.tool_input?.file_path ?? payload?.tool_input?.path ?? "";
 if (!filePath || typeof filePath !== "string") process.exit(0);
 
-const rel = relative(root, resolve(root, filePath)).replace(/\\/g, "/");
-const checks = [];
-
-if (rel === "docs/agents.md" || rel === "packages/cli/src/agents-snippet.ts" || rel.startsWith("skills/")) {
-  checks.push(["scripts/check-agent-docs.mjs"]);
-}
-
-if (rel.startsWith(".github/workflows/") || rel === "action.yml") {
-  checks.push(["scripts/check-workflows.mjs"]);
-}
-
+const rel = normalizeRepoPath(filePath, root);
+const checks = selectChecksForPaths([rel]);
 if (checks.length === 0) process.exit(0);
 
-let failed = false;
-for (const [script] of checks) {
-  try {
-    execFileSync(process.execPath, [join(root, script)], {
-      cwd: root,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-  } catch (err) {
-    failed = true;
-    const out = `${err.stdout?.toString() ?? ""}${err.stderr?.toString() ?? ""}`.trim();
-    console.error(`[hook] ${script} failed after editing ${rel}:\n${out}`);
-  }
-}
+const results = runChecks(checks, { root });
+const failures = results.filter((r) => !r.ok);
 
-if (failed) process.exit(2);
+if (failures.length > 0) {
+  for (const failure of failures) {
+    console.error(`[hook] ${failure.check.label} failed after editing ${rel}:\n${failure.output}`);
+  }
+  process.exit(2);
+}

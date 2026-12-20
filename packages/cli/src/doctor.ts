@@ -1,17 +1,26 @@
 import { exposureReport, type ExposureReport } from "./exposure.js";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { AGENTS_SNIPPET } from "./agents-snippet.js";
 import { updateBaseline } from "./baseline.js";
 import { checkProject, type CheckResult } from "./check.js";
 import { CONFIG_FILE, ConfigError, RUNTIME_MODULE, loadConfig, type LoadedConfig } from "./config.js";
 import { CiCoverage, isDirectory, readTextFile, type CiProject } from "./ci-coverage.js";
 import { generateFromScan } from "./generate.js";
 import { languageById } from "./languages/catalog.js";
+import {
+  detectCliRunner,
+  readPackageJson,
+  suggestNamespace,
+  suggestProjectName,
+  upToRepoRoot,
+  type PackageJson,
+} from "./runner.js";
 import { codeOnly, importsModule, usesName } from "./wiring.js";
 import type { ScanResult } from "./scan.js";
 import { toPosix } from "./util.js";
 import { findWorkspace, listProjects, type Workspace } from "./workspaces.js";
+
+export { readPackageJson, upToRepoRoot, type PackageJson };
 
 /**
  * `callsign doctor`: a health report on a project's whole Callsign setup, so an
@@ -159,19 +168,11 @@ const FRAMEWORKS = [
   },
 ] as const;
 
-export interface PackageJson {
-  name?: string;
-  dependencies?: Record<string, string>;
-  devDependencies?: Record<string, string>;
-  optionalDependencies?: Record<string, string>;
-  scripts?: Record<string, string>;
-}
-
 export async function doctor(root: string, version: string, options: { fix?: boolean } = {}): Promise<DoctorResult> {
   const fixed: DoctorResult["fixed"] = [];
   if (options.fix) {
     const first = await diagnose(root, version);
-    fixed.push(...(await applyFixes(first.loaded, first.checks, first.scan)));
+    fixed.push(...(await applyFixes(first.loaded, first.checkResult, first.scan)));
     if (fixed.length === 0) return result(first.checks, version, fixed);
   }
   const { checks } = await diagnose(root, version);
@@ -186,30 +187,30 @@ function result(checks: DoctorCheck[], version: string, fixed: DoctorResult["fix
 
 async function applyFixes(
   loaded: LoadedConfig | null,
-  checks: DoctorCheck[],
+  checkResult: CheckResult | null,
   scan?: ScanResult,
 ): Promise<DoctorResult["fixed"]> {
   const fixed: DoctorResult["fixed"] = [];
-  if (!loaded) return fixed;
-  const fix = checks.find((c) => c.id === "check")?.fix;
-  if (!fix?.autoFixable || !fix.command) return fixed;
-  if (fix.action === "generate") {
+  if (!loaded || !checkResult?.autoFixable) return fixed;
+  const actions = new Set(checkResult.issues.filter((i) => i.fix.autoFixable).map((i) => i.fix.action));
+  if (actions.has("generate")) {
     const r = await generateFromScan(loaded, {}, scan);
     // generate changes nothing when some files cannot be parsed.
     if (r.problems.length === 0) {
       fixed.push({
         id: "check",
         action: "generate",
-        command: fix.command,
+        command: "callsign generate --json",
         summary: `${r.assigned.length} identifiers generated, registry ${r.registry.changed ? "updated" : "unchanged"}`,
       });
     }
-  } else if (fix.action === "prune-baseline") {
+  }
+  if (actions.has("prune-baseline")) {
     const r = await updateBaseline(loaded, { prune: true });
     fixed.push({
       id: "check",
       action: "prune-baseline",
-      command: fix.command,
+      command: "callsign baseline --prune --json",
       summary: `${r.removed.length} stale baseline entries removed`,
     });
   }
@@ -219,7 +220,7 @@ async function applyFixes(
 async function diagnose(
   root: string,
   version: string,
-): Promise<{ loaded: LoadedConfig | null; checks: DoctorCheck[]; scan?: ScanResult }> {
+): Promise<{ loaded: LoadedConfig | null; checks: DoctorCheck[]; scan?: ScanResult; checkResult: CheckResult | null }> {
   const pkg = readPackageJson(root);
   const checks: DoctorCheck[] = [];
   let loaded: LoadedConfig | null = null;
@@ -231,7 +232,7 @@ async function diagnose(
   const rootPkg = ws && ws.root !== resolve(root) ? readPackageJson(ws.root) : null;
 
   let checked: Awaited<ReturnType<typeof checkProject>> | null = null;
-  if (loaded) checked = await checkProject(loaded);
+  if (loaded) checked = await checkProject(loaded, { includeSource: true });
 
   const scanFiles = checked?.scan.files ?? [];
   const hasJs = checked ? scanFiles.some((f) => f.language === undefined) : true;
@@ -270,7 +271,8 @@ async function diagnose(
       : skipped("exposure", "Skipped: the configuration is invalid"),
   );
   checks.push(checkCi(root, pkg));
-  checks.push(checkAgents(root, version));
+  const namespace = loaded?.fromFile ? loaded.config.namespace : (suggestNamespace(suggestProjectName(root)) ?? "APP");
+  checks.push(checkAgents(root, version, namespace));
   if (checked) {
     const stripped = new Map<ScanResult["files"][number], string>();
     const strip = (file: ScanResult["files"][number]): string => {
@@ -287,7 +289,7 @@ async function diagnose(
     checks.push(skipped("monitoring", "Skipped: the configuration is invalid"));
     checks.push(skipped("framework", "Skipped: the configuration is invalid"));
   }
-  return { loaded, checks, scan: checked?.scan };
+  return { loaded, checks, scan: checked?.scan, checkResult: checked?.result ?? null };
 }
 
 function skipped(id: DoctorCheckId, message: string): DoctorCheck {
@@ -398,16 +400,6 @@ function checkWorkspace(root: string, ws: Workspace | null, loaded: LoadedConfig
 }
 
 // ---------------------------------------------------------------- packages
-
-export function readPackageJson(root: string): PackageJson | null {
-  const path = join(root, "package.json");
-  if (!existsSync(path)) return null;
-  try {
-    return JSON.parse(readFileSync(path, "utf8")) as PackageJson;
-  } catch {
-    return null;
-  }
-}
 
 /** Where a package is declared in package.json, if anywhere. */
 function declaredIn(
@@ -782,6 +774,14 @@ function checkSource(r: CheckResult): DoctorCheck {
       autoFixable: true,
       instructions: "Run baseline --prune (or doctor --fix), then commit the baseline.",
     };
+  } else if (allAuto) {
+    fix = {
+      action: "fix-check-issues",
+      command: "callsign check --fix --json",
+      autoFixable: true,
+      instructions:
+        "Run `callsign check --fix` (or `callsign doctor --fix`) to apply all safe fixes, then commit the updated files.",
+    };
   } else {
     fix = {
       action: "fix-check-issues",
@@ -884,21 +884,6 @@ function checkExposure(r: ExposureReport): DoctorCheck {
 
 // ---------------------------------------------------------------- CI
 
-/**
- * The project root and its parents up to the git repository root, so a package
- * inside a monorepo sees the repository's CI and agent instructions.
- */
-export function upToRepoRoot(root: string): string[] {
-  const dirs = [root];
-  for (let dir = root; !existsSync(join(dir, ".git")); ) {
-    const parent = dirname(dir);
-    if (parent === dir) return [root]; // not in a git repository
-    dirs.push(parent);
-    dir = parent;
-  }
-  return dirs;
-}
-
 /** `file` in `dir`, as a path relative to the project root. */
 function shown(root: string, dir: string, file: string): string {
   return toPosix(relative(root, join(dir, file)));
@@ -971,7 +956,7 @@ export function checkCi(root: string, pkg: PackageJson | null): DoctorCheck {
 
 // ---------------------------------------------------------------- agent instructions
 
-export function checkAgents(root: string, version: string): DoctorCheck {
+export function checkAgents(root: string, version: string, namespace?: string): DoctorCheck {
   const candidates = upToRepoRoot(root).flatMap((dir) =>
     ["AGENTS.md", "CLAUDE.md"]
       .filter((f) => readTextFile(join(dir, f), (p) => readFileSync(p, "utf8")) !== null)
@@ -983,6 +968,8 @@ export function checkAgents(root: string, version: string): DoctorCheck {
   if (found.length > 0)
     return { id: "agents", status: "pass", message: "Agent instructions found", details: found, fix: null };
   const target = candidates[0] ?? "AGENTS.md";
+  const { runner } = detectCliRunner(root);
+  const ns = namespace ?? suggestNamespace(suggestProjectName(root)) ?? "APP";
   return {
     id: "agents",
     status: "warn",
@@ -994,7 +981,7 @@ export function checkAgents(root: string, version: string): DoctorCheck {
       action: "add-agent-instructions",
       command: null,
       autoFixable: false,
-      instructions: `Append this block to ${target}, replacing \`npx --no -- callsign\` with the project's own runner (pnpm exec callsign, yarn callsign, bun run callsign) if it is not npm:\n\n${AGENTS_SNIPPET}`,
+      instructions: `Run \`${runner} setup --ci none\` to add the \`## Error codes (Callsign)\` section to ${target} (namespace ${ns}), or add it by hand so agents use \`${runner} context <code> --json\` (or \`inspect\` on CLI <=0.5.0) to look up codes, never hand-write \`identify()\` codes, and run \`${runner} check --json\` (and \`generate --json\` if needed) before finishing.`,
       docs: docsUrl(version, "agents.md"),
     },
   };

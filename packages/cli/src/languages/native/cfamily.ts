@@ -23,8 +23,8 @@ import {
 } from "../text.js";
 import {
   callShape,
-  eolOf,
   findIdentifyCalls,
+  insertAfter,
   literalAt,
   messageOf,
   OTHER,
@@ -153,33 +153,6 @@ function cFamily(lang: CFamily): NativeDetector {
 }
 
 // ---------------------------------------------------------------- imports
-
-/** After the last line matching `re` (at column 0), else after the line matching `fallback`, else at the top. */
-function insertAfter(lx: Lexed, re: RegExp, fallback: RegExp | null, line: string): { at: number; text: string } {
-  const { mask, source } = lx;
-  const eol = eolOf(source);
-  let at = -1;
-  for (const m of mask.matchAll(re)) at = m.index! + m[0].length;
-  if (at >= 0) {
-    const nl = source.indexOf("\n", at);
-    return nl < 0 ? { at: source.length, text: `${eol}${line}${eol}` } : { at: nl + 1, text: `${line}${eol}` };
-  }
-  const f = fallback ? fallback.exec(mask) : null;
-  if (f) {
-    const nl = source.indexOf("\n", f.index + f[0].length);
-    return nl < 0
-      ? { at: source.length, text: `${eol}${eol}${line}${eol}` }
-      : { at: nl + 1, text: `${eol}${line}${eol}` };
-  }
-  // At the top, after leading comments and blank lines.
-  let k = 0;
-  while (k < source.length) {
-    const nl = source.indexOf("\n", k);
-    if (mask.slice(k, nl < 0 ? mask.length : nl).trim() !== "") break;
-    k = nl < 0 ? source.length : nl + 1;
-  }
-  return { at: k, text: `${line}${eol}${eol}` };
-}
 
 function jvmRuntime(semicolon: boolean) {
   return (lx: Lexed): { callees: string[]; instrument: Instrument } => {

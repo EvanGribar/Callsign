@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # release-please starts this on its release PR branch (see release-please.yml).
+  workflow_dispatch:
 
 # Read-only by default; a job that needs more says so itself.
 permissions:

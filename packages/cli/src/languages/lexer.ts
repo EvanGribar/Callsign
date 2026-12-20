@@ -45,14 +45,249 @@ export interface Lexed {
   stringAt(offset: number): LexString | undefined;
 }
 
-const IDENT = /[A-Za-z0-9_$]/;
 const ESCAPE = /\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[0-7]{1,3}|[\s\S])/y;
+const PHP_LABEL_START = /[A-Za-z_\x80-\xff]/;
+const PHP_LABEL_CHAR = /[A-Za-z0-9_\x80-\xff]/;
+const RUBY_REGEX_KEYWORDS = new Set([
+  "if",
+  "unless",
+  "while",
+  "until",
+  "when",
+  "then",
+  "else",
+  "elsif",
+  "case",
+  "return",
+  "and",
+  "or",
+  "not",
+  "in",
+  "do",
+  "begin",
+  "rescue",
+  "ensure",
+  "yield",
+  "next",
+  "break",
+  "raise",
+  "fail",
+]);
+const REGEX_PREV = new Set([
+  "(",
+  "[",
+  "{",
+  ",",
+  ";",
+  ":",
+  "?",
+  "=",
+  "~",
+  "!",
+  "<",
+  ">",
+  "+",
+  "-",
+  "*",
+  "/",
+  "%",
+  "&",
+  "|",
+  "^",
+]);
+
+const TRIG_BLOCK = 1;
+const TRIG_LINE = 2;
+const TRIG_STR_OPEN = 4;
+const TRIG_STR_PREFIX = 8;
+const TRIG_AFTER_PREFIX = 16;
+
+interface CompiledBlock {
+  open: string;
+  openCode: number;
+  close: string;
+  closeCode: number;
+  nested: boolean;
+  lineStart: boolean;
+}
+
+interface CompiledLine {
+  open: string;
+  openCode: number;
+  notBefore: string[] | undefined;
+  isHash: boolean;
+}
+
+interface CompiledStringRule {
+  rule: StringRule;
+  open: string;
+  openCode: number;
+  close: string;
+  closeCode: number;
+  escapes: boolean;
+  doubled: boolean;
+  multiline: boolean;
+  char: boolean;
+  rawHashes: boolean;
+  longBracket: boolean;
+  heredoc: boolean;
+  regex: boolean;
+  hasPrefixes: boolean;
+  prefixAscii: Uint8Array | null;
+  prefixHasNonAscii: boolean;
+}
+
+interface CompiledLanguage {
+  blocks: CompiledBlock[];
+  lines: CompiledLine[];
+  strings: CompiledStringRule[];
+  hasLongBracket: boolean;
+  triggers: Uint8Array;
+  nonAsciiBlock: boolean;
+  nonAsciiLine: boolean;
+  nonAsciiString: boolean;
+  hasNonAsciiTrigger: boolean;
+}
+
+const COMPILED_CACHE = new WeakMap<LanguageSpec, CompiledLanguage>();
+
+function isIdentCode(c: number): boolean {
+  return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 95 || c === 36;
+}
+
+function compileLanguage(lang: LanguageSpec): CompiledLanguage {
+  const triggers = new Uint8Array(128);
+  let nonAsciiBlock = false;
+  let nonAsciiLine = false;
+  let nonAsciiString = false;
+
+  const blocks: CompiledBlock[] = [...lang.block]
+    .sort((a, b) => b.open.length - a.open.length)
+    .map((b) => {
+      const openCode = b.open.length > 0 ? b.open.charCodeAt(0) : -1;
+      if (openCode >= 0 && openCode < 128) triggers[openCode]! |= TRIG_BLOCK;
+      else nonAsciiBlock = true;
+      return {
+        open: b.open,
+        openCode,
+        close: b.close,
+        closeCode: b.close.length > 0 ? b.close.charCodeAt(0) : -1,
+        nested: Boolean(b.nested),
+        lineStart: Boolean(b.lineStart),
+      };
+    });
+
+  const lines: CompiledLine[] = [...lang.line]
+    .sort((a, b) => b.length - a.length)
+    .map((open) => {
+      const openCode = open.length > 0 ? open.charCodeAt(0) : -1;
+      if (openCode >= 0 && openCode < 128) triggers[openCode]! |= TRIG_LINE;
+      else nonAsciiLine = true;
+      return {
+        open,
+        openCode,
+        notBefore: lang.lineNotBefore?.[open],
+        isHash: open === "#",
+      };
+    });
+
+  let hasLongBracket = false;
+  const strings: CompiledStringRule[] = lang.strings.map((rule) => {
+    const close = rule.close ?? rule.open;
+    const openCode = rule.open.length > 0 ? rule.open.charCodeAt(0) : -1;
+    const closeCode = close.length > 0 ? close.charCodeAt(0) : -1;
+    if (rule.longBracket) {
+      hasLongBracket = true;
+      triggers[91]! |= TRIG_STR_OPEN; // '['
+    } else if (!rule.rawHashes) {
+      if (openCode >= 0 && openCode < 128) triggers[openCode]! |= TRIG_STR_OPEN;
+      else nonAsciiString = true;
+    }
+
+    let prefixAscii: Uint8Array | null = null;
+    let prefixHasNonAscii = false;
+    const hasPrefixes = Boolean(rule.prefixes);
+    if (rule.prefixes) {
+      prefixAscii = new Uint8Array(128);
+      for (let j = 0; j < rule.prefixes.length; j++) {
+        const c = rule.prefixes.charCodeAt(j);
+        if (c < 128) {
+          prefixAscii[c] = 1;
+          triggers[c]! |= TRIG_STR_PREFIX | TRIG_AFTER_PREFIX;
+        } else {
+          prefixHasNonAscii = true;
+          nonAsciiString = true;
+        }
+      }
+      if (rule.rawHashes) {
+        triggers[35]! |= TRIG_AFTER_PREFIX; // '#'
+        triggers[34]! |= TRIG_AFTER_PREFIX; // '"'
+      } else if (openCode >= 0 && openCode < 128) {
+        triggers[openCode]! |= TRIG_AFTER_PREFIX;
+      }
+    }
+
+    return {
+      rule,
+      open: rule.open,
+      openCode,
+      close,
+      closeCode,
+      escapes: Boolean(rule.escapes),
+      doubled: Boolean(rule.doubled),
+      multiline: Boolean(rule.multiline),
+      char: Boolean(rule.char),
+      rawHashes: Boolean(rule.rawHashes),
+      longBracket: Boolean(rule.longBracket),
+      heredoc: Boolean(rule.heredoc),
+      regex: Boolean(rule.regex),
+      hasPrefixes,
+      prefixAscii,
+      prefixHasNonAscii,
+    };
+  });
+
+  return {
+    blocks,
+    lines,
+    strings,
+    hasLongBracket,
+    triggers,
+    nonAsciiBlock,
+    nonAsciiLine,
+    nonAsciiString,
+    hasNonAsciiTrigger: nonAsciiBlock || nonAsciiLine || nonAsciiString,
+  };
+}
+
+function getCompiled(lang: LanguageSpec): CompiledLanguage {
+  let compiled = COMPILED_CACHE.get(lang);
+  if (!compiled) {
+    compiled = compileLanguage(lang);
+    COMPILED_CACHE.set(lang, compiled);
+  }
+  return compiled;
+}
 
 export function lex(source: string, lang: LanguageSpec): Lexed {
+  const len = source.length;
+  const compiled = getCompiled(lang);
+  const {
+    blocks,
+    lines,
+    strings: stringRules,
+    hasLongBracket,
+    triggers,
+    nonAsciiBlock,
+    nonAsciiLine,
+    nonAsciiString,
+    hasNonAsciiTrigger,
+  } = compiled;
+
   const comments: LexComment[] = [];
   const strings: LexString[] = [];
   const lineStarts = [0];
-  for (let i = 0; i < source.length; i++) if (source.charCodeAt(i) === 10) lineStarts.push(i + 1);
+  for (let i = 0; i < len; i++) if (source.charCodeAt(i) === 10) lineStarts.push(i + 1);
   const position = (offset: number) => {
     let lo = 0;
     let hi = lineStarts.length - 1;
@@ -64,24 +299,27 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
     return { line: lo + 1, column: offset - lineStarts[lo]! + 1 };
   };
 
-  const blocks = [...lang.block].sort((a, b) => b.open.length - a.open.length);
-  const lines = [...lang.line].sort((a, b) => b.length - a.length);
-  const hasLongBracket = lang.strings.some((s) => s.longBracket);
   const mask: string[] = [];
   /** Copy source[from, to) into the mask as blanks, keeping line breaks. */
   const blank = (from: number, to: number) => {
+    let runStart = from;
     for (let k = from; k < to; k++) {
-      const ch = source[k]!;
-      mask.push(ch === "\n" || ch === "\r" ? ch : " ");
+      const c = source.charCodeAt(k);
+      if (c === 10 || c === 13) {
+        if (k > runStart) mask.push(" ".repeat(k - runStart));
+        mask.push(c === 10 ? "\n" : "\r");
+        runStart = k + 1;
+      }
     }
+    if (to > runStart) mask.push(" ".repeat(to - runStart));
   };
 
   const lineEnd = (from: number) => {
     const nl = source.indexOf("\n", from);
-    const end = nl < 0 ? source.length : nl;
-    return source[end - 1] === "\r" ? end - 1 : end;
+    const end = nl < 0 ? len : nl;
+    return end > 0 && source.charCodeAt(end - 1) === 13 ? end - 1 : end;
   };
-  const atLineStart = (i: number) => i === 0 || source[i - 1] === "\n";
+  const atLineStart = (i: number) => i === 0 || source.charCodeAt(i - 1) === 10;
 
   const pushComment = (start: number, bodyStart: number, bodyEnd: number, end: number) => {
     const s = position(start);
@@ -98,38 +336,159 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
 
   /** Lua-style long bracket at `at`: `[`, any `=`, `[`. Returns the level, or -1. */
   const longBracket = (at: number): number => {
-    if (source[at] !== "[") return -1;
+    if (at >= len || source.charCodeAt(at) !== 91) return -1;
     let k = at + 1;
-    while (source[k] === "=") k++;
-    return source[k] === "[" ? k - at - 1 : -1;
+    while (k < len && source.charCodeAt(k) === 61) k++;
+    return k < len && source.charCodeAt(k) === 91 ? k - at - 1 : -1;
   };
 
-  /** Try to read a string literal at `i`. Returns its end, or -1. */
-  const readString = (
-    i: number,
-  ): {
-    end: number;
-    rule: StringRule;
-    prefix: string;
-    contentStart: number;
-    contentEnd: number;
-    open: string;
-  } | null => {
-    if (i > 0 && IDENT.test(source[i - 1]!)) {
+  /** Whether `/` at `at` is in an expression position where a Ruby regex literal can start. */
+  const isRegexPosition = (at: number): boolean => {
+    let inPlain = true;
+    let plainPos = at - 1;
+    let chunkIdx = mask.length - 1;
+    let chunkPos = chunkIdx >= 0 ? mask[chunkIdx]!.length - 1 : -1;
+
+    const prevCode = (): number => {
+      if (inPlain) {
+        if (plainPos >= plainStart) return source.charCodeAt(plainPos--);
+        inPlain = false;
+      }
+      while (chunkIdx >= 0) {
+        if (chunkPos >= 0) return mask[chunkIdx]!.charCodeAt(chunkPos--);
+        chunkIdx--;
+        chunkPos = chunkIdx >= 0 ? mask[chunkIdx]!.length - 1 : -1;
+      }
+      return -1;
+    };
+
+    let c = prevCode();
+    while (c === 32 || c === 9) c = prevCode();
+    if (c < 0 || c === 10 || c === 13) return true;
+    const ch = String.fromCharCode(c);
+    if (REGEX_PREV.has(ch)) return true;
+    if ((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 95) {
+      let word = ch;
+      let prev = prevCode();
+      while ((prev >= 97 && prev <= 122) || (prev >= 65 && prev <= 90) || (prev >= 48 && prev <= 57) || prev === 95) {
+        word = String.fromCharCode(prev) + word;
+        prev = prevCode();
+      }
+      if (prev === 46 || prev === 58 || prev === 64 || prev === 36) return false;
+      return RUBY_REGEX_KEYWORDS.has(word);
+    }
+    return false;
+  };
+
+  /** Try to read a string or regex literal at `i`. Returns the `LexString`, or null. */
+  const readString = (i: number, code: number): (LexString & { isRegex?: true }) | null => {
+    const prevIsIdent = i > 0 && isIdentCode(source.charCodeAt(i - 1));
+    if (prevIsIdent) {
       // A quote right after an identifier character starts a string only for prefixed literals,
       // which are tried from the prefix itself; `it's` in code is not a string start.
-      if (source[i] !== '"' && source[i] !== "'" && source[i] !== "`") return null;
+      if (code === 34 || code === 39 || code === 96) return null;
     }
-    for (const rule of lang.strings) {
+    for (let r = 0; r < stringRules.length; r++) {
+      const rule = stringRules[r]!;
+      let hasR = false;
       for (let p = 0; p <= 3; p++) {
         if (p > 0) {
-          if (!rule.prefixes) break;
-          if (i > 0 && IDENT.test(source[i - 1]!)) break;
-          const pre = source.slice(i, i + p);
-          if (pre.length < p || [...pre].some((c) => !rule.prefixes!.includes(c))) break;
+          if (!rule.hasPrefixes || prevIsIdent) break;
+          if (i + p > len) break;
+          if (!rule.prefixHasNonAscii) {
+            const pc = source.charCodeAt(i + p - 1);
+            if (pc >= 128 || rule.prefixAscii![pc] === 0) break;
+            if (pc === 114) hasR = true;
+          } else {
+            const pre = source.slice(i, i + p);
+            if (pre.length < p || [...pre].some((c) => !rule.rule.prefixes!.includes(c))) break;
+            hasR = pre.includes("r");
+          }
         }
         const at = i + p;
-        const prefix = source.slice(i, at);
+        if (rule.heredoc) {
+          if (p > 0) break;
+          if (at >= len || source.charCodeAt(at) !== 60 || !source.startsWith("<<<", at)) continue;
+          let k = at + 3;
+          while (k < len && (source.charCodeAt(k) === 32 || source.charCodeAt(k) === 9)) k++;
+          let quote = 0;
+          if (k < len && (source.charCodeAt(k) === 39 || source.charCodeAt(k) === 34)) {
+            quote = source.charCodeAt(k);
+            k++;
+          }
+          const labelStart = k;
+          if (k >= len || !PHP_LABEL_START.test(source[k]!)) continue;
+          k++;
+          while (k < len && PHP_LABEL_CHAR.test(source[k]!)) k++;
+          const label = source.slice(labelStart, k);
+          if (quote !== 0) {
+            if (k >= len || source.charCodeAt(k) !== quote) continue;
+            k++;
+          }
+          const openEnd = k;
+          if (k < len && source.charCodeAt(k) === 13) k++;
+          if (k >= len || source.charCodeAt(k) !== 10) continue;
+          const contentStart = k + 1;
+          let lineStart = contentStart;
+          while (lineStart < len) {
+            let m = lineStart;
+            while (m < len && (source.charCodeAt(m) === 32 || source.charCodeAt(m) === 9)) m++;
+            if (source.startsWith(label, m)) {
+              const after = m + label.length;
+              if (after >= len || !PHP_LABEL_CHAR.test(source[after]!)) {
+                return {
+                  start: i,
+                  end: after,
+                  contentStart,
+                  contentEnd: lineStart,
+                  prefix: "",
+                  open: source.slice(at, openEnd),
+                };
+              }
+            }
+            const nl = source.indexOf("\n", lineStart);
+            if (nl < 0) break;
+            lineStart = nl + 1;
+          }
+          return { start: i, end: len, contentStart, contentEnd: len, prefix: "", open: source.slice(at, openEnd) };
+        }
+        if (rule.regex) {
+          if (p > 0) break;
+          if (at >= len || source.charCodeAt(at) !== 47 || !isRegexPosition(at)) continue;
+          let k = at + 1;
+          let inClass = false;
+          while (k < len) {
+            const ch = source.charCodeAt(k);
+            if (ch === 92) {
+              if (k + 1 < len && source.charCodeAt(k + 1) !== 10 && source.charCodeAt(k + 1) !== 13) {
+                k += 2;
+                continue;
+              }
+              k++;
+              continue;
+            }
+            if (ch === 10) {
+              return { start: i, end: k, contentStart: at + 1, contentEnd: k, prefix: "", open: "/", isRegex: true };
+            }
+            if (inClass) {
+              if (ch === 93) inClass = false;
+              k++;
+              continue;
+            }
+            if (ch === 91) {
+              inClass = true;
+              k++;
+              continue;
+            }
+            if (ch === 47) {
+              let end = k + 1;
+              while (end < len && /[imxoensu]/.test(source[end]!)) end++;
+              return { start: i, end, contentStart: at + 1, contentEnd: k, prefix: "", open: "/", isRegex: true };
+            }
+            k++;
+          }
+          return { start: i, end: len, contentStart: at + 1, contentEnd: len, prefix: "", open: "/", isRegex: true };
+        }
         if (rule.longBracket) {
           if (p > 0) break;
           const level = longBracket(at);
@@ -137,161 +496,264 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
           const close = `]${"=".repeat(level)}]`;
           const contentStart = at + level + 2;
           const c = source.indexOf(close, contentStart);
-          const contentEnd = c < 0 ? source.length : c;
+          const contentEnd = c < 0 ? len : c;
           return {
-            end: c < 0 ? source.length : c + close.length,
-            rule,
-            prefix,
+            start: i,
+            end: c < 0 ? len : c + close.length,
             contentStart,
             contentEnd,
+            prefix: "",
             open: source.slice(at, contentStart),
           };
         }
         if (rule.rawHashes) {
-          if (!prefix.includes("r")) continue;
+          if (!hasR) continue;
           let k = at;
-          while (source[k] === "#") k++;
-          if (source[k] !== '"') continue;
+          while (k < len && source.charCodeAt(k) === 35) k++;
+          if (k >= len || source.charCodeAt(k) !== 34) continue;
           const close = `"${"#".repeat(k - at)}`;
           const contentStart = k + 1;
           const c = source.indexOf(close, contentStart);
-          const contentEnd = c < 0 ? source.length : c;
+          const contentEnd = c < 0 ? len : c;
           return {
-            end: c < 0 ? source.length : c + close.length,
-            rule,
-            prefix,
+            start: i,
+            end: c < 0 ? len : c + close.length,
             contentStart,
             contentEnd,
+            prefix: source.slice(i, at),
             open: source.slice(at, contentStart),
           };
         }
-        if (!source.startsWith(rule.open, at)) continue;
-        const close = rule.close ?? rule.open;
+        if (rule.open.length === 1) {
+          if (at >= len || source.charCodeAt(at) !== rule.openCode) continue;
+        } else if (rule.open.length > 0) {
+          if (at >= len || source.charCodeAt(at) !== rule.openCode || !source.startsWith(rule.open, at)) continue;
+        }
+        const prefix = p === 0 ? "" : source.slice(i, at);
+        const close = rule.close;
+        const closeLen = close.length;
+        const closeCode = rule.closeCode;
         const contentStart = at + rule.open.length;
         if (rule.char) {
           ESCAPE.lastIndex = contentStart;
-          const esc = source[contentStart] === "\\" ? ESCAPE.exec(source) : null;
+          const esc = contentStart < len && source.charCodeAt(contentStart) === 92 ? ESCAPE.exec(source) : null;
           let after: number;
           if (esc) after = contentStart + esc[0].length;
           else {
             const cp = source.codePointAt(contentStart);
-            if (cp === undefined || source[contentStart] === "'" || source[contentStart] === "\n") continue;
+            if (cp === undefined || cp === 39 || cp === 10) continue;
             after = contentStart + (cp > 0xffff ? 2 : 1);
           }
-          if (!source.startsWith(close, after)) continue;
-          return { end: after + close.length, rule, prefix, contentStart, contentEnd: after, open: rule.open };
+          if (
+            closeLen === 1 ? after >= len || source.charCodeAt(after) !== closeCode : !source.startsWith(close, after)
+          )
+            continue;
+          return { start: i, end: after + closeLen, contentStart, contentEnd: after, prefix, open: rule.open };
         }
         let k = contentStart;
-        while (k < source.length) {
-          const ch = source[k]!;
-          if (rule.escapes && ch === "\\") {
+        while (k < len) {
+          const ch = source.charCodeAt(k);
+          if (rule.escapes && ch === 92) {
             k += 2;
             continue;
           }
-          if (source.startsWith(close, k)) {
-            if (rule.doubled && source.startsWith(close, k + close.length)) {
-              k += close.length * 2;
+          if (closeLen === 1 ? ch === closeCode : closeLen === 0 || (ch === closeCode && source.startsWith(close, k))) {
+            if (
+              rule.doubled &&
+              (closeLen === 1
+                ? k + 1 < len && source.charCodeAt(k + 1) === closeCode
+                : source.startsWith(close, k + closeLen))
+            ) {
+              k += closeLen * 2;
               continue;
             }
-            return { end: k + close.length, rule, prefix, contentStart, contentEnd: k, open: rule.open };
+            return { start: i, end: k + closeLen, contentStart, contentEnd: k, prefix, open: rule.open };
           }
-          if (ch === "\n" && !rule.multiline)
-            return { end: k, rule, prefix, contentStart, contentEnd: k, open: rule.open };
+          if (ch === 10 && !rule.multiline)
+            return { start: i, end: k, contentStart, contentEnd: k, prefix, open: rule.open };
           k++;
         }
-        return { end: source.length, rule, prefix, contentStart, contentEnd: source.length, open: rule.open };
+        return { start: i, end: len, contentStart, contentEnd: len, prefix, open: rule.open };
       }
     }
     return null;
   };
 
   let i = 0;
-  outer: while (i < source.length) {
+  let plainStart = 0;
+  outer: while (i < len) {
+    const code = source.charCodeAt(i);
+    let checkBlock: boolean;
+    let checkLine: boolean;
+    let checkString: boolean;
+    if (code < 128) {
+      const bits = triggers[code]!;
+      if ((bits & (TRIG_BLOCK | TRIG_LINE | TRIG_STR_OPEN | TRIG_STR_PREFIX)) === 0) {
+        i++;
+        continue;
+      }
+      checkBlock = (bits & TRIG_BLOCK) !== 0;
+      checkLine = (bits & TRIG_LINE) !== 0;
+      if ((bits & TRIG_STR_OPEN) !== 0) {
+        checkString = true;
+      } else if ((bits & TRIG_STR_PREFIX) !== 0) {
+        if (i > 0 && isIdentCode(source.charCodeAt(i - 1))) {
+          checkString = false;
+        } else if (!nonAsciiString) {
+          const next = i + 1 < len ? source.charCodeAt(i + 1) : -1;
+          checkString = next >= 0 && next < 128 && (triggers[next]! & TRIG_AFTER_PREFIX) !== 0;
+        } else {
+          checkString = true;
+        }
+      } else {
+        checkString = false;
+      }
+      if (!checkBlock && !checkLine && !checkString) {
+        i++;
+        continue;
+      }
+    } else {
+      if (!hasNonAsciiTrigger) {
+        i++;
+        continue;
+      }
+      checkBlock = nonAsciiBlock;
+      checkLine = nonAsciiLine;
+      checkString = nonAsciiString;
+    }
+
     // Block comments.
-    for (const b of blocks) {
-      if (b.lineStart && !atLineStart(i)) continue;
-      if (!source.startsWith(b.open, i)) continue;
-      let depth = 1;
-      let k = i + b.open.length;
-      let bodyEnd = source.length;
-      let end = source.length;
-      while (k < source.length) {
-        if (b.lineStart) {
-          if (atLineStart(k) && source.startsWith(b.close, k)) {
-            bodyEnd = k;
-            end = lineEnd(k);
-            break;
+    if (checkBlock) {
+      for (let bIdx = 0; bIdx < blocks.length; bIdx++) {
+        const b = blocks[bIdx]!;
+        if (b.lineStart && !atLineStart(i)) continue;
+        if (b.open.length > 0 && (code !== b.openCode || (b.open.length > 1 && !source.startsWith(b.open, i))))
+          continue;
+        if (i > plainStart) mask.push(source.slice(plainStart, i));
+        let bodyEnd = len;
+        let end = len;
+        if (!b.lineStart && !b.nested) {
+          const c = source.indexOf(b.close, i + b.open.length);
+          if (c >= 0) {
+            bodyEnd = c;
+            end = c + b.close.length;
           }
-          k++;
-          continue;
-        }
-        if (b.nested && source.startsWith(b.open, k)) {
-          depth++;
-          k += b.open.length;
-          continue;
-        }
-        if (source.startsWith(b.close, k)) {
-          depth--;
-          if (depth === 0) {
-            bodyEnd = k;
-            end = k + b.close.length;
-            break;
+        } else {
+          let depth = 1;
+          let k = i + b.open.length;
+          while (k < len) {
+            if (b.lineStart) {
+              if (atLineStart(k) && source.startsWith(b.close, k)) {
+                bodyEnd = k;
+                end = lineEnd(k);
+                break;
+              }
+              k++;
+              continue;
+            }
+            const kc = source.charCodeAt(k);
+            if (b.nested && kc === b.openCode && source.startsWith(b.open, k)) {
+              depth++;
+              k += b.open.length;
+              continue;
+            }
+            if (kc === b.closeCode && source.startsWith(b.close, k)) {
+              depth--;
+              if (depth === 0) {
+                bodyEnd = k;
+                end = k + b.close.length;
+                break;
+              }
+              k += b.close.length;
+              continue;
+            }
+            k++;
           }
-          k += b.close.length;
-          continue;
         }
-        k++;
+        pushComment(i, i + b.open.length, bodyEnd, end);
+        i = end;
+        plainStart = i;
+        continue outer;
       }
-      pushComment(i, i + b.open.length, bodyEnd, end);
-      i = end;
-      continue outer;
     }
+
     // Line comments.
-    for (const open of lines) {
-      if (!source.startsWith(open, i)) continue;
-      const not = lang.lineNotBefore?.[open];
-      if (not?.some((n) => source.startsWith(n, i + open.length))) continue;
-      if (open === "#" && i > 0 && source[i - 1] === "$") continue;
-      if (hasLongBracket) {
-        const level = longBracket(i + open.length);
-        if (level >= 0) {
-          const close = `]${"=".repeat(level)}]`;
-          const bodyStart = i + open.length + level + 2;
-          const c = source.indexOf(close, bodyStart);
-          const end = c < 0 ? source.length : c + close.length;
-          pushComment(i, bodyStart, c < 0 ? source.length : c, end);
-          i = end;
-          continue outer;
+    if (checkLine) {
+      for (let lIdx = 0; lIdx < lines.length; lIdx++) {
+        const line = lines[lIdx]!;
+        if (
+          line.open.length > 0 &&
+          (code !== line.openCode || (line.open.length > 1 && !source.startsWith(line.open, i)))
+        )
+          continue;
+        if (line.notBefore) {
+          let skip = false;
+          for (let j = 0; j < line.notBefore.length; j++) {
+            if (source.startsWith(line.notBefore[j]!, i + line.open.length)) {
+              skip = true;
+              break;
+            }
+          }
+          if (skip) continue;
         }
+        if (line.isHash && i > 0 && source.charCodeAt(i - 1) === 36) continue;
+        if (i > plainStart) mask.push(source.slice(plainStart, i));
+        if (hasLongBracket) {
+          const level = longBracket(i + line.open.length);
+          if (level >= 0) {
+            const close = `]${"=".repeat(level)}]`;
+            const bodyStart = i + line.open.length + level + 2;
+            const c = source.indexOf(close, bodyStart);
+            const end = c < 0 ? len : c + close.length;
+            pushComment(i, bodyStart, c < 0 ? len : c, end);
+            i = end;
+            plainStart = i;
+            continue outer;
+          }
+        }
+        const end = lineEnd(i);
+        pushComment(i, i + line.open.length, end, end);
+        i = end;
+        plainStart = i;
+        continue outer;
       }
-      const end = lineEnd(i);
-      pushComment(i, i + open.length, end, end);
-      i = end;
-      continue outer;
     }
-    // Strings.
-    const str = readString(i);
-    if (str) {
-      strings.push({
-        start: i,
-        end: str.end,
-        contentStart: str.contentStart,
-        contentEnd: str.contentEnd,
-        prefix: str.prefix,
-        open: str.open,
-      });
-      mask.push('"');
-      blank(i + 1, str.end - 1);
-      if (str.end - i > 1) mask.push('"');
-      i = str.end;
-      continue;
+    // Strings and regex literals.
+    if (checkString) {
+      const str = readString(i, code);
+      if (str) {
+        if (i > plainStart) mask.push(source.slice(plainStart, i));
+        if (str.isRegex) {
+          blank(i, str.end);
+        } else {
+          strings.push(str);
+          mask.push('"');
+          blank(i + 1, str.end - 1);
+          if (str.end - i > 1) mask.push('"');
+        }
+        i = str.end;
+        plainStart = i;
+        continue;
+      }
     }
-    mask.push(source[i]!);
+
     i++;
   }
 
-  const byStart = new Map(strings.map((s) => [s.start, s]));
-  return { source, mask: mask.join(""), comments, strings, position, stringAt: (offset) => byStart.get(offset) };
+  let maskStr: string;
+  if (mask.length === 0) {
+    maskStr = plainStart === 0 ? source : source.slice(plainStart);
+  } else {
+    if (plainStart < len) mask.push(source.slice(plainStart));
+    maskStr = mask.join("");
+  }
+
+  const byStart = new Map<number, LexString>();
+  for (let j = 0; j < strings.length; j++) {
+    const s = strings[j]!;
+    byStart.set(s.start, s);
+  }
+  return { source, mask: maskStr, comments, strings, position, stringAt: (offset) => byStart.get(offset) };
 }
 
 /** How a language writes string literals, for `literalValue`. */

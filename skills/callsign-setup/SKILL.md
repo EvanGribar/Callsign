@@ -187,7 +187,8 @@ In a monorepo, run `init` once per app or package, each with its own namespace: 
   On GitHub Actions, prefer the Callsign action: `uses: EvanGribar/Callsign@v<pinned release>` after
   `actions/checkout` (with `fetch-depth: 0`) and `actions/setup-node` (Node 22.12+). It verifies its
   CLI by SHA-256, runs `check`, and adds `diff` to pull requests. Inputs: `working-directory`,
-  `enforcement`, `changed-only`, `registry-history`, `allow-identifier-changes`, `diff`, `comment`.
+  `enforcement`, `changed-only`, `registry-history`, `allow-identifier-changes`, `diff`, `comment`,
+  `github-token`.
   It exits 1 when an error has no identifier, an identifier is duplicated, or the registry is stale.
 - **Scripts (optional):** add `"errors:check": "callsign check"` to `package.json` scripts.
 - **Stricter CI (optional, ask the user first):** failing CI on errors Callsign cannot prove, or
@@ -222,11 +223,12 @@ skip this step if the file already has a "## Error codes (Callsign)" section.
 This project gives every error a permanent code like `APP-8F29C2A1`, using Callsign. The codes
 let anyone go from a bug report or log line straight to the code that failed, so keep them correct.
 
-- **Given an error code?** Run `npx --no -- callsign inspect <code> --json` first and start from
-  the file and line it reports. To match the error against a log line or report, use `message`;
-  when `message` is `null` (the text is built at run time), use `messagePattern` instead, for
-  example `Order ${…} not found`, where each `${…}` varies. A null `message` does not mean the
-  error has no message, and `messagePattern` is read from the source, never from the registry.
+- **Given an error code?** Run `npx --no -- callsign context <code> --json` first (or
+  `npx --no -- callsign inspect <code> --json` on CLI 0.5.0 or older) and start from the file and
+  line it reports. To match the error against a log line or report, use `message`; when `message`
+  is `null` (the text is built at run time), use `messagePattern` instead, for example
+  `Order ${…} not found`, where each `${…}` varies. A null `message` does not mean the error has
+  no message, and `messagePattern` is read from the source, never from the registry.
 - **Adding an error?** Write a plain `throw new Error("...")` (or a custom error class). Never
   copy, edit or invent an `identify(..., "CODE")` call: Callsign assigns codes.
 - **Moving, renaming or rewording code?** Fine. Keep the `identify(...)` wrapper; the code moves

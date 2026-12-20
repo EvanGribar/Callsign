@@ -32,6 +32,7 @@ import type { AliasResolver } from "./aliases.js";
 import { forEachChild, patternNames, unwrapTs, type Node } from "./ast.js";
 import { packageErrors, type PackageErrors } from "./packages.js";
 import type { ScopeIndex } from "./scope.js";
+import type { SubpathImportResolver } from "./workspaces.js";
 
 /** Built-in constructors recognized as errors. */
 export const SUPPORTED_CONSTRUCTORS = new Set([
@@ -826,6 +827,8 @@ export interface WorkspaceHook {
 export interface IndexOptions {
   /** TypeScript path aliases (`@/lib/errors`); none when omitted. */
   aliases?: AliasResolver | null;
+  /** Node.js `package.json` `#imports` subpath resolver; none when omitted. */
+  subpathImports?: SubpathImportResolver | null;
   /** Workspace packages imported by name; none when omitted. */
   workspace?: WorkspaceHook | null;
   /** Error classes and factories exported by packages; the built-in table when omitted. */
@@ -835,6 +838,7 @@ export interface IndexOptions {
 /** Resolves error classes and factories across the scanned files of a project. */
 export class ErrorIndex {
   private readonly aliases: AliasResolver | null;
+  private readonly subpathImports: SubpathImportResolver | null;
   private readonly packages: PackageErrors;
   private readonly workspace: WorkspaceHook | null;
 
@@ -845,6 +849,7 @@ export class ErrorIndex {
     private readonly overlay: ReadonlyMap<string, FileFacts> = new Map(),
   ) {
     this.aliases = options.aliases ?? null;
+    this.subpathImports = options.subpathImports ?? null;
     this.workspace = options.workspace ?? null;
     this.packages = options.packages ?? packageErrors();
   }
@@ -861,12 +866,16 @@ export class ErrorIndex {
     return this.overlay.get(file) ?? this.files.get(file);
   }
 
-  /** Resolve a relative, path-aliased or in-project workspace module specifier to a scanned file, or null. */
+  /** Resolve a relative, `#imports`, path-aliased or in-project workspace module specifier to a scanned file, or null. */
   resolveModule(from: string, source: string): string | null {
     const relative = isRelativeSource(source);
     const bases = relative
       ? [posix.normalize(posix.join(posix.dirname(from), source))]
-      : [...(this.aliases?.(from, source)?.candidates ?? []), ...(this.workspace?.paths(source) ?? [])];
+      : [
+          ...(source.startsWith("#") ? (this.subpathImports?.(from, source) ?? []) : []),
+          ...(this.aliases?.(from, source)?.candidates ?? []),
+          ...(this.workspace?.paths(source) ?? []),
+        ];
     for (const base of bases) {
       const found = this.findFile(base);
       if (found) return found;
@@ -901,6 +910,12 @@ export class ErrorIndex {
         return {
           t: "unknown",
           reason: `it is imported from "${ref.source}", a path alias that does not lead to a scanned file`,
+        };
+      }
+      if (ref.source.startsWith("#")) {
+        return {
+          t: "unknown",
+          reason: `it is imported from "${ref.source}", a package subpath import that does not lead to a scanned file`,
         };
       }
       if (this.workspace?.paths(ref.source)) {
