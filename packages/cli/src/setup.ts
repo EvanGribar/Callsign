@@ -20,7 +20,7 @@ import {
 import { discoverFiles } from "./scan.js";
 import { toPosix } from "./util.js";
 import { checkWorkspace, fromRoot, loadProjects, type WorkspaceCheckResult } from "./workspace-run.js";
-import { clearWorkspaceCache, findWorkspace, isRootProjectConfig, listProjects, type Workspace } from "./workspaces.js";
+import { clearWorkspaceCache, findWorkspace, isRootProjectConfig, listProjects, withWorkspaceCache, type Workspace } from "./workspaces.js";
 
 export { detectCliRunner, suggestNamespace, type PackageManager };
 
@@ -111,6 +111,7 @@ export interface SetupOptions {
 }
 
 export async function setup(root: string, version: string, options: SetupOptions = {}): Promise<AnySetupResult> {
+  return withWorkspaceCache(async () => {
   root = resolve(root);
   const pkg = readPackageJson(root);
   const ws = findWorkspace(root);
@@ -195,6 +196,7 @@ export async function setup(root: string, version: string, options: SetupOptions
   ];
   const ok = (checked ? checked.ok : true) && steps.every((s) => s.status !== "failed");
   return { ok, namespace: initResult.namespace, packageManager: cli.packageManager, runner: cli.runner, steps, init: initResult, generate: gen, check: checked, nextSteps };
+  });
 }
 
 async function setupWorkspace(

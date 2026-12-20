@@ -37,13 +37,11 @@ function isProjectRelative(p: string): boolean {
   return !isAbsolute(p) && !/^(?:[a-zA-Z]:|[\\/])/.test(p) && !p.split(/[\\/]/).includes("..");
 }
 
-const packageErrorEntrySchema = z
-  .object({
-    classes: z.array(z.string().min(1)).optional(),
-    factories: z.array(z.string().min(1)).optional(),
-    classFactories: z.array(z.string().min(1)).optional(),
-  })
-  .strict();
+const packageErrorEntrySchema = z.strictObject({
+  classes: z.array(z.string().min(1)).optional(),
+  factories: z.array(z.string().min(1)).optional(),
+  classFactories: z.array(z.string().min(1)).optional(),
+});
 
 type PackageErrorEntry = z.output<typeof packageErrorEntrySchema>;
 
@@ -113,7 +111,7 @@ function checkStrictConflict(c: { strict?: boolean; enforcement?: Enforcement },
 
 /** Validates a single raw config file strictly without filling defaults (so inheritance knows which fields were set). */
 const rawConfigSchema = z
-  .object({
+  .strictObject({
     $schema: baseConfigFields.$schema,
     extends: baseConfigFields.extends,
     namespace: baseConfigFields.namespace.optional(),
@@ -129,29 +127,26 @@ const rawConfigSchema = z
     strict: baseConfigFields.strict,
     baseline: baseConfigFields.baseline.optional(),
   })
-  .strict()
   .superRefine(checkStrictConflict);
 
 type RawConfig = z.output<typeof rawConfigSchema>;
 
-const configBaseSchema = z
-  .object({
-    $schema: baseConfigFields.$schema,
-    extends: baseConfigFields.extends,
-    namespace: baseConfigFields.namespace.default("APP"),
-    include: baseConfigFields.include.default(["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]),
-    exclude: baseConfigFields.exclude.default([]),
-    registry: baseConfigFields.registry.default(".callsign/errors.json"),
-    gitignore: baseConfigFields.gitignore.default(true),
-    tsconfig: baseConfigFields.tsconfig,
-    packageErrors: baseConfigFields.packageErrors.default({}),
-    errorClasses: baseConfigFields.errorClasses.default({}),
-    enforcement: baseConfigFields.enforcement,
-    exposure: baseConfigFields.exposure.default("report"),
-    strict: baseConfigFields.strict,
-    baseline: baseConfigFields.baseline.default(".callsign/baseline.json"),
-  })
-  .strict();
+const configBaseSchema = z.strictObject({
+  $schema: baseConfigFields.$schema,
+  extends: baseConfigFields.extends,
+  namespace: baseConfigFields.namespace.default("APP"),
+  include: baseConfigFields.include.default(["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]),
+  exclude: baseConfigFields.exclude.default([]),
+  registry: baseConfigFields.registry.default(".callsign/errors.json"),
+  gitignore: baseConfigFields.gitignore.default(true),
+  tsconfig: baseConfigFields.tsconfig,
+  packageErrors: baseConfigFields.packageErrors.default({}),
+  errorClasses: baseConfigFields.errorClasses.default({}),
+  enforcement: baseConfigFields.enforcement,
+  exposure: baseConfigFields.exposure.default("report"),
+  strict: baseConfigFields.strict,
+  baseline: baseConfigFields.baseline.default(".callsign/baseline.json"),
+});
 
 export const CONFIG_KEYS: readonly string[] = Object.keys(configBaseSchema.shape);
 export const PACKAGE_ERROR_KEYS: readonly string[] = Object.keys(packageErrorEntrySchema.shape);

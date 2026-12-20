@@ -1,6 +1,15 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { clearWorkspaceCache, entryCandidates, parsePnpmWorkspace, readWorkspace, splitSpecifier } from "../src/workspaces.js";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { globSync } from "tinyglobby";
+import { loadConfig } from "../src/config.js";
+import { scanProject } from "../src/scan.js";
+import { clearWorkspaceCache, entryCandidates, parsePnpmWorkspace, readWorkspace, splitSpecifier, withWorkspaceCache } from "../src/workspaces.js";
 import { fixture, type Fixture } from "./helpers.js";
+
+vi.mock("tinyglobby", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("tinyglobby")>();
+  return { ...actual, globSync: vi.fn(actual.globSync) };
+});
 
 const config = (namespace: string) => JSON.stringify({ namespace, include: ["src/**/*.ts"] });
 const pkg = (name: string, extra: object = {}) => JSON.stringify({ name, ...extra });
@@ -145,10 +154,10 @@ describe("workspaces", () => {
 
   it("excludes everything below a negated directory with a trailing slash", () => {
     f = monorepo();
+    expect(readWorkspace(f.root)!.packages.map((p) => p.dir)).toContain("packages/errors");
     f.write("pnpm-workspace.yaml", "packages:\n  - 'apps/*'\n  - 'packages/**'\n  - '!**/test/'\n");
     f.write("packages/test/package.json", pkg("@acme/test"));
     f.write("packages/test/sub/package.json", pkg("@acme/test-sub"));
-    clearWorkspaceCache();
     const dirs = readWorkspace(f.root)!.packages.map((p) => p.dir);
     expect(dirs).toContain("packages/errors");
     expect(dirs).not.toContain("packages/test");
@@ -279,5 +288,126 @@ describe("workspaces", () => {
     const g = await f.cli("generate", "--json");
     expect(g.code).toBe(0);
     expect(g.json.workspaces.map((w: any) => w.dir)).toEqual(["apps/api", "apps/web", "packages/errors"]);
+  });
+
+  it("sees workspace edits across sequential programmatic scanProject calls without clearing cache", async () => {
+    f = fixture(
+      {
+        "package.json": pkg("acme", { private: true }),
+        "pnpm-workspace.yaml": "packages:\n  - 'apps/*'\n",
+        "packages/errors/package.json": pkg("@acme/errors", { main: "src/index.ts" }),
+        "packages/errors/src/index.ts": "export class NotFoundError extends Error {}\n",
+        "apps/web/package.json": pkg("web"),
+        "apps/web/callsign.config.json": config("WEB"),
+        "apps/web/src/page.ts": 'import { NotFoundError } from "@acme/errors";\nexport function load() { throw new NotFoundError("missing"); }\n',
+      },
+      null,
+    );
+
+    const loaded = loadConfig(join(f.root, "apps/web"));
+    const first = await scanProject(loaded);
+    expect(first.sites).toHaveLength(0);
+    expect(first.ambiguous).toHaveLength(1);
+
+    f.write("pnpm-workspace.yaml", "packages:\n  - 'apps/*'\n  - 'packages/*'\n");
+
+    const second = await scanProject(loaded);
+    expect(second.sites).toHaveLength(1);
+    expect(second.ambiguous).toHaveLength(0);
+  });
+
+  it("isolates concurrent in-process run() calls across different monorepos", async () => {
+    f = monorepo();
+    const other = monorepo();
+    try {
+      other.write("apps/web/callsign.config.json", config("WEB2"));
+      other.write("apps/api/callsign.config.json", config("API2"));
+      other.write("packages/errors/callsign.config.json", config("ERR2"));
+      other.write("apps/web/src/extra.ts", 'export function extra() { throw new Error("extra"); }\n');
+
+      const [g1, g2] = await Promise.all([f.cli("generate", "--json"), other.cli("generate", "--json")]);
+      expect(g1.code).toBe(0);
+      expect(g2.code).toBe(0);
+      expect(g1.json.workspaces.map((w: any) => [w.dir, w.namespace, w.assigned.length])).toEqual([
+        ["apps/api", "API", 1],
+        ["apps/web", "WEB", 4],
+        ["packages/errors", "ERR", 1],
+      ]);
+      expect(g2.json.workspaces.map((w: any) => [w.dir, w.namespace, w.assigned.length])).toEqual([
+        ["apps/api", "API2", 1],
+        ["apps/web", "WEB2", 5],
+        ["packages/errors", "ERR2", 1],
+      ]);
+
+      const [c1, c2] = await Promise.all([f.cli("check", "--json"), other.cli("check", "--json")]);
+      expect(c1.code).toBe(0);
+      expect(c2.code).toBe(0);
+      expect(c1.json.summary).toMatchObject({ projects: 3, identified: 6 });
+      expect(c2.json.summary).toMatchObject({ projects: 3, identified: 7 });
+    } finally {
+      other.cleanup();
+    }
+  });
+
+  it("scopes clearWorkspaceCache() to the active invocation without affecting concurrent scopes", async () => {
+    f = monorepo();
+    let releaseEdit!: () => void;
+    const edited = new Promise<void>((resolve) => {
+      releaseEdit = resolve;
+    });
+    let markRead!: () => void;
+    const bothRead = new Promise<void>((resolve) => {
+      markRead = resolve;
+    });
+    let reads = 0;
+    const signalRead = () => {
+      if (++reads === 2) markRead();
+    };
+
+    const [kept, cleared] = await Promise.all([
+      withWorkspaceCache(async () => {
+        const before = readWorkspace(f.root)!.packages.map((p) => p.dir);
+        signalRead();
+        await edited;
+        const after = readWorkspace(f.root)!.packages.map((p) => p.dir);
+        return { before, after };
+      }),
+      withWorkspaceCache(async () => {
+        const before = readWorkspace(f.root)!.packages.map((p) => p.dir);
+        signalRead();
+        await bothRead;
+        f.write("pnpm-workspace.yaml", "packages:\n  - 'apps/*'\n");
+        clearWorkspaceCache();
+        releaseEdit();
+        const after = readWorkspace(f.root)!.packages.map((p) => p.dir);
+        return { before, after };
+      }),
+    ]);
+
+    expect(kept.before).toContain("packages/errors");
+    expect(kept.after).toEqual(kept.before);
+    expect(cleared.before).toContain("packages/errors");
+    expect(cleared.after).not.toContain("packages/errors");
+  });
+
+  it("discovers workspace packages with globSync only once per workspace root during run(['check'])", async () => {
+    f = monorepo();
+    const g = await f.cli("generate", "--json");
+    expect(g.code).toBe(0);
+
+    const globMock = vi.mocked(globSync);
+    globMock.mockClear();
+
+    const c = await f.cli("check", "--json");
+    expect(c.code).toBe(0);
+
+    const workspaceDiscoveryCalls = globMock.mock.calls.filter(
+      ([patterns, options]) =>
+        options?.cwd === f.root &&
+        Array.isArray(patterns) &&
+        patterns.length > 0 &&
+        patterns.every((p) => p.endsWith("/package.json")),
+    );
+    expect(workspaceDiscoveryCalls).toHaveLength(1);
   });
 });
