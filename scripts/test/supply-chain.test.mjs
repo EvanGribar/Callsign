@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { inflateRawSync } from "node:zlib";
+import { collectThirdPartyLicenses, stripRuntimeDependencies } from "../bundle-cli.mjs";
 import { checkAll, checkWorkflow } from "../check-workflows.mjs";
 import { buildPythonWheel, readPythonVersion, wheelFilename } from "../python-wheel.mjs";
 import { buildSbom, lockfileHashes, purl } from "../sbom.mjs";
-import { buildShrinkwrap, lockfileIntegrity } from "../shrinkwrap.mjs";
 
 const SHA = "a".repeat(40);
 const B64 = Buffer.alloc(64, 1).toString("base64"); // 64 bytes -> 128 hex chars
@@ -27,9 +28,7 @@ snapshots:
 
 describe("lockfile parsing on a CRLF checkout", () => {
   const crlf = lock.replace(/\n/g, "\r\n");
-  it("reads the same integrity and hashes as the LF lockfile", () => {
-    assert.deepEqual([...lockfileIntegrity(crlf)], [...lockfileIntegrity(lock)]);
-    assert.equal(lockfileIntegrity(crlf).size, 2);
+  it("reads the same hashes as the LF lockfile", () => {
     assert.deepEqual([...lockfileHashes(crlf)], [...lockfileHashes(lock)]);
     assert.equal(lockfileHashes(crlf).size, 2);
   });
@@ -110,32 +109,47 @@ describe("SBOM", () => {
   });
 });
 
-describe("npm-shrinkwrap.json", () => {
-  const integrity = lockfileIntegrity(lock);
-  const pkg = { name: "@callsign/x", version: "1.0.0", dependencies: { a: "^1.0.0" } };
-  it("is not written for a package without dependencies", () => {
-    assert.equal(buildShrinkwrap(pkg, {}, integrity), null);
-  });
-  it("locks every dependency to a version, URL and SHA-512", () => {
-    const deps = { a: { version: "1.0.0", resolved: "https://registry.npmjs.org/a/-/a-1.0.0.tgz", dependencies: { "@scope/b": { version: "2.0.0", resolved: "https://registry.npmjs.org/@scope/b/-/b-2.0.0.tgz" } } } };
-    const sw = buildShrinkwrap(pkg, deps, integrity);
-    assert.equal(sw.lockfileVersion, 3);
-    assert.equal(sw.packages["node_modules/a"].integrity, `sha512-${B64}`);
-    assert.deepEqual(sw.packages["node_modules/a"].dependencies, { "@scope/b": "2.0.0" });
-    assert.ok(sw.packages["node_modules/@scope/b"].resolved.startsWith("https://registry.npmjs.org/"));
-  });
-  it("nests a second version of a package instead of replacing the hoisted one", () => {
-    const l = lockfileIntegrity(`packages:\n\n  a@1.0.0:\n    resolution: {integrity: sha512-${B64}}\n\n  a@2.0.0:\n    resolution: {integrity: sha512-${B64}}\n\n  c@1.0.0:\n    resolution: {integrity: sha512-${B64}}\n`);
-    const deps = {
-      a: { version: "1.0.0", resolved: "u/a1" },
-      c: { version: "1.0.0", resolved: "u/c", dependencies: { a: { version: "2.0.0", resolved: "u/a2" } } },
+describe("bundled CLI release helpers", () => {
+  it("strips runtime dependencies and appends extra files without mutating the input manifest", () => {
+    const pkg = {
+      name: "@callsign/cli",
+      version: "1.0.0",
+      files: ["dist"],
+      dependencies: { commander: "^15.1.0", zod: "^4.6.7" },
     };
-    const sw = buildShrinkwrap(pkg, deps, l);
-    assert.equal(sw.packages["node_modules/a"].version, "1.0.0");
-    assert.equal(sw.packages["node_modules/c/node_modules/a"].version, "2.0.0");
+    const stripped = stripRuntimeDependencies(pkg, ["THIRD-PARTY-LICENSES.txt", "dist"]);
+    assert.equal("dependencies" in stripped, false);
+    assert.deepEqual(stripped.files, ["dist", "THIRD-PARTY-LICENSES.txt"]);
+    assert.deepEqual(pkg.dependencies, { commander: "^15.1.0", zod: "^4.6.7" });
   });
-  it("refuses a dependency whose hash is not in the lockfile", () => {
-    assert.throws(() => buildShrinkwrap(pkg, { zzz: { version: "9.9.9", resolved: "u" } }, integrity), /no integrity hash for zzz@9.9.9/);
+
+  it("collects deterministic third-party license notices across direct and transitive dependencies", () => {
+    const dir = mkdtempSync(join(tmpdir(), "callsign-licenses-"));
+    try {
+      const aDir = join(dir, "a");
+      const bDir = join(dir, "b");
+      mkdirSync(aDir, { recursive: true });
+      mkdirSync(bDir, { recursive: true });
+      writeFileSync(join(aDir, "package.json"), JSON.stringify({ name: "a", version: "1.0.0", license: "MIT" }));
+      writeFileSync(join(aDir, "LICENSE-MIT"), "MIT License A\r\n");
+      writeFileSync(join(bDir, "package.json"), JSON.stringify({ name: "@scope/b", version: "2.0.0", license: "Apache-2.0" }));
+      writeFileSync(join(bDir, "LICENSE"), "Apache License B\n");
+      const deps = {
+        a: { version: "1.0.0", path: aDir, dependencies: { "@scope/b": { version: "2.0.0", path: bDir } } },
+        "@scope/b": { version: "2.0.0", path: bDir },
+      };
+      const out1 = collectThirdPartyLicenses(deps);
+      const out2 = collectThirdPartyLicenses(deps);
+      assert.equal(out1, out2);
+      assert.equal(out1.includes("\r"), false);
+      assert.match(out1, /- @scope\/b@2\.0\.0\n- a@1\.0\.0/);
+      assert.match(out1, /@scope\/b@2\.0\.0 \(Apache-2\.0\)/);
+      assert.match(out1, /Apache License B/);
+      assert.match(out1, /a@1\.0\.0 \(MIT\)/);
+      assert.match(out1, /MIT License A/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
