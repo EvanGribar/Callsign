@@ -583,6 +583,90 @@ describe("Java, Kotlin, C# and PHP", () => {
     expect(out.startsWith(`<?php\nnamespace App;\n\n#[Route('/orders')]`)).toBe(true);
     expect((await fx.cli("check")).code).toBe(0);
   });
+
+  it("C#: stops at ternary colons and classifies brace-only object-initializer throws", async () => {
+    const src = `using System;
+
+namespace Shop;
+
+public class Orders
+{
+    public int Load(bool bad, bool alt)
+    {
+        var a = bad ? throw new ArgumentException("bad") : 42;
+        var b = bad ? throw new CustomException<int?> { StatusCode = 404 } : 42;
+        if (bad) throw new CustomException { StatusCode = 404 };
+        if (alt)
+            throw new CustomException
+            {
+                StatusCode = 500
+            };
+        if (bad && alt) throw new CustomException { StatusCode = 404 }.WithDetail();
+        if (!bad) throw new InvalidOperationException("x").WithDetail();
+        if (!alt) throw global::System.Errors.Make();
+        var c = bad ? throw alt ? new ArgumentException("a") : new InvalidOperationException("b") : 42;
+        throw new Foo;
+    }
+}
+`;
+    fx = fixture({ "src/Orders.cs": src }, config(["**/*.cs"]));
+    const gen = await fx.cli("generate", "--json");
+    expect(gen.code).toBe(0);
+    expect(gen.json.assigned.map((s: any) => [s.line, s.kind, s.symbol, s.message])).toEqual([
+      [9, "ArgumentException", "Orders.Load", "bad"],
+      [10, "CustomException", "Orders.Load", null],
+      [11, "CustomException", "Orders.Load", null],
+      [13, "CustomException", "Orders.Load", null],
+    ]);
+    expect(gen.json.ambiguous.map((a: any) => [a.line, a.expression])).toEqual([
+      [17, "new CustomException { StatusCode = 404 }.WithDetail()"],
+      [18, 'new InvalidOperationException("x").WithDetail()'],
+      [19, "global::System.Errors.Make()"],
+      [20, 'alt ? new ArgumentException("a") : new InvalidOperationException("b")'],
+    ]);
+    expect(gen.json.throwSummary).toMatchObject({ skipped: 1, skippedBy: { other: 1 } });
+    const out = blind(fx.read("src/Orders.cs"));
+    expect(out).toContain(`var a = bad ? throw Callsign.Identify(new ArgumentException("bad"), "CODE") : 42;`);
+    expect(out).toContain(`var b = bad ? throw Callsign.Identify(new CustomException<int?> { StatusCode = 404 }, "CODE") : 42;`);
+    expect(out).toContain(`if (bad) throw Callsign.Identify(new CustomException { StatusCode = 404 }, "CODE");`);
+    expect(out).toContain(`throw Callsign.Identify(new CustomException\n            {\n                StatusCode = 500\n            }, "CODE");`);
+    expect((await fx.cli("check")).code).toBe(0);
+  });
+
+  it("PHP: stops at ternary colons while preserving :: scope resolution and nested ternaries", async () => {
+    const src = `<?php
+namespace App;
+
+class Orders
+{
+    public function load(bool $bad, bool $alt): int
+    {
+        $a = $bad ? throw new \\InvalidArgumentException('bad') : 42;
+        $b = $bad ? throw new OrderNotFound : 42;
+        if ($bad) throw Errors::make();
+        $c = $bad ? throw $alt ? new \\RuntimeException('a') : new \\LogicException('b') : 42;
+        if ($alt) throw (new \\RuntimeException('x'))->withDetail();
+        return $a + $b + $c;
+    }
+}
+`;
+    fx = fixture({ "src/Orders.php": src }, config(["**/*.php"]));
+    const gen = await fx.cli("generate", "--json");
+    expect(gen.code).toBe(0);
+    expect(gen.json.assigned.map((s: any) => [s.line, s.kind, s.symbol, s.message])).toEqual([
+      [8, "InvalidArgumentException", "Orders.load", "bad"],
+      [9, "OrderNotFound", "Orders.load", null],
+    ]);
+    expect(gen.json.ambiguous.map((a: any) => [a.line, a.expression])).toEqual([
+      [10, "Errors::make()"],
+      [11, "$alt ? new \\RuntimeException('a') : new \\LogicException('b')"],
+      [12, "(new \\RuntimeException('x'))->withDetail()"],
+    ]);
+    const out = blind(fx.read("src/Orders.php"));
+    expect(out).toContain(`$a = $bad ? throw \\Callsign\\identify(new \\InvalidArgumentException('bad'), 'CODE') : 42;`);
+    expect(out).toContain(`$b = $bad ? throw \\Callsign\\identify(new OrderNotFound, 'CODE') : 42;`);
+    expect((await fx.cli("check")).code).toBe(0);
+  });
 });
 
 describe("Ruby", () => {
