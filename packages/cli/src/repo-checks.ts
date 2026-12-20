@@ -1,9 +1,11 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
-import { AGENTS_SNIPPET } from "./agents-snippet.js";
+import { join, relative, resolve } from "node:path";
 import { CiCoverage, isDirectory, readTextFile, type CiProject } from "./ci-coverage.js";
+import { detectCliRunner, readPackageJson, suggestNamespace, suggestProjectName, upToRepoRoot, type PackageJson } from "./runner.js";
 import { toPosix } from "./util.js";
 import { findWorkspace } from "./workspaces.js";
+
+export { readPackageJson, upToRepoRoot, type PackageJson };
 
 export type DoctorStatus = "pass" | "warn" | "fail" | "skip";
 
@@ -48,14 +50,6 @@ export interface DoctorCheck {
   fix: DoctorFix | null;
 }
 
-export interface PackageJson {
-  name?: string;
-  dependencies?: Record<string, string>;
-  devDependencies?: Record<string, string>;
-  optionalDependencies?: Record<string, string>;
-  scripts?: Record<string, string>;
-}
-
 export const REPO_URL = "https://github.com/EvanGribar/Callsign";
 
 /** A documentation page as it was at `version`, readable without a checkout of the repository. */
@@ -64,31 +58,6 @@ export function docsUrl(version: string, page: string): string {
 }
 
 export const AGENTS_HEADING = /^## Error codes \(Callsign\)\s*$/m;
-
-export function readPackageJson(root: string): PackageJson | null {
-  const path = join(root, "package.json");
-  if (!existsSync(path)) return null;
-  try {
-    return JSON.parse(readFileSync(path, "utf8")) as PackageJson;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * The project root and its parents up to the git repository root, so a package
- * inside a monorepo sees the repository's CI and agent instructions.
- */
-export function upToRepoRoot(root: string): string[] {
-  const dirs = [root];
-  for (let dir = root; !existsSync(join(dir, ".git")); ) {
-    const parent = dirname(dir);
-    if (parent === dir) return [root]; // not in a git repository
-    dirs.push(parent);
-    dir = parent;
-  }
-  return dirs;
-}
 
 /** `file` in `dir`, as a path relative to the project root. */
 function shown(root: string, dir: string, file: string): string {
@@ -144,13 +113,15 @@ export function checkCi(root: string, pkg: PackageJson | null): DoctorCheck {
   };
 }
 
-export function checkAgents(root: string, version: string): DoctorCheck {
+export function checkAgents(root: string, version: string, namespace?: string): DoctorCheck {
   const candidates = upToRepoRoot(root).flatMap((dir) =>
     ["AGENTS.md", "CLAUDE.md"].filter((f) => readTextFile(join(dir, f), (p) => readFileSync(p, "utf8")) !== null).map((f) => shown(root, dir, f)),
   );
   const found = candidates.filter((f) => AGENTS_HEADING.test(readTextFile(join(root, f), (p) => readFileSync(p, "utf8")) ?? ""));
   if (found.length > 0) return { id: "agents", status: "pass", message: "Agent instructions found", details: found, fix: null };
   const target = candidates[0] ?? "AGENTS.md";
+  const { runner } = detectCliRunner(root);
+  const ns = namespace ?? suggestNamespace(suggestProjectName(root)) ?? "APP";
   return {
     id: "agents",
     status: "warn",
@@ -160,7 +131,7 @@ export function checkAgents(root: string, version: string): DoctorCheck {
       action: "add-agent-instructions",
       command: null,
       autoFixable: false,
-      instructions: `Append this block to ${target}, replacing \`npx --no -- callsign\` with the project's own runner (pnpm exec callsign, yarn callsign, bun run callsign) if it is not npm:\n\n${AGENTS_SNIPPET}`,
+      instructions: `Run \`${runner} setup --ci none\` to add the \`## Error codes (Callsign)\` section to ${target} (namespace ${ns}), or add it by hand so agents use \`${runner} context <code> --json\` (or \`inspect\` on CLI <=0.5.0) to look up codes, never hand-write Callsign error codes, and run \`${runner} check --json\` (and \`generate --json\` if needed) before finishing.`,
       docs: docsUrl(version, "agents.md"),
     },
   };

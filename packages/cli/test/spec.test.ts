@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import { afterEach, describe, expect, it } from "vitest";
+import { CONFIG_KEYS, CONFIG_SCHEMA_URL, ENFORCEMENT_LEVELS, EXPOSURE_LEVELS, PACKAGE_ERROR_KEYS, configSchema } from "../src/config.js";
 import { isValidCode } from "../src/ids.js";
 import { readManifest } from "../src/manifests.js";
 import { parseRegistryText } from "../src/registry.js";
@@ -23,7 +24,7 @@ const SPEC = fileURLToPath(new URL("../../../spec/", import.meta.url));
 const readJson = (path: string): any => JSON.parse(readFileSync(path, "utf8"));
 
 const ajv = new Ajv2020({ allErrors: true, strict: true });
-const SCHEMAS = ["registry", "manifest", "baseline", "check-result", "diff-result", "problem-details", "exposure-result"] as const;
+const SCHEMAS = ["config", "registry", "manifest", "baseline", "check-result", "diff-result", "problem-details", "exposure-result"] as const;
 type Name = (typeof SCHEMAS)[number];
 const validators = Object.fromEntries(SCHEMAS.map((n) => [n, ajv.compile(readJson(join(SPEC, `schemas/${n}.schema.json`)))])) as Record<Name, ReturnType<typeof ajv.compile>>;
 
@@ -90,6 +91,25 @@ describe("real output matches the schemas", () => {
     const r = await fx.cli("exposure", "--json");
     expectValid("exposure-result", r.json);
     expect(r.json.findings).toHaveLength(1);
+  });
+
+  it("callsign init writes a valid config with $schema first and passes check", async () => {
+    fx = fixture({ "src/a.ts": `export function a() {\n  return 1;\n}\n` }, null);
+    const initRes = await fx.cli("init", "--namespace", "APP", "--json");
+    expect(initRes.code).toBe(0);
+    const rawText = readFileSync(join(fx.root, "callsign.config.json"), "utf8");
+    const parsed = JSON.parse(rawText);
+    expect(Object.keys(parsed)[0]).toBe("$schema");
+    expect(parsed.$schema).toBe(CONFIG_SCHEMA_URL);
+    expectValid("config", parsed);
+    const checkRes = await fx.cli("check", "--json");
+    expect(checkRes.code).toBe(0);
+  });
+
+  it("bundled @callsign/cli config.schema.json matches spec/schemas/config.schema.json", () => {
+    const specText = readFileSync(join(SPEC, "schemas/config.schema.json"), "utf8");
+    const bundledText = readFileSync(new URL("../config.schema.json", import.meta.url), "utf8");
+    expect(bundledText).toBe(specText);
   });
 
   it("every issue type and fix action the CLI can emit is in the schema", () => {
@@ -237,6 +257,56 @@ describe("runtime validators agree with the schemas", () => {
     for (const extra of bad) {
       expect(validators.manifest(manifestDoc(extra)), JSON.stringify(extra)).toBe(false);
       expect(readManifestText(manifestDoc(extra)), JSON.stringify(extra)).toThrow();
+    }
+  });
+
+  it("config.schema.json stays in sync with configSchema", () => {
+    const schema = readJson(join(SPEC, "schemas/config.schema.json"));
+    expect(Object.keys(schema.properties).sort()).toEqual([...CONFIG_KEYS].sort());
+    expect(Object.keys(schema.$defs.packageErrorEntry.properties).sort()).toEqual([...PACKAGE_ERROR_KEYS].sort());
+    expect(schema.properties.enforcement.enum).toEqual([...ENFORCEMENT_LEVELS]);
+    expect(schema.properties.exposure.enum).toEqual([...EXPOSURE_LEVELS]);
+
+    const validConfigs: object[] = [
+      {},
+      { $schema: CONFIG_SCHEMA_URL },
+      { namespace: "APP", include: ["src/**/*.ts"], exclude: ["**/*.test.ts"], registry: ".callsign/errors.json" },
+      { gitignore: false, tsconfig: false },
+      { tsconfig: "tsconfig.app.json", baseline: ".callsign/base.json" },
+      { packageErrors: { commander: { classes: ["InvalidArgumentError"] }, "@acme/err": { factories: ["make"], classFactories: ["define"] } } },
+      { errorClasses: { python: ["HTTPError"] } },
+      { strict: true },
+      { strict: true, enforcement: "strict" },
+      { strict: false, enforcement: "default" },
+      { strict: false, enforcement: "baseline" },
+      { enforcement: "baseline", exposure: "strict" },
+    ];
+    for (const doc of validConfigs) {
+      expect(configSchema.safeParse(doc).success, JSON.stringify(doc)).toBe(true);
+      expectValid("config", doc);
+    }
+
+    const invalidConfigs: object[] = [
+      { includes: ["src/**/*.ts"] },
+      { packageErrors: { commander: { class: ["InvalidArgumentError"] } } },
+      { strict: true, enforcement: "default" },
+      { strict: true, enforcement: "baseline" },
+      { strict: false, enforcement: "strict" },
+      { namespace: "app" },
+      { namespace: "A" },
+      { include: [] },
+      { include: ["/etc/passwd"] },
+      { include: ["../src/**/*.ts"] },
+      { registry: "../errors.json" },
+      { baseline: "/tmp/baseline.json" },
+      { tsconfig: "../tsconfig.json" },
+      { tsconfig: true },
+      { enforcement: "warn" },
+      { exposure: "warn" },
+    ];
+    for (const doc of invalidConfigs) {
+      expect(configSchema.safeParse(doc).success, JSON.stringify(doc)).toBe(false);
+      expect(validators.config(doc), JSON.stringify(doc)).toBe(false);
     }
   });
 });

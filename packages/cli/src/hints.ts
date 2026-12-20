@@ -103,7 +103,8 @@ export function fixHint(issue: Omit<CheckIssue, "fix">, { registryFile, baseline
         action: "replace-invalid-identifier",
         command: GENERATE,
         autoFixable: false,
-        instructions: "Remove this identify() wrapper by hand (never invent a code), then run generate to assign a valid one.",
+        instructions:
+          "Remove this identify() wrapper by hand (never invent a code). If the error is ambiguous, add `// callsign-track` on the line above it. Then run generate to assign a valid code.",
       };
     case "unresolved-error":
       return {
@@ -111,7 +112,7 @@ export function fixHint(issue: Omit<CheckIssue, "fix">, { registryFile, baseline
         command: null,
         autoFixable: false,
         instructions:
-          "Make the error provable (import the class or factory directly, or list the package's error in packageErrors in callsign.config.json), wrap it by hand with identify() and a new code, or put a `// callsign-ignore` comment on the line above if it should not get a code. Then check again. Never add it to the baseline to make check pass.",
+          "Make the error provable (import the class or factory directly, or list the package's error in packageErrors in callsign.config.json), add `// callsign-track` on the line above and run `callsign generate` to assign a code, or add `// callsign-ignore` on the line above if it should not get a code. Then check again. Never invent a code by hand or add the location to the baseline to make check pass.",
       };
     case "parse-error":
       return {

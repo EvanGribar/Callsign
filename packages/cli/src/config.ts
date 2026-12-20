@@ -5,13 +5,13 @@ import { resolveInside } from "./boundary.js";
 import { formatIssues } from "./util.js";
 
 export const CONFIG_FILE = "callsign.config.json";
+export const CONFIG_SCHEMA_URL = "https://raw.githubusercontent.com/EvanGribar/Callsign/main/spec/schemas/config.schema.json";
 export const RUNTIME_MODULE = "@callsign/runtime";
 
 /** How strictly `check` treats ambiguous error locations. */
 export const ENFORCEMENT_LEVELS = ["default", "strict", "baseline"] as const;
 export type Enforcement = (typeof ENFORCEMENT_LEVELS)[number];
 export const EXPOSURE_LEVELS = ["report", "strict"] as const;
-export type ExposureLevel = (typeof EXPOSURE_LEVELS)[number];
 
 const DEFAULT_EXCLUDE = [
   "**/.callsign/**",
@@ -34,7 +34,15 @@ function isProjectRelative(p: string): boolean {
   return !isAbsolute(p) && !/^(?:[a-zA-Z]:|[\\/])/.test(p) && !p.split(/[\\/]/).includes("..");
 }
 
-const configSchema = z
+const packageErrorEntrySchema = z
+  .object({
+    classes: z.array(z.string().min(1)).optional(),
+    factories: z.array(z.string().min(1)).optional(),
+    classFactories: z.array(z.string().min(1)).optional(),
+  })
+  .strict();
+
+const configBaseSchema = z
   .object({
     $schema: z.string().optional(),
     namespace: z
@@ -65,16 +73,7 @@ const configSchema = z
       .optional(),
     /** Error classes, factories and class factories exported by packages, added to the built-in list. */
     packageErrors: z
-      .record(
-        z.string().min(1),
-        z
-          .object({
-            classes: z.array(z.string().min(1)).optional(),
-            factories: z.array(z.string().min(1)).optional(),
-            classFactories: z.array(z.string().min(1)).optional(),
-          })
-          .strict(),
-      )
+      .record(z.string().min(1), packageErrorEntrySchema)
       .default({}),
     /**
      * Languages other than JavaScript: exception classes (by name, per language id) that Callsign
@@ -102,7 +101,12 @@ const configSchema = z
       .refine(isProjectRelative, "baseline must be a relative path inside the project (no absolute paths or ..)")
       .default(".callsign/baseline.json"),
   })
-  .strict()
+  .strict();
+
+export const CONFIG_KEYS: readonly string[] = Object.keys(configBaseSchema.shape);
+export const PACKAGE_ERROR_KEYS: readonly string[] = Object.keys(packageErrorEntrySchema.shape);
+
+export const configSchema = configBaseSchema
   .superRefine((c, ctx) => {
     if (c.strict === true && c.enforcement !== undefined && c.enforcement !== "strict") {
       ctx.addIssue({ code: "custom", path: ["strict"], message: `"strict": true conflicts with "enforcement": "${c.enforcement}"; remove "strict"` });
@@ -137,6 +141,12 @@ export class ConfigError extends Error {
   }
 }
 
+function validConfigKeysForPath(path: readonly PropertyKey[]): readonly string[] | undefined {
+  if (path.length === 0) return CONFIG_KEYS;
+  if (path.length === 2 && path[0] === "packageErrors") return PACKAGE_ERROR_KEYS;
+  return undefined;
+}
+
 export function loadConfig(root: string): LoadedConfig {
   const path = resolveInside(root, CONFIG_FILE, CONFIG_FILE);
   let raw: unknown = {};
@@ -152,7 +162,7 @@ export function loadConfig(root: string): LoadedConfig {
   if (!parsed.success) {
     throw new ConfigError(
       `${CONFIG_FILE} is invalid`,
-      formatIssues(parsed.error.issues),
+      formatIssues(parsed.error.issues, { validKeysForPath: validConfigKeysForPath }),
     );
   }
   return {
@@ -170,6 +180,7 @@ export function writeDefaultConfig(root: string, namespace: string, layout?: { i
     throw new ConfigError("Invalid namespace", parsed.error.issues.map((i) => i.message));
   }
   const body = {
+    $schema: CONFIG_SCHEMA_URL,
     namespace: parsed.data.namespace,
     include: layout?.include ?? parsed.data.include,
     exclude: layout?.exclude ?? ["**/*.test.*", "**/*.spec.*"],

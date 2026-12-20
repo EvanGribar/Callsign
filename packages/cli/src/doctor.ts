@@ -13,14 +13,12 @@ import {
   checkAgents,
   checkCi,
   docsUrl,
-  readPackageJson,
-  upToRepoRoot,
   type DoctorCheck,
   type DoctorCheckId,
   type DoctorFix,
   type DoctorStatus,
-  type PackageJson,
 } from "./repo-checks.js";
+import { readPackageJson, suggestNamespace, suggestProjectName, upToRepoRoot, type PackageJson } from "./runner.js";
 import { codeOnly, importsModule, usesName } from "./wiring.js";
 import type { ScanResult } from "./scan-types.js";
 import { toPosix } from "./util.js";
@@ -154,7 +152,7 @@ async function diagnose(root: string, version: string): Promise<{ loaded: Loaded
   const foreignNative = [
     ...new Set(
       scanFiles
-        .filter((f) => f.language !== undefined && f.instrument && f.sites.some((s) => s.code !== null && s.type !== "failure-site"))
+        .filter((f) => f.language !== undefined && f.instrument && f.sites.some((s) => s.type !== "failure-site"))
         .map((f) => f.language!),
     ),
   ];
@@ -170,7 +168,8 @@ async function diagnose(root: string, version: string): Promise<{ loaded: Loaded
   }
   checks.push(loaded ? checkExposure(checked?.exposure ?? await exposureReport(loaded, checked ? { registry: checked.registry, scan: checked.scan } : {})) : skipped("exposure", "Skipped: the configuration is invalid"));
   checks.push(checkCi(root, pkg));
-  checks.push(checkAgents(root, version));
+  const namespace = loaded?.fromFile ? loaded.config.namespace : (suggestNamespace(suggestProjectName(root)) ?? "APP");
+  checks.push(checkAgents(root, version, namespace));
   if (checked) {
     const stripped = new Map<ScanResult["files"][number], string>();
     const strip = (file: ScanResult["files"][number]): string => {
@@ -379,7 +378,15 @@ function goRuntimeStatus(root: string): string | null {
   return null;
 }
 
-function foreignRuntimeDetails(root: string, version: string, foreignIds: string[]): {
+const MANUAL_RUNTIME_STEPS: Record<string, string> = {
+  java: "Java: add the JVM runtime from `runtimes/jvm` in the Callsign repository (`mvn install` in `runtimes/jvm` or copy the single source file; see `runtimes/examples`).",
+  kotlin: "Kotlin: add the JVM runtime from `runtimes/jvm` in the Callsign repository (`mvn install` in `runtimes/jvm` or copy the single source file; see `runtimes/examples`).",
+  csharp: "C#: add the .NET runtime from `runtimes/dotnet` in the Callsign repository (a `ProjectReference` or copy the single source file; see `runtimes/examples`).",
+  php: "PHP: add the PHP runtime from `runtimes/php` in the Callsign repository (a Composer `path` repository or copy the single source file; see `runtimes/examples`).",
+  ruby: "Ruby: add the Ruby runtime from `runtimes/ruby` in the Callsign repository (`gem build` in `runtimes/ruby` or copy the single source file; see `runtimes/examples`).",
+};
+
+export function foreignRuntimeDetails(root: string, version: string, foreignIds: string[]): {
   verified: string[];
   missingIds: string[];
   unverifiedNames: string[];
@@ -408,10 +415,10 @@ function foreignRuntimeDetails(root: string, version: string, foreignIds: string
     } else {
       const name = languageById(id)?.name ?? id;
       unverifiedNames.push(name);
+      const manual = MANUAL_RUNTIME_STEPS[id];
+      if (manual) steps.push(manual);
+      else steps.push(`Make sure the ${name} runtime library from runtimes/ in the Callsign repository is added to the project.`);
     }
-  }
-  if (unverifiedNames.length > 0) {
-    steps.push(`Make sure the ${unverifiedNames.join(", ")} runtime library from runtimes/ in the Callsign repository is added to the project.`);
   }
   return { verified, missingIds, unverifiedNames, instructions: steps.join(" ") };
 }
@@ -598,7 +605,7 @@ function checkAmbiguous(r: CheckResult): DoctorCheck {
         command: null,
         autoFixable: false,
         instructions:
-          'Make them provable or wrap them with identify() by hand, or ask the project owner whether to set "enforcement": "strict" or "baseline" (then run callsign baseline) in callsign.config.json.',
+          'Make them provable (import the class or factory directly, or add the package to packageErrors), add `// callsign-track` on the line above and run `callsign generate`, or mark them `// callsign-ignore`; or ask the project owner whether to set "enforcement": "strict" or "baseline" (then run callsign baseline) in callsign.config.json.',
       },
     };
   }
@@ -636,7 +643,6 @@ function checkExposure(r: ExposureReport): DoctorCheck {
 function shown(root: string, dir: string, file: string): string {
   return toPosix(relative(root, join(dir, file)));
 }
-
 // ---------------------------------------------------------------- monitoring
 
 function checkMonitoring(pkg: PackageJson | null, scan: ScanResult, version: string, strip: (file: ScanResult["files"][number]) => string = (f) => codeOnly(f.source)): DoctorCheck {

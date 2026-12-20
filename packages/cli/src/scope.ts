@@ -10,7 +10,7 @@
  * understood, it should cause a site to be skipped, never rewritten unsafely.
  */
 
-import { patternNames, staticString, unwrapTs, type Node } from "./ast.js";
+import { forEachChild, patternNames, staticString, unwrapTs, type Node } from "./ast.js";
 import { groupBy } from "./util.js";
 
 export interface Binding {
@@ -219,33 +219,7 @@ export function collectBindings(program: Node, runtimeModule: string): Binding[]
       }
     }
     ancestors.push(node);
-    for (const key in node) {
-      if (!Object.hasOwn(node, key)) continue;
-      switch (key) {
-        case "loc":
-        case "start":
-        case "end":
-        case "type":
-        case "extra":
-        case "range":
-        case "leadingComments":
-        case "trailingComments":
-        case "innerComments":
-        case "tokens":
-          continue;
-        default:
-          break;
-      }
-      const value = node[key];
-      if (Array.isArray(value)) {
-        for (let i = 0; i < value.length; i++) {
-          const child = value[i];
-          if (child !== null && typeof child === "object" && typeof child.type === "string") visit(child);
-        }
-      } else if (value !== null && typeof value === "object" && typeof value.type === "string") {
-        visit(value);
-      }
-    }
+    forEachChild(node, visit);
     ancestors.pop();
   };
   visit(program);
