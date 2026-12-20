@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { scanSource } from "../src/scan.js";
+import { fixture, type Fixture } from "./helpers.js";
 
 const RT = `import { identify } from "@callsign/runtime";\n`;
 
@@ -311,5 +312,37 @@ function g() { throw new TypeError("g"); }`,
     } finally {
       Reflect.deleteProperty(Object.prototype, key);
     }
+  });
+});
+
+describe("default scan: declaration exclusions", () => {
+  let fx: Fixture | undefined;
+  afterEach(() => {
+    fx?.cleanup();
+    fx = undefined;
+  });
+
+  it("excludes .d.ts, .d.mts, and .d.cts by default while scanning .ts, .mts, and .cts", async () => {
+    fx = fixture(
+      {
+        "src/types.d.ts": `export const VERSION: string;\nexport function helper(): void;\n`,
+        "src/types.d.mts": `export const ESM_VERSION: string;\nexport function esmHelper(): void;\n`,
+        "src/types.d.cts": `export const CJS_VERSION: string;\nexport function cjsHelper(): void;\n`,
+        "src/index.ts": `export function fromTs() {\n  throw new Error("ts");\n}\n`,
+        "src/index.mts": `export function fromMts() {\n  throw new Error("mts");\n}\n`,
+        "src/utils.cts": `export function fromCts() {\n  throw new Error("cts");\n}\n`,
+      },
+      null,
+    );
+
+    const res = await fx.cli("scan", "--json");
+    expect(res.code).toBe(0);
+    expect(res.json.problems).toEqual([]);
+    expect(res.json.filesAnalyzed).toBe(3);
+    expect(res.json.sites.map((s: any) => [s.file, s.symbol, s.message])).toEqual([
+      ["src/index.mts", "fromMts", "mts"],
+      ["src/index.ts", "fromTs", "ts"],
+      ["src/utils.cts", "fromCts", "cts"],
+    ]);
   });
 });
