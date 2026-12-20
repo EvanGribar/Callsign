@@ -66,7 +66,7 @@ export function detectLanguages(root: string): LanguageUse[] {
   const exts = [...JS_EXTENSIONS, ...LANGUAGES.flatMap((l) => l.extensions)].map((e) => e.slice(1));
   const files = globSync([`**/*.{${[...new Set(exts)].join(",")}}`], {
     cwd: root,
-    ignore: [...NEVER, "**/*.d.ts", "**/*.min.js"],
+    ignore: [...NEVER, "**/*.d.ts", "**/*.d.mts", "**/*.d.cts", "**/*.min.js"],
     onlyFiles: true,
     dot: false,
     expandDirectories: false,

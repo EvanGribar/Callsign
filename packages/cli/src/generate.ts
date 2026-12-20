@@ -5,7 +5,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { atomicWrite } from "./atomic-write.js";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { isInsideRoot, isSymlink } from "./boundary.js";
-import { RUNTIME_MODULE, type LoadedConfig } from "./config.js";
+import { stagedFiles, type StagedFiles } from "./changed.js";
+import { ConfigError, RUNTIME_MODULE, type LoadedConfig } from "./config.js";
+import { matchesTargetPaths, resolveTargetPaths } from "./target-paths.js";
 import { resolveDuplicate, type DuplicateResolution } from "./duplicates.js";
 import type { ErrorIndex } from "./errors.js";
 import { findReuses, retiredHistory } from "./integrity.js";
@@ -17,12 +19,25 @@ import { groupBy } from "./util.js";
 import { languageOf } from "./languages/catalog.js";
 import type { ForeignIndex } from "./languages/foreign.js";
 
+export type GenerateScope =
+  | { mode: "full" }
+  | { mode: "staged"; stagedFiles: string[] }
+  | { mode: "paths"; paths: string[] };
+
 export interface GenerateOptions {
   dryRun?: boolean;
   /** Give copies of a duplicated code new codes when the original is clear from the registry. */
   fixDuplicates?: boolean;
   /** Give errors that carry a retired code of a different error a new code. */
   fixReused?: boolean;
+  /** Only instrument files staged in the git index. */
+  staged?: boolean;
+  /** Only instrument the given project-relative files or directories. */
+  paths?: string[];
+  /** With `staged`: the answer already computed for this project (a workspace asks git once per repository). */
+  stagedResult?: StagedFiles;
+  /** Already-resolved project-relative target paths (internal, used by workspace routing). */
+  resolvedPaths?: string[];
   idSource?: IdSource;
 }
 
@@ -34,6 +49,7 @@ export const PROVISIONAL_NOTICE =
 
 export interface GenerateResult {
   dryRun: boolean;
+  scope: GenerateScope;
   /** True with --dry-run: every code in `assigned`, `recoded` and `registry.changes` is a provisional preview, not the code a real run assigns. */
   provisional: boolean;
   /** `PROVISIONAL_NOTICE` when `provisional`, otherwise null. */
@@ -452,19 +468,36 @@ export async function generateFromScan(
   validated?: { regPath: string; read: ReadRegistry },
 ): Promise<GenerateResult> {
   const dryRun = options.dryRun ?? false;
+  let scope: GenerateScope = { mode: "full" };
+  let inScope: ((file: string) => boolean) | null = null;
+  if (options.staged) {
+    const staged = options.stagedResult ?? stagedFiles(loaded.root);
+    if (!staged.ok) {
+      throw new ConfigError(`Cannot resolve --staged files: ${staged.reason}`);
+    }
+    scope = { mode: "staged", stagedFiles: staged.files };
+    const stagedSet = new Set(staged.files);
+    inScope = (file) => stagedSet.has(file);
+  } else if (options.resolvedPaths !== undefined || options.paths !== undefined) {
+    const targets = options.resolvedPaths ?? resolveTargetPaths(loaded.root, options.paths!);
+    scope = { mode: "paths", paths: targets.map((t) => (t === "" ? "." : t)) };
+    inScope = (file) => matchesTargetPaths(file, targets);
+  }
+
   const { namespace } = loaded.config;
   const { regPath, read: { registry: previous, conflicted } } = validated ?? validateGenerateRegistry(loaded);
   const scan = snapshot ?? await scanProject(loaded);
 
   const result: GenerateResult = {
     dryRun,
+    scope,
     provisional: dryRun,
     provisionalNotice: dryRun ? PROVISIONAL_NOTICE : null,
     assigned: [],
     preserved: 0,
     filesChanged: [],
     skipped: [],
-    ambiguous: scan.ambiguous,
+    ambiguous: inScope ? scan.ambiguous.filter((a) => inScope(a.file)) : scan.ambiguous,
     throwSummary: summarizeThrows(scan.throws),
     duplicates: [],
     recoded: [],
@@ -481,7 +514,7 @@ export async function generateFromScan(
 
   const { identified, valid, invalid } = splitSites(scan, namespace);
   result.preserved = identified.length;
-  result.invalid = invalid.map(viewSite);
+  result.invalid = (inScope ? invalid.filter((s) => inScope(s.file)) : invalid).map(viewSite);
 
   // Duplicates: decide which location is the original from the registry. With
   // --fix-duplicates, copies of a clearly identified original get new codes;
@@ -489,7 +522,7 @@ export async function generateFromScan(
   const resolutions = findDuplicates(valid).map((d) => resolveDuplicate(d, previous?.errors[d.code]));
   // Retired codes on a different error: never reactivated. With --fix-reused they get new codes.
   const reuses = findReuses(valid, retiredHistory(previous)).map((r) => r.site);
-  result.reused = reuses.map(viewSite);
+  result.reused = (inScope ? reuses.filter((s) => inScope(s.file)) : reuses).map(viewSite);
   const reusedSet = new Set<ErrorSite>(options.fixReused ? reuses : []);
   const copiesByFile = groupBy(
     [...new Set<ErrorSite>([...(options.fixDuplicates ? resolutions.flatMap((r) => r.copies) : []), ...reusedSet])],
@@ -507,6 +540,7 @@ export async function generateFromScan(
   const failedCopies = new Map<ErrorSite, string>();
 
   for (const fs of scan.files) {
+    if (inScope && !inScope(fs.file)) continue;
     const plan = planWraps(fs);
     result.skipped.push(...plan.skipped);
     const { recodable, failed } = splitCopies(fs, copiesByFile.get(fs.file) ?? []);
@@ -545,7 +579,8 @@ export async function generateFromScan(
     }
   }
 
-  result.duplicates = unfixedDuplicates(resolutions, recodedOld, failedCopies, options.fixDuplicates ?? false);
+  const allDuplicates = unfixedDuplicates(resolutions, recodedOld, failedCopies, options.fixDuplicates ?? false);
+  result.duplicates = inScope ? allDuplicates.filter((d) => d.sites.some((s) => inScope(s.file))) : allDuplicates;
 
   const siteKey = (s: { file: string; line: number; column: number }) => `${s.file}:${s.line}:${s.column}`;
   const recodedReusedSites = new Set(result.recodedReused.map(siteKey));
@@ -557,7 +592,23 @@ export async function generateFromScan(
     if (view) view.reason = reason;
   }
   const { registry, changes } = reconcile(namespace, [...valid.filter((s) => !recodedOld.has(s)), ...newSites], previous);
-  result.registry.changes = changes;
+  // Scoped generate must never retire registry codes belonging to untouched files outside the target scope.
+  let finalChanges = changes;
+  if (inScope && previous) {
+    const preservedRetired = new Set<string>();
+    for (const c of changes) {
+      if (c.change !== "retired") continue;
+      const prevEntry = previous.errors[c.code];
+      if (prevEntry && prevEntry.status === "active" && !inScope(prevEntry.file)) {
+        registry.errors[c.code] = { ...prevEntry };
+        preservedRetired.add(c.code);
+      }
+    }
+    if (preservedRetired.size > 0) {
+      finalChanges = changes.filter((c) => !(c.change === "retired" && preservedRetired.has(c.code)));
+    }
+  }
+  result.registry.changes = finalChanges;
   const current = existsSync(regPath) ? readFileSync(regPath, "utf8") : null;
   result.registry.changed = current !== serializeRegistry(registry);
   if (!dryRun) writeRegistry(regPath, registry);

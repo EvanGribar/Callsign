@@ -787,7 +787,7 @@ Exit code `0` unless Callsign could not run. At a workspace root it reports ever
 Severity is `ok`, `info`, `warning` or `violation`. A reference to another registered code is not an
 error by itself, and a code that is in the project's namespace but not in the registry is only a
 warning. Only `source` files the project already scans are read: never documentation, generated
-files (`@generated` header), `.d.ts` files, dependencies or release manifests.
+files (`@generated` header), `.d.ts`, `.d.mts`, `.d.cts` files, dependencies or release manifests.
 
 If a file with annotations cannot be parsed, the report lists it under `problems`, says it is
 incomplete, and `doctor` does not report the check as passing. A misspelled intent bracket
