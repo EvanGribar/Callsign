@@ -7,6 +7,7 @@ import { isValidCode } from "./ids.js";
 import { recover, type RecoverResult } from "./recover.js";
 import { BaselineError, updateBaseline, type BaselineEntry, type BaselineResult } from "./baseline.js";
 import { check, type CheckResult } from "./check.js";
+import { formatSarif } from "./sarif.js";
 import { generate, type GenerateResult } from "./generate.js";
 import { doctor, type DoctorCheck, type DoctorResult } from "./doctor.js";
 import { CURRENT, DiffSourceError, diff, formatMarkdown, formatText } from "./diff.js";
@@ -63,11 +64,33 @@ function errorType(err: unknown): string {
   return "internal";
 }
 
+function isFormatJsonArg(argv: string[]): boolean {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === "--format=json") return true;
+    if (arg === "--format" && argv[i + 1] === "json") return true;
+  }
+  return false;
+}
+
+type CheckFormat = "text" | "json" | "sarif";
+
+function resolveCheckFormat(opts: { json?: boolean; format?: string }): CheckFormat {
+  if (opts.format !== undefined && opts.format !== "text" && opts.format !== "json" && opts.format !== "sarif") {
+    throw new ConfigError('--format must be "text", "json" or "sarif"');
+  }
+  if (opts.json && opts.format !== undefined && opts.format !== "json") {
+    throw new ConfigError(`--json cannot be used together with --format ${opts.format}`);
+  }
+  if (opts.format !== undefined) return opts.format;
+  return opts.json ? "json" : "text";
+}
+
 export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
   let exitCode: number = EXIT.ok;
   clearWorkspaceCache();
   const program = new Command();
-  const jsonRequested = argv.includes("--json");
+  const jsonRequested = argv.includes("--json") || isFormatJsonArg(argv);
   program
     .name("callsign")
     .description("Automatic, persistent error identifiers for humans and agents.")
@@ -96,14 +119,14 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     <A extends unknown[]>(command: string, fn: (...args: A) => Promise<number>) =>
     async (...args: A) => {
       const opts = args.find((a) => a && typeof a === "object" && !Array.isArray(a) && !(a instanceof Command)) as
-        | { json?: boolean }
+        | { json?: boolean; format?: string }
         | undefined;
       try {
         exitCode = await fn(...args);
       } catch (err) {
         const type = errorType(err);
         const details = (err as { details?: string[] }).details ?? [];
-        if (opts?.json) {
+        if (opts?.json || opts?.format === "json") {
           emitJson(io, command, false, { error: { type, message: (err as Error).message, details } });
         } else {
           io.err(`Callsign: ${(err as Error).message}`);
@@ -287,24 +310,53 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
     .option("--allow-identifier-changes", "with --base: accept a deliberate replacement of an error's code")
     .option("--strict", "also fail on every ambiguous location (errors Callsign cannot prove), like \"enforcement\": \"strict\"")
     .option("--baseline", "also fail on ambiguous locations not recorded by `callsign baseline`, like \"enforcement\": \"baseline\"")
-    .option("--json", "machine-readable output")
+    .option("--format <format>", "output format: text, json or sarif")
+    .option("--sarif-file <path>", "also write a SARIF 2.1.0 report to a project-relative file")
+    .option("--json", "machine-readable output (alias for --format json)")
     .action(
-      guard("check", async (opts: { changed?: string | true; base?: string; allowIdentifierChanges?: boolean; strict?: boolean; baseline?: boolean; json?: boolean }) => {
-        if (opts.allowIdentifierChanges && opts.base === undefined) throw new ConfigError("--allow-identifier-changes needs --base");
-        if (opts.strict && opts.baseline) throw new ConfigError("--strict and --baseline cannot be used together");
-        const enforcement = opts.strict ? "strict" : opts.baseline ? "baseline" : undefined;
-        const ws = workspace();
-        if (ws) {
-          const r = await checkWorkspace(ws, { changed: opts.changed, enforcement, base: opts.base, allowIdentifierChanges: opts.allowIdentifierChanges });
-          if (opts.json) emitJson(io, "check", r.ok, r);
-          else printWorkspaceCheck(io, r);
-          return r.ok ? EXIT.ok : EXIT.failed;
-        }
-        const r = await check(loadConfig(root()), { changed: opts.changed, enforcement, base: opts.base, allowIdentifierChanges: opts.allowIdentifierChanges });
-        if (opts.json) emitJson(io, "check", r.ok, r);
-        else printCheck(io, r);
-        return r.ok ? EXIT.ok : EXIT.failed;
-      }),
+      guard(
+        "check",
+        async (opts: {
+          changed?: string | true;
+          base?: string;
+          allowIdentifierChanges?: boolean;
+          strict?: boolean;
+          baseline?: boolean;
+          format?: string;
+          sarifFile?: string;
+          json?: boolean;
+        }) => {
+          if (opts.allowIdentifierChanges && opts.base === undefined) throw new ConfigError("--allow-identifier-changes needs --base");
+          if (opts.strict && opts.baseline) throw new ConfigError("--strict and --baseline cannot be used together");
+          const format = resolveCheckFormat(opts);
+          let sarifPath: string | undefined;
+          if (opts.sarifFile !== undefined) {
+            if (!opts.sarifFile.trim()) throw new ConfigError("--sarif-file must not be empty");
+            sarifPath = resolveInside(root(), opts.sarifFile, "--sarif-file");
+            if (sarifPath === root()) throw new BoundaryError(`--sarif-file must be a file path inside the project root, got ${opts.sarifFile}`);
+          }
+          const enforcement = opts.strict ? "strict" : opts.baseline ? "baseline" : undefined;
+          const emitCheckOutput = (r: CheckResult | WorkspaceCheckResult, printText: () => void): number => {
+            const sarifJson =
+              format === "sarif" || sarifPath !== undefined ? JSON.stringify(formatSarif(r, { version: VERSION }), null, 2) : undefined;
+            if (sarifPath !== undefined && sarifJson !== undefined) {
+              mkdirSync(dirname(sarifPath), { recursive: true });
+              writeFileSync(sarifPath, `${sarifJson}\n`);
+            }
+            if (format === "json") emitJson(io, "check", r.ok, r);
+            else if (format === "sarif") io.out(sarifJson!);
+            else printText();
+            return r.ok ? EXIT.ok : EXIT.failed;
+          };
+          const ws = workspace();
+          if (ws) {
+            const r = await checkWorkspace(ws, { changed: opts.changed, enforcement, base: opts.base, allowIdentifierChanges: opts.allowIdentifierChanges });
+            return emitCheckOutput(r, () => printWorkspaceCheck(io, r));
+          }
+          const r = await check(loadConfig(root()), { changed: opts.changed, enforcement, base: opts.base, allowIdentifierChanges: opts.allowIdentifierChanges });
+          return emitCheckOutput(r, () => printCheck(io, r));
+        },
+      ),
     );
 
   program
