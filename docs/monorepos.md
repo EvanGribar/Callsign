@@ -65,7 +65,7 @@ When the folder Callsign runs in is a workspace root and at least one workspace 
 
 | Command | At the workspace root |
 |---|---|
-| `scan`, `generate`, `baseline`, `diff` | Run in every project; results are grouped by project |
+| `scan`, `generate`, `baseline`, `diff`, `exposure` | Run in every project; results are grouped by project |
 | `check` | Runs in every project, adds the `namespace-conflict` check, and lists every issue with a path from the root |
 | `inspect <code>` | Goes to the project whose namespace the code has (`WEB-…` to `apps/web`) |
 | `list` | Lists every project's codes; `--file` takes a path from the root |
@@ -73,7 +73,7 @@ When the folder Callsign runs in is a workspace root and at least one workspace 
 | `recover` | Runs in every project; results are grouped by project |
 | `context [code]` | Goes to the project whose namespace the code has, like `inspect` |
 | `setup` | Stops with exit code 2 and prints one `callsign --cwd <package> setup --namespace <NS>` line per package, since each package gets its own namespace; `--single-project` gives the whole repository one |
-| `annotate`, `exposure` | Stop with exit code 2: run them inside one package (`callsign --cwd apps/web exposure`) |
+| `annotate` | Stops with exit code 2: run it inside one package (`callsign --cwd apps/web annotate`) |
 | `manifest` | Stops with exit code 2 (`workspace-root`): a manifest is one project's release, so run it in the package being released (`callsign --cwd apps/web manifest --release 1.4.0 --out callsign-manifest-1.4.0.json`) |
 | `init` | Unchanged: creates a config in the folder it runs in |
 
