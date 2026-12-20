@@ -96,13 +96,17 @@ function resolveCommit(root: string, ref: string): string | null {
   }
 }
 
+function isManifestPath(ref: string): boolean {
+  return /\.json$/i.test(ref);
+}
+
 /**
  * Read one side. `current` is the working-tree registry; a manifest file or a
  * release with a manifest comes next; anything else is tried as a git revision,
  * whose committed registry is read. `mergeBase` compares against the point
  * where HEAD branched off, like `check --changed`.
  */
-function readSide(loaded: LoadedConfig, ref: string, mergeBase: boolean): Side {
+function readSide(loaded: LoadedConfig, ref: string, mergeBase: boolean, manifestRoot: string = loaded.root): Side {
   const root = loaded.root;
   const regRel = normalizeRelPosix(loaded.config.registry);
   if (ref === CURRENT) {
@@ -110,14 +114,16 @@ function readSide(loaded: LoadedConfig, ref: string, mergeBase: boolean): Side {
     return fromRegistry(source, loadRegistry(registryPath(root, loaded.config.registry)));
   }
 
+  const jsonPath = isManifestPath(ref);
+  const boundaryRoot = jsonPath && isAbsolute(ref) ? manifestRoot : root;
   let manifestPath: string | null = null;
   try {
-    manifestPath = locateManifest(root, ref);
+    manifestPath = locateManifest(boundaryRoot, ref, { versionOnly: !jsonPath });
   } catch (err) {
     if (!(err instanceof ManifestFileError)) throw err;
   }
   if (manifestPath) {
-    const m = readManifest(manifestPath);
+    const m = readManifest(manifestPath, boundaryRoot);
     const errors = new Map<string, DiffEntry>();
     for (const [code, e] of Object.entries(m.errors)) errors.set(code, entry(e));
     return {
@@ -159,9 +165,10 @@ const RELOCATION: DiffField[] = ["file", "symbol"];
 const MODIFICATION: DiffField[] = ["kind", "message"];
 
 /** Compare two sides. `to` defaults to the registry in the working tree. */
-export function diff(loaded: LoadedConfig, fromRef: string, toRef: string = CURRENT): DiffResult {
-  const to = readSide(loaded, toRef, false);
-  const from = readSide(loaded, fromRef, toRef === CURRENT && fromRef !== CURRENT);
+export function diff(loaded: LoadedConfig, fromRef: string, toRef: string = CURRENT, options: { manifestRoot?: string } = {}): DiffResult {
+  const manifestRoot = options.manifestRoot ?? loaded.root;
+  const to = readSide(loaded, toRef, false, manifestRoot);
+  const from = readSide(loaded, fromRef, toRef === CURRENT && fromRef !== CURRENT, manifestRoot);
   const result: DiffResult = {
     from: from.source,
     to: to.source,

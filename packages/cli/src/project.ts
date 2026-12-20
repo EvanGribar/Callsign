@@ -223,7 +223,7 @@ export async function inspectRelease(
   options: { versionOnly?: boolean } = {},
 ): Promise<{ result: ReleaseInspectResult | null; manifest: ReleaseInspectResult["manifest"] }> {
   const path = locateManifest(loaded.root, manifestRef, options);
-  const m = readManifest(path);
+  const m = readManifest(path, loaded.root);
   const rel = relative(loaded.root, path).split(sep).join("/");
   const shownPath = rel.startsWith("..") || isAbsolute(rel) ? path : rel;
   const info = { path: shownPath, release: m.release, commit: m.commit, namespace: m.namespace };
