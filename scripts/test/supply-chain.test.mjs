@@ -64,6 +64,11 @@ describe("workflow checks", () => {
     assert.match(checkWorkflow("w.yml", inline).join("\n"), /untrusted expression/);
     assert.match(checkWorkflow("w.yml", block).join("\n"), /untrusted expression/);
   });
+  it("requires github.ref_name when concurrency.group combines inputs.* with push tag and workflow_call triggers", () => {
+    const base = (group) => `permissions:\n  contents: read\non:\n  push:\n    tags: ["v*.*.*"]\n  workflow_call:\n    inputs:\n      tag:\n        required: true\n        type: string\nconcurrency:\n  group: ${group}\n  cancel-in-progress: false\njobs:\n  j:\n    timeout-minutes: 10\n    steps:\n      - run: echo ok\n`;
+    assert.match(checkWorkflow("release.yml", base("release-${{ inputs.tag || github.ref }}")).join("\n"), /github\.ref_name/);
+    assert.deepEqual(checkWorkflow("release.yml", base("release-${{ inputs.tag || github.ref_name }}")), []);
+  });
   it("passes on this repository's workflows", () => {
     const { files, problems } = checkAll(fileURLToPath(new URL("../..", import.meta.url)));
     assert.ok(files >= 4);

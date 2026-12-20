@@ -37,6 +37,24 @@ export function checkWorkflow(name, text) {
       problems.push(name + ": missing top-level concurrency: " + key);
     }
   }
+  const onBlock = block("on");
+  let hasWorkflowCall = false;
+  let hasPushTags = false;
+  let trigger;
+  for (const line of onBlock) {
+    const m = /^  ([\w-]+)\s*:/.exec(line);
+    if (m) {
+      trigger = m[1];
+      if (trigger === "workflow_call") hasWorkflowCall = true;
+    } else if (trigger === "push" && /^    tags\s*:/.test(line)) {
+      hasPushTags = true;
+    }
+  }
+  const groupLine = concurrency.find(line => line.startsWith("  group: "));
+  const groupValue = groupLine ? groupLine.slice("  group: ".length).replace(/\s+#.*$/, "") : "";
+  if (hasWorkflowCall && hasPushTags && /\binputs\./.test(groupValue) && /\bgithub\.ref\b/.test(groupValue)) {
+    problems.push(`${name}: concurrency.group mixes inputs.* with github.ref (use github.ref_name for consistent tag keys across workflow_call and push tag triggers)`);
+  }
   const jobs = block("jobs");
   if (!jobs.length) problems.push(name + ": expected jobs: block");
   let job;
