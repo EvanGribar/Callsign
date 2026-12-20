@@ -22,7 +22,7 @@ import { scanFailures, type FailureSite } from "./failures.js";
 import { pluginsFor, RECOVERABLE } from "./scan.js";
 import { languageOf } from "./languages/catalog.js";
 
-export const PLAN_KIND = "callsign-annotation-plan";
+const PLAN_KIND = "callsign-annotation-plan";
 export const DEFAULT_PLAN = ".callsign/annotation-plan.json";
 const MAX_LABEL = 120;
 
@@ -55,7 +55,7 @@ export interface PlanEntry {
 }
 
 export interface AnnotationPlan {
-  kind: typeof PLAN_KIND;
+  kind: "callsign-annotation-plan";
   schemaVersion: 1;
   entries: PlanEntry[];
 }
@@ -64,7 +64,7 @@ const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 const normalized = (text: string) => sha(text.replace(/\s+/g, " ").trim());
 
 /** One line, no comment terminators or control characters, bounded. Empty if nothing is left. */
-export function cleanLabel(raw: string): string {
+function cleanLabel(raw: string): string {
   // eslint-disable-next-line no-control-regex
   let s = raw.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").replace(/\*\/|\/\*/g, " ").replace(/\s+/g, " ").trim();
   if (s.length > MAX_LABEL) s = `${s.slice(0, MAX_LABEL - 3)}...`;

@@ -90,7 +90,7 @@ export interface NativeDetector {
 
 // ---------------------------------------------------------------- helpers
 
-export const MAX_PATTERN = 200;
+const MAX_PATTERN = 200;
 
 /** A string literal that is exactly [s, e). */
 export function literalAt(lx: Lexed, s: number, e: number) {
