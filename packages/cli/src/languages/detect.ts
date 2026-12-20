@@ -1,9 +1,9 @@
 /**
  * Which languages a project is written in, so `init` can write a config that covers all of them.
  */
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { globSync } from "tinyglobby";
-import { isInsideRoot, isSymlink } from "../boundary.js";
+import { insideRootChecker } from "../boundary.js";
 import { includeGlob, JS_EXTENSIONS, LANGUAGES, languageOf } from "./catalog.js";
 import { toPosix } from "../util.js";
 
@@ -62,32 +62,76 @@ const EXCLUDES: Record<string, string[]> = {
   dart: ["**/test/**", "**/.dart_tool/**"],
 };
 
+const JS_EXT_SET = new Set(JS_EXTENSIONS);
+const ALL_SOURCE_EXTS = [...new Set([...JS_EXTENSIONS, ...LANGUAGES.flatMap((l) => l.extensions)].map((e) => e.slice(1)))];
+const ALL_MANIFEST_PATTERNS = [...new Set(Object.values(MANIFESTS).flat())].map((m) => `**/${m}`);
+const DETECT_PATTERNS = [`**/*.{${ALL_SOURCE_EXTS.join(",")}}`, ...ALL_MANIFEST_PATTERNS];
+
+interface ManifestMatcher {
+  id: string;
+  exact: Set<string>;
+  patterns: RegExp[];
+}
+
+const MANIFEST_MATCHERS: ManifestMatcher[] = Object.entries(MANIFESTS).map(([id, names]) => {
+  const exact = new Set<string>();
+  const patterns: RegExp[] = [];
+  for (const name of names) {
+    if (name.includes("*")) {
+      patterns.push(new RegExp(`^${name.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*")}$`));
+    } else {
+      exact.add(name);
+    }
+  }
+  return { id, exact, patterns };
+});
+
+function extensionOf(file: string): string {
+  const base = posix.basename(file);
+  const dot = base.lastIndexOf(".");
+  return dot <= 0 ? "" : base.slice(dot);
+}
+
 export function detectLanguages(root: string): LanguageUse[] {
-  const exts = [...JS_EXTENSIONS, ...LANGUAGES.flatMap((l) => l.extensions)].map((e) => e.slice(1));
-  const files = globSync([`**/*.{${[...new Set(exts)].join(",")}}`], {
+  const insideRoot = insideRootChecker(root, { rejectSymlinks: true });
+  const matched = globSync(DETECT_PATTERNS, {
     cwd: root,
     ignore: [...NEVER, "**/*.d.ts", "**/*.d.mts", "**/*.d.cts", "**/*.min.js"],
     onlyFiles: true,
     dot: false,
     expandDirectories: false,
     followSymbolicLinks: false,
-  })
-    .map(toPosix)
-    .filter((f) => {
-      const abs = join(root, f);
-      return !isSymlink(abs) && isInsideRoot(root, abs);
-    });
+  });
+
   const counts = new Map<string, number>();
-  for (const f of files) {
-    const id = languageOf(f)?.id ?? "javascript";
-    counts.set(id, (counts.get(id) ?? 0) + 1);
+  const manifestsFound = new Set<string>();
+  for (const entry of matched) {
+    const f = toPosix(entry);
+    if (!insideRoot(join(root, f))) continue;
+
+    const lang = languageOf(f);
+    if (lang) {
+      counts.set(lang.id, (counts.get(lang.id) ?? 0) + 1);
+    } else {
+      const ext = extensionOf(f);
+      if (ext && (JS_EXT_SET.has(ext) || JS_EXT_SET.has(ext.toLowerCase()))) {
+        counts.set("javascript", (counts.get("javascript") ?? 0) + 1);
+      }
+    }
+
+    const base = posix.basename(f);
+    for (const matcher of MANIFEST_MATCHERS) {
+      if (manifestsFound.has(matcher.id)) continue;
+      if (matcher.exact.has(base) || matcher.patterns.some((re) => re.test(base))) {
+        manifestsFound.add(matcher.id);
+      }
+    }
   }
-  const hasManifest = (id: string) =>
-    globSync((MANIFESTS[id] ?? []).map((m) => `**/${m}`), { cwd: root, ignore: NEVER, onlyFiles: true, dot: false, expandDirectories: false, followSymbolicLinks: false }).length > 0;
+
   const found = [...counts.entries()].map(([id, n]) => {
     const lang = LANGUAGES.find((l) => l.id === id);
     const support: LanguageUse["support"] = lang && !lang.native ? "annotations" : "native";
-    return { id, name: lang?.name ?? "JavaScript / TypeScript", files: n, support, manifest: support === "native" && hasManifest(id) };
+    return { id, name: lang?.name ?? "JavaScript / TypeScript", files: n, support, manifest: support === "native" && manifestsFound.has(id) };
   });
   // The language with the most files is the project's own, manifest or not.
   const dominant = [...found].sort((x, y) => y.files - x.files || x.id.localeCompare(y.id))[0]?.id;
