@@ -1,6 +1,8 @@
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { detectPackageManager, suggestNamespace } from "../src/setup.js";
+import { checkCi, readPackageJson } from "../src/doctor.js";
+import { detectPackageManager, suggestNamespace, workflowFor } from "../src/setup.js";
 import { fixture, type Fixture } from "./helpers.js";
 
 let fx: Fixture;
@@ -83,5 +85,82 @@ describe("callsign setup", () => {
     expect(suggestNamespace(undefined)).toBeNull();
     fx = fixture({ "yarn.lock": "" }, null);
     expect(detectPackageManager(fx.root).runner).toBe("yarn callsign");
+  });
+
+  it("validates and safely double-quotes workingDirectory and version in workflowFor", () => {
+    expect(workflowFor("0.6.0", ".")).not.toContain("working-directory:");
+    expect(workflowFor("0.6.0", "packages/api")).toContain('working-directory: "packages/api"\n');
+    expect(workflowFor("0.6.0", 'packages/a : b #1 "quoted"')).toContain('working-directory: "packages/a : b #1 \\"quoted\\""\n');
+
+    expect(() => workflowFor("0.6.0", "pkg\n      - name: injected")).toThrow(/control characters/i);
+    expect(() => workflowFor("0.6.0", "pkg\rname")).toThrow(/control characters/i);
+    expect(() => workflowFor("0.6.0", "pkg\0name")).toThrow(/control characters/i);
+    expect(() => workflowFor("0.6.0", "pkg\tname")).toThrow(/control characters/i);
+    expect(() => workflowFor("0.6.0", "pkg\x1fname")).toThrow(/control characters/i);
+    expect(() => workflowFor("0.6.0", "pkg\x7fname")).toThrow(/control characters/i);
+
+    expect(() => workflowFor("0.6.0\n      - run: evil", ".")).toThrow(/invalid Callsign version/i);
+    expect(() => workflowFor("0.6.0 # comment", ".")).toThrow(/invalid Callsign version/i);
+    expect(() => workflowFor("", ".")).toThrow(/invalid Callsign version/i);
+  });
+
+  it("writes a quoted working-directory for a monorepo subdirectory and checkCi recognizes it", async () => {
+    fx = fixture(
+      {
+        ".git/config": '[remote "origin"]\n  url = https://github.com/acme/repo.git\n',
+        ".github/keep": "",
+        "package.json": JSON.stringify({ workspaces: ["packages/*"] }),
+        "packages/api/package.json": JSON.stringify({ name: "@acme/api" }),
+        "packages/api/src/a.ts": SRC,
+      },
+      null,
+    );
+    const pkgDir = join(fx.root, "packages/api");
+    const r = await fx.cli("--cwd", pkgDir, "setup", "--json");
+    expect(r.code).toBe(0);
+    expect(r.json.ok).toBe(true);
+    expect(r.json.steps.find((s: any) => s.id === "ci")).toMatchObject({ status: "done" });
+    expect(fx.read(".github/workflows/callsign.yml")).toContain('working-directory: "packages/api"\n');
+    expect(checkCi(pkgDir, readPackageJson(pkgDir)).status).toBe("pass");
+    const again = await fx.cli("--cwd", pkgDir, "setup", "--json");
+    expect(again.json.steps.find((s: any) => s.id === "ci")).toMatchObject({ status: "skipped" });
+  });
+
+  it("safely double-quotes subdirectory names containing spaces and YAML syntax characters", async () => {
+    fx = fixture(
+      {
+        ".git/config": '[remote "origin"]\n  url = https://github.com/acme/repo.git\n',
+        ".github/keep": "",
+        "packages/app #1/package.json": JSON.stringify({ name: "@acme/app" }),
+        "packages/app #1/src/a.ts": SRC,
+      },
+      null,
+    );
+    const pkgDir = join(fx.root, "packages/app #1");
+    const r = await fx.cli("--cwd", pkgDir, "setup", "--json");
+    expect(r.code).toBe(0);
+    expect(r.json.ok).toBe(true);
+    expect(fx.read(".github/workflows/callsign.yml")).toContain('working-directory: "packages/app #1"\n');
+    expect(checkCi(pkgDir, readPackageJson(pkgDir)).status).toBe("pass");
+  });
+
+  it.skipIf(process.platform === "win32")("rejects a newline-bearing subdirectory name without writing a workflow", async () => {
+    fx = fixture(
+      {
+        ".git/config": '[remote "origin"]\n  url = https://github.com/acme/repo.git\n',
+        ".github/keep": "",
+      },
+      null,
+    );
+    const injectedDir = join(fx.root, "pkg\n      - name: canary-injected-step\n        run: echo canary-marker");
+    mkdirSync(join(injectedDir, "src"), { recursive: true });
+    writeFileSync(join(injectedDir, "package.json"), JSON.stringify({ name: "@acme/injected" }));
+    writeFileSync(join(injectedDir, "src", "a.ts"), SRC);
+
+    const r = await fx.cli("--cwd", injectedDir, "setup", "--json");
+    expect(r.code).toBe(1);
+    expect(r.json.ok).toBe(false);
+    expect(r.json.steps.find((s: any) => s.id === "ci")).toMatchObject({ status: "failed", files: [] });
+    expect(existsSync(join(fx.root, ".github/workflows/callsign.yml"))).toBe(false);
   });
 });

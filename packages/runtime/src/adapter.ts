@@ -32,7 +32,7 @@ export interface ErrorHandlerOptions<Req> {
 }
 
 /** `status` or `statusCode` of a thrown value, when it is a 4xx/5xx integer. Never throws. */
-function errorStatus(error: unknown): number | undefined {
+export function errorStatus(error: unknown): number | undefined {
   if (error === null || (typeof error !== "object" && typeof error !== "function")) return undefined;
   try {
     for (const key of ["status", "statusCode"] as const) {

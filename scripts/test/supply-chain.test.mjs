@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
 import { checkAll, checkWorkflow } from "../check-workflows.mjs";
 import { buildPythonWheel, readPythonVersion, wheelFilename } from "../python-wheel.mjs";
@@ -37,8 +37,21 @@ describe("lockfile parsing on a CRLF checkout", () => {
 
 describe("workflow checks", () => {
   it("accepts a pinned, least-privilege workflow", () => {
-    const ok = `name: x\non: push\npermissions:\n  contents: read\nconcurrency:\n  group: ci\n  cancel-in-progress: false\njobs:\n  j:\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@${SHA} # v4\n      - uses: ./local\n      - run: echo "$X"\n        env:\n          X: \${{ github.event.pull_request.title }}\n`;
+    const ok = `name: x\non: push\npermissions:\n  contents: read\nconcurrency:\n  group: ci\n  cancel-in-progress: false\njobs:\n  j:\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@${SHA} # v4\n        with:\n          persist-credentials: false\n      - uses: ./local\n      - run: echo "$X"\n        env:\n          X: \${{ github.event.pull_request.title }}\n`;
     assert.deepEqual(checkWorkflow("w.yml", ok), []);
+  });
+  it("requires persist-credentials: false on actions/checkout steps", () => {
+    const base = "name: x\non: push\npermissions:\n  contents: read\nconcurrency:\n  group: ci\n  cancel-in-progress: false\njobs:\n  j:\n    timeout-minutes: 10\n    steps:\n";
+    const missingWith = `${base}      - uses: actions/checkout@${SHA}\n`;
+    const missingKey = `${base}      - uses: actions/checkout@${SHA}\n        with:\n          fetch-depth: 0\n`;
+    const explicitTrue = `${base}      - uses: actions/checkout@${SHA}\n        with:\n          persist-credentials: true\n`;
+    const otherStepOnly = `${base}      - uses: actions/checkout@${SHA}\n      - uses: ./local\n        with:\n          persist-credentials: false\n`;
+    const validMultiLine = `${base}      - name: Checkout\n        uses: actions/checkout@${SHA}\n        with:\n          fetch-depth: 0\n          persist-credentials: false # do not write token\n          ref: main\n`;
+    assert.match(checkWorkflow("w.yml", missingWith).join("\n"), /w\.yml:12:.*persist-credentials: false/);
+    assert.match(checkWorkflow("w.yml", missingKey).join("\n"), /w\.yml:12:.*persist-credentials: false/);
+    assert.match(checkWorkflow("w.yml", explicitTrue).join("\n"), /w\.yml:12:.*persist-credentials: false/);
+    assert.match(checkWorkflow("w.yml", otherStepOnly).join("\n"), /w\.yml:12:.*persist-credentials: false/);
+    assert.deepEqual(checkWorkflow("w.yml", validMultiLine), []);
   });
   it("requires explicit concurrency and a timeout per runner job", () => {
     const workflow = "permissions: {}\njobs:\n  a:\n    timeout-minutes: 5\n  b:\n    steps:\n      - timeout-minutes: 5\n  c:\n    uses: ./local.yml";
@@ -64,8 +77,13 @@ describe("workflow checks", () => {
     assert.match(checkWorkflow("w.yml", inline).join("\n"), /untrusted expression/);
     assert.match(checkWorkflow("w.yml", block).join("\n"), /untrusted expression/);
   });
+  it("requires github.ref_name when concurrency.group combines inputs.* with push tag and workflow_call triggers", () => {
+    const base = (group) => `permissions:\n  contents: read\non:\n  push:\n    tags: ["v*.*.*"]\n  workflow_call:\n    inputs:\n      tag:\n        required: true\n        type: string\nconcurrency:\n  group: ${group}\n  cancel-in-progress: false\njobs:\n  j:\n    timeout-minutes: 10\n    steps:\n      - run: echo ok\n`;
+    assert.match(checkWorkflow("release.yml", base("release-${{ inputs.tag || github.ref }}")).join("\n"), /github\.ref_name/);
+    assert.deepEqual(checkWorkflow("release.yml", base("release-${{ inputs.tag || github.ref_name }}")), []);
+  });
   it("passes on this repository's workflows", () => {
-    const { files, problems } = checkAll(fileURLToPath(new URL("../..", import.meta.url)));
+    const { files, problems } = checkAll(resolve(import.meta.dirname, "../.."));
     assert.ok(files >= 4);
     assert.deepEqual(problems, []);
   });
@@ -123,7 +141,7 @@ describe("npm-shrinkwrap.json", () => {
 
 describe("python wheel", () => {
   it("builds a deterministic PEP 427 wheel matching the package version and valid RECORD hashes", () => {
-    const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
+    const repoRoot = resolve(import.meta.dirname, "../..");
     const version = JSON.parse(readFileSync(new URL("../../packages/cli/package.json", import.meta.url), "utf8")).version;
     assert.equal(readPythonVersion(repoRoot), version);
     assert.equal(wheelFilename(version), `callsign_runtime-${version}-py3-none-any.whl`);

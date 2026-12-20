@@ -5,7 +5,7 @@
  */
 import { createIncidentId, findErrorCode, getErrorCode, identify as identifyCore } from "./index.js";
 import { CANONICAL_CODE, parseErrorDigest, readDigest, readErrorReport, type ErrorReport } from "./next-client.js";
-import { mergeProblemOptions } from "./adapter.js";
+import { defaultLog, errorStatus, mergeProblemOptions } from "./adapter.js";
 import { problemResponse, toProblemDetails, type ProblemOptions } from "./http.js";
 import { logSafely } from "./log.js";
 
@@ -71,7 +71,12 @@ export interface WithCallsignOptions {
    * version. Defaults to re-throwing `isNextControlError` errors.
    */
   rethrow?: (error: unknown) => void;
-  /** Customize the problem response, e.g. map known errors to 4xx statuses. */
+  /**
+   * Customize the problem response, e.g. map known errors to 4xx statuses or
+   * opt in to showing a client-safe `detail`. By default the status comes from
+   * the error's `status` or `statusCode` (400 to 599) and is 500 otherwise;
+   * the message and stack are never sent.
+   */
   problem?: ProblemOptions | ((error: unknown, info: CallsignErrorInfo) => ProblemOptions);
 }
 
@@ -83,9 +88,9 @@ function asRequest(value: unknown): Request | undefined {
   }
 }
 
-function defaultOnError(error: unknown, info: CallsignErrorInfo): void {
-  const ref = `${info.code ?? "unregistered"} incident=${info.incidentId}`;
-  console.error(`[callsign] ${ref}`, error);
+function digestIncidentId(digest: string | undefined, code: string | undefined): string | undefined {
+  const parsed = parseErrorDigest(digest);
+  return parsed?.incidentId && (code === undefined || code === parsed.code) ? parsed.incidentId : undefined;
 }
 
 function defaultRethrow(error: unknown): void {
@@ -104,7 +109,7 @@ export function withCallsign<Args extends unknown[]>(
   handler: (...args: Args) => Response | Promise<Response>,
   options: WithCallsignOptions = {},
 ): (...args: Args) => Promise<Response> {
-  const onError = options.onError ?? defaultOnError;
+  const onError = options.onError ?? defaultLog;
   const rethrow = options.rethrow ?? defaultRethrow;
   return async (...args: Args) => {
     try {
@@ -113,11 +118,7 @@ export function withCallsign<Args extends unknown[]>(
       rethrow(error);
       const request = asRequest(args[0]);
       const code = findErrorCode(error);
-      const parsedDigest = parseErrorDigest(readDigest(error));
-      const incidentId =
-        parsedDigest?.incidentId && (code === undefined || code === parsedDigest.code)
-          ? parsedDigest.incidentId
-          : createIncidentId();
+      const incidentId = digestIncidentId(readDigest(error), code) ?? createIncidentId();
       const info: CallsignErrorInfo = { code, incidentId, request };
       void logSafely(() => onError(error, info));
       let custom: ProblemOptions | undefined;
@@ -134,7 +135,7 @@ export function withCallsign<Args extends unknown[]>(
         instance = undefined;
       }
       return problemResponse(
-        toProblemDetails(error, mergeProblemOptions({ instance }, custom, info.incidentId)),
+        toProblemDetails(error, mergeProblemOptions({ status: errorStatus(error), instance }, custom, info.incidentId)),
       );
     }
   };
@@ -151,26 +152,7 @@ export function withCallsign<Args extends unknown[]>(
  */
 export function exposeErrorCode<T>(error: T): T {
   if (isNextControlError(error)) return error;
-  // Like `attachDigest`: an existing digest (own or inherited, data or accessor) is never read or replaced.
-  try {
-    if (error === null || (typeof error !== "object" && typeof error !== "function") || "digest" in (error as object)) {
-      return error;
-    }
-  } catch {
-    return error;
-  }
-  const code = findErrorCode(error);
-  if (code === undefined || !CANONICAL_CODE.test(code)) return error;
-  try {
-    Object.defineProperty(error as object, "digest", {
-      value: `${code}:${createIncidentId()}`,
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
-  } catch {
-    // Non-extensible: leave as is.
-  }
+  attachDigest(error, findErrorCode);
   return error;
 }
 
@@ -189,21 +171,26 @@ export async function withExposedErrorCode<T>(fn: () => T | Promise<T>): Promise
 /**
  * Build an `onRequestError` hook for `instrumentation.ts`, which Next.js calls
  * for every server error (route handlers, Server Components, Server Actions,
- * middleware). Logs the Callsign identifier next to Next's digest so an error
- * reference shown to a user can be traced.
+ * middleware). Logs the Callsign identifier and incident id (falling back to
+ * Next's digest for non-Callsign hashes) alongside the error object so an
+ * incident shown to a user can be traced.
  */
 export function createOnRequestError(
   log: (entry: {
     code: string | undefined;
+    incidentId: string | undefined;
     digest: string | undefined;
     path: string | undefined;
     method: string | undefined;
     routeType: string | undefined;
     error: unknown;
-  }) => void = (entry) =>
+  }) => void = (entry) => {
+    const ref = entry.incidentId ? `incident=${entry.incidentId}` : `digest=${entry.digest ?? "-"}`;
     console.error(
-      `[callsign] ${entry.code ?? "unregistered"} digest=${entry.digest ?? "-"} ${entry.method ?? ""} ${entry.path ?? ""}`.trim(),
-    ),
+      `[callsign] ${entry.code ?? "unregistered"} ${ref} ${entry.method ?? ""} ${entry.path ?? ""}`.trim(),
+      entry.error,
+    );
+  },
 ) {
   return (
     error: unknown,
@@ -211,16 +198,20 @@ export function createOnRequestError(
     context: { routeType?: string } | undefined,
   ): void => {
     if (isNextControlError(error)) return;
-    void logSafely(() =>
-      log({
-        code: findErrorCode(error),
-        digest: readDigest(error),
+    void logSafely(() => {
+      const code = findErrorCode(error);
+      const digest = readDigest(error);
+      const incidentId = digestIncidentId(digest, code);
+      return log({
+        code,
+        incidentId,
+        digest,
         path: request?.path,
         method: request?.method,
         routeType: context?.routeType,
         error,
-      }),
-    );
+      });
+    });
   };
 }
 
@@ -243,16 +234,16 @@ export function createOnRequestError(
  */
 export function identify<T>(error: T, code: string): T {
   const result = identifyCore(error, code);
-  attachDigest(result);
+  attachDigest(result, getErrorCode);
   return result;
 }
 
-function attachDigest(error: unknown): void {
+function attachDigest(error: unknown, resolveCode: (error: unknown) => string | undefined): void {
   try {
     if (error === null || (typeof error !== "object" && typeof error !== "function")) return;
     // Own or inherited, data or accessor: an existing digest is never touched or even read.
     if ("digest" in (error as object)) return;
-    const code = getErrorCode(error);
+    const code = resolveCode(error);
     // Only a canonical Callsign code goes into a digest the user may see; anything else gets none.
     if (code === undefined || !CANONICAL_CODE.test(code)) return;
     Object.defineProperty(error, "digest", { value: `${code}:${createIncidentId()}`, writable: true, enumerable: true, configurable: true });

@@ -8,12 +8,11 @@
 //   The release workflow runs it on the new release with the freshly built packages.
 // The recording is written to compat/releases/<version>/ and never edited afterwards.
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { releasesDir, runCli, runScenario, runtimeSurface, tempDir } from "./compat-lib.mjs";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const root = resolve(import.meta.dirname, "..");
 const { values: a } = parseArgs({ options: { version: { type: "string" }, bin: { type: "string" }, runtime: { type: "string" } } });
 if (!a.version || !a.bin || !a.runtime) throw new Error("usage: compat-capture.mjs --version <v> --bin <bin.js> --runtime <dir>");
 const bin = resolve(a.bin);
