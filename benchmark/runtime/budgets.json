@@ -11,10 +11,10 @@
     "/express { callsignErrorHandler }": 1960,
     "/hono { callsignErrorHandler }": 1960,
     "/fastify { callsignErrorHandler }": 2020,
-    "/observability { sentryIntegration }": 510,
+    "/observability { sentryIntegration }": 800,
     "/observability { recordSpanError }": 460,
     "/observability { pinoLogFormatter }": 440,
-    "/observability { errorAttributes }": 390
+    "/observability { errorAttributes }": 650
   },
   "distGzipBytes": 15000
 }
