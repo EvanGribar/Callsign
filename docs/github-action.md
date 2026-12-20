@@ -34,9 +34,12 @@ commit-SHA pinning, see [Troubleshooting](#troubleshooting).
    SHA-256 against the hash written in the action's own repository. It never uses npm for Callsign
    itself, and stops without installing if the hash differs. The CLI's own small dependencies
    (parser, argument parsing) come from the npm registry, installed outside your project.
-2. Runs `callsign check` in your project. The job fails when the check fails, with the same exit
-   code and output as running it by hand. On pull requests it also compares the registry with the
-   base branch, so a removed code or replaced identifier fails the check.
+2. Runs `callsign check --json` in your project. The job fails when the check fails, with readable
+   output in the workflow log and job summary (including configuration or registry error details on
+   exit code 2). For located issues, the action emits inline file and line pull request annotations
+   (capped at 10 per step; any remaining issues are noted in the job summary and listed in the
+   workflow log). On pull requests it also compares the registry with the base branch, so a removed
+   code or replaced identifier fails the check.
 3. On pull requests, runs `callsign diff` against the base branch and adds the result to the job
    summary (and, if you ask, as a pull request comment).
 
@@ -50,7 +53,7 @@ commit-SHA pinning, see [Troubleshooting](#troubleshooting).
 | `registry-history` | `true` | On pull requests, also run [`check --base`](cli.md#check) against the base branch: fail if a code was removed, a retired record was rewritten or an error's identifier was replaced. `fetch-depth: 0` is the reliable setup; a shallow checkout is deepened automatically, and if the base branch still cannot be found it warns and skips. |
 | `allow-identifier-changes` | `false` | With `registry-history`, accept a deliberate replacement of an error's code. |
 | `diff` | `true` | On pull requests, add `callsign diff` against the base branch to the job summary. |
-| `comment` | `false` | Also post the diff as a pull request comment, updated in place on each push. Needs `pull-requests: write`. Each `working-directory` gets its own comment, so one step per app in a monorepo does not overwrite the others. Accepts `true`, `1` or `yes`. |
+| `comment` | `false` | Also post the diff as a pull request comment, updated in place on each push. Requires `diff: true` on pull requests (setting `comment: true` with `diff: false` emits a warning and skips posting a comment). Needs `pull-requests: write`. Each `working-directory` gets its own comment, so one step per app in a monorepo does not overwrite the others. Accepts `true`, `1` or `yes`. |
 | `github-token` | `${{ github.token }}` | Token used to post the pull request comment. Passed to `action/run.mjs` on every run, read only when `comment` is enabled, and stripped from the environment before running `callsign` or `git`. |
 
 Output: `ok` is `true` when the check passed (useful with `if: always()` steps).
