@@ -12,14 +12,13 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { parse } from "@babel/parser";
 import { forEachChild, walk, type Node } from "./ast.js";
 import { resolveInside } from "./boundary.js";
 import type { LoadedConfig } from "./config.js";
 import { ConfigError } from "./config.js";
-import { collectMarks, type FailureMark } from "./failure-marks.js";
+import { collectMarks, type FailureIntent, type FailureMark } from "./failure-marks.js";
 import { scanFailures, type FailureSite } from "./failures.js";
-import { pluginsFor, RECOVERABLE } from "./scan.js";
+import { parseAst, type ParsedAst } from "./scan.js";
 import { languageOf } from "./languages/catalog.js";
 
 const PLAN_KIND = "callsign-annotation-plan";
@@ -27,6 +26,7 @@ export const DEFAULT_PLAN = ".callsign/annotation-plan.json";
 const MAX_LABEL = 120;
 
 export type Decision = "pending" | "accept" | "reject";
+const VALID_INTENTS: readonly FailureIntent[] = ["user-facing", "internal", "unspecified"];
 
 export interface PlanEntry {
   /** Stable across line moves: what a decision is remembered by. */
@@ -49,6 +49,8 @@ export interface PlanEntry {
   snippet: string;
   /** Edit this, or leave it. It becomes the text after `// callsign:failure`. */
   label: string;
+  /** Who is meant to see the failure's code (`"user-facing"`, `"internal"`, or `"unspecified"`). */
+  intent?: FailureIntent;
   decision: Decision;
   /** Reviewer's reason, kept so a rejected site is not proposed again. */
   note?: string;
@@ -108,7 +110,16 @@ export function readPlan(path: string): AnnotationPlan {
     throw new ConfigError(`${path} is not a Callsign annotation plan (schemaVersion 1)`);
   }
   for (const e of p.entries) {
-    if (typeof e?.file !== "string" || typeof e.line !== "number" || typeof e.column !== "number" || typeof e.fileHash !== "string" || typeof e.siteHash !== "string" || typeof e.label !== "string" || !["pending", "accept", "reject"].includes(e.decision as string)) {
+    if (
+      typeof e?.file !== "string" ||
+      typeof e.line !== "number" ||
+      typeof e.column !== "number" ||
+      typeof e.fileHash !== "string" ||
+      typeof e.siteHash !== "string" ||
+      typeof e.label !== "string" ||
+      !["pending", "accept", "reject"].includes(e.decision as string) ||
+      (e.intent !== undefined && !VALID_INTENTS.includes(e.intent))
+    ) {
       throw new ConfigError(`${path} has a malformed entry; regenerate it with callsign annotate --plan`);
     }
   }
@@ -173,6 +184,7 @@ export async function planAnnotations(loaded: LoadedConfig, existing: Annotation
       siteHash,
       snippet: snippetAt(source, parsedFile.lineStarts, s.line),
       label: prev && prev.decision !== "pending" && prev.label ? prev.label : suggestLabel(s),
+      intent: prev?.intent ?? "unspecified",
       decision: prev?.decision ?? "pending",
       ...(prev?.note ? { note: prev.note } : {}),
       ...(changed ? { note: `The code changed since it was marked ${found!.decision}; review again.` } : {}),
@@ -207,7 +219,7 @@ const isCatchCall = (n: Node) => {
 
 const isStatement = (n: Node) => n.type !== "BlockStatement" && /(Statement|Declaration)$/.test(n.type) && n.type !== "FunctionDeclaration" && n.type !== "ClassDeclaration";
 
-type Parsed = { program: Node; errors?: { reasonCode?: string }[]; comments?: Node[] };
+type Parsed = ParsedAst;
 
 type ParsedFile = {
   ast: Parsed;
@@ -234,7 +246,7 @@ function parseSource(file: string, source: string): ParsedFile {
   if (!entry) {
     entry = { file, source };
     try {
-      const ast = parseUncached(file, source);
+      const ast = parseAst(file, source);
       const eol: "\r\n" | "\n" = source.includes("\r\n") ? "\r\n" : "\n";
       const lineStarts = [0];
       for (let i = 0; i < source.length; i++) if (source[i] === "\n") lineStarts.push(i + 1);
@@ -269,13 +281,6 @@ function parseSource(file: string, source: string): ParsedFile {
   parsed.length = Math.min(parsed.length, PARSE_CACHE_SIZE);
   if (entry.error !== undefined) throw entry.error;
   return entry.data!;
-}
-
-function parseUncached(file: string, source: string): Parsed {
-  const ast = parse(source, { sourceType: "unambiguous", plugins: pluginsFor(file), errorRecovery: true }) as unknown as { program: Node; errors?: { reasonCode?: string }[]; comments?: Node[] };
-  const fatal = (ast.errors ?? []).find((e) => !RECOVERABLE.has(e.reasonCode ?? ""));
-  if (fatal) throw fatal;
-  return ast;
 }
 
 /** Pre-order traversal pruned to subtrees whose [start, end] range contains `offset`. */
@@ -493,7 +498,9 @@ export function applyPlan(loaded: LoadedConfig, plan: AnnotationPlan, write: boo
       if (at.kind === "marked") skip(e, "already has a callsign:failure mark");
       else if (at.kind === "unsupported") skip(e, at.reason);
       else {
-        edits.push({ e: { ...e, label }, offset: at.offset, text: at.inline ? `/* callsign:failure ${label} */ ` : `${at.indent}// callsign:failure ${label}${at.eol}` });
+        const bracket = e.intent === "user-facing" || e.intent === "internal" ? `[${e.intent}]` : "";
+        const marker = `callsign:failure${bracket}`;
+        edits.push({ e: { ...e, label }, offset: at.offset, text: at.inline ? `/* ${marker} ${label} */ ` : `${at.indent}// ${marker} ${label}${at.eol}` });
       }
     }
     if (edits.length === 0) continue;
