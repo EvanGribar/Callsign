@@ -422,7 +422,13 @@ describe("init", () => {
     fx = fixture({ "package.json": "{}", "src/a.ts": "export const a = 1;\n", "src/b.ts": "", "scripts/build.py": "print(1)\n" }, null);
     const r = await fx.cli("init", "--json");
     const cfg = JSON.parse(fx.read("callsign.config.json"));
-    expect(cfg).toEqual({ namespace: "APP", include: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"], exclude: ["**/*.test.*", "**/*.spec.*"], registry: ".callsign/errors.json" });
+    expect(cfg).toEqual({
+      $schema: "https://raw.githubusercontent.com/EvanGribar/Callsign/main/spec/schemas/config.schema.json",
+      namespace: "APP",
+      include: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+      exclude: ["**/*.test.*", "**/*.spec.*"],
+      registry: ".callsign/errors.json",
+    });
     expect(r.json.languages.find((l: any) => l.id === "python")).toMatchObject({ included: false, reason: expect.stringContaining("pyproject.toml") });
   });
 
