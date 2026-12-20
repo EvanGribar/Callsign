@@ -58,7 +58,7 @@ export function handleError<Req>(
   log: (error: unknown, info: ErrorInfo<Req>) => void = defaultLog,
 ): ProblemDetails {
   const info: ErrorInfo<Req> = { code: findErrorCode(error), incidentId: createIncidentId(), request };
-  void logSafely(() => (options.onError ?? log)(error, info));
+  logSafely(() => (options.onError ?? log)(error, info));
   let custom: ProblemOptions | undefined;
   try {
     custom = typeof options.problem === "function" ? options.problem(error, info) : options.problem;

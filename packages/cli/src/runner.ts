@@ -48,13 +48,6 @@ const LOCKFILES: [string, PackageManager][] = [
   ["package-lock.json", { name: "npm", runner: "npx --no -- callsign" }],
 ];
 
-export function detectPackageManager(root: string): PackageManager {
-  for (const dir of upToRepoRoot(root)) {
-    for (const [file, pm] of LOCKFILES) if (existsSync(join(dir, file))) return pm;
-  }
-  return { name: "npm", runner: "npx --no -- callsign" };
-}
-
 /** Detect the package manager (for JS) and the local CLI runner (for JS, Python, Go, etc.). */
 export function detectCliRunner(root: string): { packageManager: PackageManager["name"] | null; runner: string } {
   for (const dir of upToRepoRoot(root)) {

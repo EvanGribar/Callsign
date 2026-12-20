@@ -202,25 +202,38 @@ locations do not make `generate` or `check` fail. Typical reasons:
 - a destructured `require(...)` uses a local `require` function rather than the CommonJS global.
 - a class in the `extends` chain has a constructor that returns a value (`return shared;`), which
   can replace the new error with another object;
-- the constructor is held in a variable (`new Ctor("x")`) or chosen at run time
-  (`new (cond ? A : B)("x")`).
+- the constructor is held in a variable (`new Ctor("x")`), or chosen with a conditional or logical
+  expression (`new (cond ? A : B)("x")`, `new (a ?? B)("x")`) where at least one branch is not a
+  known error class.
 
 Every `throw` statement is accounted for, not only the ambiguous ones: see [throw
 accounting](cli.md#throw-accounting). A throw that Callsign leaves alone on purpose, such as
 `throw "text"` (a primitive cannot carry a code; throw an `Error` instead) or a rethrown `err`,
 is listed as skipped with the reason.
 
-Wrap an ambiguous location by hand with `identify()` if it should have a code (see [Giving an
-error a code by hand](#giving-an-error-a-code-by-hand)); `generate` then registers it like any
-other. If it should not have a code, put a `callsign-ignore` comment on the line above it (or at
-the end of its line), optionally with a reason:
+If an ambiguous location should have a code and cannot be made provable directly (or listed in
+`packageErrors`), put a `callsign-track` comment on the line above it (or at the end of its line),
+optionally with a reason, and run `callsign generate`:
+
+```ts
+// callsign-track: factory always returns an Error
+throw factory.make();
+```
+
+`callsign generate` wraps the expression in `identify(..., "<CODE>")`, adds the runtime import, and
+registers the code. Keep the `// callsign-track` comment or remove it after generation; re-running
+`generate` is idempotent.
+
+If an ambiguous location should not have a code, put a `callsign-ignore` comment on the line above
+it (or at the end of its line), optionally with a reason:
 
 ```ts
 // callsign-ignore: the SDK error is rethrown as-is
 throw sdk.toError(response);
 ```
 
-Callsign then skips that location entirely: it is not reported, transformed or checked. The
+Callsign then skips that location entirely: it is not reported, transformed or checked (if both
+`callsign-ignore` and `callsign-track` appear on the same location, `callsign-ignore` wins). The
 comment only applies to the error that starts on the next line (or the same line).
 
 ## Strict mode
@@ -228,8 +241,8 @@ comment only applies to the error that starts on the next line (or the same line
 By default, ambiguous locations are reported but never make `check` fail, so adopting Callsign
 never blocks CI. Once a codebase has been cleaned up, `callsign check --strict` (or `"enforcement": "strict"`
 in `callsign.config.json`) reports each ambiguous location as an `unresolved-error` issue and
-fails, so every new error location is either proven, wrapped by hand, or marked with
-`callsign-ignore`. For an existing codebase, baseline enforcement (`callsign baseline`, then
+fails, so every new error location is either proven, opted in with `callsign-track` and `generate`,
+or marked with `callsign-ignore`. For an existing codebase, baseline enforcement (`callsign baseline`, then
 `callsign check --baseline` or `"enforcement": "baseline"`) allows the locations that exist today and
 fails only on new ones. See [Enforcement levels](cli.md#enforcement-levels).
 
@@ -242,32 +255,22 @@ module, `Object.defineProperty`, `Reflect.construct`), mutation of objects share
 modules (a helper object written to from a third file), `eval`, or values that cross package boundaries. CommonJS support is limited to
 `module.exports = { A, B }`, `exports.A = ...` / `module.exports.A = ...` assigned once at the top
 level, and a `require("./relative")` (destructured or not) whose binding is never reassigned. If code
-relies on those dynamic patterns, wrap the location with `identify()` by hand.
+relies on those dynamic patterns, mark the location with `// callsign-track` and run `callsign generate`.
 
 Not detected (no report): rethrows and other values (`throw err` from a `catch`, a parameter, a
 `let`, or a variable from an outer scope), and framework-specific handlers. Callsign does not
 identify every possible failure and does not diagnose root causes.
 
-## Giving an error a code by hand
+## Existing hand-wrapped `identify()` calls
 
-Any location can get a code by wrapping it yourself with `identify()` and a code in the project's
-format (namespace, a dash, 8 uppercase hexadecimal characters) that is not used anywhere else:
+Prefer `// callsign-track` plus `callsign generate` whenever an ambiguous location needs a code, so
+Callsign mints and registers a unique identifier automatically. Coding agents must never invent
+codes or write `identify(...)` calls by hand.
 
-```ts
-import { identify } from "@callsign/runtime";
-throw identify(this.errors.gone(), "APP-5C0FFEE1");
-```
-
-One way to make a fresh random code:
-
-```bash
-node -e "console.log('APP-' + require('crypto').randomBytes(4).toString('hex').toUpperCase())"
-```
-
-Make sure it is not in the registry already, including as a retired code (`callsign inspect
-<code>` should say it is not registered). Then run `callsign generate` to register it. A
-hand-written code is kept exactly as written, and `check` reports it if it is ever duplicated in
-source.
+Existing 2-argument `identify(expr, "APP-XXXXXXXX")` calls already in source remain fully
+supported: `callsign generate` preserves them as written and registers them, and `callsign check`
+validates their format and uniqueness. Incomplete 1-argument `identify(expr)` calls and calls with
+non-literal code arguments are rejected as `invalid-identifier`.
 
 ## Parse errors
 
