@@ -12,6 +12,8 @@ The specification itself is [docs/spec.md](../docs/spec.md). This folder holds i
 - `conformance/valid/` and `conformance/invalid/`: example documents. File names start with the
   schema they belong to. Valid ones must pass, invalid ones must fail.
 - `conformance/identifiers.json`: identifier syntax vectors.
+- `conformance/runtime-contract.json`: shared runtime contract vectors verified across JavaScript
+  and all six native runtimes by `scripts/runtime-conformance.mjs`.
 
 `packages/cli/test/spec.test.ts` runs all of it in CI, and also validates what the reference
 implementation really writes and prints against the schemas.
