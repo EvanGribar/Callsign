@@ -15,6 +15,7 @@ Latest release this table knows: 0.6.0
 | --- | --- |
 | `callsign annotate` | 0.6.0 |
 | `callsign annotate --apply` | 0.6.0 |
+| `callsign annotate --dry-run` | unreleased |
 | `callsign annotate --file` | 0.6.0 |
 | `callsign annotate --json` | 0.6.0 |
 | `callsign annotate --plan` | 0.6.0 |
@@ -74,6 +75,7 @@ Latest release this table knows: 0.6.0
 | `callsign list --status` | 0.2.0 |
 | `callsign list --symbol` | unreleased |
 | `callsign list --verbose` | unreleased |
+| `callsign lsp` | unreleased |
 | `callsign manifest` | 0.2.0 |
 | `callsign manifest --json` | 0.2.0 |
 | `callsign manifest --out` | 0.2.0 |

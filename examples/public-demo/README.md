@@ -12,7 +12,7 @@ pnpm demo -- --keep            # keep the demo workspace afterwards and explore 
 pnpm demo -- --transcript out.txt
 ```
 
-Needs this repo installed (`pnpm install`) and Node ≥ 22.12. The `demo` script builds
+Needs this repo installed (`pnpm install`) and Node `^22.18.0 || >=24.11.0`. The `demo` script builds
 Callsign first. Nothing is changed in this repository: the demo copies
 [`app/`](app) to a temporary workspace, works there, and deletes it afterwards (unless
 `--keep`).
