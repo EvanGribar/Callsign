@@ -166,7 +166,7 @@ async function diagnose(root: string, version: string): Promise<{ loaded: Loaded
   const rootPkg = ws && ws.root !== resolve(root) ? readPackageJson(ws.root) : null;
 
   let checked: Awaited<ReturnType<typeof checkProject>> | null = null;
-  if (loaded) checked = await checkProject(loaded);
+  if (loaded) checked = await checkProject(loaded, { includeSource: true });
 
   const scanFiles = checked?.scan.files ?? [];
   const hasJs = checked ? scanFiles.some((f) => f.language === undefined) : true;
