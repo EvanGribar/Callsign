@@ -260,16 +260,19 @@ export function locate(file: string, source: string, line: number, column: numbe
   const indentOf = (n: number) => /^[ \t]*/.exec(lineText(n))![0];
 
   let clause: Node | null = null;
+  let catchCall: Node | null = null;
   let stmt: { node: Node } | null = null;
   let best: { node: Node; ancestors: Node[] } | null = null;
   walk(ast.program, [], (node, ancestors) => {
-    if (node.start !== offset) return;
+    if (node.type === "Program" || node.start !== offset) return;
     if (!best) best = { node, ancestors: [...ancestors] };
     if (node.type === "CatchClause" && !clause) clause = node;
+    if ((node.type === "CallExpression" || node.type === "OptionalCallExpression") && isCatchCall(node) && !catchCall) catchCall = node;
   });
   const found = best as { node: Node; ancestors: Node[] } | null;
   if (!found) return { kind: "unsupported", reason: "site not found at its recorded position" };
   const clauseNode = clause as Node | null;
+  const catchNode = catchCall as Node | null;
   const chain = [...found.ancestors, found.node];
   for (let i = chain.length - 1; i >= 0; i--) {
     const n = chain[i]!;
@@ -323,19 +326,18 @@ export function locate(file: string, source: string, line: number, column: numbe
   }
   if (!stmt) return { kind: "unsupported", reason: "no enclosing statement to put the comment above" };
   const s = stmt.node;
-  if (marked(s.start, s.end)) return { kind: "marked" };
   // Several `.catch()` sites in one statement would share its insertion point: put each mark inside its own call.
-  const call = found.node;
-  if ((call.type === "CallExpression" || call.type === "OptionalCallExpression") && isCatchCall(call)) {
+  if (catchNode) {
     let catches = 0;
     walk(s, [], (n) => {
       if ((n.type === "CallExpression" || n.type === "OptionalCallExpression") && isCatchCall(n)) catches++;
     });
     if (catches > 1) {
-      if (marked(call.start, call.end)) return { kind: "marked" };
-      return { kind: "insert", offset: (call.arguments as Node[])[0]!.start, indent: "", eol, siteHash: normalized(source.slice(call.start, call.end)), inline: true };
+      if (marked(catchNode.start, catchNode.end)) return { kind: "marked" };
+      return { kind: "insert", offset: (catchNode.arguments as Node[])[0]!.start, indent: "", eol, siteHash: normalized(source.slice(catchNode.start, catchNode.end)), inline: true };
     }
   }
+  if (marked(s.start, s.end)) return { kind: "marked" };
   const sLine = s.loc.start.line;
   if (source.slice(lineStarts[sLine - 1]!, s.start).trim() !== "") return { kind: "unsupported", reason: "the statement does not start its line" };
   return { kind: "insert", offset: lineStarts[aboveDirectives(sLine) - 1]!, indent: indentOf(sLine), eol, siteHash: normalized(source.slice(s.start, s.end)) };
