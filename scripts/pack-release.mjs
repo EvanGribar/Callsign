@@ -2,15 +2,17 @@
 // Builds the release artifacts that GitHub Releases serves instead of the npm registry:
 //   release/callsign-cli-<version>.tgz
 //   release/callsign-runtime-<version>.tgz
+//   release/callsign_runtime-<version>-py3-none-any.whl
 //   release/callsign-install.mjs (installs both, then runs `callsign setup`)
 //   release/callsign-{cli,runtime}-<version>.cdx.json (CycloneDX SBOMs, production dependencies)
+//   release/callsign_runtime-<version>-py3-none-any.cdx.json (CycloneDX SBOM, Python wheel)
 //   release/SHA256SUMS
 // Run `pnpm build` first (`pnpm pack:release` does both).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { productionTree, sbomForPackage } from "./sbom.mjs";
+import { productionTree, sbomForPackage, sbomForPythonWheel } from "./sbom.mjs";
 import { buildShrinkwrap, lockfileIntegrity, readManifest } from "./shrinkwrap.mjs";
 import { buildPythonWheel, wheelFilename } from "./python-wheel.mjs";
 import { validateTarballSourceMaps } from "./tarball-sourcemaps.mjs";
@@ -81,13 +83,16 @@ writeFileSync(
     .replaceAll("__PYTHON_WHEEL__", pyWheel)
     .replaceAll("__PYTHON_WHEEL_SHA__", sha(pyWheel)),
 );
-// SBOMs: what each tarball depends on at runtime, with the lockfile's SHA-512 per dependency.
+// SBOMs: what each package depends on at runtime, with hashes for every artifact and dependency.
 const sboms = packages.map((p) => {
   const name = `callsign-${p}-${version}.cdx.json`;
   const bom = sbomForPackage(repoRoot, join(repoRoot, "packages", p), join(out, `callsign-${p}-${version}.tgz`));
   writeFileSync(join(out, name), JSON.stringify(bom, null, 2) + "\n");
   return name;
 });
+const pySbom = pyWheel.replace(/\.whl$/, ".cdx.json");
+writeFileSync(join(out, pySbom), JSON.stringify(sbomForPythonWheel(repoRoot, join(out, pyWheel)), null, 2) + "\n");
+sboms.push(pySbom);
 const sums = [...files, pyWheel, installer, ...sboms.sort()].map((f) => `${sha(f)}  ${f}`);
 writeFileSync(join(out, "SHA256SUMS"), sums.join("\n") + "\n");
 console.log(`Callsign ${version}\n${sums.join("\n")}`);
