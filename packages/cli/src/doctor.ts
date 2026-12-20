@@ -1,17 +1,19 @@
 import { exposureReport, type ExposureReport } from "./exposure.js";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { AGENTS_SNIPPET } from "./agents-snippet.js";
 import { updateBaseline } from "./baseline.js";
 import { checkProject, type CheckResult } from "./check.js";
 import { CONFIG_FILE, ConfigError, RUNTIME_MODULE, loadConfig, type LoadedConfig } from "./config.js";
 import { CiCoverage, isDirectory, readTextFile, type CiProject } from "./ci-coverage.js";
 import { generateFromScan } from "./generate.js";
 import { languageById } from "./languages/catalog.js";
+import { detectCliRunner, readPackageJson, suggestNamespace, suggestProjectName, upToRepoRoot, type PackageJson } from "./runner.js";
 import { codeOnly, importsModule, usesName } from "./wiring.js";
 import type { ScanResult } from "./scan.js";
 import { toPosix } from "./util.js";
 import { findWorkspace, listProjects, type Workspace } from "./workspaces.js";
+
+export { readPackageJson, upToRepoRoot, type PackageJson };
 
 /**
  * `callsign doctor`: a health report on a project's whole Callsign setup, so an
@@ -109,14 +111,6 @@ const FRAMEWORKS = [
   { name: "Fastify", dep: "fastify", module: "fastify", helpers: ["callsignErrorHandler"], where: "add fastify.setErrorHandler(callsignErrorHandler())" },
 ] as const;
 
-export interface PackageJson {
-  name?: string;
-  dependencies?: Record<string, string>;
-  devDependencies?: Record<string, string>;
-  optionalDependencies?: Record<string, string>;
-  scripts?: Record<string, string>;
-}
-
 export async function doctor(root: string, version: string, options: { fix?: boolean } = {}): Promise<DoctorResult> {
   const fixed: DoctorResult["fixed"] = [];
   if (options.fix) {
@@ -191,7 +185,8 @@ async function diagnose(root: string, version: string): Promise<{ loaded: Loaded
   }
   checks.push(loaded ? checkExposure(checked?.exposure ?? await exposureReport(loaded, checked ? { registry: checked.registry, scan: checked.scan } : {})) : skipped("exposure", "Skipped: the configuration is invalid"));
   checks.push(checkCi(root, pkg));
-  checks.push(checkAgents(root, version));
+  const namespace = loaded?.fromFile ? loaded.config.namespace : (suggestNamespace(suggestProjectName(root)) ?? "APP");
+  checks.push(checkAgents(root, version, namespace));
   if (checked) {
     checks.push(checkMonitoring(pkg, checked.scan, version));
     checks.push(checkFramework(pkg, checked.scan, version));
@@ -292,16 +287,6 @@ function checkWorkspace(root: string, ws: Workspace | null, loaded: LoadedConfig
 }
 
 // ---------------------------------------------------------------- packages
-
-export function readPackageJson(root: string): PackageJson | null {
-  const path = join(root, "package.json");
-  if (!existsSync(path)) return null;
-  try {
-    return JSON.parse(readFileSync(path, "utf8")) as PackageJson;
-  } catch {
-    return null;
-  }
-}
 
 /** Where a package is declared in package.json, if anywhere. */
 function declaredIn(pkg: PackageJson | null, name: string): "dependencies" | "devDependencies" | "optionalDependencies" | null {
@@ -649,21 +634,6 @@ function checkExposure(r: ExposureReport): DoctorCheck {
 
 // ---------------------------------------------------------------- CI
 
-/**
- * The project root and its parents up to the git repository root, so a package
- * inside a monorepo sees the repository's CI and agent instructions.
- */
-export function upToRepoRoot(root: string): string[] {
-  const dirs = [root];
-  for (let dir = root; !existsSync(join(dir, ".git")); ) {
-    const parent = dirname(dir);
-    if (parent === dir) return [root]; // not in a git repository
-    dirs.push(parent);
-    dir = parent;
-  }
-  return dirs;
-}
-
 /** `file` in `dir`, as a path relative to the project root. */
 function shown(root: string, dir: string, file: string): string {
   return toPosix(relative(root, join(dir, file)));
@@ -720,13 +690,15 @@ export function checkCi(root: string, pkg: PackageJson | null): DoctorCheck {
 
 // ---------------------------------------------------------------- agent instructions
 
-export function checkAgents(root: string, version: string): DoctorCheck {
+export function checkAgents(root: string, version: string, namespace?: string): DoctorCheck {
   const candidates = upToRepoRoot(root).flatMap((dir) =>
     ["AGENTS.md", "CLAUDE.md"].filter((f) => readTextFile(join(dir, f), (p) => readFileSync(p, "utf8")) !== null).map((f) => shown(root, dir, f)),
   );
   const found = candidates.filter((f) => AGENTS_HEADING.test(readTextFile(join(root, f), (p) => readFileSync(p, "utf8")) ?? ""));
   if (found.length > 0) return { id: "agents", status: "pass", message: "Agent instructions found", details: found, fix: null };
   const target = candidates[0] ?? "AGENTS.md";
+  const { runner } = detectCliRunner(root);
+  const ns = namespace ?? suggestNamespace(suggestProjectName(root)) ?? "APP";
   return {
     id: "agents",
     status: "warn",
@@ -736,7 +708,7 @@ export function checkAgents(root: string, version: string): DoctorCheck {
       action: "add-agent-instructions",
       command: null,
       autoFixable: false,
-      instructions: `Append this block to ${target}, replacing \`npx --no -- callsign\` with the project's own runner (pnpm exec callsign, yarn callsign, bun run callsign) if it is not npm:\n\n${AGENTS_SNIPPET}`,
+      instructions: `Run \`${runner} setup --ci none\` to add the \`## Error codes (Callsign)\` section to ${target} (namespace ${ns}), or add it by hand so agents use \`${runner} context <code> --json\` (or \`inspect\` on CLI <=0.5.0) to look up codes, never hand-write \`identify()\` codes, and run \`${runner} check --json\` (and \`generate --json\` if needed) before finishing.`,
       docs: docsUrl(version, "agents.md"),
     },
   };
