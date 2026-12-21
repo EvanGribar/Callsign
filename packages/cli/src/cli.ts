@@ -1306,6 +1306,16 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       }),
     );
 
+  program
+    .command("mcp")
+    .description("Start a local, read-only Model Context Protocol (MCP) server over stdio: inspect, context, check and diff for coding agents")
+    .action(
+      guard("mcp", async () => {
+        const { startMcpServer } = await import("./mcp/server.js");
+        return startMcpServer({ cwd: root(), version: VERSION, runCli: run });
+      }),
+    );
+
   try {
     await program.parseAsync(argv, { from: "user" });
   } catch (err) {
