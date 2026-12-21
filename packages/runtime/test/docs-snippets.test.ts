@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 // Guides must not name runtime exports that do not exist.
 const root = fileURLToPath(new URL("../../../", import.meta.url));
-const docs = ["docs/runtime.md"];
+const docs = ["docs/runtime.md", "docs/rfc9457.md"];
 
 function valueImports(markdown: string): { specifier: string; name: string }[] {
   const found: { specifier: string; name: string }[] = [];
