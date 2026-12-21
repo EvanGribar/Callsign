@@ -11,6 +11,7 @@ A curated, repository-native index for humans and coding agents (adapted from th
 | Runtime internals & zero-dep rules | [`packages/runtime/AGENTS.md`](../../packages/runtime/AGENTS.md) |
 | Native runtimes (Python, Go, JVM, .NET, PHP, Ruby) | [`runtimes/AGENTS.md`](../../runtimes/AGENTS.md) |
 | Architecture & how Callsign works | [`docs/how-it-works.md`](../how-it-works.md) |
+| Module map, where to add things & decision records | [`docs/architecture.md`](../architecture.md) |
 | Specification & schemas | [`docs/spec.md`](../spec.md), [`spec/schemas/`](../../spec/schemas/) |
 | Security boundaries & threat model | [`docs/security.md`](../security.md), [`SECURITY.md`](../../SECURITY.md) |
 | Development setup & commands | [`docs/development.md`](../development.md) |
