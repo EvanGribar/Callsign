@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { buildPythonWheel } from "../python-wheel.mjs";
+import { bundleCli, stripRuntimeDependencies } from "../bundle-cli.mjs";
 
 const repo = resolve(import.meta.dirname, "../..");
 const version = JSON.parse(readFileSync(join(repo, "packages/cli/package.json"), "utf8")).version;
@@ -153,7 +154,7 @@ describe("install-template pure helpers", () => {
   });
 
   it("documents all 6 installer flags in --help and exits 0", () => {
-    const r = run(process.execPath, [join(repo, "scripts/install-template.mjs"), "--help"]);
+    const r = run(process.execPath, [join(repo, "scripts/install-template.mjs"), "--help"], { shell: false });
     assert.equal(r.status, 0, r.stderr);
     for (const flag of ["--namespace", "--ci", "--no-agents", "--no-setup", "--no-runtime", "--vendor-python"]) {
       assert.match(r.stdout, new RegExp(`${flag}\\b.+\\S`), `expected description for ${flag}`);
@@ -801,5 +802,220 @@ describe("install-template end to end (fake release, local server)", () => {
     assert.equal(third.status, 0, `installer failed:\n${third.stdout}\n${third.stderr}`);
     assert.equal(readFileSync(join(customProj, "callsign.py"), "utf8"), customContent);
     assert.ok(third.stdout.includes("Local callsign.py detected; leaving it unchanged."));
+  });
+});
+
+describe("install-template multi-language smoke checks (bundled CLI, local server)", () => {
+  const cliDistBin = join(repo, "packages/cli/dist/bin.js");
+  const hasBuiltCli = existsSync(cliDistBin);
+  const tarballs = {};
+  const smokeCounts = new Map();
+  let tamperFile = null;
+  let server;
+
+  before(async () => {
+    if (!hasBuiltCli) return;
+    // Stage and bundle @callsign/cli inside a temp dir so packages/cli/ is never modified.
+    const cliStage = tempDir("callsign-smoke-cli-stage-");
+    const packOut = tempDir("callsign-smoke-pack-out-");
+    const cliPkgDir = join(repo, "packages/cli");
+    await bundleCli(cliPkgDir, join(cliStage, "dist"));
+    const cliPkg = stripRuntimeDependencies(JSON.parse(readFileSync(join(cliPkgDir, "package.json"), "utf8")));
+    writeFileSync(join(cliStage, "package.json"), JSON.stringify(cliPkg, null, 2) + "\n");
+    writeFileSync(join(cliStage, "config.schema.json"), readFileSync(join(cliPkgDir, "config.schema.json")));
+    const packResult = run("npm", ["pack", cliStage, "--silent", "--pack-destination", packOut]);
+    assert.equal(packResult.status, 0, `npm pack failed: ${packResult.stderr}`);
+    tarballs.cli = readFileSync(join(packOut, `callsign-cli-${version}.tgz`));
+    tarballs.python = buildPythonWheel(repo, version);
+
+    server = createServer((req, res) => {
+      const file = decodeURIComponent(new URL(req.url, "http://x").pathname).split("/").pop();
+      smokeCounts.set(file, (smokeCounts.get(file) ?? 0) + 1);
+      const good = file === `callsign-cli-${version}.tgz`
+        ? tarballs.cli
+        : file === `callsign_runtime-${version}-py3-none-any.whl`
+          ? tarballs.python
+          : null;
+      if (!good) return res.writeHead(404).end();
+      const body = tamperFile === file ? Buffer.from("tampered-artifact-bytes") : good;
+      res.writeHead(200, { "content-type": "application/octet-stream", "content-length": body.length });
+      res.end(body);
+    });
+    await new Promise((resolvePromise) => server.listen(0, "127.0.0.1", resolvePromise));
+  });
+
+  after(() => {
+    server?.close();
+  });
+
+  function renderSmokeInstaller() {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const template = readFileSync(join(repo, "scripts/install-template.mjs"), "utf8");
+    const rendered = template
+      .replaceAll("__VERSION__", version)
+      .replaceAll("__BASE__", base)
+      .replaceAll("__RUNTIME_SHA__", "0".repeat(64))
+      .replaceAll("__CLI_SHA__", sha256(tarballs.cli))
+      .replaceAll("__PYTHON_WHEEL__", `callsign_runtime-${version}-py3-none-any.whl`)
+      .replaceAll("__PYTHON_WHEEL_SHA__", sha256(tarballs.python));
+    const path = join(tempDir("callsign-smoke-installer-"), "callsign-install.mjs");
+    writeFileSync(path, rendered);
+    return path;
+  }
+
+  function spawnAsync(cmd, argv, opts) {
+    return new Promise((resolvePromise, reject) => {
+      const child = spawn(cmd, argv, { ...opts, stdio: ["ignore", "pipe", "pipe"] });
+      let stdout = "";
+      let stderr = "";
+      const timer = setTimeout(() => child.kill(), 180_000);
+      child.stdout.on("data", (d) => (stdout += d));
+      child.stderr.on("data", (d) => (stderr += d));
+      child.on("error", (e) => {
+        clearTimeout(timer);
+        reject(e);
+      });
+      child.on("exit", (code) => {
+        clearTimeout(timer);
+        resolvePromise({ status: code, stdout, stderr });
+      });
+    });
+  }
+
+  function assertNoJsRootPollution(project) {
+    assert.equal(existsSync(join(project, "package.json")), false, "repo root must not contain package.json");
+    assert.equal(existsSync(join(project, "node_modules")), false, "repo root must not contain node_modules/");
+  }
+
+  it("SHA-256 mismatch fails closed on non-JS fixtures without installing anything", async (t) => {
+    if (!hasBuiltCli) return t.skip("packages/cli/dist/bin.js not built (run pnpm build first)");
+    const installer = renderSmokeInstaller();
+    const baseEnv = { ...process.env, npm_config_audit: "false", npm_config_fund: "false", npm_config_update_notifier: "false" };
+
+    for (const badFile of [`callsign-cli-${version}.tgz`, `callsign_runtime-${version}-py3-none-any.whl`]) {
+      const project = tempDir("callsign-smoke-sha-fail-");
+      writeFileSync(join(project, "pyproject.toml"), '[project]\nname = "tamper-test"\nversion = "0.1.0"\n');
+      writeFileSync(join(project, "app.py"), 'def f():\n    raise ValueError("boom")\n');
+
+      smokeCounts.clear();
+      tamperFile = badFile;
+      try {
+        const r = await spawnAsync(process.execPath, [installer, "--vendor-python", "--ci", "none", "--no-agents"], {
+          cwd: project,
+          env: baseEnv,
+        });
+        assert.notEqual(r.status, 0, `expected non-zero exit for tampered ${badFile}`);
+        assert.match(r.stderr, new RegExp(`${badFile.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} does not match its SHA-256 \\(got [0-9a-f]{64}\\)\\. Nothing was installed\\.`));
+      } finally {
+        tamperFile = null;
+      }
+
+      assertNoJsRootPollution(project);
+      assert.equal(existsSync(join(project, ".callsign")), false, `no .callsign/ should be created when ${badFile} fails SHA-256`);
+      assert.equal(existsSync(join(project, "callsign")), false, `no vendored callsign/ should be created when ${badFile} fails SHA-256`);
+      assert.equal(existsSync(join(project, "callsign.config.json")), false, `no config should be created when ${badFile} fails SHA-256`);
+    }
+  });
+
+  it("Python fixture: installs .callsign/cli, vendors callsign/__init__.py, keeps root free of JS files, and runs setup", async (t) => {
+    if (!hasBuiltCli) return t.skip("packages/cli/dist/bin.js not built (run pnpm build first)");
+    const installer = renderSmokeInstaller();
+    const project = tempDir("callsign-smoke-py-");
+    writeFileSync(join(project, "pyproject.toml"), '[project]\nname = "billing-py"\nversion = "0.1.0"\n');
+    writeFileSync(join(project, "app.py"), 'def charge():\n    raise ValueError("missing invoice")\n');
+
+    smokeCounts.clear();
+    const r = await spawnAsync(process.execPath, [installer, "--vendor-python", "--ci", "none", "--no-agents"], {
+      cwd: project,
+      env: { ...process.env, npm_config_audit: "false", npm_config_fund: "false", npm_config_update_notifier: "false" },
+    });
+    assert.equal(r.status, 0, `Python installer smoke failed:\n${r.stdout}\n${r.stderr}`);
+    assert.equal(smokeCounts.get(`callsign-cli-${version}.tgz`), 1, "CLI tarball should be fetched once");
+    assert.equal(smokeCounts.get(`callsign_runtime-${version}-py3-none-any.whl`), 1, "Python wheel should be fetched once");
+
+    assertNoJsRootPollution(project);
+    assert.equal(existsSync(join(project, ".callsign/cli/callsign.js")), true, ".callsign/cli/callsign.js installed");
+
+    const expectedInit = readFileSync(join(repo, "runtimes/python/src/callsign/__init__.py"), "utf8").replace(/\r\n/g, "\n");
+    assert.equal(readFileSync(join(project, "callsign/__init__.py"), "utf8"), expectedInit, "vendored callsign/__init__.py matches source");
+
+    const config = JSON.parse(readFileSync(join(project, "callsign.config.json"), "utf8"));
+    assert.equal(config.namespace, "BILLINGPY");
+
+    const appSource = readFileSync(join(project, "app.py"), "utf8");
+    assert.match(appSource, /from callsign import identify/, "setup added Python runtime import");
+    assert.match(appSource, /identify\(ValueError\("missing invoice"\), "BILLINGPY-/, "setup coded raise site");
+
+    const checkRun = run(process.execPath, [join(project, ".callsign/cli/callsign.js"), "check"], { cwd: project, shell: false });
+    assert.equal(checkRun.status, 0, `callsign check failed after setup:\n${checkRun.stdout}\n${checkRun.stderr}`);
+  });
+
+  it("Go fixture: installs .callsign/cli, wires go.mod, keeps root free of JS files, and runs setup", async (t) => {
+    if (!hasBuiltCli) return t.skip("packages/cli/dist/bin.js not built (run pnpm build first)");
+    const installer = renderSmokeInstaller();
+    const goModPath = "github.com/EvanGribar/Callsign/runtimes/go/callsign";
+    const project = tempDir("callsign-smoke-go-");
+    const binDir = tempDir("callsign-smoke-go-bin-");
+
+    const fakeGoScript = join(binDir, "fake-go.mjs");
+    writeFileSync(
+      fakeGoScript,
+      [
+        'import { readFileSync, writeFileSync } from "node:fs";',
+        'const args = process.argv.slice(2);',
+        'if (args[0] === "version") { console.log("go version go1.24.0"); process.exit(0); }',
+        'if (args[0] === "get" && args[1]) {',
+        '  const [mod, ver] = args[1].split("@");',
+        '  const cur = readFileSync("go.mod", "utf8");',
+        '  writeFileSync("go.mod", `${cur.trimEnd()}\\n\\nrequire ${mod} ${ver}\\n`);',
+        '  process.exit(0);',
+        '}',
+        'process.exit(0);',
+      ].join("\n") + "\n",
+    );
+    let fakeGoBin;
+    if (process.platform === "win32") {
+      fakeGoBin = join(binDir, "go.cmd");
+      writeFileSync(fakeGoBin, `@echo off\r\n"${process.execPath}" "${fakeGoScript}" %*\r\n`);
+    } else {
+      fakeGoBin = join(binDir, "go");
+      writeFileSync(fakeGoBin, `#!/bin/sh\nexec "${process.execPath}" "${fakeGoScript}" "$@"\n`);
+      chmodSync(fakeGoBin, 0o755);
+    }
+
+    writeFileSync(join(project, "go.mod"), "module example.com/orders-go\n\ngo 1.24\n");
+    writeFileSync(
+      join(project, "main.go"),
+      'package main\n\nimport "errors"\n\nfunc charge() error {\n\treturn errors.New("order missing")\n}\n',
+    );
+
+    smokeCounts.clear();
+    const r = await spawnAsync(process.execPath, [installer, "--ci", "none", "--no-agents"], {
+      cwd: project,
+      env: {
+        ...process.env,
+        CALLSIGN_GO: fakeGoBin,
+        npm_config_audit: "false",
+        npm_config_fund: "false",
+        npm_config_update_notifier: "false",
+      },
+    });
+    assert.equal(r.status, 0, `Go installer smoke failed:\n${r.stdout}\n${r.stderr}`);
+    assert.equal(smokeCounts.get(`callsign-cli-${version}.tgz`), 1, "CLI tarball should be fetched once");
+    assert.equal(smokeCounts.get(`callsign_runtime-${version}-py3-none-any.whl`) ?? 0, 0, "Python wheel should not be fetched for Go fixture");
+
+    assertNoJsRootPollution(project);
+    assert.equal(existsSync(join(project, ".callsign/cli/callsign.js")), true, ".callsign/cli/callsign.js installed");
+    assert.ok(readFileSync(join(project, "go.mod"), "utf8").includes(`${goModPath} v${version}`), "go.mod wired with Go runtime");
+
+    const config = JSON.parse(readFileSync(join(project, "callsign.config.json"), "utf8"));
+    assert.equal(config.namespace, "ORDERSGO");
+
+    const goSource = readFileSync(join(project, "main.go"), "utf8");
+    assert.match(goSource, /"github\.com\/EvanGribar\/Callsign\/runtimes\/go\/callsign"/, "setup added Go runtime import");
+    assert.match(goSource, /callsign\.Identify\(errors\.New\("order missing"\), "ORDERSGO-/, "setup coded Go error site");
+
+    const checkRun = run(process.execPath, [join(project, ".callsign/cli/callsign.js"), "check"], { cwd: project, shell: false });
+    assert.equal(checkRun.status, 0, `callsign check failed after setup:\n${checkRun.stdout}\n${checkRun.stderr}`);
   });
 });
