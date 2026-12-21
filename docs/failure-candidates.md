@@ -103,6 +103,90 @@ the author did not label as such (prefetches, optional metadata, cache reads). E
 takes seconds (Outline, 2,037 files, about 2 s). Method, per-pattern and per-confidence tables, and
 how to rerun: [`benchmark/failures`](../benchmark/failures/README.md).
 
+## Precision and recall by dataset and pattern
+
+All numbers come from the labeled sites in [`benchmark/failures`](../benchmark/failures/README.md)
+(committed in `results/results.json` and `results/quality.json`, reproduced by `pnpm bench:failures`
+and `node benchmark/failures/quality.mjs`). They describe labeled samples with unequal inclusion
+probabilities, **not** whole repositories, so recall below means "of the labeled sites that were real
+failures, how many the tool reported", never a population-wide recall. Labels are from independent
+model labelers (the `human` set is one non-engineer's low-confidence opinion).
+
+**By labeled set** (candidate = primary catch-block, 5xx or failed-request site reported as a
+failure candidate; expected = site reported as an expected outcome):
+
+| Set | Sites | Candidate precision / recall | Expected-outcome precision / recall | Use it for |
+| --- | ---: | --- | --- | --- |
+| `tuning` | 217 | 62.5% / 52.1% | 80.0% / 74.1% | Finding mistakes. Rules were tuned on it, so it is not evidence |
+| `tuning-2` | 180 | 57.9% / 61.1% | 87.1% / 77.1% | Same: first hold-out, then used for tuning |
+| `holdout` | 172 | 60.5% / 65.0% | 88.1% / 71.2% | The figure to quote: drawn after the last rule change |
+| `human` | 48 | 70.0% / 53.8% | 21.4% / 50.0% | Transparency only: one non-engineer labeler, n=48 |
+| `calibration`, `fresh` | 14 + 14 | 42.9% / 100%, 37.5% / 100% | 100% / 42.9%, 50.0% / 20.0% | The separate new catch review; far too small for a claim |
+
+**By pattern** (candidate precision, real failures among reported primary candidates):
+
+| Pattern | Result | How much to trust it |
+| --- | --- | --- |
+| `catch-block` | holdout 26 of 43 (60.5%); tuning 21 of 32; tuning-2 17 of 31 | The only pattern measured on a fresh hold-out. Medium confidence is the bulk: 25 of 39 on the holdout |
+| `server-5xx-response` | tuning 4 of 7; tuning-2 4 of 4 (all `high` confidence) | Earlier samples only, none left to draw: about 8 of 11 combined |
+| `failed-http-request` | tuning 0 of 1; tuning-2 1 of 3 | Experimental. Never above `low` confidence |
+
+**By confidence** (holdout, `catch-block`): `high` 0 of 2, `medium` 25 of 39, `low` 1 of 2. The two
+`high` misses are optional package-manager probes and server restart polling. `high` and `low` have
+too few sites to say anything, and confidence does not yet predict precision.
+
+**By repository** (what a default-configuration scan reports at the pinned commits; counts are
+sites, not labeled samples):
+
+| Repository | Files | Candidates | Secondary | Expected outcomes |
+| --- | ---: | ---: | ---: | ---: |
+| Outline | 2,037 | 109 | 15 | 167 |
+| Immich (server) | 377 | 56 | 19 | 21 |
+| Dub (web) | 1,463 | 99 | 58 | 88 |
+| Excalidraw | 586 | 45 | 4 | 46 |
+| Vercel Commerce | 66 | 4 | 1 | 0 |
+
+### Patterns behind the false positives
+
+Catalogued from the labeled sites. Each is a deterministic pattern, not a one-off.
+
+- **Optional work that the author did not label.** Prefetches, optional metadata, cache reads and
+  package-manager probes whose failure is fine. This is the usual wrong candidate, and a comment
+  documenting the fallback is the only signal the tool can use.
+- **Invalid input treated as a skip.** A utility that skips a malformed URL or row reads like a
+  swallowed failure when the call it guards is a local parse the tool does not recognize (Dub's Bitly
+  import utility).
+- **Polling and retry loops.** A failed attempt that the loop retries on purpose.
+
+### Patterns behind the false negatives
+
+Of 59 holdout catch blocks the tool did not report, 7 (12%) were labeled swallowed failures. They are
+mostly handlers that log and return a fallback, or that lose the failure behind a `false` or `null`
+return that looks like normal control flow (Dub's webhook sender and Shopify webhook route). Returned
+failure objects (`{ success: false }`) outside a server action are not detected at all.
+
+### Reading the numbers
+
+- About six in ten catch-block candidates are real failures; about nine in ten reported expected
+  outcomes really are expected. A candidate is a prompt to look, never proof.
+- Do not compare `tuning` numbers with `holdout` ones: rules were changed to fit `tuning`.
+- A new rule or threshold needs a fresh hold-out from `sample.mjs` before any claim. Two to six
+  sites per tier cannot justify a threshold change.
+
+## What to do with a result
+
+| Situation | Do this |
+| --- | --- |
+| It is a real failure a person or an on-call engineer should be able to name | Mark it with [`// callsign:failure`](failure-annotations.md) (or let `callsign annotate --plan` propose it and review the label). Add `[user-facing]` if a person is meant to see the code, `[internal]` if it is only for logs and tools |
+| It is real work that is allowed to fail (prefetch, cache read, best-effort cleanup) | Leave it unmarked. Explain it with a comment that says it is best effort and names the function, so the tool classifies it as expected on the next scan |
+| The site is never relevant (generated code, a probe, a test helper in a scanned folder) | Put `// callsign-ignore` on the line above, or exclude the file in `callsign.config.json`. This hides the site from `scan --failures` |
+| The failure is a returned object (`{ success: false }`) or happens across files | Nothing is detected yet. Mark the line where the failure is noticed by hand if you want a code |
+| The candidate is a wrong guess about a recognizable pattern | Do not work around it with an ignore comment: file a bug with the file and the code, so the rule can be fixed |
+
+What stays **report-only**, always: everything `scan --failures` prints. It never writes a mark,
+never creates a registry entry, never changes `schemaVersion`, and never makes `check` fail. Only an
+explicit `callsign:failure` mark becomes a code, and `exposure: "strict"` only makes `check` fail when a mark shows an older, retired code of the same failure (see [configuration](configuration.md)). Expected outcomes never need a mark.
+
 ## Limits
 
 - Detection reads one file at a time. It does not follow a function across files to learn whether
