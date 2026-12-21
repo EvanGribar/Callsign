@@ -2,14 +2,7 @@
   "schemaVersion": 2,
   "namespace": "APP",
   "errors": {
-    "APP-0E463E20": {
-      "status": "active",
-      "file": "src/payments.ts",
-      "symbol": "charge",
-      "kind": "Error",
-      "message": "Payment provider unavailable"
-    },
-    "APP-270267B2": {
+    "APP-303149ED": {
       "status": "active",
       "type": "failure-site",
       "file": "src/failures.ts",
@@ -17,7 +10,21 @@
       "kind": "annotation",
       "message": "Cart sync failed"
     },
-    "APP-A0D7F3CA": {
+    "APP-480DE2D4": {
+      "status": "active",
+      "file": "src/users.ts",
+      "symbol": "findUser",
+      "kind": "UserNotFound",
+      "message": null
+    },
+    "APP-748E4E36": {
+      "status": "active",
+      "file": "src/payments.ts",
+      "symbol": "charge",
+      "kind": "Error",
+      "message": "Payment provider unavailable"
+    },
+    "APP-C8F22EFB": {
       "status": "active",
       "type": "failure-site",
       "file": "src/failures.ts",
@@ -25,14 +32,7 @@
       "kind": "annotation",
       "message": "Metrics flush failed"
     },
-    "APP-B6766AE0": {
-      "status": "active",
-      "file": "src/users.ts",
-      "symbol": "findUser",
-      "kind": "UserNotFound",
-      "message": null
-    },
-    "APP-DFCE41E9": {
+    "APP-EF3E1510": {
       "status": "active",
       "file": "src/payments.ts",
       "symbol": "charge",

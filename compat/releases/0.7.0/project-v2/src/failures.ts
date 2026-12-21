@@ -2,7 +2,7 @@ export async function syncCart(fetchFn: () => Promise<void>) {
   try {
     await fetchFn();
   } catch (err) {
-    // callsign:failure[user-facing] APP-270267B2 Cart sync failed
+    // callsign:failure[user-facing] APP-303149ED Cart sync failed
     return { error: "Could not sync cart" };
   }
 }
@@ -11,7 +11,7 @@ export async function flushMetrics(sendFn: () => Promise<void>) {
   try {
     await sendFn();
   } catch (err) {
-    // callsign:failure[internal] APP-A0D7F3CA Metrics flush failed
+    // callsign:failure[internal] APP-C8F22EFB Metrics flush failed
     console.error("metrics flush failed", err);
   }
 }

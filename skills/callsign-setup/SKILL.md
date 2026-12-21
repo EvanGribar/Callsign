@@ -58,10 +58,10 @@ Pinned release: **v0.7.0**
 | File | URL | SHA-256 |
 | --- | --- | --- |
 | runtime | https://github.com/EvanGribar/Callsign/releases/download/v0.7.0/callsign-runtime-0.7.0.tgz | `6d02aa721f0b62ecf45f2c826e57b275836e97ee2caa60989dce1d2f835c66d9` |
-| cli | https://github.com/EvanGribar/Callsign/releases/download/v0.7.0/callsign-cli-0.7.0.tgz | `87abef520e3647ed58524c13b57b69d73d6cff09b3cb16b50779d2e2896a1175` |
-| cli-bundle | https://github.com/EvanGribar/Callsign/releases/download/v0.7.0/callsign-cli-bundle-0.7.0.mjs | `e7dc5f8bd22723b62b16e60d990b8e8d6340d4e7bce6bd9167cab26f5ae3d3a5` |
-| installer | https://github.com/EvanGribar/Callsign/releases/download/v0.7.0/callsign-install.mjs | `5af6233e6254f595882cb008fbd22384ff6b17acca51eab8b70f71703589fec1` |
-| python | https://github.com/EvanGribar/Callsign/releases/download/v0.7.0/callsign_runtime-0.7.0-py3-none-any.whl | `8a43d94f944d7f056e64b59f6c70d4b227064c1d7f79df5f5e0b840d8b7957c4` |
+| cli | https://github.com/EvanGribar/Callsign/releases/download/v0.7.0/callsign-cli-0.7.0.tgz | `3c341cba724b2667a8632c47e6ea18a8c8cb1facef2faa095c7240a856c11e8c` |
+| cli-bundle | https://github.com/EvanGribar/Callsign/releases/download/v0.7.0/callsign-cli-bundle-0.7.0.mjs | `0bac16051af46357c81497e5269890be1f158629bfb60d3fbfeefc9481b3ccd8` |
+| installer | https://github.com/EvanGribar/Callsign/releases/download/v0.7.0/callsign-install.mjs | `81cbcb3eebcedf989bab7243ddb3df6e07a7e98f69aa068dea71870ad989b28e` |
+| python | https://github.com/EvanGribar/Callsign/releases/download/v0.7.0/callsign_runtime-0.7.0-py3-none-any.whl | `50e52530e1173ffdccc2e56acf1cfb6fe587cc417d56f4c146d7a7c73f7e9d5d` |
 <!-- callsign:pinned-release:end -->
 
 Both packages share one version. Always install the runtime and the CLI from the same release, and

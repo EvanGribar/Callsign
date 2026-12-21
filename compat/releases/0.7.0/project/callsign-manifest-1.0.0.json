@@ -4,26 +4,26 @@
   "release": "1.0.0",
   "commit": null,
   "errors": {
-    "APP-1EC557AC": {
-      "file": "src/users.ts",
+    "APP-CC456906": {
+      "file": "src/payments.ts",
       "line": 5,
-      "symbol": "findUser",
-      "kind": "UserNotFound",
-      "message": null
+      "symbol": "charge",
+      "kind": "Error",
+      "message": "Payment provider unavailable"
     },
-    "APP-64761832": {
+    "APP-E868A3D1": {
       "file": "src/payments.ts",
       "line": 4,
       "symbol": "charge",
       "kind": "RangeError",
       "message": "Amount must be positive"
     },
-    "APP-E4021E27": {
-      "file": "src/payments.ts",
+    "APP-EB12CB55": {
+      "file": "src/users.ts",
       "line": 5,
-      "symbol": "charge",
-      "kind": "Error",
-      "message": "Payment provider unavailable"
+      "symbol": "findUser",
+      "kind": "UserNotFound",
+      "message": null
     }
   }
 }
