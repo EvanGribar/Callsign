@@ -85,6 +85,7 @@ Latest release this table knows: 0.7.0
 | `callsign manifest --json` | 0.2.0 |
 | `callsign manifest --out` | 0.2.0 |
 | `callsign manifest --release` | 0.2.0 |
+| `callsign mcp` | unreleased |
 | `callsign recover` | 0.5.0 |
 | `callsign recover --dry-run` | 0.5.0 |
 | `callsign recover --from` | 0.5.0 |

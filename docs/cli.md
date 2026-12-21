@@ -25,6 +25,7 @@ print JSON for scripts and coding agents.
 | [`callsign diff <from> [to]`](#diff) | Show codes added, retired, relocated or modified between releases or branches | No |
 | [`callsign eject`](#eject) | Remove Callsign: unwrap `identify()` calls, remove runtime imports, and clean up setup artifacts | Yes (not with `--dry-run`) |
 | [`callsign lsp`](#lsp) | Start the Language Server Protocol (LSP) server over stdio for real-time editor diagnostics, quick fixes, hover, and definitions | Editor-driven (via workspace edits) |
+| [`callsign mcp`](#mcp) | Start a local, read-only Model Context Protocol (MCP) server over stdio: `inspect`, `context`, `check` and `diff` for coding agents | Never (read-only) |
 
 Run the CLI that is installed in your project: `npx --no -- callsign <command>` or
 `pnpm exec callsign <command>` (see [why](install.md#why-npx---no)).
@@ -972,6 +973,38 @@ workspaces.
 - Verifies every rewritten source file parses cleanly with zero remaining `identify` calls before
   writing. Never runs package manager uninstall commands automatically; prints the exact uninstall
   commands for detected packages instead.
+
+## `mcp`
+
+Starts a local, read-only [Model Context Protocol](https://modelcontextprotocol.io) server over
+stdio (newline-delimited JSON-RPC 2.0), so MCP-native agents and editors can look up error codes
+without shelling out and parsing text.
+
+```bash
+callsign mcp
+callsign --cwd apps/web mcp
+```
+
+| Tool | Runs | Arguments |
+| --- | --- | --- |
+| `callsign_inspect` | `inspect <code> --json` | `code`, optional `release` |
+| `callsign_context` | `context <codes...> --json` | `codes` (1-10), optional `release`, `lines` |
+| `callsign_check` | `check --json` | optional `paths`, `changed`, `base`, `maxIssues` |
+| `callsign_diff` | `diff <from> [to] --json` | `from`, optional `to` |
+
+- **Same output as the CLI:** each tool runs the matching command in-process and returns its JSON
+  unchanged (as text and as `structuredContent`), so the [JSON contract](agents.md#the-json-contract)
+  and exit statuses apply. A `check` that finds issues is a normal answer, not a tool error.
+- **Read-only and offline:** there are no tools that write, generate, fix, annotate or recover, and
+  no option reaches `--fix`, `--write` or `--event`. No network and no model calls. Every tool is
+  marked `readOnlyHint`.
+- **Fails closed:** unknown tools or arguments, malformed codes, options passed as values (`--x`),
+  revision ranges, absolute or `..` paths and manifests outside the project root are rejected, and
+  the project boundary checks of the CLI still apply.
+- **No cost elsewhere:** the server code loads only for `callsign mcp`; other commands start as fast
+  as before. It adds no dependency and does not touch `@callsign/runtime`.
+- Run the server with the project's own CLI (see [Running the CLI](agents.md#running-the-cli)). It
+  speaks protocol versions 2025-06-18, 2025-03-26 and 2024-11-05, and logs only to stderr.
 
 ## `lsp`
 
