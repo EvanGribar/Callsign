@@ -4,6 +4,8 @@
 //   release/callsign-cli-bundle-<version>.mjs (standalone ESM bundle for the GitHub Action)
 //   release/callsign-runtime-<version>.tgz
 //   release/callsign_runtime-<version>-py3-none-any.whl
+//   release/callsign-runtime-php-<version>.zip (Composer dist), callsign-runtime-<version>.gem (Ruby),
+//   release/callsign-runtime-jvm-<version>.jar + .pom (Java/Kotlin), release/Callsign.Runtime.<version>.nupkg (C#)
 //   release/callsign-install.mjs (installs both, then runs `callsign setup`)
 //   release/callsign-{cli,runtime}-<version>.cdx.json (CycloneDX SBOMs, production dependencies)
 //   release/callsign_runtime-<version>-py3-none-any.cdx.json (CycloneDX SBOM, Python wheel)
@@ -18,6 +20,7 @@ import { rolldown } from "rolldown";
 import { bundleCli, collectThirdPartyLicenses, stripRuntimeDependencies } from "./bundle-cli.mjs";
 import { productionTree, sbomForPackage, sbomForPythonWheel } from "./sbom.mjs";
 import { buildPythonWheel, wheelFilename } from "./python-wheel.mjs";
+import { buildNativePackages } from "./native-packages.mjs";
 import { validateTarballSourceMaps } from "./tarball-sourcemaps.mjs";
 
 const repoRoot = resolve(import.meta.dirname, "..");
@@ -114,6 +117,10 @@ try {
 const pyWheel = wheelFilename(version);
 writeFileSync(join(out, pyWheel), buildPythonWheel(repoRoot, version));
 
+// Native runtime packages (PHP zip, Ruby gem, JVM jar + pom, NuGet package). A tagged release must
+// have a JDK and the .NET SDK; a local build without them skips those two with a notice.
+const nativePackages = buildNativePackages(repoRoot, out, version, { requireToolchains: Boolean(tag) });
+
 // The one-command installer: the template with this release's version, URL and artifact hashes.
 const repo = process.env.GITHUB_REPOSITORY || "EvanGribar/Callsign";
 const installer = "callsign-install.mjs";
@@ -137,6 +144,6 @@ const sboms = packages.map((p) => {
 const pySbom = pyWheel.replace(/\.whl$/, ".cdx.json");
 writeFileSync(join(out, pySbom), JSON.stringify(sbomForPythonWheel(repoRoot, join(out, pyWheel)), null, 2) + "\n");
 sboms.push(pySbom);
-const sums = [...files, cliBundle, pyWheel, installer, ...sboms.sort()].map((f) => `${sha(f)}  ${f}`);
+const sums = [...files, cliBundle, pyWheel, ...nativePackages.sort(), installer, ...sboms.sort()].map((f) => `${sha(f)}  ${f}`);
 writeFileSync(join(out, "SHA256SUMS"), sums.join("\n") + "\n");
 console.log(`Callsign ${version}\n${sums.join("\n")}`);

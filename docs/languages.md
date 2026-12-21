@@ -137,13 +137,74 @@ vectors in `spec/conformance/runtime-contract.json`.
 | PHP | `\Callsign\get_error_code($e)` | `\Callsign\find_error_code($e)` follows `getPrevious()` |
 | Ruby | `Callsign.get_error_code(e)` | `Callsign.find_error_code(e)` follows `cause` |
 
-Python and Go runtimes install directly from the GitHub release (wheel URL or `go get` above);
-the remaining four libraries (covering five languages, since Java and Kotlin share `runtimes/jvm`)
-live in [`runtimes/`](../runtimes) in this repository and are not yet published to Maven Central,
-NuGet, Packagist or RubyGems. Depend on those from a checkout of this repository (`mvn install` in
-`runtimes/jvm`, a `ProjectReference`, a Composer `path` repository, `gem build`) or by copying the
-single source file into your project. The examples in [`runtimes/examples`](../runtimes/examples)
-show each one wired up.
+## Installing the runtime libraries
+
+Releases from 0.8.0 on attach a package for each native runtime (the PHP, Ruby, JVM and NuGet files
+below do not exist in earlier releases, so their URLs only work from 0.8.0), checked against `SHA256SUMS` and covered
+by the release's build provenance attestation. All of them have the same version as the CLI, so
+install the release that matches the CLI you run (`callsign --version`). Nothing is published to
+npm, PyPI, Maven Central, NuGet.org, Packagist or RubyGems.
+
+| Language | Release file | Install |
+|---|---|---|
+| Python | `callsign_runtime-0.7.0-py3-none-any.whl` | `pip install <url>` (above) |
+| Go | tag `runtimes/go/callsign/v0.7.0` | `go get ...@v0.7.0` (above) |
+| Java, Kotlin | `callsign-runtime-jvm-0.7.0.jar` and `.pom` | see below |
+| C# | `Callsign.Runtime.0.7.0.nupkg` | see below |
+| PHP | `callsign-runtime-php-0.7.0.zip` | see below |
+| Ruby | `callsign-runtime-0.7.0.gem` | see below |
+
+Download the file first (`curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v0.7.0/<file>`),
+then:
+
+- **Java and Kotlin** (one jar for both, compiled for Java 8). Install it into your local Maven
+  repository, then depend on it as `io.github.evangribar:callsign-runtime:0.7.0`:
+
+  ```bash
+  mvn install:install-file -Dfile=callsign-runtime-jvm-0.7.0.jar -DpomFile=callsign-runtime-jvm-0.7.0.pom
+  ```
+
+  Without Maven, put the jar on the classpath (`javac -cp callsign-runtime-jvm-0.7.0.jar ...`, or a
+  Gradle `files("libs/callsign-runtime-jvm-0.7.0.jar")` dependency).
+
+- **C#** (`netstandard2.0`). Put the `.nupkg` in a folder and add that folder as a NuGet source:
+
+  ```bash
+  dotnet nuget add source ./callsign-packages --name callsign
+  dotnet add package Callsign.Runtime --version 0.7.0
+  ```
+
+- **PHP** (8.0 or later). Declare the zip as a Composer `package` repository in `composer.json`,
+  using the full release URL (or a local path) as `dist.url`:
+
+  ```json
+  {
+    "repositories": [{
+      "type": "package",
+      "package": {
+        "name": "callsign/runtime",
+        "version": "0.7.0",
+        "dist": { "url": "https://github.com/EvanGribar/Callsign/releases/download/v0.7.0/callsign-runtime-php-0.7.0.zip", "type": "zip" },
+        "autoload": { "files": ["src/callsign.php"] }
+      }
+    }],
+    "require": { "callsign/runtime": "0.7.0" }
+  }
+  ```
+
+- **Ruby** (2.7 or later):
+
+  ```bash
+  gem install --local callsign-runtime-0.7.0.gem
+  ```
+
+Each package is built from `runtimes/` by `pnpm pack:release` (`scripts/native-packages.mjs`). The
+PHP zip and the gem are built by Node alone and are byte-for-byte reproducible; the jar needs a JDK
+(`javac --release 8`) and the NuGet package needs the .NET SDK, so a tagged release refuses to build
+without them. `scripts/verify-native-packages.mjs release` installs each package with its real
+package manager and checks that it carries a code, and the release workflow runs it. To build from a
+checkout instead, use the commands in [`runtimes/AGENTS.md`](../runtimes/AGENTS.md) or copy the
+single source file; [`runtimes/examples`](../runtimes/examples) shows each library wired up.
 
 ## How it is tested
 
