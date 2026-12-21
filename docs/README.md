@@ -17,6 +17,8 @@ plain language. Each page below opens with a short summary, then goes into full 
 
 - [Install and upgrade](install.md): with a coding agent or by hand, CI setup, upgrades.
 - [GitHub Action](github-action.md): check and diff every pull request with one workflow step.
+- [CI and git hook recipes](ci.md): GitLab CI, CircleCI, Buildkite, pre-commit, lefthook and husky,
+  with pinned, hash-verified downloads.
 - [Runtime and frameworks](runtime.md): show codes to users, return them from APIs, Next.js.
 - [Languages](languages.md): Python, Go, Java, Kotlin, C#, PHP and Ruby errors get codes too;
   `callsign:failure` marks work in 45 more languages.

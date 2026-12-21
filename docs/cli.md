@@ -322,7 +322,7 @@ by hand (`git log` usually shows which is newer), then run `generate`.
 ## check
 
 ```bash
-callsign check [--changed [base]] [--base <ref> [--allow-identifier-changes]] [--strict | --baseline] [--fix | --write] [--unsafe] [--dry-run] [--format text|json|sarif|github] [--sarif-file <path>] [--json]
+callsign check [--changed [base] | --staged] [--base <ref> [--allow-identifier-changes]] [--strict | --baseline] [--fix | --write] [--unsafe] [--dry-run] [--format text|json|sarif|github] [--sarif-file <path>] [--json]
 ```
 
 Validates the project without modifying anything by default. Run it without `--fix` in CI. Exit 0
@@ -491,6 +491,10 @@ location shows up as one `baseline-stale` and one `unresolved-error`: resolve it
 rename should stay allowed, run `callsign baseline` again.
 
 ### Checking only changed files
+
+For CI providers other than GitHub and for git hooks, see [CI and git hook recipes](ci.md).
+`--staged` reports only issues in files staged in the git index; it cannot be combined with
+`--changed`, `--fix` or paths.
 
 `--changed` reports only issues in files that changed, so a large project with older problems
 does not bury the ones you just introduced. It is meant for agents and local use before
