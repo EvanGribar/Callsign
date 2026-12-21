@@ -72,6 +72,9 @@ jobs:
       # registry and manifest, the shape of every --json result and the runtime exports. Later
       # releases are tested against it.
       - run: node scripts/compat-capture.mjs --version "$(node -p "require('./packages/cli/package.json').version")" --bin packages/cli/dist/bin.js --runtime packages/runtime
+      # Bump the versioned docs before packing: the Python wheel embeds runtimes/python/README.md and
+      # the installer embeds the wheel's hash, so rewriting it afterwards would leave stale pins.
+      - run: node scripts/check-plugins.mjs --write
       # Pins this release's URLs and SHA-256 hashes in the setup skill, from the tarballs built here.
       - run: pnpm pack:release
       - run: node scripts/pinned-release.mjs --write --built release
