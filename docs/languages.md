@@ -139,7 +139,8 @@ vectors in `spec/conformance/runtime-contract.json`.
 
 ## Installing the runtime libraries
 
-Every release attaches a package for each native runtime, checked against `SHA256SUMS` and covered
+Releases from 0.8.0 on attach a package for each native runtime (the PHP, Ruby, JVM and NuGet files
+below do not exist in earlier releases, so their URLs only work from 0.8.0), checked against `SHA256SUMS` and covered
 by the release's build provenance attestation. All of them have the same version as the CLI, so
 install the release that matches the CLI you run (`callsign --version`). Nothing is published to
 npm, PyPI, Maven Central, NuGet.org, Packagist or RubyGems.

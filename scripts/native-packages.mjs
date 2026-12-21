@@ -203,7 +203,8 @@ export function buildNupkg(repoRoot, version) {
   }
 }
 
-const has = (cmd, args) => !spawnSync(cmd, args, { stdio: "ignore", shell: process.platform === "win32" }).error;
+// A missing tool can exit non-zero without an `error` (a shell on Windows, the macOS javac stub).
+const has = (cmd, args) => spawnSync(cmd, args, { stdio: "ignore", shell: process.platform === "win32" }).status === 0;
 
 /**
  * Writes every native package into `out` and returns their file names. Without a JDK or .NET SDK

@@ -17,7 +17,7 @@ const run = (cmd, argv, opts = {}) => {
   if (r.error || r.status !== 0) throw new Error(`${cmd} ${argv.join(" ")} failed:\n${r.error ?? ""}${r.stdout}${r.stderr}`);
   return r.stdout.trim();
 };
-const available = (cmd, a = ["--version"]) => !spawnSync(cmd, a, { stdio: "ignore", shell: process.platform === "win32" }).error;
+const available = (cmd, a = ["--version"]) => spawnSync(cmd, a, { stdio: "ignore", shell: process.platform === "win32" }).status === 0;
 const CODE = "APP-8F29C2A1";
 
 const checks = {
