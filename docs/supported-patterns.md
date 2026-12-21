@@ -138,6 +138,10 @@ classes and factories of these popular packages, which create a new error on eve
 | `verror` | `VError`, `VError.WError`, `VError.SError`, `VError.MultiError` | |
 | `ts-custom-error` | `CustomError` | |
 | `@fastify/error` | `FastifyError` | |
+| `zod`, `zod/v3`, `zod/v4` | `ZodError` | |
+| `restify-errors` | `BadRequestError`, `NotFoundError`, `InternalServerError` and the other HTTP status errors | |
+| `@feathersjs/errors` | `FeathersError`, `BadRequest`, `NotFound`, `Forbidden`, `GeneralError` and the other built-in errors | |
+| `apollo-server-errors` | `ApolloError`, `AuthenticationError`, `ForbiddenError`, `UserInputError`, `ValidationError` and the other built-in errors | |
 
 They work through named, default and namespace imports and CommonJS `require`, and your own
 classes can extend them. Packages of your own monorepo (pnpm, npm, Yarn or Bun workspaces) are
