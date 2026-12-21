@@ -114,6 +114,8 @@ Messages, stack traces and source locations are never included unless you pass t
 `problemResponse(problem, { headers? })` turns the object into a standard `Response`, so it works in
 any runtime or framework built on the Fetch API.
 
+To give each error its own `type` URI and `instance`, see [RFC 9457 problem details](rfc9457.md).
+
 ## Next.js (App Router)
 
 The Next.js helpers do not import `next`, so they do not tie you to a particular Next.js version.
