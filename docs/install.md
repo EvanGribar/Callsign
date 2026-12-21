@@ -87,6 +87,23 @@ npm install --save-dev https://github.com/EvanGribar/Callsign/releases/download/
 With pnpm, use `pnpm add` (and `pnpm add -D`) with the same URLs. Your `package.json` records the
 URL and your lockfile pins it with an integrity hash, so installs are reproducible.
 
+### Runtime library for another language
+
+Java, Kotlin, C#, PHP, Ruby, Python and Go have their own runtime library instead of the npm
+tarball. Releases from 0.8.0 on attach a package for each; the install commands are below (the
+[Languages](languages.md#installing-the-runtime-libraries) page has the details). Download a file
+with `curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v0.7.0/<file>` and check it
+against `SHA256SUMS`. Use the release that matches the CLI you run.
+
+| Language | Release file | Install |
+|---|---|---|
+| Python | `callsign_runtime-0.7.0-py3-none-any.whl` | `pip install <url of the file>` |
+| Go | tag `runtimes/go/callsign/v0.7.0` | `go get github.com/EvanGribar/Callsign/runtimes/go/callsign@v0.7.0` |
+| Java, Kotlin | `callsign-runtime-jvm-0.7.0.jar` and `.pom` | `mvn install:install-file -Dfile=callsign-runtime-jvm-0.7.0.jar -DpomFile=callsign-runtime-jvm-0.7.0.pom`, then depend on `io.github.evangribar:callsign-runtime:0.7.0` |
+| C# | `Callsign.Runtime.0.7.0.nupkg` | `dotnet nuget add source ./callsign-packages --name callsign` (the folder holding the file), then `dotnet add package Callsign.Runtime --version 0.7.0` |
+| PHP | `callsign-runtime-php-0.7.0.zip` | a Composer `package` repository whose `dist.url` is the file (example in [Languages](languages.md#installing-the-runtime-libraries)), then `composer require callsign/runtime:0.7.0` |
+| Ruby | `callsign-runtime-0.7.0.gem` | `gem install --local callsign-runtime-0.7.0.gem` |
+
 ### 2. Set up the project
 
 ```bash
