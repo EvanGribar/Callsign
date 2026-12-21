@@ -6,6 +6,7 @@ import { describe, it } from "node:test";
 import { buildGem, buildPhpZip, buildPom, nativeFilenames } from "../native-packages.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
+const escapeRe = (text) => text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 const version = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
 
 /** Read the entries of an uncompressed ustar archive into a Map. */
@@ -63,7 +64,7 @@ describe("native runtime packages", () => {
     assert.deepEqual([...outer.keys()], ["metadata.gz", "data.tar.gz", "checksums.yaml.gz"]);
     const metadata = gunzipSync(outer.get("metadata.gz")).toString();
     assert.match(metadata, /^name: callsign-runtime$/m);
-    assert.match(metadata, new RegExp(`^  version: ${version.replace(/\./g, "\\.")}$`, "m"));
+    assert.match(metadata, new RegExp(`^  version: ${escapeRe(version)}$`, "m"));
     assert.match(metadata, /^- lib\/callsign\.rb$/m);
     const data = untar(gunzipSync(outer.get("data.tar.gz")));
     assert.equal(data.get("lib/callsign.rb").toString(), readFileSync(join(root, "runtimes/ruby/lib/callsign.rb"), "utf8").replace(/\r\n/g, "\n"));
@@ -74,7 +75,7 @@ describe("native runtime packages", () => {
   it("writes a pom with the Maven coordinates and no build section", () => {
     const pom = buildPom(root, version);
     assert.match(pom, /<groupId>io\.github\.evangribar<\/groupId>/);
-    assert.match(pom, new RegExp(`<artifactId>callsign-runtime</artifactId>\\s*<version>${version.replace(/\./g, "\\.")}</version>`));
+    assert.match(pom, new RegExp(`<artifactId>callsign-runtime</artifactId>\\s*<version>${escapeRe(version)}</version>`));
     assert.doesNotMatch(pom, /<build>|junit/);
   });
 
