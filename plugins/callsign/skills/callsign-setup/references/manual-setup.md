@@ -45,8 +45,8 @@ npm --prefix .callsign/cli install --omit=dev --ignore-scripts
 
 Then add the runtime library for your language before running `generate`:
 
-- **Python:** `pip install https://github.com/EvanGribar/Callsign/releases/download/v0.7.0/callsign_runtime-0.7.0-py3-none-any.whl` (or pass `--vendor-python` to `callsign-install.mjs`).
-- **Go:** `go get github.com/EvanGribar/Callsign/runtimes/go/callsign@v0.7.0`.
+- **Python:** `pip install https://github.com/EvanGribar/Callsign/releases/download/v0.8.0/callsign_runtime-0.8.0-py3-none-any.whl` (or pass `--vendor-python` to `callsign-install.mjs`).
+- **Go:** `go get github.com/EvanGribar/Callsign/runtimes/go/callsign@v0.8.0`.
 - **Java, Kotlin, C#, PHP, and Ruby:** runtimes live in `runtimes/` in the Callsign repository (`runtimes/jvm` via `mvn install`, `runtimes/dotnet` via `ProjectReference`, `runtimes/php` via a Composer `path` repository, `runtimes/ruby` via `gem build`, or copy the single source file; see `docs/languages.md` and `runtimes/examples`). `callsign setup` skips source rewrites until the runtime is added (pass `--allow-unverified-runtime` to override).
 
 ### Check the installed version
