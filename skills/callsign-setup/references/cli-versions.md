@@ -9,7 +9,7 @@ improvise or work around it: upgrade first (see "Upgrade" in the `callsign-setup
 the user. Rows marked `unreleased` are on the main branch but in no release yet: do not rely on
 them, and do not install Callsign from anything but a release.
 
-Latest release this table knows: 0.7.0
+Latest release this table knows: 0.8.0
 
 | Command or option | First release |
 | --- | --- |
@@ -85,7 +85,7 @@ Latest release this table knows: 0.7.0
 | `callsign manifest --json` | 0.2.0 |
 | `callsign manifest --out` | 0.2.0 |
 | `callsign manifest --release` | 0.2.0 |
-| `callsign mcp` | unreleased |
+| `callsign mcp` | 0.8.0 |
 | `callsign recover` | 0.5.0 |
 | `callsign recover --dry-run` | 0.5.0 |
 | `callsign recover --from` | 0.5.0 |

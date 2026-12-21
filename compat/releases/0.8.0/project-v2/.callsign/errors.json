@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 2,
+  "namespace": "APP",
+  "errors": {
+    "APP-1A67023C": {
+      "status": "active",
+      "file": "src/payments.ts",
+      "symbol": "charge",
+      "kind": "Error",
+      "message": "Payment provider unavailable"
+    },
+    "APP-2269C0C6": {
+      "status": "active",
+      "type": "failure-site",
+      "file": "src/failures.ts",
+      "symbol": "flushMetrics",
+      "kind": "annotation",
+      "message": "Metrics flush failed"
+    },
+    "APP-4E5AF095": {
+      "status": "active",
+      "file": "src/payments.ts",
+      "symbol": "charge",
+      "kind": "RangeError",
+      "message": "Amount must be positive"
+    },
+    "APP-6E13F936": {
+      "status": "active",
+      "file": "src/users.ts",
+      "symbol": "findUser",
+      "kind": "UserNotFound",
+      "message": null
+    },
+    "APP-BF08FB2B": {
+      "status": "active",
+      "type": "failure-site",
+      "file": "src/failures.ts",
+      "symbol": "syncCart",
+      "kind": "annotation",
+      "message": "Cart sync failed"
+    }
+  }
+}
