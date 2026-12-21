@@ -15,3 +15,4 @@ Per-language Callsign runtime libraries (Python, Go, Java/Kotlin, .NET, PHP, Rub
 ## Rules
 - Keep Python version in `runtimes/python/pyproject.toml` and `runtimes/python/src/callsign/__init__.py` aligned with the root `package.json` version (`scripts/check-plugins.mjs` checks this).
 - Never leak internal error messages or stack traces in user-facing response helpers.
+- Release packages (PHP zip, Ruby gem, JVM jar + pom, NuGet package) are built by `scripts/native-packages.mjs` from these directories, never from a published registry. Keep `runtimes/php/composer.json`, `runtimes/ruby/callsign-runtime.gemspec`, `runtimes/jvm/pom.xml` and the `.csproj` metadata accurate, and check a change with `pnpm pack:release && node scripts/verify-native-packages.mjs release`.

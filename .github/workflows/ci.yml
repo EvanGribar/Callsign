@@ -196,6 +196,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm pack:release
       - run: node scripts/verify-tarball-install.mjs --serve release --pm ${{ matrix.pm }}
+      - name: Native runtime packages install with their own package managers (Composer, gem, Maven, NuGet)
+        if: matrix.pm == 'npm'
+        run: node scripts/verify-native-packages.mjs release --require-all
       # The reviewer's workflow against the packaged CLI in a clean TypeScript project: version
       # agreement, skill commands exist in the installed CLI, init/generate/check/inspect/doctor.
       - run: node scripts/verify-packaged-workflow.mjs release

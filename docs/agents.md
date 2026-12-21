@@ -192,6 +192,41 @@ in the [CLI reference](cli.md#json-output). The parts automation depends on:
 6. Never make a failing check pass by deleting the registry, editing codes by hand or removing the
    CI step.
 
+### MCP server (optional, read-only)
+
+If your agent or editor speaks the [Model Context Protocol](https://modelcontextprotocol.io),
+`callsign mcp` gives it `callsign_inspect`, `callsign_context`, `callsign_check` and
+`callsign_diff` as tools. They return the same JSON as the CLI, never write files, and make no
+network or model calls. It is an addition to the skills, not a replacement: skills teach an agent
+*when* to look a code up, the server makes the lookup a tool call. Use the project's own CLI so
+the version matches the registry (replace `npx --no --` with your runner from
+[Running the CLI](#running-the-cli)).
+
+Claude Code (project-scoped, saved to `.mcp.json`):
+
+```bash
+claude mcp add --scope project callsign -- npx --no -- callsign mcp
+```
+
+Codex (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.callsign]
+command = "npx"
+args = ["--no", "--", "callsign", "mcp"]
+```
+
+Other MCP clients (Cursor, VS Code, Zed and similar) take the same command in their
+`mcp.json` / `mcpServers` setting:
+
+```json
+{ "mcpServers": { "callsign": { "command": "npx", "args": ["--no", "--", "callsign", "mcp"] } } }
+```
+
+Set the project with `--cwd` when the editor does not start servers in the repository root:
+`"args": ["--no", "--", "callsign", "--cwd", "/path/to/repo", "mcp"]`. Needs Callsign 0.8.0 or later.
+See [`callsign mcp`](cli.md#mcp) for the tools and the guarantees.
+
 ### Without a plugin
 
 Any agent that can run shell commands can use Callsign. The [agent instructions](#add-callsign-to-your-agent-instructions)

@@ -62,6 +62,28 @@ const BOOM_FACTORIES = [
   "internal", "badImplementation", "notImplemented", "badGateway", "serverUnavailable", "gatewayTimeout",
 ];
 
+// restify-errors: documented in its httpErrors source; every one is `new XError(...)`.
+const RESTIFY_ERRORS = [
+  "BadRequest", "Unauthorized", "PaymentRequired", "Forbidden", "NotFound", "MethodNotAllowed", "NotAcceptable",
+  "ProxyAuthenticationRequired", "RequestTimeout", "Conflict", "Gone", "LengthRequired", "PreconditionFailed",
+  "RequestEntityTooLarge", "UnsupportedMediaType", "ExpectationFailed", "ImATeapot", "UnprocessableEntity", "Locked",
+  "FailedDependency", "UpgradeRequired", "PreconditionRequired", "TooManyRequests", "RequestHeaderFieldsTooLarge",
+  "InternalServer", "NotImplemented", "BadGateway", "ServiceUnavailable", "GatewayTimeout", "HttpVersionNotSupported",
+  "VariantAlsoNegotiates", "InsufficientStorage", "BandwidthLimitExceeded", "NotExtended", "NetworkAuthenticationRequired",
+].map((n) => `${n}Error`);
+
+// @feathersjs/errors: `new NotFound(...)`; the Feathers classes do not end in "Error".
+const FEATHERS_ERRORS = [
+  "FeathersError", "BadRequest", "NotAuthenticated", "PaymentError", "Forbidden", "NotFound", "MethodNotAllowed",
+  "NotAcceptable", "Timeout", "Conflict", "Gone", "LengthRequired", "Unprocessable", "TooManyRequests", "GeneralError",
+  "NotImplemented", "BadGateway", "Unavailable",
+];
+
+const APOLLO_ERRORS = [
+  "ApolloError", "SyntaxError", "ValidationError", "AuthenticationError", "ForbiddenError",
+  "PersistedQueryNotFoundError", "PersistedQueryNotSupportedError", "UserInputError",
+];
+
 const VERROR_CLASSES = ["VError", "WError", "SError", "MultiError"];
 
 /**
@@ -85,6 +107,13 @@ const BUILT_IN: [string, (string | [string, string])[], [string, string | null][
   ["ts-custom-error", ["CustomError"], []],
   // module.exports.FastifyError: the generic class built by createError() itself.
   ["@fastify/error", ["FastifyError", "default.FastifyError"], []],
+  // `new ZodError(issues)`; also `z.ZodError` through a namespace import.
+  ["zod", ["ZodError"], []],
+  ["zod/v3", ["ZodError"], []],
+  ["zod/v4", ["ZodError"], []],
+  ["restify-errors", RESTIFY_ERRORS, []],
+  ["@feathersjs/errors", FEATHERS_ERRORS, []],
+  ["apollo-server-errors", APOLLO_ERRORS, []],
 ];
 
 /**
