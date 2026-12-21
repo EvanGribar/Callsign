@@ -152,3 +152,10 @@ missing), `generate`, `check` again (it must pass) and `generate` once more (it 
 nothing), then compiles and runs the program with the real toolchain and confirms that each error
 carries the code the registry recorded. CI runs it for all seven native languages, along with each
 runtime library's own tests.
+
+`scripts/test/install-template.test.mjs` also runs `callsign-install.mjs` end-to-end offline
+against clean Python (with `--vendor-python`) and Go fixture repositories served from a local
+HTTP server, verifying SHA-256 checks (and fail-closed rejection on mismatch), `.callsign/cli/`
+installation without adding `package.json` or `node_modules/` to the repository root, runtime
+wiring, and initial `callsign setup`. Run it directly with
+`node --test "scripts/test/install-template.test.mjs"` or as part of `pnpm verify`.
