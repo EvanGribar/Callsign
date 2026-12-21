@@ -82,7 +82,7 @@ export function buildPythonWheel(repoRoot, version) {
 }
 
 /** Deterministic ZIP archive writer (UTF-8 paths, fixed timestamp, deflate when smaller). */
-function buildZip(entries) {
+export function buildZip(entries) {
   const locals = [];
   const centrals = [];
   let offset = 0;

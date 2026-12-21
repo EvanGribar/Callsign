@@ -383,6 +383,37 @@ function f(n: number) {
     ]);
   });
 
+  it("recognizes zod, restify-errors, @feathersjs/errors and apollo-server-errors, and nothing else from those packages", () => {
+    const src = `import { ZodError } from "zod";
+import * as z from "zod";
+import { NotFoundError } from "restify-errors";
+import { NotFound } from "@feathersjs/errors";
+import * as apollo from "apollo-server-errors";
+import { toApolloError } from "apollo-server-errors";
+import { somethingElse } from "restify-errors";
+class Mine extends NotFoundError {}
+function f(n: number) {
+  if (n === 1) throw new ZodError([]);
+  if (n === 2) throw new z.ZodError([]);
+  if (n === 3) throw new NotFoundError("x");
+  if (n === 4) throw new NotFound("y");
+  if (n === 5) throw new apollo.UserInputError("z");
+  if (n === 6) throw new Mine("m");
+  if (n === 7) throw toApolloError(new Error("w"));
+  throw new somethingElse();
+}`;
+    expect(sites(src).map(([line, kind]) => [line, kind])).toEqual([
+      [10, "ZodError"],
+      [11, "ZodError"],
+      [12, "NotFoundError"],
+      [13, "NotFound"],
+      [14, "UserInputError"],
+      [15, "Mine"],
+    ]);
+    // A function of a known package that is not in the table is never assumed to create a fresh error.
+    expect(ambiguous(src).map(([line]) => line)).toEqual([16, 17]);
+  });
+
   it("leaves unknown factories, reassigned classes and objects that are written to ambiguous", () => {
     const src = `import { make } from "some-lib";
 import createError from "@fastify/error";

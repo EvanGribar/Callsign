@@ -4,7 +4,7 @@ name: Release
 #
 # For a release tag vX.Y.Z (matching both package versions) this builds the two packages with
 # `pnpm pack`, proves they install from tarball URLs into the demo app, and attaches the
-# tarballs and SHA256SUMS to the GitHub release (creating it if it doesn't exist yet). A final
+# tarballs, native runtime packages and SHA256SUMS to the GitHub release (creating it if it doesn't exist yet). A final
 # job installs the demo app again from the real release URLs.
 #
 # It runs in three ways:
@@ -64,6 +64,8 @@ jobs:
         run: node scripts/verify-tarball-install.mjs --serve release --pm npm
       - name: Install from tarball URLs with pnpm
         run: node scripts/verify-tarball-install.mjs --serve release --pm pnpm
+      - name: Native runtime packages (PHP, Ruby, Java/Kotlin, C#) install with their own package managers
+        run: node scripts/verify-native-packages.mjs release --require-all
       - name: Packaged workflow in a clean TypeScript project (version, skills, setup commands)
         run: node scripts/verify-packaged-workflow.mjs release
       - name: Packaged adapters (Express, Hono, Fastify, Next.js), observability helpers and a monorepo
