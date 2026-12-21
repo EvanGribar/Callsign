@@ -382,6 +382,14 @@ jobs:
       - run: node scripts/skill-compat.mjs
       # The setup skill pins one release by URL and SHA-256: well-formed, and for this version.
       - run: node scripts/pinned-release.mjs
+      # On a release PR, the pinned SHA-256 hashes must match the files this exact commit builds.
+      # A pin left over from an earlier head would make the release build reject its own files
+      # after the merge, as happened to v0.7.0.
+      - name: Release PR pins match the files this commit builds
+        if: startsWith(github.head_ref || github.ref_name, 'release-please--')
+        run: |
+          pnpm pack:release
+          node scripts/pinned-release.mjs --built release
       - run: node --test "scripts/test/*.test.mjs"
 
   windows-compat:

@@ -184,6 +184,9 @@ skills can mention commands that no release has yet. To keep that safe:
 lookups, and check its downloads before installing. `scripts/pinned-release.mjs` owns that block:
 
 - release PR: the sync job builds the tarballs and runs `pinned-release.mjs --write --built release`;
+- release PR checks: the required plugin-manifest job builds the tarballs again and runs `--built release`,
+  so a release PR whose head changed after the sync (for example, main merged into it by hand) fails
+  before it can merge. Let release-please rebuild the release PR instead of pushing to it;
 - tag build: `--built release` fails the release if the hashes differ from what was just built;
 - after publishing: `--published` fails if the hashes differ from the published `SHA256SUMS`;
 - every PR: the block must be well-formed and pin the current package version.
