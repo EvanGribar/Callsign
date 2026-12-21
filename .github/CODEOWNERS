@@ -1,0 +1,13 @@
+# Paths that require extra review (see AGENTS.md).
+* @EvanGribar
+/packages/cli/src/boundary.ts @EvanGribar
+/packages/cli/src/registry.ts @EvanGribar
+/packages/cli/src/ids.ts @EvanGribar
+/packages/cli/src/generate.ts @EvanGribar
+/spec/schemas/ @EvanGribar
+/compat/ @EvanGribar
+/action/ @EvanGribar
+/action.yml @EvanGribar
+/.github/workflows/ @EvanGribar
+/scripts/pack-release.mjs @EvanGribar
+/scripts/pinned-release.mjs @EvanGribar
