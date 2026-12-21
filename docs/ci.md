@@ -7,7 +7,7 @@ Buildkite, and for local git hooks (pre-commit, lefthook, husky). GitHub Actions
 pipes a download into a shell.
 
 Callsign stays local and deterministic: no recipe calls a network service other than downloading
-the release you pinned. Examples use v0.7.0. Take the current version from the
+the release you pinned. The examples are for v0.7.0. Take the current version from the
 [releases page](https://github.com/EvanGribar/Callsign/releases).
 
 ## Two ways to get the CLI into CI
@@ -161,11 +161,28 @@ you introduced. CI should still run the full `callsign check`.
 
 ### pre-commit
 
-This repository ships a [`.pre-commit-hooks.yaml`](../.pre-commit-hooks.yaml). The hook runs a
-`callsign` you installed yourself (`language: system`), so install the CLI first (option A or B above):
+pre-commit runs hooks with your normal `PATH`, which does not include a project's
+`node_modules/.bin`. So point the hook at the CLI you installed. With option A (a dev dependency):
 
 ```yaml
 # .pre-commit-config.yaml
+repos:
+  - repo: local
+    hooks:
+      - id: callsign-check-staged
+        name: callsign check (staged)
+        entry: npx --no -- callsign check --staged
+        language: system
+        pass_filenames: false
+        always_run: true
+```
+
+With option B, use `entry: .callsign/cli/node_modules/.bin/callsign check --staged`.
+
+If `callsign` is already on your `PATH`, you can instead use the hooks this repository ships in
+[`.pre-commit-hooks.yaml`](../.pre-commit-hooks.yaml):
+
+```yaml
 repos:
   - repo: https://github.com/EvanGribar/Callsign
     rev: v0.7.0
@@ -173,7 +190,7 @@ repos:
       - id: callsign-check-staged
 ```
 
-Use `callsign-check` instead to pass the changed file names to `callsign check` as paths.
+Use `callsign-check` there to pass the changed file names to `callsign check` as paths.
 
 ### lefthook
 
