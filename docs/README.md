@@ -12,6 +12,8 @@ plain language. Each page below opens with a short summary, then goes into full 
 
 - [How Callsign works](how-it-works.md): codes, the registry, the lifecycle and the design
   principles.
+- [Architecture](architecture.md): the module map for contributors, where to add things, and the
+  decision records.
 
 **Use it**
 
