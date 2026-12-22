@@ -140,15 +140,20 @@ export type ProblemHeadersInit =
   | ReadonlyArray<readonly [string, string]>
   | Iterable<readonly [string, string]>;
 
+const DEFAULT_PROBLEM_HEADERS = {
+  "content-type": PROBLEM_CONTENT_TYPE,
+  "cache-control": "no-store",
+};
+
 /** Create a `Response` with an `application/problem+json` body. */
 export function problemResponse(problem: ProblemDetails, init: { headers?: ProblemHeadersInit } = {}): Response {
-  const headers = new Headers();
   const h = init.headers;
+  let headers: Headers | Record<string, string> = DEFAULT_PROBLEM_HEADERS;
   if (h) {
+    headers = new Headers();
     for (const [name, value] of Symbol.iterator in h ? h : Object.entries(h)) headers.append(name, value);
+    for (const [name, value] of Object.entries(DEFAULT_PROBLEM_HEADERS)) headers.set(name, value);
   }
-  headers.set("content-type", PROBLEM_CONTENT_TYPE);
-  headers.set("cache-control", "no-store");
   return new Response(stringifyProblem(problem), {
     status: validStatus(problem?.status),
     headers,

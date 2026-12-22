@@ -832,7 +832,13 @@ function onlyComments(text: string): boolean {
 function importInsertion(program: Node, source: string): { at: number; prefix: string; suffix: string } {
   const body = program.body as Node[];
   const directives = (program.directives ?? []) as Node[];
-  const lastImport = [...body].reverse().find((s) => s.type === "ImportDeclaration");
+  let lastImport: Node | undefined;
+  for (let i = body.length - 1; i >= 0; i--) {
+    if (body[i]!.type === "ImportDeclaration") {
+      lastImport = body[i]!;
+      break;
+    }
+  }
   const eol = source.includes("\r\n") ? "\r\n" : "\n";
   if (lastImport) return { at: afterTrailingComment(source, lastImport.end!), prefix: eol, suffix: "" };
   if (directives.length > 0) return { at: afterTrailingComment(source, directives[directives.length - 1]!.end!), prefix: eol, suffix: "" };

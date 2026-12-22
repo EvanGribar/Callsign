@@ -745,9 +745,17 @@ export class ErrorIndex {
 
   /** The scanned file a project-relative path (with or without extension, or a directory) names, or null. */
   findFile(base: string): string | null {
+    if (this.facts(base) !== undefined) return base;
     const stem = base.replace(/\.(m|c)?jsx?$/, "");
-    const candidates = [base, ...EXTENSIONS.map((e) => stem + e), ...EXTENSIONS.map((e) => `${base}/index${e}`)];
-    return candidates.find((c) => this.facts(c) !== undefined) ?? null;
+    for (let i = 0; i < EXTENSIONS.length; i++) {
+      const candidate = stem + EXTENSIONS[i]!;
+      if (this.facts(candidate) !== undefined) return candidate;
+    }
+    for (let i = 0; i < EXTENSIONS.length; i++) {
+      const candidate = `${base}/index${EXTENSIONS[i]!}`;
+      if (this.facts(candidate) !== undefined) return candidate;
+    }
+    return null;
   }
 
   /** Whether a bare specifier matches a `paths` alias (whether or not the target is scanned). A `baseUrl`-only match does not count: it also matches every package name. */

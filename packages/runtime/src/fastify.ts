@@ -49,7 +49,11 @@ export function callsignErrorHandler(options: CallsignErrorHandlerOptions = {}) 
   return (error: unknown, request: FastifyRequestLike, reply: FastifyReplyLike): FastifyReplyLike => {
     let path: string | undefined;
     try {
-      path = request.url.split(/[?#]/)[0];
+      const url = request.url;
+      const q = url.indexOf("?");
+      const h = url.indexOf("#");
+      const cut = q === -1 ? h : h === -1 ? q : q < h ? q : h;
+      path = cut === -1 ? url : url.slice(0, cut);
     } catch {
       path = undefined;
     }
@@ -63,7 +67,9 @@ export function callsignErrorHandler(options: CallsignErrorHandlerOptions = {}) 
     // A response already started: nothing more can be written; the error was still reported above.
     if (started) return reply;
     // The route may have prepared headers for a different body before failing.
-    for (const name of ["content-length", "content-encoding", "etag"]) reply.removeHeader?.(name);
+    reply.removeHeader?.("content-length");
+    reply.removeHeader?.("content-encoding");
+    reply.removeHeader?.("etag");
     return reply
       .code(problem.status)
       .header("content-type", PROBLEM_CONTENT_TYPE)
