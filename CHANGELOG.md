@@ -6,6 +6,20 @@ After 0.1.0, [release-please](https://github.com/googleapis/release-please) writ
 from [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [RELEASING.md](RELEASING.md).
 
+## [0.8.0](https://github.com/EvanGribar/Callsign/compare/v0.7.0...v0.8.0) (2026-12-21)
+
+
+### Features
+
+* **detect:** add zod, restify-errors, @feathersjs/errors, apollo-server-errors package definitions ([#321](https://github.com/EvanGribar/Callsign/issues/321)) ([4ec8722](https://github.com/EvanGribar/Callsign/commit/4ec87228d6d192456d2ebf1d95a882269cad5a77))
+* **mcp:** add read-only local MCP server ([#317](https://github.com/EvanGribar/Callsign/issues/317)) ([9631e1f](https://github.com/EvanGribar/Callsign/commit/9631e1f8f6cc686540edbe73ce2fc69e249e32ed))
+* **release:** package PHP, Ruby, Java/Kotlin and C# runtimes ([#318](https://github.com/EvanGribar/Callsign/issues/318)) ([0c43620](https://github.com/EvanGribar/Callsign/commit/0c436206bcfc6d40be553e02bf8da74a5d2a0213))
+
+
+### Bug Fixes
+
+* **release:** bump versioned docs before packing the release PR pins ([#328](https://github.com/EvanGribar/Callsign/issues/328)) ([8325068](https://github.com/EvanGribar/Callsign/commit/83250681e006a0ec80a01ac209bc5cb5b01edfc8))
+
 ## [0.7.0](https://github.com/EvanGribar/Callsign/compare/v0.6.0...v0.7.0) (2026-12-20)
 
 
