@@ -241,12 +241,14 @@ jobs:
       - run: node scripts/verify-next-boundaries.mjs --runtime release --next ${{ matrix.next }} --react ${{ matrix.react }} --browser-required
 
   languages:
-    name: Other languages (${{ matrix.runtime }})
-    runs-on: ubuntu-latest
+    name: Other languages (${{ matrix.runtime }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        runtime: [python, go, jvm, dotnet, php, ruby]
         include:
           - runtime: python
             conformance: python
@@ -255,6 +257,11 @@ jobs:
             conformance: go
             e2e: go
           - runtime: jvm
+            conformance: java
+            e2e: java
+          # kotlinc ships pre-installed on ubuntu-latest only.
+          - runtime: jvm
+            os: ubuntu-latest
             conformance: java
             e2e: java kotlin
           - runtime: dotnet
@@ -317,7 +324,7 @@ jobs:
       - if: matrix.runtime == 'python'
         run: python runtimes/python/tests/test_callsign.py
       - name: Python source build (setuptools 68 floor + default)
-        if: matrix.runtime == 'python'
+        if: matrix.runtime == 'python' && matrix.os == 'ubuntu-latest'
         run: |
           set -euo pipefail
           tmp_dir="$(mktemp -d)"
@@ -332,6 +339,7 @@ jobs:
           "$tmp_dir/venv-default/bin/python" -m pip install --no-deps runtimes/python
           "$tmp_dir/venv-default/bin/python" -c "import callsign"
       - if: matrix.runtime == 'go'
+        shell: bash
         run: go vet ./... && go test ./...
         working-directory: runtimes/go/callsign
       - if: matrix.runtime == 'jvm'
@@ -346,7 +354,7 @@ jobs:
       # Every native language end to end: generate writes the wrappers, check passes, the program
       # compiles against the runtime library and prints the codes the registry holds. Kotlin uses
       # the kotlinc that ships on the runner image.
-      - if: matrix.runtime == 'jvm'
+      - if: matrix.runtime == 'jvm' && matrix.os == 'ubuntu-latest'
         run: kotlinc -version
       - run: pnpm build && node scripts/runtime-conformance.mjs --require-all js ${{ matrix.conformance }} && node scripts/languages-e2e.mjs --require-all ${{ matrix.e2e }}
 
