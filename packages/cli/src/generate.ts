@@ -1,6 +1,6 @@
 import { ancestorsAt, collectMarks } from "./failure-marks.js";
 import { summarizeThrows, type ThrowSummary } from "./throws.js";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { atomicWrite } from "./atomic-write.js";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { isInsideRoot, isSymlink } from "./boundary.js";
@@ -11,7 +11,7 @@ import { resolveDuplicate, type DuplicateResolution } from "./duplicates.js";
 import type { ErrorIndex } from "./errors.js";
 import { findReuses, retiredHistory } from "./integrity.js";
 import { mintCode, randomHex, type IdSource } from "./ids.js";
-import { findDuplicates, readRegistry, reconcile, RegistryError, registryPath, serializeRegistry, writeRegistry, type ReadRegistry, type RegistryChange } from "./registry.js";
+import { findDuplicates, readRegistry, reconcile, RegistryError, registryPath, serializeRegistry, type ReadRegistry, type RegistryChange } from "./registry.js";
 import { parseAst } from "./parse-options.js";
 import { scanProject, scanSource, type AmbiguousSite, type ErrorSite, type FileScan, type ScanProblem, type ScanResult } from "./scan.js";
 import { splitSites, viewSite, type SiteView } from "./sites.js";
@@ -108,7 +108,14 @@ function findPackageType(root: string, file: string, cache: Map<string, "module"
   let result: "module" | "commonjs" = "commonjs";
   let dir = start;
   const top = resolvePath(root);
+  const visited: string[] = [];
   for (;;) {
+    const hit = cache.get(dir);
+    if (hit !== undefined) {
+      result = hit;
+      break;
+    }
+    visited.push(dir);
     const pkg = join(dir, "package.json");
     if (existsSync(pkg)) {
       try {
@@ -121,7 +128,7 @@ function findPackageType(root: string, file: string, cache: Map<string, "module"
     if (resolvePath(dir) === top || dirname(dir) === dir) break;
     dir = dirname(dir);
   }
-  cache.set(start, result);
+  for (const v of visited) cache.set(v, result);
   return result;
 }
 
@@ -145,8 +152,15 @@ function runtimeModuleFor(root: string, file: string, cache: Map<string, string>
   // Every package.json from the file's package up to the project root counts (`next` may be declared
   // in apps/web/package.json while the single config sits at the monorepo root).
   const top = resolvePath(root);
+  const visited: string[] = [];
   let result = RUNTIME_MODULE;
   for (let dir = start; ; dir = dirname(dir)) {
+    const hit = cache.get(dir);
+    if (hit !== undefined) {
+      result = hit;
+      break;
+    }
+    visited.push(dir);
     try {
       const path = join(dir, "package.json");
       if (existsSync(path)) {
@@ -161,7 +175,7 @@ function runtimeModuleFor(root: string, file: string, cache: Map<string, string>
     }
     if (resolvePath(dir) === top || dirname(dir) === dir) break;
   }
-  cache.set(start, result);
+  for (const v of visited) cache.set(v, result);
   return result;
 }
 
@@ -392,7 +406,6 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
     return rx === 1 ? x.site.end - y.site.end : rx === 3 ? x.site.start - y.site.start : 0;
   });
 
-  let text = fs.source;
   const assigned: ErrorSite[] = [];
   const recoded: Rewrite["recoded"] = [];
   const minted = new Map<ErrorSite, string>();
@@ -418,7 +431,6 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
   };
   for (const edit of edits) {
     if ("statement" in edit) {
-      text = text.slice(0, edit.start) + edit.statement + text.slice(edit.start);
       recordEdit(edit.start, edit.start, edit.statement);
       shiftFresh(edit.start, edit.start, edit.statement.length);
       continue;
@@ -426,22 +438,35 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
     const code = minted.get(edit.site) ?? mint();
     minted.set(edit.site, code);
     if (edit.shown) {
-      text = `${text.slice(0, edit.start)}${code}${text.slice(edit.end)}`;
       recordEdit(edit.start, edit.end, code);
       shiftFresh(edit.start, edit.end, code.length);
       continue;
     }
     const replacement = edit.text(code);
-    text = `${text.slice(0, edit.start)}${replacement}${text.slice(edit.end)}`;
     recordEdit(edit.start, edit.end, replacement);
     shiftFresh(edit.start, edit.end, replacement.length);
     if (!edit.track) continue; // a wrap's opener: the closer records the site
     if (edit.site.code === null) assigned.unshift({ ...edit.site, code });
     else recoded.unshift({ from: edit.site, to: { ...edit.site, code } });
   }
+  const sourceEdits = reversedEdits.reverse();
+  let text: string;
+  if (sourceEdits.length === 0) {
+    text = fs.source;
+  } else {
+    const parts: string[] = [];
+    let cursor = 0;
+    for (const edit of sourceEdits) {
+      if (edit.start > cursor) parts.push(fs.source.slice(cursor, edit.start));
+      parts.push(edit.newText);
+      cursor = edit.end;
+    }
+    if (cursor < fs.source.length) parts.push(fs.source.slice(cursor));
+    text = parts.join("");
+  }
   return {
     text,
-    sourceEdits: reversedEdits.reverse(),
+    sourceEdits,
     assigned,
     recoded,
     notes,
@@ -453,8 +478,9 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
 function verifyRewrite(fs: FileScan, out: Rewrite, recodable: ErrorSite[], index: ErrorIndex, foreignIndex: ForeignIndex): void {
   const after = scanSource(fs.file, out.text, index, foreignIndex, out.freshBranches);
   const codesAfter = after.sites.filter((s) => s.code !== null).map((s) => s.code!).sort();
+  const recodableSet = recodable.length > 0 ? new Set(recodable) : null;
   const expected = [
-    ...fs.sites.filter((s) => s.code !== null && !recodable.includes(s)).map((s) => s.code!),
+    ...fs.sites.filter((s) => s.code !== null && !recodableSet?.has(s)).map((s) => s.code!),
     ...out.assigned.map((s) => s.code!),
     ...out.recoded.map((r) => r.to.code!),
   ].sort();
@@ -653,10 +679,13 @@ export async function generateFromScan(
   const recodedReusedSites = new Set(result.recodedReused.map(siteKey));
   result.reused = result.reused.filter((r) => !recodedReusedSites.has(siteKey(r)));
   // A reused site that --fix-reused could not rewrite says why.
-  for (const [site, reason] of failedCopies) {
-    if (!reusedSet.has(site)) continue;
-    const view = result.reused.find((r) => siteKey(r) === siteKey(site));
-    if (view) view.reason = reason;
+  if (failedCopies.size > 0 && reusedSet.size > 0) {
+    const reusedByKey = new Map(result.reused.map((r) => [siteKey(r), r]));
+    for (const [site, reason] of failedCopies) {
+      if (!reusedSet.has(site)) continue;
+      const view = reusedByKey.get(siteKey(site));
+      if (view) view.reason = reason;
+    }
   }
   const { registry, changes } = reconcile(namespace, [...valid.filter((s) => !recodedOld.has(s)), ...newSites], previous);
   // Scoped generate must never retire registry codes belonging to untouched files outside the target scope.
@@ -676,9 +705,13 @@ export async function generateFromScan(
     }
   }
   result.registry.changes = finalChanges;
+  const nextRegistry = serializeRegistry(registry);
   const current = existsSync(regPath) ? readFileSync(regPath, "utf8") : null;
-  result.registry.changed = current !== serializeRegistry(registry);
-  if (!dryRun) writeRegistry(regPath, registry);
+  result.registry.changed = current !== nextRegistry;
+  if (!dryRun && result.registry.changed) {
+    mkdirSync(dirname(regPath), { recursive: true });
+    atomicWrite(regPath, nextRegistry);
+  }
   return result;
 }
 

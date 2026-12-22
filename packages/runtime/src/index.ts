@@ -90,13 +90,14 @@ export function getErrorCode(error: unknown): string | undefined {
 function findIn(
   cur: unknown,
   left: number,
-  seen: Set<unknown>,
+  seen: Set<unknown> | undefined,
   read: (value: unknown) => string | undefined,
 ): string | undefined {
-  if (!(left >= 0) || !isObjectLike(cur) || seen.has(cur)) return undefined;
-  seen.add(cur);
+  if (!(left >= 0) || !isObjectLike(cur) || seen?.has(cur)) return undefined;
+  seen?.add(cur);
   let value = read(cur);
   if (value || !left--) return value;
+  if (!seen) seen = new Set([cur]);
   try {
     if ((value = findIn((cur as { cause?: unknown }).cause, left, seen, read))) return value;
   } catch {}
@@ -114,7 +115,7 @@ function findIn(
  * (up to `maxDepth` levels). Never throws.
  */
 export function findErrorCode(error: unknown, maxDepth = 10): string | undefined {
-  return findIn(error, maxDepth, new Set(), readOwnCode);
+  return findIn(error, maxDepth, undefined, readOwnCode);
 }
 
 /** True when the error carries a Callsign identifier. */
@@ -149,10 +150,10 @@ export function getIncidentId(error: unknown): string | undefined {
  * never throws.
  */
 export function findIncidentId(error: unknown, maxDepth = 10): string | undefined {
-  const own = findIn(error, maxDepth, new Set(), readOwnIncidentId);
+  const own = findIn(error, maxDepth, undefined, readOwnIncidentId);
   if (own !== undefined) return own;
   const expectedCode = findErrorCode(error, maxDepth);
-  return findIn(error, maxDepth, new Set(), (cur) => {
+  return findIn(error, maxDepth, undefined, (cur) => {
     try {
       const digest = (cur as { digest?: unknown }).digest;
       if (typeof digest !== "string") return undefined;

@@ -26,7 +26,11 @@ export type CallsignErrorHandlerOptions = ErrorHandlerOptions<ExpressRequestLike
 function pathOf(req: ExpressRequestLike): string | undefined {
   try {
     const url = req.originalUrl ?? req.url;
-    return typeof url === "string" ? url.split(/[?#]/)[0] : undefined;
+    if (typeof url !== "string") return undefined;
+    const q = url.indexOf("?");
+    const h = url.indexOf("#");
+    const cut = q === -1 ? h : h === -1 ? q : q < h ? q : h;
+    return cut === -1 ? url : url.slice(0, cut);
   } catch {
     return undefined;
   }

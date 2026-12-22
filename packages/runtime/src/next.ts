@@ -52,15 +52,24 @@ export function isNextControlError(error: unknown): boolean {
   // Never throws: thrown values can be anything, including revoked proxies,
   // whose `instanceof`, property reads and `in` checks all throw.
   try {
-    // `seen` stops cause cycles of any length (a -> b -> a); the cap bounds very long chains.
-    const seen = new Set<unknown>();
+    let seen: Set<unknown> | undefined;
+    let prev: unknown;
     let current: unknown = error;
     for (let depth = 0; depth <= 10; depth++) {
       if (current === null || (typeof current !== "object" && typeof current !== "function")) return false;
-      if (seen.has(current)) return false;
-      seen.add(current);
+      if (depth === 1) {
+        if (current === error) return false;
+        prev = current;
+      } else if (depth >= 2) {
+        if (seen === undefined) seen = new Set([error, prev]);
+        if (seen.has(current)) return false;
+        seen.add(current);
+      }
       const digest = readDigest(current);
-      if (digest !== undefined && NEXT_CONTROL_DIGESTS.has(digest.split(";")[0]!)) return true;
+      if (digest !== undefined) {
+        const semi = digest.indexOf(";");
+        if (NEXT_CONTROL_DIGESTS.has(semi === -1 ? digest : digest.slice(0, semi))) return true;
+      }
       if (readProperty(current, "code") === NEXT_STATIC_GEN_BAILOUT_CODE) return true;
       if (readProperty(current, "$$typeof") === REACT_POSTPONE_TYPEOF) return true;
       // Own or inherited (a prototype getter), like Next's own `unstable_rethrow`.
