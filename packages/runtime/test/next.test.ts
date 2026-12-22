@@ -432,6 +432,16 @@ describe("error boundary helpers", () => {
     // a control error at the end of a chain that is longer than two nodes is still found
     const tail = Object.assign(new Error("t"), { digest: "NEXT_REDIRECT;push;/;303;" });
     expect(isNextControlError(new Error("1", { cause: new Error("2", { cause: tail }) }))).toBe(true);
+    // depth-1 self-cycle is only read once (visited set includes the depth-1 cause)
+    let reads = 0;
+    const cycle: Error & { cause?: unknown } = new Error("cycle");
+    cycle.cause = cycle;
+    Object.defineProperty(cycle, "digest", {
+      get: () => (++reads > 1 ? "NEXT_REDIRECT;push;/;303;" : undefined),
+      configurable: true,
+    });
+    expect(isNextControlError(new Error("root", { cause: cycle }))).toBe(false);
+    expect(reads).toBe(1);
   });
 
   it("exposeErrorCode never reads or replaces an existing digest accessor", () => {

@@ -94,9 +94,10 @@ function findIn(
   read: (value: unknown) => string | undefined,
 ): string | undefined {
   if (!(left >= 0) || !isObjectLike(cur) || seen?.has(cur)) return undefined;
+  seen?.add(cur);
   let value = read(cur);
   if (value || !left--) return value;
-  (seen ??= new Set()).add(cur);
+  if (!seen) seen = new Set([cur]);
   try {
     if ((value = findIn((cur as { cause?: unknown }).cause, left, seen, read))) return value;
   } catch {}

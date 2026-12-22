@@ -3,7 +3,7 @@ import { summarizeThrows, type ThrowSummary } from "./throws.js";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { atomicWrite } from "./atomic-write.js";
 import { dirname, join, resolve as resolvePath } from "node:path";
-import { insideRootChecker } from "./boundary.js";
+import { isInsideRoot, isSymlink } from "./boundary.js";
 import { stagedFiles, type StagedFiles } from "./changed.js";
 import { ConfigError, RUNTIME_MODULE, type LoadedConfig } from "./config.js";
 import { matchesTargetPaths, resolveTargetPaths } from "./target-paths.js";
@@ -632,8 +632,6 @@ export async function generateFromScan(
   /** Copies that could not be rewritten; their duplicate stays unresolved. */
   const failedCopies = new Map<ErrorSite, string>();
 
-  const insideRoot = insideRootChecker(loaded.root, { rejectSymlinks: true });
-
   for (const fs of scan.files) {
     if (inScope && !inScope(fs.file)) continue;
     const plan = planWraps(fs);
@@ -657,7 +655,7 @@ export async function generateFromScan(
       continue;
     }
     const target = join(loaded.root, fs.file);
-    if (!insideRoot(target)) {
+    if (isSymlink(target) || !isInsideRoot(loaded.root, target)) {
       undo("File is a symlink or resolves outside the project root");
       continue;
     }

@@ -53,13 +53,15 @@ export function isNextControlError(error: unknown): boolean {
   // whose `instanceof`, property reads and `in` checks all throw.
   try {
     let seen: Set<unknown> | undefined;
+    let prev: unknown;
     let current: unknown = error;
     for (let depth = 0; depth <= 10; depth++) {
       if (current === null || (typeof current !== "object" && typeof current !== "function")) return false;
       if (depth === 1) {
         if (current === error) return false;
+        prev = current;
       } else if (depth >= 2) {
-        if (seen === undefined) seen = new Set([error]);
+        if (seen === undefined) seen = new Set([error, prev]);
         if (seen.has(current)) return false;
         seen.add(current);
       }

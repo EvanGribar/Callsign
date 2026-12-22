@@ -383,4 +383,13 @@ describe("AggregateError edge cases", () => {
     const nonArrayErrors = Object.assign(new Error("non-array"), { errors: "not-an-array" });
     expect(findErrorCode(nonArrayErrors)).toBeUndefined();
   });
+
+  it("records nodes visited at maxDepth so shorter later paths do not re-enter them", () => {
+    const x = identify(new Error("x"), "APP-11111111");
+    const y = identify(new Error("y"), "APP-22222222");
+    const shared = new Error("shared", { cause: x });
+    const wrapper = new Error("wrapper", { cause: shared });
+    const root = new AggregateError([wrapper, shared, y], "root");
+    expect(findErrorCode(root, 2)).toBe("APP-22222222");
+  });
 });
