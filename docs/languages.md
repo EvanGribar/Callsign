@@ -211,8 +211,9 @@ single source file; [`runtimes/examples`](../runtimes/examples) shows each libra
 `scripts/languages-e2e.mjs` copies each example project, runs `check` (it must fail: codes are
 missing), `generate`, `check` again (it must pass) and `generate` once more (it must change
 nothing), then compiles and runs the program with the real toolchain and confirms that each error
-carries the code the registry recorded. CI runs it for all seven native languages, along with each
-runtime library's own tests.
+carries the code the registry recorded. CI runs each runtime library's own tests, conformance checks, and end-to-end
+script across Linux, macOS, and Windows (Kotlin runs on `ubuntu-latest`, where `kotlinc` ships
+pre-installed on the runner image; the other six native runtimes are required on all three OSes).
 
 `scripts/test/install-template.test.mjs` also runs `callsign-install.mjs` end-to-end offline
 against clean Python (with `--vendor-python`) and Go fixture repositories served from a local
