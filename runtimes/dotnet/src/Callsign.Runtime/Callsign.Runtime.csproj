@@ -3,7 +3,7 @@
     <TargetFramework>netstandard2.0</TargetFramework>
     <LangVersion>latest</LangVersion>
     <PackageId>Callsign.Runtime</PackageId>
-    <Version>0.8.0</Version> <!-- x-release-please-version -->
+    <Version>0.8.1</Version> <!-- x-release-please-version -->
     <Authors>Evan Gribar</Authors>
     <Description>Carry persistent Callsign error codes on .NET exceptions.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

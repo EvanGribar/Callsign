@@ -13,7 +13,7 @@ require "securerandom"
 #
 # No dependencies; no method here raises.
 module Callsign
-  VERSION = "0.8.0" # x-release-please-version
+  VERSION = "0.8.1" # x-release-please-version
 
   # The one name the code goes under in logs, spans, tags and event properties.
   CODE_ATTRIBUTE = "callsign.code"
