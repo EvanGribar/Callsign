@@ -7,7 +7,7 @@ Buildkite, and for local git hooks (pre-commit, lefthook, husky). GitHub Actions
 pipes a download into a shell.
 
 Callsign stays local and deterministic: no recipe calls a network service other than downloading
-the release you pinned. The examples are for v0.8.0. Take the current version from the
+the release you pinned. The examples are for v0.8.1. Take the current version from the
 [releases page](https://github.com/EvanGribar/Callsign/releases).
 
 ## Two ways to get the CLI into CI
@@ -26,7 +26,7 @@ CLI tarball and `SHA256SUMS` from the release, verify, and install into a throwa
 snippet is the building block the recipes below reuse:
 
 ```bash
-V=0.8.0
+V=0.8.1
 BASE=https://github.com/EvanGribar/Callsign/releases/download/v$V
 curl -fsSLO "$BASE/callsign-cli-$V.tgz"
 curl -fsSLO "$BASE/SHA256SUMS"
@@ -63,7 +63,7 @@ callsign:
   image: node:22
   variables:
     GIT_DEPTH: "0"          # full history so --base and diff can read the target branch
-    CALLSIGN_VERSION: "0.8.0"
+    CALLSIGN_VERSION: "0.8.1"
   script:
     - BASE=https://github.com/EvanGribar/Callsign/releases/download/v$CALLSIGN_VERSION
     - curl -fsSLO "$BASE/callsign-cli-$CALLSIGN_VERSION.tgz"
@@ -100,7 +100,7 @@ jobs:
     docker:
       - image: cimg/node:22.18
     environment:
-      CALLSIGN_VERSION: "0.8.0"
+      CALLSIGN_VERSION: "0.8.1"
     steps:
       - checkout
       - run:
@@ -131,7 +131,7 @@ CircleCI's `checkout` is a full clone for branch builds. To compare with the tar
 steps:
   - label: ":telephone_receiver: callsign check"
     command:
-      - export CALLSIGN_VERSION=0.8.0
+      - export CALLSIGN_VERSION=0.8.1
       - BASE=https://github.com/EvanGribar/Callsign/releases/download/v$$CALLSIGN_VERSION
       - curl -fsSLO "$$BASE/callsign-cli-$$CALLSIGN_VERSION.tgz"
       - curl -fsSLO "$$BASE/SHA256SUMS"
@@ -185,7 +185,7 @@ If `callsign` is already on your `PATH`, you can instead use the hooks this repo
 ```yaml
 repos:
   - repo: https://github.com/EvanGribar/Callsign
-    rev: v0.8.0
+    rev: v0.8.1
     hooks:
       - id: callsign-check-staged
 ```
