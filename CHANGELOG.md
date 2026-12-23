@@ -6,6 +6,13 @@ After 0.1.0, [release-please](https://github.com/googleapis/release-please) writ
 from [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [RELEASING.md](RELEASING.md).
 
+## [0.8.1](https://github.com/EvanGribar/Callsign/compare/v0.8.0...v0.8.1) (2026-12-23)
+
+
+### Performance Improvements
+
+* eliminate hot-path allocations and redundant work in runtime and CLI ([#331](https://github.com/EvanGribar/Callsign/issues/331)) ([ed5e66c](https://github.com/EvanGribar/Callsign/commit/ed5e66c999e5e1a4eb28eaebc5b4bfaf26fb9013))
+
 ## [0.8.0](https://github.com/EvanGribar/Callsign/compare/v0.7.0...v0.8.0) (2026-12-21)
 
 
