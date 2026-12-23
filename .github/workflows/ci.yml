@@ -94,7 +94,7 @@ jobs:
     # A release PR pins a release that is not published yet, so the action cannot download it there.
     # The same goes for the commit that merges it: CI starts while the Release workflow is still
     # attaching the tarballs. The Release workflow verifies the published files itself.
-    if: "${{ !startsWith(github.head_ref, 'release-please--') && !startsWith(github.event.head_commit.message, 'chore(main): release') }}"
+    if: "${{ !startsWith(github.head_ref || github.ref_name, 'release-please--') && !startsWith(github.event.head_commit.message, 'chore(main): release') }}"
     timeout-minutes: 15
     # The action unpacks a tarball with whatever `tar` is on PATH (GNU tar on Windows runners, bsdtar on macOS).
     strategy:
