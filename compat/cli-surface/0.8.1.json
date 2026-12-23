@@ -1,0 +1,117 @@
+{
+  "version": "0.8.1",
+  "global": [
+    "--compact",
+    "--cwd",
+    "--json"
+  ],
+  "commands": {
+    "annotate": [
+      "--apply",
+      "--dry-run",
+      "--file",
+      "--json",
+      "--plan",
+      "--write"
+    ],
+    "baseline": [
+      "--dry-run",
+      "--json",
+      "--prune"
+    ],
+    "check": [
+      "--allow-identifier-changes",
+      "--base",
+      "--baseline",
+      "--changed",
+      "--dry-run",
+      "--fix",
+      "--format",
+      "--json",
+      "--max-issues",
+      "--sarif-file",
+      "--staged",
+      "--strict",
+      "--unsafe",
+      "--write"
+    ],
+    "context": [
+      "--event",
+      "--json",
+      "--lines",
+      "--manifest",
+      "--release"
+    ],
+    "diff": [
+      "--json",
+      "--markdown"
+    ],
+    "doctor": [
+      "--fix",
+      "--json"
+    ],
+    "eject": [
+      "--dry-run",
+      "--json",
+      "--keep-artifacts",
+      "--remove-comments"
+    ],
+    "exposure": [
+      "--json"
+    ],
+    "generate": [
+      "--dry-run",
+      "--fix-duplicates",
+      "--fix-reused",
+      "--json",
+      "--staged"
+    ],
+    "init": [
+      "--json",
+      "--namespace"
+    ],
+    "inspect": [
+      "--json",
+      "--manifest",
+      "--release"
+    ],
+    "list": [
+      "--file",
+      "--json",
+      "--kind",
+      "--limit",
+      "--search",
+      "--status",
+      "--symbol",
+      "--verbose"
+    ],
+    "lsp": [],
+    "manifest": [
+      "--json",
+      "--out",
+      "--release"
+    ],
+    "mcp": [],
+    "recover": [
+      "--dry-run",
+      "--from",
+      "--history",
+      "--json",
+      "--max-commits"
+    ],
+    "scan": [
+      "--expected",
+      "--failures",
+      "--json",
+      "--secondary"
+    ],
+    "setup": [
+      "--allow-unverified-runtime",
+      "--ci",
+      "--json",
+      "--namespace",
+      "--no-agents",
+      "--single-project"
+    ]
+  }
+}

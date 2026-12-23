@@ -43,7 +43,7 @@ the [releases page](https://github.com/EvanGribar/Callsign/releases), where `SHA
 the installer's hash.
 
 ```bash
-curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v0.8.0/callsign-install.mjs
+curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v0.8.1/callsign-install.mjs
 node callsign-install.mjs --namespace APP
 ```
 
@@ -77,11 +77,11 @@ write by hand. Review `git diff` and commit. In a monorepo it asks for one setup
 ### 1. Install the packages
 
 Each [GitHub release](https://github.com/EvanGribar/Callsign/releases) has two package tarballs
-and a `SHA256SUMS` file. Install them by their versioned URLs (shown here for v0.8.0):
+and a `SHA256SUMS` file. Install them by their versioned URLs (shown here for v0.8.1):
 
 ```bash
-npm install https://github.com/EvanGribar/Callsign/releases/download/v0.8.0/callsign-runtime-0.8.0.tgz
-npm install --save-dev https://github.com/EvanGribar/Callsign/releases/download/v0.8.0/callsign-cli-0.8.0.tgz
+npm install https://github.com/EvanGribar/Callsign/releases/download/v0.8.1/callsign-runtime-0.8.1.tgz
+npm install --save-dev https://github.com/EvanGribar/Callsign/releases/download/v0.8.1/callsign-cli-0.8.1.tgz
 ```
 
 With pnpm, use `pnpm add` (and `pnpm add -D`) with the same URLs. Your `package.json` records the
@@ -92,17 +92,17 @@ URL and your lockfile pins it with an integrity hash, so installs are reproducib
 Java, Kotlin, C#, PHP, Ruby, Python and Go have their own runtime library instead of the npm
 tarball. Releases from 0.8.0 on attach a package for each; the install commands are below (the
 [Languages](languages.md#installing-the-runtime-libraries) page has the details). Download a file
-with `curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v0.8.0/<file>` and check it
+with `curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v0.8.1/<file>` and check it
 against `SHA256SUMS`. Use the release that matches the CLI you run.
 
 | Language | Release file | Install |
 |---|---|---|
-| Python | `callsign_runtime-0.8.0-py3-none-any.whl` | `pip install <url of the file>` |
-| Go | tag `runtimes/go/callsign/v0.8.0` | `go get github.com/EvanGribar/Callsign/runtimes/go/callsign@v0.8.0` |
-| Java, Kotlin | `callsign-runtime-jvm-0.8.0.jar` and `.pom` | `mvn install:install-file -Dfile=callsign-runtime-jvm-0.8.0.jar -DpomFile=callsign-runtime-jvm-0.8.0.pom`, then depend on `io.github.evangribar:callsign-runtime:0.8.0` |
-| C# | `Callsign.Runtime.0.8.0.nupkg` | `dotnet nuget add source ./callsign-packages --name callsign` (the folder holding the file), then `dotnet add package Callsign.Runtime --version 0.8.0` |
-| PHP | `callsign-runtime-php-0.8.0.zip` | a Composer `package` repository whose `dist.url` is the file (example in [Languages](languages.md#installing-the-runtime-libraries)), then `composer require callsign/runtime:0.8.0` |
-| Ruby | `callsign-runtime-0.8.0.gem` | `gem install --local callsign-runtime-0.8.0.gem` |
+| Python | `callsign_runtime-0.8.1-py3-none-any.whl` | `pip install <url of the file>` |
+| Go | tag `runtimes/go/callsign/v0.8.1` | `go get github.com/EvanGribar/Callsign/runtimes/go/callsign@v0.8.1` |
+| Java, Kotlin | `callsign-runtime-jvm-0.8.1.jar` and `.pom` | `mvn install:install-file -Dfile=callsign-runtime-jvm-0.8.1.jar -DpomFile=callsign-runtime-jvm-0.8.1.pom`, then depend on `io.github.evangribar:callsign-runtime:0.8.1` |
+| C# | `Callsign.Runtime.0.8.1.nupkg` | `dotnet nuget add source ./callsign-packages --name callsign` (the folder holding the file), then `dotnet add package Callsign.Runtime --version 0.8.1` |
+| PHP | `callsign-runtime-php-0.8.1.zip` | a Composer `package` repository whose `dist.url` is the file (example in [Languages](languages.md#installing-the-runtime-libraries)), then `composer require callsign/runtime:0.8.1` |
+| Ruby | `callsign-runtime-0.8.1.gem` | `gem install --local callsign-runtime-0.8.1.gem` |
 
 ### 2. Set up the project
 
@@ -192,8 +192,8 @@ and your agent picks up a new plugin version through its usual plugin update mec
 Each release includes `SHA256SUMS`. To check a tarball by hand:
 
 ```bash
-curl -LO https://github.com/EvanGribar/Callsign/releases/download/v0.8.0/callsign-cli-0.8.0.tgz
-curl -LO https://github.com/EvanGribar/Callsign/releases/download/v0.8.0/SHA256SUMS
+curl -LO https://github.com/EvanGribar/Callsign/releases/download/v0.8.1/callsign-cli-0.8.1.tgz
+curl -LO https://github.com/EvanGribar/Callsign/releases/download/v0.8.1/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 

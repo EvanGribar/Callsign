@@ -53,15 +53,15 @@ URLs are final, and you can download it without the GitHub API, `gh` or a login.
 release only if the user asks for one, and then read its notes first.
 
 <!-- callsign:pinned-release:start -->
-Pinned release: **v0.8.0**
+Pinned release: **v0.8.1**
 
 | File | URL | SHA-256 |
 | --- | --- | --- |
-| runtime | https://github.com/EvanGribar/Callsign/releases/download/v0.8.0/callsign-runtime-0.8.0.tgz | `fdc30320f3d37681f0fcc8ece59ec0e6a5ebb6a0a2cddc323cfe050f368c2d5b` |
-| cli | https://github.com/EvanGribar/Callsign/releases/download/v0.8.0/callsign-cli-0.8.0.tgz | `24f1fab05fed15c592db7d208ed1a75ecf4ad183ce654e4c507e5ddb4c11f905` |
-| cli-bundle | https://github.com/EvanGribar/Callsign/releases/download/v0.8.0/callsign-cli-bundle-0.8.0.mjs | `f02c91c7e97f56798a98efa35b4bb4276c2e9ab813c8568fcbaf9c566a0f6d86` |
-| installer | https://github.com/EvanGribar/Callsign/releases/download/v0.8.0/callsign-install.mjs | `dfd5b3a91ea494bcb56ef9e3c637039689a0e00570050f163f7e3c5168cb0c3b` |
-| python | https://github.com/EvanGribar/Callsign/releases/download/v0.8.0/callsign_runtime-0.8.0-py3-none-any.whl | `25a626d0bf9ed33aae8e87b6f7e85653f01c92401a06f58f37886112ba3ba33a` |
+| runtime | https://github.com/EvanGribar/Callsign/releases/download/v0.8.1/callsign-runtime-0.8.1.tgz | `4ea01fca378dba5c56b304356965b3ee96d1ebccd4ceb02fb77127dd6e40a61b` |
+| cli | https://github.com/EvanGribar/Callsign/releases/download/v0.8.1/callsign-cli-0.8.1.tgz | `65aec13a162c7cf601cb7faac5d2051ba8255c784f932ad8281e65897c8939cd` |
+| cli-bundle | https://github.com/EvanGribar/Callsign/releases/download/v0.8.1/callsign-cli-bundle-0.8.1.mjs | `275e85b82cc5b329ae967109463a3b7676f4e29c6a74fe88f14f8235de11c116` |
+| installer | https://github.com/EvanGribar/Callsign/releases/download/v0.8.1/callsign-install.mjs | `a6df04178773a0eeeaec1a455cca5bf2652f07d7969e993b05ba4a27e692cf65` |
+| python | https://github.com/EvanGribar/Callsign/releases/download/v0.8.1/callsign_runtime-0.8.1-py3-none-any.whl | `18be1b85b8adc7a6b9d50fb30c71762c4f79c948e57b12222b297472a9a0027e` |
 <!-- callsign:pinned-release:end -->
 
 Both packages share one version. Always install the runtime and the CLI from the same release, and
