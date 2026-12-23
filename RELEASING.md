@@ -23,7 +23,8 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
    `BREAKING CHANGE:` footer a breaking one (a minor bump while Callsign is below 1.0). `docs:`,
    `chore:`, `ci:`, `test:` and `refactor:` don't trigger a release.
 2. **release-please keeps a release PR open** (`chore(main): release X.Y.Z`) and updates it on every
-   push to `main`. It bumps the version across all seven versioned files (the root `package.json`,
+   push to `main`, including pushes that leave the release notes unchanged (`always-update`), so the
+   release PR's pinned hashes are recomputed for what it will release. It bumps the version across all seven versioned files (the root `package.json`,
    `packages/cli/package.json`, `packages/runtime/package.json`, both plugin manifests
    `plugins/callsign/.claude-plugin/plugin.json` and `plugins/callsign/plugin.json`,
    `runtimes/python/pyproject.toml`, and `runtimes/python/src/callsign/__init__.py`) along with

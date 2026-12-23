@@ -24,6 +24,11 @@ describe("native runtime version synchronization", () => {
     assert.match(read("runtimes/ruby/lib/callsign.rb"), new RegExp(`VERSION\\s*=\\s*"${expectedVersion}"`));
   });
 
+  it("rebuilds the release PR even when the release notes do not change", () => {
+    // A dependency bump changes the built files, so the pinned release hashes have to be rewritten.
+    assert.equal(JSON.parse(read("release-please-config.json"))["always-update"], true);
+  });
+
   it("lists all native runtime version files in release-please-config.json", () => {
     const config = JSON.parse(read("release-please-config.json"));
     const paths = new Set((config.packages?.["."]?.["extra-files"] ?? []).map((entry) => entry.path));
