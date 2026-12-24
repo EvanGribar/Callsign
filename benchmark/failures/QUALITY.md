@@ -21,8 +21,8 @@ has no population-wide ground truth.
 |---|---:|---:|---:|---:|---:|
 | tuning | 217 | 25 / 15 / 23 | 62.5% / 52.1% | 60 / 15 / 21 | 80.0% / 74.1% |
 | tuning-2 | 180 | 22 / 16 / 14 | 57.9% / 61.1% | 54 / 8 / 16 | 87.1% / 77.1% |
-| holdout | 172 | 26 / 17 / 14 | 60.5% / 65.0% | 52 / 7 / 21 | 88.1% / 71.2% |
-| human | 48 | 14 / 6 / 12 | 70.0% / 53.8% | 3 / 11 / 3 | 21.4% / 50.0% |
+| holdout | 172 | 28 / 16 / 12 | 63.6% / 70.0% | 53 / 6 / 20 | 89.8% / 72.6% |
+| human | 48 | 14 / 7 / 12 | 66.7% / 53.8% | 2 / 11 / 4 | 15.4% / 33.3% |
 | calibration | 14 | 3 / 4 / 0 | 42.9% / 100% | 3 / 0 / 4 | 100% / 42.9% |
 | fresh | 14 | 3 / 5 / 0 | 37.5% / 100% | 1 / 1 / 4 | 50.0% / 20.0% |
 
@@ -33,18 +33,18 @@ The fresh candidate recall interval spans 43.8% to 100% with only three positive
 ## Review findings
 
 The [original sets](README.md#labels) use model labels except for the maintainer's
-48 overlapping holdout judgments. All 14 expected predictions in that subset have
-matching locations. Model reviewers called 13 expected. The maintainer called three
+48 overlapping holdout judgments. All 13 expected predictions in that subset have
+matching locations. Model reviewers called all 13 expected. The maintainer called two
 expected, three actionable, four already handled and four unclear. Even excluding
-unclear judgments gives only 3/10. Disagreement on the meaning of a failure drives
+unclear judgments gives only 2/9. Disagreement on the meaning of a failure drives
 this gap. The one human review cannot establish detector accuracy.
 
-There are also rule errors. In Dub, the Bitly import utility at line 145 treats
-invalid URLs as skippable inputs, yet detection flags a candidate. Shopify's
-webhook route at line 126 logs a failure and returns a fallback without a candidate.
-The link-click webhook sender at line 274 loses a send failure behind a false
-return that looks like normal control flow. See the source paths and rationales in
-[labels.json](labels.json). A fallback alone cannot establish intent.
+Three rule errors found here were fixed on December 24: Dub's Bitly import utility (line 145, a
+URL parse that skips bad input, was a candidate), its Shopify webhook route (line 126, logs and
+returns a fallback, was not) and its link-click webhook sender (line 274, loses a send failure behind
+a false return, was not). Those sites are in `holdout`, so its row above is no longer independent;
+before the fix it read 26 / 17 / 14 (60.5% / 65.0%). A fallback alone still cannot establish intent.
+See the source paths and rationales in [labels.json](labels.json).
 
 ## New catch review
 

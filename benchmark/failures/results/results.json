@@ -62,13 +62,13 @@
       "commit": "d491d094ff6d",
       "filesAnalyzed": 1463,
       "catchBlocks": 345,
-      "handledCatches": 227,
-      "failureCandidates": 99,
-      "secondaryCandidates": 58,
+      "handledCatches": 226,
+      "failureCandidates": 103,
+      "secondaryCandidates": 61,
       "expectedOutcomes": 88,
       "byPattern": {
         "catch-block": {
-          "candidates": 89,
+          "candidates": 93,
           "expected": 87
         },
         "failed-http-request": {
@@ -81,9 +81,9 @@
         }
       },
       "byConfidence": {
-        "high": 14,
+        "high": 15,
         "medium": 24,
-        "low": 61
+        "low": 64
       },
       "parseProblems": 0
     },
@@ -179,10 +179,10 @@
     "holdout": {
       "confusion": {
         "failure-site": {
-          "candidate": 26,
+          "candidate": 28,
           "secondary": 0,
-          "expected": 7,
-          "not reported": 7
+          "expected": 6,
+          "not reported": 6
         },
         "not-silent": {
           "candidate": 5,
@@ -191,9 +191,9 @@
           "not reported": 41
         },
         "expected-outcome": {
-          "candidate": 11,
+          "candidate": 10,
           "secondary": 0,
-          "expected": 52,
+          "expected": 53,
           "not reported": 10
         },
         "unclear": {
@@ -203,14 +203,14 @@
           "not reported": 1
         }
       },
-      "candidatePrecision": 0.605,
-      "expectedPrecision": 0.881,
-      "labeledSwallowedFailuresNotReported": 7,
-      "labeledNotReported": 59,
+      "candidatePrecision": 0.636,
+      "expectedPrecision": 0.898,
+      "labeledSwallowedFailuresNotReported": 6,
+      "labeledNotReported": 58,
       "candidatePrecisionByPattern": {
         "catch-block": {
-          "reported": 43,
-          "realFailures": 26
+          "reported": 44,
+          "realFailures": 28
         },
         "catch-block/low": {
           "reported": 2,
@@ -220,21 +220,21 @@
           "reported": 2,
           "realFailures": 1
         },
+        "catch-block/high": {
+          "reported": 3,
+          "realFailures": 1
+        },
+        "confidence/high": {
+          "reported": 3,
+          "realFailures": 1
+        },
         "catch-block/medium": {
           "reported": 39,
-          "realFailures": 25
+          "realFailures": 26
         },
         "confidence/medium": {
           "reported": 39,
-          "realFailures": 25
-        },
-        "catch-block/high": {
-          "reported": 2,
-          "realFailures": 0
-        },
-        "confidence/high": {
-          "reported": 2,
-          "realFailures": 0
+          "realFailures": 26
         }
       }
     },
@@ -247,9 +247,9 @@
           "not reported": 6
         },
         "expected-outcome": {
-          "candidate": 1,
+          "candidate": 2,
           "secondary": 0,
-          "expected": 3,
+          "expected": 2,
           "not reported": 2
         },
         "not-silent": {
@@ -265,21 +265,21 @@
           "not reported": 0
         }
       },
-      "candidatePrecision": 0.7,
-      "expectedPrecision": 0.214,
+      "candidatePrecision": 0.667,
+      "expectedPrecision": 0.154,
       "labeledSwallowedFailuresNotReported": 6,
       "labeledNotReported": 10,
       "candidatePrecisionByPattern": {
         "catch-block": {
-          "reported": 20,
+          "reported": 21,
           "realFailures": 14
         },
         "catch-block/high": {
-          "reported": 1,
+          "reported": 2,
           "realFailures": 0
         },
         "confidence/high": {
-          "reported": 1,
+          "reported": 2,
           "realFailures": 0
         },
         "catch-block/medium": {
@@ -302,9 +302,9 @@
         },
         "not-silent": {
           "candidate": 2,
-          "secondary": 7,
+          "secondary": 8,
           "expected": 2,
-          "not reported": 76
+          "not reported": 75
         },
         "expected-outcome": {
           "candidate": 12,
@@ -322,7 +322,7 @@
       "candidatePrecision": 0.625,
       "expectedPrecision": 0.8,
       "labeledSwallowedFailuresNotReported": 10,
-      "labeledNotReported": 95,
+      "labeledNotReported": 94,
       "candidatePrecisionByPattern": {
         "server-5xx-response": {
           "reported": 7,
