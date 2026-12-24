@@ -41,9 +41,13 @@ For a catch block, it looks at what the guarded code calls:
 - **Probe or feature check** (`JSON.parse`, `new URL`, `localStorage`, `matchMedia`, clipboard,
   `document.fonts`, DNS lookups, …): expected outcome.
 - **A recognized dependency** (`fetch`, `axios`, `prisma`/repositories, `redis`, `stripe`, queues,
-  mail, file storage, `fs`, subprocesses): failure candidate. A failure that is only logged gets
+  mail and webhook senders such as `sendWebhooks`, file storage, `fs`, subprocesses): failure candidate. A failure that is only logged gets
   medium confidence.
-- **An unrecognized call**: if it only logs, a candidate; if it silently returns a default, an
+- **Parsing input and skipping what does not parse** (`new URL`, `JSON.parse`, … with nothing
+  awaited, answered by `continue` or `return null`): expected outcome. Other calls are allowed only
+  where they fill in an object or array being built.
+- **An unrecognized call**: if it only logs, a candidate (a log helper named like `captureWebhookLog`,
+  also inside `waitUntil`, and a stand-in `new Response("…")` with no status count as log and default); if it silently returns a default, an
   expected outcome with low confidence (usually a local parse or computation).
 - **Cleanup calls** (`unlink`, `close`, `destroy`, …), **predicate functions** (`isX`, `hasX`,
   `supportsX` returning a default), **reads that fall back to a default** (`get`, `fetch`, `load`,
@@ -85,14 +89,17 @@ from Outline, Immich, Dub, Excalidraw and Vercel Commerce. The labels were writt
 model labelers who saw only the code (never the tool's output), not by people. The maintainer also
 labeled 48 of the sites; they are not a software engineer, so those labels are low-confidence, kept only as
 a caveated set and not used to measure or tune the tool (see the benchmark README). Rule changes were made against earlier samples. The figures below are
-from the original 172-site holdout. See the [quality audit](../benchmark/failures/QUALITY.md) for a separate catch review.
+from the original 172-site holdout. **Two rules added on December 24 (parse-and-skip, and log helpers
+with a stand-in response or a webhook sender) were written from sites in that holdout, so these
+figures are no longer an independent measurement.** The last independent ones were 60.5% precision (26 of
+43) and 65.0% recall; a new hold-out has not been drawn yet. See the [quality audit](../benchmark/failures/QUALITY.md) for a separate catch review.
 
-| Measure (fresh sample) | Result |
+| Measure (holdout, used by the latest rules) | Result |
 | --- | --- |
-| Catch-block candidates that labelers called real failures | **60.5%** (26 of 43), roughly ±15 points |
-| ...by confidence | high 0 of 2, medium 25 of 39, low 1 of 2 (high and low have too few sites to say). Confidence does not yet predict precision |
-| Reported expected outcomes that labelers agreed were expected | **88%** (52 of 59) |
-| Swallowed failures among catch blocks the tool did not report | 7 of 59 (12%) |
+| Catch-block candidates that labelers called real failures | **63.6%** (28 of 44), roughly ±15 points |
+| ...by confidence | high 1 of 3, medium 26 of 39, low 1 of 2 (high and low have too few sites to say). Confidence does not yet predict precision |
+| Reported expected outcomes that labelers agreed were expected | **90%** (53 of 59) |
+| Swallowed failures among catch blocks the tool did not report | 6 of 58 (10%) |
 
 The two other patterns had no unlabeled sites left to draw, so they come from the earlier samples,
 under the current rules: **5xx responses 8 of 11** real, **failed HTTP requests 1 of 4**. Treat
@@ -119,7 +126,7 @@ failure candidate; expected = site reported as an expected outcome):
 | --- | ---: | --- | --- | --- |
 | `tuning` | 217 | 62.5% / 52.1% | 80.0% / 74.1% | Finding mistakes. Rules were tuned on it, so it is not evidence |
 | `tuning-2` | 180 | 57.9% / 61.1% | 87.1% / 77.1% | Same: first hold-out, then used for tuning |
-| `holdout` | 172 | 60.5% / 65.0% | 88.1% / 71.2% | The figure to quote: drawn after the last rule change |
+| `holdout` | 172 | 63.6% / 70.0% | 89.8% / 72.6% | Two rules were since written from its sites, so it is no longer independent |
 | `human` | 48 | 70.0% / 53.8% | 21.4% / 50.0% | Transparency only: one non-engineer labeler, n=48 |
 | `calibration`, `fresh` | 14 + 14 | 42.9% / 100%, 37.5% / 100% | 100% / 42.9%, 50.0% / 20.0% | The separate new catch review; far too small for a claim |
 
@@ -127,11 +134,11 @@ failure candidate; expected = site reported as an expected outcome):
 
 | Pattern | Result | How much to trust it |
 | --- | --- | --- |
-| `catch-block` | holdout 26 of 43 (60.5%); tuning 21 of 32; tuning-2 17 of 31 | The only pattern measured on a fresh hold-out. Medium confidence is the bulk: 25 of 39 on the holdout |
+| `catch-block` | holdout 28 of 44 (63.6%); tuning 21 of 32; tuning-2 17 of 31 | The only pattern measured on a hold-out. Medium confidence is the bulk: 26 of 39 on it |
 | `server-5xx-response` | tuning 4 of 7; tuning-2 4 of 4 (all `high` confidence) | Earlier samples only, none left to draw: about 8 of 11 combined |
 | `failed-http-request` | tuning 0 of 1; tuning-2 1 of 3 | Experimental. Never above `low` confidence |
 
-**By confidence** (holdout, `catch-block`): `high` 0 of 2, `medium` 25 of 39, `low` 1 of 2. The two
+**By confidence** (holdout, `catch-block`): `high` 1 of 3, `medium` 26 of 39, `low` 1 of 2. The two
 `high` misses are optional package-manager probes and server restart polling. `high` and `low` have
 too few sites to say anything, and confidence does not yet predict precision.
 
@@ -142,7 +149,7 @@ sites, not labeled samples):
 | --- | ---: | ---: | ---: | ---: |
 | Outline | 2,037 | 109 | 15 | 167 |
 | Immich (server) | 377 | 56 | 19 | 21 |
-| Dub (web) | 1,463 | 99 | 58 | 88 |
+| Dub (web) | 1,463 | 103 | 61 | 88 |
 | Excalidraw | 586 | 45 | 4 | 46 |
 | Vercel Commerce | 66 | 4 | 1 | 0 |
 
@@ -153,16 +160,15 @@ Catalogued from the labeled sites. Each is a deterministic pattern, not a one-of
 - **Optional work that the author did not label.** Prefetches, optional metadata, cache reads and
   package-manager probes whose failure is fine. This is the usual wrong candidate, and a comment
   documenting the fallback is the only signal the tool can use.
-- **Invalid input treated as a skip.** A utility that skips a malformed URL or row reads like a
-  swallowed failure when the call it guards is a local parse the tool does not recognize (Dub's Bitly
-  import utility).
+- **Invalid input treated as a skip.** A utility that skips a malformed row with a parser of its own,
+  which the tool does not recognize, still reads like a swallowed failure.
 - **Polling and retry loops.** A failed attempt that the loop retries on purpose.
 
 ### Patterns behind the false negatives
 
-Of 59 holdout catch blocks the tool did not report, 7 (12%) were labeled swallowed failures. They are
+Of 58 holdout catch blocks the tool did not report, 6 (10%) were labeled swallowed failures. They are
 mostly handlers that log and return a fallback, or that lose the failure behind a `false` or `null`
-return that looks like normal control flow (Dub's webhook sender and Shopify webhook route). Returned
+return that looks like normal control flow. Returned
 failure objects (`{ success: false }`) outside a server action are not detected at all.
 
 ### Reading the numbers

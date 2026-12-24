@@ -25,6 +25,7 @@ const err = new Error("Card declined"); err.status = 402; throw err;   // built 
 throw retryable ? new TimeoutError() : new Error("fatal");            // each branch gets its own code
 return Promise.reject(new TypeError("id is required"));
 new Promise((resolve, reject) => reject(new Error("timeout")));
+next(new NotFoundError("no such order"));           // `next` is a parameter (Express, Connect)
 ```
 
 Each error above gets its own code. Errors from packages Callsign doesn't know, and objects it can't
@@ -85,6 +86,7 @@ Callsign identifies an error expression in these positions:
 | `throw <error>` | `throw identify(<error>, "APP-…")` |
 | `Promise.reject(<error>)` | `Promise.reject(identify(<error>, "APP-…"))` |
 | `reject(<error>)` inside `new Promise((resolve, reject) => …)` | `reject(identify(<error>, "APP-…"))` |
+| `next(<error>)` where `next` is a parameter of an enclosing function | `next(identify(<error>, "APP-…"))` |
 | `throw a ? <error1> : <error2>` | `throw a ? identify(<error1>, "APP-…") : identify(<error2>, "APP-…")` |
 | `const err = <error>; …; throw err;` | `const err = identify(<error>, "APP-…"); …; throw err;` |
 
@@ -92,6 +94,10 @@ A thrown or rejected variable is followed only when it is a `const` declared in 
 as the `throw`, and its value is an error expression. The code goes where the error is created, so
 throwing the same variable twice still means one code. A variable from an outer scope (`const
 TIMEOUT = new Error(); … throw TIMEOUT;`) is a shared object and is left alone, like a rethrow.
+
+`next` is also the name of iterator and pagination callbacks, so its argument counts only when it
+reads as an error: a constructor or function whose name ends in `Error` or `Exception`, or a
+variable named like `err`. `next()`, `next("route")` and `subscriber.next(value)` are not touched.
 
 A factory call gets its identifier at each call site, so two places that throw `notFound(...)`
 get two identifiers. A factory whose returns are already wrapped in `identify()` is left alone.
@@ -262,7 +268,7 @@ level, and a `require("./relative")` (destructured or not) whose binding is neve
 relies on those dynamic patterns, mark the location with `// callsign-track` and run `callsign generate`.
 
 Not detected (no report): rethrows and other values (`throw err` from a `catch`, a parameter, a
-`let`, or a variable from an outer scope), and framework-specific handlers. Callsign does not
+`let`, or a variable from an outer scope), and framework-specific handlers other than `next(...)`. Callsign does not
 identify every possible failure and does not diagnose root causes.
 
 ## Existing hand-wrapped `identify()` calls

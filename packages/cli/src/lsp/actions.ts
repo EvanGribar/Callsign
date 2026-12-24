@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolveDuplicate } from "../duplicates.js";
 import { planFileRewrite } from "../generate.js";
 import { mintCode } from "../ids.js";
+import { restorableCodes } from "../restore.js";
 import { findReuses, retiredHistory } from "../integrity.js";
 import { findDuplicates, reconcile, registryPath, serializeRegistry } from "../registry.js";
 import type { ErrorSite, FileScan } from "../scan-types.js";
@@ -134,7 +135,11 @@ export function computeCodeActions(
     isPreferred: boolean,
   ): CodeAction | null => {
     const taken = collectTakenCodes(project);
-    const mint = () => mintCode(namespace, taken);
+    const restorable = restorableCodes(
+      project.registry,
+      [...project.fileScans].map(([path, scan]) => (path === relPath ? fileScan : scan)),
+    );
+    const mint = (site: ErrorSite) => restorable.get(site) ?? mintCode(namespace, taken);
     const plan = planFileRewrite(fileScan, project.loaded.root, {
       ...opts,
       mint,

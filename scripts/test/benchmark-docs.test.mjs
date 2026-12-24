@@ -115,11 +115,11 @@ describe("check-benchmark-docs", () => {
 
   it("fails when docs/failure-candidates.md has stale precision or omits the low bucket", () => {
     withTempFixture((dir) => {
-      replaceInFile(dir, "docs/failure-candidates.md", "**60.5%** (26 of 43)", "**61%** (25 of 41)");
+      replaceInFile(dir, "docs/failure-candidates.md", "**63.6%** (28 of 44)", "**61%** (25 of 41)");
       replaceInFile(dir, "docs/failure-candidates.md", ", low 1 of 2", "");
 
       const problems = checkFailureCandidatesDoc(dir).join("\n");
-      assert.match(problems, /docs\/failure-candidates\.md.*60\.5%.*26 of 43/);
+      assert.match(problems, /docs\/failure-candidates\.md.*63\.6%.*28 of 44/);
       assert.match(problems, /docs\/failure-candidates\.md.*low 1 of 2/);
     });
   });

@@ -580,6 +580,8 @@ function parseAndExtract(
   let hasRequire = false;
   // Positions of `reject` parameters of `new Promise((resolve, reject) => ...)` executors.
   const rejectParams = new Set<number>();
+  // Positions of parameters named `next`, as in Express, Connect and Koa-style middleware.
+  const nextParams = new Set<number>();
   const namesUsed = new Set<string>();
   const identified: IdentifiedCandidate[] = [];
   const values: ValueCandidate[] = [];
@@ -596,6 +598,8 @@ function parseAndExtract(
 
   const ancestors: Node[] = [];
   const visitNode = (node: Node) => {
+    const nextParam = middlewareNextParam(node);
+    if (nextParam !== null) nextParams.add(nextParam);
     switch (node.type) {
       case "Identifier":
         namesUsed.add(node.name);
@@ -627,7 +631,12 @@ function parseAndExtract(
           const callee = node.callee as Node;
           const isExecutorReject =
             callee.type === "Identifier" && rejectParams.has(scope.resolve(callee.name, callee.start)?.declStart ?? -1);
-          if (isPromiseReject(callee, scope) || isExecutorReject) {
+          const isNextError =
+            callee.type === "Identifier" &&
+            callee.name === "next" &&
+            nextParams.has(scope.resolve(callee.name, callee.start)?.declStart ?? -1) &&
+            isNamedLikeError(node.arguments[0] as Node);
+          if (isPromiseReject(callee, scope) || isExecutorReject || isNextError) {
             const path = [...ancestors, node];
             const expr = extractExpr(node.arguments[0] as Node | undefined, findEnclosingFn(path));
             if (expr) values.push({ expr, symbol: enclosingSymbol(path) });
@@ -775,6 +784,25 @@ function fromResolution(res: Resolution, message: string | null, pattern: string
 /** True when `node` is the identifier `name` and refers to the global, not a local declaration. */
 function isGlobal(node: Node | undefined, name: string, scope: ScopeIndex): boolean {
   return node?.type === "Identifier" && node.name === name && scope.resolve(name, node.start) === null;
+}
+
+/** Position of a function's parameter named `next`, or null. */
+function middlewareNextParam(node: Node): number | null {
+  const params = (node.params ?? []) as Node[];
+  const next = params.find((p) => p.type === "Identifier" && p.name === "next");
+  return next ? next.start : null;
+}
+
+/**
+ * Whether the argument of `next(...)` reads as an error. `next` is also the name of iterator and
+ * pagination callbacks, so only `new NotFoundError()`, `createError(404)`, `err` and the like count.
+ */
+function isNamedLikeError(argument: Node): boolean {
+  let e = unwrapTs(argument);
+  if (e.type === "CallExpression" && e.callee?.type === "Identifier" && e.callee.name === "identify" && e.arguments.length === 2) return true;
+  if (e.type === "NewExpression" || e.type === "CallExpression") e = e.callee as Node;
+  const name = e.type === "Identifier" ? e.name : e.type === "MemberExpression" && !e.computed ? e.property?.name : null;
+  return typeof name === "string" && /^e$|^err|(Error|Err|Exception)$/.test(name);
 }
 
 /** `Promise.reject`, where Promise is the global. */

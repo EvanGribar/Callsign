@@ -73,8 +73,10 @@ validation tests. No full-build or general behavioral equivalence claim follows.
 ## Failure detection
 
 The [labeled evaluation](benchmark/failures/QUALITY.md) found 60.5% precision and
-65.0% recall for primary candidates in the original holdout. Expected-outcome
-precision was 88.1% there and 21.4% in the overlapping human review. In the new
+65.0% recall for primary candidates in the original holdout, the last independent
+figures. Later rules were written from some of its sites, where it now reads 63.6%
+and 70.0%. Expected-outcome precision is 89.8% there and 15.4% in the overlapping
+human review. In the new
 14-site holdout only 3 of 8 candidates were judged actionable. Review each
 annotation before applying it. These convenience samples do not estimate repository-wide accuracy.
 

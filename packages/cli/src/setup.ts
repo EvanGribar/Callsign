@@ -159,7 +159,7 @@ export async function setup(root: string, version: string, options: SetupOptions
       id: "generate",
       status: generated ? (gen.assigned.length > 0 || gen.registry.changed ? "done" : "skipped") : "failed",
       message: generated
-        ? `${gen.assigned.length} errors got identifiers, ${gen.preserved} existing preserved`
+        ? `${gen.assigned.length + gen.restored.length} errors got identifiers, ${gen.preserved} existing preserved`
         : "Could not finish generating identifiers; fix what is reported and run setup again",
       files: generated ? [...gen.filesChanged, ...(gen.registry.changed ? [gen.registry.path] : [])] : [],
     });

@@ -270,6 +270,7 @@ JSON fields:
 |---|---|
 | `dryRun` | Whether this was a dry run |
 | `assigned` | Newly identified locations, as [sites](#error-locations) with their new `code` |
+| `restored` | Errors whose code was dropped by an edit and who got the same one back, as [sites](#error-locations). Only when the registry still records the code as active, it is nowhere in source, and exactly one uncoded error matches its type, file, function, error class and full message. The function must be unambiguous: not top-level code, not an anonymous callback, not a name two functions share. JavaScript, TypeScript, Python and Go only. These codes are real, also with `--dry-run` |
 | `preserved` | Number of locations that already had a code |
 | `filesChanged` | Source files rewritten (or that would be) |
 | `skipped` | Locations left alone: `{ file, line, reason }` |

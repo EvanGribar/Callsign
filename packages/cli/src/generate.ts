@@ -11,6 +11,7 @@ import { resolveDuplicate, type DuplicateResolution } from "./duplicates.js";
 import type { ErrorIndex } from "./errors.js";
 import { findReuses, retiredHistory } from "./integrity.js";
 import { mintCode, randomHex, type IdSource } from "./ids.js";
+import { restorableCodes } from "./restore.js";
 import { findDuplicates, readRegistry, reconcile, RegistryError, registryPath, serializeRegistry, type ReadRegistry, type RegistryChange } from "./registry.js";
 import { parseAst } from "./parse-options.js";
 import { scanProject, scanSource, type AmbiguousSite, type ErrorSite, type FileScan, type ScanProblem, type ScanResult } from "./scan.js";
@@ -55,6 +56,8 @@ export interface GenerateResult {
   /** `PROVISIONAL_NOTICE` when `provisional`, otherwise null. */
   provisionalNotice: string | null;
   assigned: (SiteView & { provisional: boolean })[];
+  /** Errors that lost their code in an edit and were given the same code back (see restore.ts). Real codes, also with --dry-run. */
+  restored: SiteView[];
   preserved: number;
   filesChanged: string[];
   skipped: Skipped[];
@@ -327,7 +330,7 @@ function shownCodeRanges(
  * `recodable` copies (keeping their quotes), and add the import if needed.
  * Edits are applied from the end of the file backwards so offsets stay valid.
  */
-function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () => string, root: string, caches: PackageCaches): Rewrite {
+function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: (site: ErrorSite) => string, root: string, caches: PackageCaches): Rewrite {
   /**
    * `rank` orders edits that start at the same offset (lower runs first; the edits run from the end
    * of the file backwards, so a later edit lands in front of an earlier one): replacements, then
@@ -435,7 +438,7 @@ function rewrite(fs: FileScan, plan: WrapPlan, recodable: ErrorSite[], mint: () 
       shiftFresh(edit.start, edit.start, edit.statement.length);
       continue;
     }
-    const code = minted.get(edit.site) ?? mint();
+    const code = minted.get(edit.site) ?? mint(edit.site);
     minted.set(edit.site, code);
     if (edit.shown) {
       recordEdit(edit.start, edit.end, code);
@@ -507,7 +510,7 @@ export function planFileRewrite(
     wrapSites?: ErrorSite[];
     markSites?: ErrorSite[];
     recodeSites?: ErrorSite[];
-    mint: () => string;
+    mint: (site: ErrorSite) => string;
     index: ErrorIndex;
     foreignIndex: ForeignIndex;
   },
@@ -587,6 +590,7 @@ export async function generateFromScan(
     provisional: dryRun,
     provisionalNotice: dryRun ? PROVISIONAL_NOTICE : null,
     assigned: [],
+    restored: [],
     preserved: 0,
     filesChanged: [],
     skipped: [],
@@ -626,6 +630,10 @@ export async function generateFromScan(
   const taken = new Set<string>([...Object.keys(previous?.errors ?? {}), ...identified.map((s) => s.code!)]);
   const idSource = options.idSource ?? randomHex;
   const mint = () => mintCode(namespace, taken, idSource);
+  // An error whose code was dropped by an edit gets that code back instead of a new one.
+  const restorable = restorableCodes(previous, scan.files);
+  const restoredCodes = new Set(restorable.values());
+  const mintFor = (site: ErrorSite) => restorable.get(site) ?? mint();
   const newSites: ErrorSite[] = [];
   /** Copies that were given a new code; their old (duplicated) site is dropped from `valid`. */
   const recodedOld = new Set<ErrorSite>();
@@ -640,12 +648,12 @@ export async function generateFromScan(
     for (const [site, reason] of failed) failedCopies.set(site, reason);
     if (plan.wrappable.length === 0 && plan.marks.length === 0 && recodable.length === 0) continue;
 
-    const out = rewrite(fs, plan, recodable, mint, loaded.root, caches);
+    const out = rewrite(fs, plan, recodable, mintFor, loaded.root, caches);
     for (const n of out.notes) result.skipped.push({ file: n.site.file, line: n.site.line, reason: `Shown code not updated, check the message by hand: ${n.reason}` });
     const undo = (reason: string) => {
       for (const s of [...plan.wrappable, ...plan.marks]) result.skipped.push({ file: s.file, line: s.line, reason });
       for (const s of recodable) failedCopies.set(s, reason);
-      for (const s of out.assigned) taken.delete(s.code!);
+      for (const s of out.assigned) if (!restoredCodes.has(s.code!)) taken.delete(s.code!);
       for (const r of out.recoded) taken.delete(r.to.code!);
     };
     try {
@@ -663,7 +671,10 @@ export async function generateFromScan(
     if (!dryRun) atomicWrite(target, out.text);
     result.filesChanged.push(fs.file);
     newSites.push(...out.assigned, ...out.recoded.map((r) => r.to));
-    result.assigned.push(...out.assigned.map((s) => ({ ...viewSite(s), provisional: dryRun })));
+    for (const s of out.assigned) {
+      if (restoredCodes.has(s.code!)) result.restored.push(viewSite(s));
+      else result.assigned.push({ ...viewSite(s), provisional: dryRun });
+    }
     for (const r of out.recoded) {
       recodedOld.add(r.from);
       const entry = { from: r.from.code!, ...viewSite(r.to), provisional: dryRun };

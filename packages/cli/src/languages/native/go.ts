@@ -90,6 +90,90 @@ function imports(lx: Lexed): { list: GoImport[]; block: { close: number } | null
   return { list, block, lastSingle };
 }
 
+/**
+ * Finds the value of a variable that the enclosing top-level function binds exactly once, with
+ * `name :=` or `var name =`, in a block that holds the use. A parameter, a named result, a second
+ * assignment or `&name` means it is not followed. Each function is read once per name.
+ */
+function followGo(mask: string): (s: number, e: number) => [number, number] | null {
+  let starts: number[] | null = null;
+  type Body = { text: string; assigned: { from: number; op: number; target: string }[] };
+  const bodies = new Map<number, Body>();
+  const names = new Map<string, { at: number; until: number; value: [number, number] } | null>();
+
+  return (s, e) => {
+    const name = mask.slice(s, e);
+    if (!/^[A-Za-z_]\w*$/.test(name) || name === "nil" || name === "_") return null;
+    starts ??= [...mask.matchAll(/^func\b/gm)].map((m) => m.index!);
+    // The last top-level `func` before the use.
+    let low = 0;
+    for (let high = starts.length; low < high; ) {
+      const mid = (low + high) >> 1;
+      if (starts[mid]! <= s) low = mid + 1;
+      else high = mid;
+    }
+    if (low === 0) return null;
+    const from = starts[low - 1]!;
+    const key = `${from}\0${name}`;
+    let found = names.get(key);
+    if (found === undefined) names.set(key, (found = find(name, from)));
+    return found && found.at < s && s < found.until ? found.value : null;
+  };
+
+  function read(from: number): Body {
+    let body = bodies.get(from);
+    if (body) return body;
+    const closing = /^\}/gm;
+    closing.lastIndex = from;
+    const text = mask.slice(from, closing.exec(mask)?.index ?? mask.length);
+    const assigned: Body["assigned"] = [];
+    let start = 0;
+    for (let k = 0; k < text.length; k++) {
+      const ch = text[k]!;
+      if (ch === "\n" || ch === ";" || ch === "{" || ch === "}") start = k + 1;
+      else if (ch === "=" && text[k + 1] !== "=" && !/[=!<>+\-*/%&|^]/.test(text[k - 1] ?? "")) {
+        const op = text[k - 1] === ":" ? k - 1 : k;
+        assigned.push({ from: start, op: k, target: text.slice(start, op).trim() });
+      }
+    }
+    bodies.set(from, (body = { text, assigned }));
+    return body;
+  }
+
+  function find(name: string, from: number): { at: number; until: number; value: [number, number] } | null {
+    const { text, assigned } = read(from);
+    const n = `(?<![\\w.])${name}(?!\\w)`;
+    if (new RegExp(`&[ \\t]*${n}`).test(text)) return null;
+    const body = /\{[ \t]*\r?$/m.exec(text);
+    if (!body || new RegExp(n).test(text.slice(0, body.index))) return null;
+    // A closure with a parameter of the same name means something else inside it.
+    if (new RegExp(`\\bfunc[ \\t]*\\([^)]*${n}`).test(text.slice(body.index))) return null;
+
+    // Every assignment that names it anywhere on the left: `err, m["k"] = two()` rebinds it too.
+    const bare = new RegExp(`${n}(?![ \\t]*[.\\[])`);
+    const bindings = assigned.filter((a) => bare.test(a.target));
+    if (bindings.length !== 1) return null;
+    const binding = bindings[0]!;
+    const op = text[binding.op - 1] === ":" ? ":=" : "=";
+    const plain = op === ":=" ? new RegExp(`^${name}$`) : new RegExp(`^var[ \\t]+${name}(?:[ \\t]+error)?$`);
+    if (!plain.test(binding.target)) return null;
+    const at = from + binding.from;
+
+    // It can be used only inside the block (or switch case) that declares it.
+    let until = from + text.length;
+    let depth = 0;
+    for (let k = from + binding.op; k < from + text.length; k++) {
+      if (mask[k] === "{") depth++;
+      else if ((mask[k] === "}" && --depth < 0) || (mask[k] === "\n" && depth === 0 && /^[ \t]*(?:case\b|default[ \t]*:)/.test(mask.slice(k + 1, k + 200)))) {
+        until = k;
+        break;
+      }
+    }
+    const start = skipSpaces(mask, from + binding.op + 1);
+    return { at, until, value: trim(mask, start, valueEnd(mask, start, { newline: true })) };
+  }
+}
+
 function detect({ lx, identifiers }: DetectInput): FileDetection {
   const { mask, source } = lx;
   const imp = imports(lx);
@@ -124,9 +208,22 @@ function detect({ lx, identifiers }: DetectInput): FileDetection {
     return skip("other", OTHER);
   };
 
+  const variable = followGo(mask);
+
+  /** `err := fmt.Errorf("x") ... return err`: the variable stands for the error it was given. */
+  const follow = (s: number, e: number): [number, number] | null => {
+    const value = variable(s, e);
+    if (!value) return null;
+    const [vs, ve] = value;
+    if (identifyCalls.some((c) => c.start === vs && c.end === ve)) return value;
+    const call = callShape(mask, vs, ve, ["."]);
+    return call && ctors.has(call.name) ? value : null;
+  };
+
   /** A returned value worth accounting for: an error constructor, an identify call or a typed error literal. */
   const relevant = (s: number, e: number) => {
     const text = mask.slice(s, e);
+    if (follow(s, e)) return true;
     if (identifyCalls.some((c) => c.start === s && c.end === e)) return true;
     const call = callShape(mask, s, e, ["."]);
     if (call && ctors.has(call.name)) return true;
@@ -174,6 +271,7 @@ function detect({ lx, identifiers }: DetectInput): FileDetection {
     raises,
     identifyCalls,
     classify,
+    follow,
     instrument: { wrap: (expr, code) => `${local}.Identify(${expr}, "${code}")`, importEdit },
     symbol: braceSymbols(mask, {
       cls: /(?!)/,

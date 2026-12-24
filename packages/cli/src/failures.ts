@@ -141,7 +141,7 @@ const DEPENDENCIES: [FailureDependency, RegExp][] = [
   ["cache", /(?:^|\.)(?:redis|ioredis|memcached|cache|kv|ephemeralClient|defaultClient)(?:\.|$)/i],
   ["queue", /(?:^|\.)(?:queue|bull|bullmq|sqs|sns|pubsub|kafka|amqp|inngest|qstash|jobs?|scheduler|workflow)(?:\.|$)/i],
   ["storage", /(?:^|\.)(?:s3|bucket|blob|gcs|r2|fileStorage)(?:\.|$)/i],
-  ["messaging", /(?:^|\.)(?:mailer|transporter|sendgrid|resend|twilio|postmark|slack|webhooks?|sendEmail|sendMail|sendSms|apprise|notifier)(?:\.|$)/i],
+  ["messaging", /(?:^|\.)(?:mailer|transporter|sendgrid|resend|twilio|postmark|slack|webhooks?|send[A-Za-z]*(?:webhook|email|mail|sms|notification)s?|apprise|notifier)(?:\.|$)/i],
   ["network", /^(?:fetch|axios|got|ky|superagent|request|undici|fetchJson|safeFetch|http|https)(?:\.|$)|(?:^|\.)(?:fetch|axios|openai|anthropic|api|apiClient|client\.request)(?:\.|$)|^new (?:WebSocket|XMLHttpRequest|EventSource)$/i],
   ["filesystem", /^(?:fs|fse|fsp|fsPromises|promises|rimraf|mkdirp|readFile|writeFile|readdir|mkdir|unlink|rename|copyFile)(?:\.|$)/],
   ["process", /^(?:exec|execFile|execFileSync|execSync|spawn|spawnSync|fork|execa|child_process)(?:\.|$)|(?:^|\.)(?:execa|spawn)$/],
@@ -243,6 +243,23 @@ const CLEANUP = /(?:^|\.)(?:unlink|unlinkSync|rm|rmSync|rmdir|rmdirSync|removeFi
 const VALIDATION = /(?:^|\.)(?:safeParse\w*|parse\w*|validate\w*|verify\w*|assert\w*|check\w*|coerce|decode|cast)$/i;
 const READ = /(?:^|\.)(?:get|mget|hget|read\w*|fetch\w*|load\w*|find\w*|list\w*|count|exists|has|query|select|lookup|resolve\w*|peek|ping|xrange|lrange|stat\w*|head)$/;
 
+/** Writing the failure to a log, under a name of the app's own (`captureWebhookLog`). */
+const LOG_WRITE = /(?:^|\.)(?:capture|record)[A-Za-z]*Log$/;
+/** Probes that check whether input can be read at all. */
+const PARSE_PROBE = /^(?:JSON\.parse|decodeURI|decodeURIComponent|atob|new URL|new RegExp)$/;
+
+/** `new Response()` or `new Response("...")`: a stand-in answer with no status of its own (so it is a 200). */
+function isPlainResponse(node: Node | null | undefined): boolean {
+  const n = node ? unwrapTs(node) : null;
+  return (
+    n?.type === "NewExpression" &&
+    n.callee?.type === "Identifier" &&
+    n.callee.name === "Response" &&
+    n.arguments.length <= 1 &&
+    (n.arguments.length === 0 || isLiteralDefault(n.arguments[0]))
+  );
+}
+
 const isProbe = (chain: string): boolean => PROBE.some((re) => re.test(chain));
 const isLog = (chain: string): boolean => LOG.test(chain);
 const isTracker = (chain: string): boolean => TRACKER.test(chain);
@@ -338,7 +355,7 @@ function blockHandling(stmts: Node[], src: string): { handling: Handling; logs: 
     }
     if (n.type === "CallExpression" || n.type === "OptionalCallExpression") {
       const c = chainOf(n.callee, src);
-      if (isLog(c)) logs = true;
+      if (isLog(c) || LOG_WRITE.test(c)) logs = true;
       if (isTracker(c)) tracker = true;
       if (isUserMessage(c)) userMessage = true;
     }
@@ -347,14 +364,29 @@ function blockHandling(stmts: Node[], src: string): { handling: Handling; logs: 
   if (tracker) return { handling: "handled", logs, userMessage, wraps, reports: true, returnsMessage };
   if (stmts.length === 0) return { handling: "empty", logs, userMessage, wraps, reports: false, returnsMessage };
   let onlyLogsAndDefaults = true;
+  const isCall = (n: Node) => n.type === "CallExpression" || n.type === "OptionalCallExpression";
+  /** A call that only records the failure, also when handed to `waitUntil` to finish after the response. */
+  const logsOnly = (n: Node): boolean => {
+    if (!isCall(n)) return false;
+    const c = chainOf(n.callee, src);
+    if (isLog(c) || LOG_WRITE.test(c)) return true;
+    return c === "waitUntil" && n.arguments.length === 1 && logsOnly(unwrapTs(n.arguments[0]));
+  };
+  /** Stand-in responses held in a `const`, to recognize `return response`. */
+  const fallbacks = new Set<string>();
   for (const s of stmts) {
+    if (s.type === "VariableDeclaration" && (s.declarations as Node[]).every((d) => d.id?.type === "Identifier" && isPlainResponse(d.init))) {
+      for (const d of s.declarations as Node[]) fallbacks.add(d.id.name);
+      continue;
+    }
     const ok =
-      (s.type === "ReturnStatement" && isLiteralDefault(s.argument)) ||
+      (s.type === "ReturnStatement" &&
+        (isLiteralDefault(s.argument) || isPlainResponse(s.argument) || (s.argument?.type === "Identifier" && fallbacks.has(s.argument.name)))) ||
       s.type === "ContinueStatement" ||
       s.type === "BreakStatement" ||
       s.type === "EmptyStatement" ||
       (s.type === "ExpressionStatement" &&
-        (((s.expression.type === "CallExpression" || s.expression.type === "OptionalCallExpression") && isLog(chainOf(s.expression.callee, src))) ||
+        (logsOnly(s.expression) ||
           (s.expression.type === "AssignmentExpression" && s.expression.left.type === "Identifier" && isLiteralDefault(s.expression.right))));
     if (!ok) onlyLogsAndDefaults = false;
   }
@@ -585,6 +617,34 @@ export function scanFailureAst(file: string, source: string, program: Node, rawC
   /** Predicate-style functions (`isX`, `hasX`, `supportsX`) answer a question; false is an answer. */
   const predicateName = (symbol: string | null) => !!symbol && /(?:^|\.)(?:is|has|can|should|supports?|try|detect|probe|check|safe|maybe)[A-Z_]/.test(symbol);
 
+  /**
+   * Whether a block calls something other than a probe for more than building a value. A call inside
+   * an object or array literal fills in data; any other may do work whose failure matters.
+   */
+  const actsBeyondBuilding = (root: Node | Node[] | null): boolean => {
+    let acts = false;
+    const go = (n: Node, building: boolean): void => {
+      if (n.type === "CallExpression" || n.type === "OptionalCallExpression" || n.type === "NewExpression") {
+        const chain = `${n.type === "NewExpression" ? "new " : ""}${chainOf(n.callee, source)}`;
+        const name = chain.replace(/\(\)/g, "");
+        if (!building && !isProbe(chain) && !isLog(name) && !(TRIVIAL.test(name) && !dependencyOf(name))) acts = true;
+      }
+      forEachChild(n, (c) => go(c, building || n.type === "ObjectExpression" || n.type === "ArrayExpression"));
+    };
+    for (const n of Array.isArray(root) ? root : root ? [root] : []) go(n, false);
+    return acts;
+  };
+
+  /** A synchronous parse whose failure just drops the value (`new URL(x)` ... `return null`). */
+  const parsesInput = (root: Node | Node[] | null, handler: Node[]): boolean => {
+    let awaits = false;
+    visit(root, (n) => {
+      if (n.type === "AwaitExpression") awaits = true;
+    }, true);
+    if (awaits || !callsIn(root, source).some((c) => PARSE_PROBE.test(c.chain)) || actsBeyondBuilding(root)) return false;
+    return handler.some((s) => s.type === "ContinueStatement" || (s.type === "ReturnStatement" && isLiteralDefault(s.argument)));
+  };
+
   const classifyCatch = (handlerBody: Node[], guardRoot: Node | Node[] | null, siteNode: Node, rangeNode: Node, aboveNode: Node, ancestors: Node[]): void => {
     counts.catchBlocks++;
     const addCatch = (s: Omit<FailureSite, "file" | "line" | "column" | "symbol">): FailureSite | null => add(siteNode, ancestors, s, aboveNode);
@@ -659,6 +719,10 @@ export function scanFailureAst(file: string, source: string, program: Node, rawC
       classification = "expected-outcome";
       confidence = "medium";
       reasons.push("guards no external call, only property access or arithmetic");
+    } else if (guard.dependency === "unknown" && h.handling !== "empty" && parsesInput(guardRoot, handlerBody)) {
+      classification = "expected-outcome";
+      confidence = "low";
+      reasons.push("parses input and skips the value that does not parse, with nothing to wait for");
     } else if (guard.dependency === "unknown") {
       if (h.handling === "log-only") {
         confidence = "medium";

@@ -121,7 +121,7 @@ async function applyFixes(
           id: "check",
           action: "generate",
           command: formatCliJsonCommand(runner, "generate"),
-          summary: `${r.assigned.length} identifiers generated, registry ${r.registry.changed ? "updated" : "unchanged"}`,
+          summary: `${r.assigned.length} identifiers generated, ${r.restored.length ? `${r.restored.length} restored, ` : ""}registry ${r.registry.changed ? "updated" : "unchanged"}`,
         });
       }
     } else if (action === "prune-baseline") {

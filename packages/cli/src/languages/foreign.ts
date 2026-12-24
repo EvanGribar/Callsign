@@ -192,7 +192,13 @@ function collectSites(
     const mine: ErrorSite[] = [];
     const myAmbiguous: AmbiguousSite[] = [];
     let firstSkip: Classified | null = null;
-    for (const [s, e] of raise.values) {
+    for (const value of raise.values) {
+      // A variable that holds one new error stands for the expression that created it.
+      const [s, e] = detection.follow?.(...value) ?? value;
+      if (s !== value[0] && ignored(s)) {
+        firstSkip ??= { type: "skip", skipKind: "ignored", reason: "the line is marked callsign-ignore" };
+        continue;
+      }
       const inside = detection.identifyCalls.filter((c) => c.start >= s && c.end <= e);
       if (inside.length) {
         mine.push(...sites.filter((x) => x.code !== null && inside.some((c) => c.innerStart === x.start)));
@@ -200,6 +206,12 @@ function collectSites(
       }
       const c = detection.classify(s, e);
       if (c.type === "site") {
+        // The same variable raised twice is still one error.
+        const known = sites.find((x) => x.start === c.start);
+        if (known) {
+          mine.push(known);
+          continue;
+        }
         const site: ErrorSite = {
           ...at(c.start),
           kind: c.kind,

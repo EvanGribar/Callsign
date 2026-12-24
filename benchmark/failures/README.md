@@ -44,13 +44,17 @@ get their own column, `secondary`, in the confusion tables. Candidate precision 
 (swallowed) candidates only, so it stays comparable with earlier figures. Labels predate the
 secondary tier; no precision claim is made for it. The tier has not been measured on a fresh hold-out.
 
-## Results (Dec 19, 2026)
+## Results (Dec 24, 2026)
 
 See `results/results.json`, which has the confusion matrix per set and precision by pattern and by
 confidence. See [the quality audit](QUALITY.md) for confusion counts, recall, uncertainty,
 the separate new catch review and disagreement on the human subset. The original holdout
-has 26 true positives among 43 primary candidates and 52 matches among 59 expected outcomes.
-Seven of 59 unreported sites were labeled failures.
+has 28 true positives among 44 primary candidates and 53 matches among 59 expected outcomes.
+Six of 58 unreported sites were labeled failures.
+
+On December 24 two rules were written from holdout sites (issues 319 and 320), so `holdout` is now
+tuning data for them. Before that change it read 26 of 43, 52 of 59 and 7 of 59; those are the last
+independent figures. Draw and label a new hold-out before claiming precision.
 
 ### The `human` set is low-confidence
 

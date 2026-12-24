@@ -8,7 +8,7 @@
  */
 import type { Lexed } from "../lexer.js";
 import { indentSymbols } from "../symbols.js";
-import { closeOf, lastSegment, lineStartOf, readName, skipSpaces, splitTop, standsAlone, trim, valueEnd } from "../text.js";
+import { closeOf, indentAt, lastSegment, lineStartOf, readName, skipSpaces, splitTop, standsAlone, trim, valueEnd } from "../text.js";
 import {
   callShape,
   eolOf,
@@ -143,6 +143,115 @@ function importPoint(lx: Lexed): number {
   }
 }
 
+/** The functions of a file: where each `def` starts, its parameter list, and where its body ends. */
+function functionRanges(mask: string): { start: number; end: number; params: [number, number] }[] {
+  const out: { start: number; end: number; params: [number, number] }[] = [];
+  for (const m of mask.matchAll(/^[ \t]*(?:async[ \t]+)?def[ \t]+\w+[^(\n]*\(/gm)) {
+    const open = m.index! + m[0].length - 1;
+    const close = closeOf(mask, open);
+    if (close < 0) continue;
+    const indent = indentAt(mask, m.index!);
+    let depth = 0;
+    let end = mask.length;
+    for (let k = close; k < mask.length; k++) {
+      const ch = mask[k]!;
+      if (ch === "(" || ch === "[" || ch === "{") depth++;
+      else if (ch === ")" || ch === "]" || ch === "}") depth--;
+      else if (ch === "\n" && depth === 0) {
+        const next = mask.indexOf("\n", k + 1);
+        const line = mask.slice(k + 1, next < 0 ? mask.length : next);
+        if (line.trim() !== "" && indentAt(mask, k + 1) <= indent) {
+          end = k;
+          break;
+        }
+      }
+    }
+    out.push({ start: m.index!, end, params: [open, close] });
+  }
+  return out;
+}
+
+/** Offsets of each assignment `=` outside brackets, with the text it assigns to. */
+function assignments(text: string): { at: number; from: number; target: string }[] {
+  const out: { at: number; from: number; target: string }[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let k = 0; k < text.length; k++) {
+    const ch = text[k]!;
+    if (ch === "(" || ch === "[" || ch === "{") depth++;
+    else if (ch === ")" || ch === "]" || ch === "}") depth--;
+    else if (depth > 0) continue;
+    else if (ch === "\n" || ch === ";") {
+      if (ch === ";" || text[k - 1] !== "\\") from = k + 1;
+    } else if (ch === "=" && text[k + 1] !== "=" && !/[=!<>:+\-*/%&|^@]/.test(text[k - 1] ?? "")) {
+      // `if x: err = ...` assigns to `err`, not to the condition.
+      const raw = text.slice(from, k);
+      const header = /^[ \t]*(?:if|elif|else|while|try|except|finally|with|for)\b[^\n]*:(?=[^:\n]*$)/.exec(raw);
+      const start = from + (header?.[0].length ?? 0);
+      out.push({ at: k, from: start, target: text.slice(start, k).trim() });
+    }
+  }
+  return out;
+}
+
+/**
+ * Finds the value of a variable that is bound exactly once, by a plain assignment earlier in the same
+ * function (or both at module level). Anything that could bind it a second way (a parameter, a loop,
+ * `as`, unpacking, `global`, `def`, ...) means it is not followed. Each scope is read once per name.
+ */
+function followPython(mask: string): (s: number, e: number) => [number, number] | null {
+  let functions: ReturnType<typeof functionRanges> | null = null;
+  const scopes = new Map<number, { text: string; assigned: ReturnType<typeof assignments> }>();
+  const names = new Map<string, { at: number; value: [number, number] } | null>();
+
+  return (s, e) => {
+    const name = mask.slice(s, e);
+    if (!/^[A-Za-z_]\w*$/.test(name)) return null;
+    functions ??= functionRanges(mask);
+    const scopeOf = (offset: number) => functions!.filter((f) => f.start <= offset && offset < f.end).at(-1);
+    const scope = scopeOf(s);
+    const from = scope?.start ?? 0;
+    const key = `${from}\0${name}`;
+    let found = names.get(key);
+    if (found === undefined) names.set(key, (found = find(name, scope, from, scopeOf)));
+    return found && found.at < s ? found.value : null;
+  };
+
+  function find(
+    name: string,
+    scope: ReturnType<typeof functionRanges>[number] | undefined,
+    from: number,
+    scopeOf: (offset: number) => unknown,
+  ): { at: number; value: [number, number] } | null {
+    let read = scopes.get(from);
+    if (!read) {
+      const text = mask.slice(from, scope?.end ?? mask.length);
+      scopes.set(from, (read = { text, assigned: assignments(text) }));
+    }
+    const n = `(?<![\\w.])${name}(?!\\w)`;
+    const rebinds = [
+      `\\bfor\\b[^\\n:]*${n}[^\\n]*?\\bin\\b`,
+      `\\bas[ \\t]+\\(?[ \\t]*${n}`,
+      `${n}[ \\t]*(?::=|(?:\\*\\*|//|>>|<<|[-+*/%&|^@])=)`,
+      `^[ \\t]*(?:global|nonlocal|del|import|from|case)\\b[^\\n]*${n}`,
+      `\\b(?:def|class)[ \\t]+${name}\\b`,
+    ];
+    if (rebinds.some((r) => new RegExp(r, "m").test(read.text))) return null;
+    // A module-level name can be rebound from any function.
+    if (!scope && new RegExp(`^[ \\t]*global\\b[^\\n]*${n}`, "m").test(mask)) return null;
+    if (scope && new RegExp(n).test(mask.slice(scope.params[0], scope.params[1]))) return null;
+
+    // Every assignment that names it anywhere in its target, however the target is shaped.
+    const bare = new RegExp(`${n}(?![ \\t]*[.\\[])`);
+    const bindings = read.assigned.filter((a) => bare.test(a.target));
+    if (bindings.length !== 1) return null;
+    const binding = bindings[0]!;
+    if (!new RegExp(`^${name}(?:[ \\t]*:[^\\n]*)?$`).test(binding.target) || scopeOf(from + binding.from) !== scope) return null;
+    const start = skipSpaces(mask, from + binding.at + 1);
+    return { at: from + binding.from, value: trim(mask, start, valueEnd(mask, start, { newline: true })) };
+  }
+}
+
 function detect({ lx, isErrorClass: isErrorClass_, identifiers }: DetectInput): FileDetection {
   const { mask, source } = lx;
   const imports = identifyImports(mask);
@@ -177,6 +286,18 @@ function detect({ lx, isErrorClass: isErrorClass_, identifiers }: DetectInput): 
     return skip("other", OTHER);
   };
 
+  const variable = followPython(mask);
+
+  /** `err = ValueError("x") ... raise err`: the variable stands for the error it was given. */
+  const follow = (s: number, e: number): [number, number] | null => {
+    const value = variable(s, e);
+    if (!value) return null;
+    const [vs, ve] = value;
+    if (identifyCalls.some((c) => c.start === vs && c.end === ve)) return value;
+    const call = callShape(mask, vs, ve, SEPS);
+    return call && isErrorClass(call.name) ? value : null;
+  };
+
   const raises: Raise[] = [];
   for (const m of mask.matchAll(/\braise\b/g)) {
     const at = m.index!;
@@ -204,6 +325,7 @@ function detect({ lx, isErrorClass: isErrorClass_, identifiers }: DetectInput): 
     raises,
     identifyCalls,
     classify,
+    follow,
     instrument: { wrap: (expr, code) => `${local}(${expr}, "${code}")`, importEdit },
     symbol: indentSymbols(mask, /^\s*(?:async\s+)?def\s+(?<name>\w+)/, /^\s*class\s+(?<name>\w+)/),
   };

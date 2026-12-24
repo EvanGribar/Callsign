@@ -1362,7 +1362,7 @@ function printSetup(
     if (r.workspaces.length > 0) {
       io.out("\nPackages:");
       for (const w of r.workspaces) {
-        const assigned = w.generate ? `${w.generate.assigned.length} assigned, ${w.generate.preserved} preserved` : "skipped";
+        const assigned = w.generate ? `${w.generate.assigned.length} assigned, ${w.generate.restored.length ? `${w.generate.restored.length} restored, ` : ""}${w.generate.preserved} preserved` : "skipped";
         io.out(`  ${w.dir === "." ? "workspace root" : w.dir} (${w.namespace}): ${assigned}`);
       }
     }
@@ -1457,6 +1457,7 @@ function printFixPreview(io: Io, preview: CheckFixPreview, dir?: string): void {
   const show = <T extends { file: string; line: number; symbol: string | null }>(s: T) =>
     describe(dir === undefined ? s : { ...s, file: fromRoot(dir, s.file) });
   for (const a of preview.assigned) io.out(`  + ${a.code}${a.provisional ? " (provisional)" : ""}  ${show(a)}`);
+  for (const a of preview.restored) io.out(`  = ${a.code}  ${show(a)} (lost its code in an edit, would get the same code back)`);
   for (const c of preview.recoded) io.out(`  ~ ${c.code}${c.provisional ? " (provisional)" : ""}  ${show(c)} (copy of ${c.from}, would get a new identifier)`);
   for (const c of preview.recodedReused) io.out(`  ~ ${c.code}${c.provisional ? " (provisional)" : ""}  ${show(c)} (carried retired code ${c.from}, would get a new identifier)`);
 }
@@ -1688,6 +1689,7 @@ function printGenerate(io: Io, r: GenerateResult, describeThrowSummary: typeof d
   if (r.dryRun) io.out("Dry run: no files were changed.\n");
   for (const a of r.assigned) io.out(`  + ${a.code}${a.provisional ? " (provisional)" : ""}  ${describe(a)}`);
   io.out(`${r.assigned.length} error identifiers ${r.dryRun ? "would be generated" : "generated"}`);
+  for (const a of r.restored) io.out(`  = ${a.code}  ${describe(a)} (lost its code in an edit, ${r.dryRun ? "would get" : "given"} the same code back)`);
   io.out(`${r.preserved} existing identifiers preserved`);
   for (const line of describeThrowSummary(r.throwSummary, { registered: "already had a code", unregistered: r.dryRun ? "would get one" : "got one" })) io.out(line);
   if (r.recoded.length) io.out(`${r.recoded.length} duplicated copies ${r.dryRun ? "would get" : "given"} new identifiers`);

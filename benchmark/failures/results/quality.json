@@ -2,52 +2,52 @@
   "holdout": {
     "n": 172,
     "candidate": {
-      "tp": 26,
-      "fp": 17,
-      "fn": 14,
+      "tp": 28,
+      "fp": 16,
+      "fn": 12,
       "precision": [
-        0.605,
-        0.456,
-        0.736
+        0.636,
+        0.489,
+        0.762
       ],
       "recall": [
-        0.65,
-        0.495,
-        0.779
+        0.7,
+        0.546,
+        0.819
       ]
     },
     "expected": {
-      "tp": 52,
-      "fp": 7,
-      "fn": 21,
+      "tp": 53,
+      "fp": 6,
+      "fn": 20,
       "precision": [
-        0.881,
-        0.775,
-        0.941
+        0.898,
+        0.795,
+        0.953
       ],
       "recall": [
-        0.712,
-        0.6,
-        0.803
+        0.726,
+        0.614,
+        0.815
       ]
     },
     "catches": {
       "high": {
-        "hits": 0,
-        "n": 2,
+        "hits": 1,
+        "n": 3,
         "precision": [
-          0,
-          0,
-          0.658
+          0.333,
+          0.061,
+          0.792
         ]
       },
       "medium": {
-        "hits": 25,
+        "hits": 26,
         "n": 39,
         "precision": [
-          0.641,
-          0.484,
-          0.773
+          0.667,
+          0.51,
+          0.794
         ]
       }
     },
@@ -69,9 +69,9 @@
       {
         "id": "dub:apps/web/app/(ee)/api/cron/import/bitly/utils.ts:145",
         "label": "expected-outcome",
-        "prediction": "candidate",
+        "prediction": "expected",
         "pattern": "catch-block",
-        "confidence": "medium"
+        "confidence": "low"
       },
       {
         "id": "dub:apps/web/app/(ee)/api/cron/import/csv/route.ts:247",
@@ -91,9 +91,9 @@
       {
         "id": "dub:apps/web/app/(ee)/api/cron/streams/send-link-clicked-webhooks/route.ts:274",
         "label": "failure-site",
-        "prediction": "expected",
+        "prediction": "candidate",
         "pattern": "catch-block",
-        "confidence": "low"
+        "confidence": "high"
       },
       {
         "id": "dub:apps/web/app/(ee)/api/shopify/integration/callback/route.ts:87",
@@ -105,7 +105,9 @@
       {
         "id": "dub:apps/web/app/(ee)/api/shopify/integration/webhook/route.ts:126",
         "label": "failure-site",
-        "prediction": "miss"
+        "prediction": "candidate",
+        "pattern": "catch-block",
+        "confidence": "medium"
       },
       {
         "id": "dub:apps/web/app/(ee)/api/stripe/integration/webhook/route.ts:161",
@@ -1144,12 +1146,12 @@
     "n": 48,
     "candidate": {
       "tp": 14,
-      "fp": 6,
+      "fp": 7,
       "fn": 12,
       "precision": [
-        0.7,
-        0.481,
-        0.855
+        0.667,
+        0.454,
+        0.828
       ],
       "recall": [
         0.538,
@@ -1158,28 +1160,28 @@
       ]
     },
     "expected": {
-      "tp": 3,
+      "tp": 2,
       "fp": 11,
-      "fn": 3,
+      "fn": 4,
       "precision": [
-        0.214,
-        0.076,
-        0.476
+        0.154,
+        0.043,
+        0.422
       ],
       "recall": [
-        0.5,
-        0.188,
-        0.812
+        0.333,
+        0.097,
+        0.7
       ]
     },
     "catches": {
       "high": {
         "hits": 0,
-        "n": 1,
+        "n": 2,
         "precision": [
           0,
           0,
-          0.793
+          0.658
         ]
       },
       "medium": {
@@ -1201,9 +1203,9 @@
       {
         "id": "dub:apps/web/app/(ee)/api/cron/streams/send-link-clicked-webhooks/route.ts:274",
         "label": "expected-outcome",
-        "prediction": "expected",
+        "prediction": "candidate",
         "pattern": "catch-block",
-        "confidence": "low"
+        "confidence": "high"
       },
       {
         "id": "dub:apps/web/app/(ee)/api/shopify/integration/callback/route.ts:87",
@@ -1644,7 +1646,9 @@
       {
         "id": "dub:apps/web/app/api/links/route.ts:103",
         "label": "not-silent",
-        "prediction": "miss"
+        "prediction": "secondary",
+        "pattern": "catch-block",
+        "confidence": "low"
       },
       {
         "id": "dub:apps/web/app/api/misc/check-favicon/route.ts:32",
