@@ -44,6 +44,7 @@ export interface AppliedFix {
 export interface CheckFixPreview {
   assigned: GenerateResult["assigned"];
   recoded: GenerateResult["recoded"];
+  restored: GenerateResult["restored"];
   recodedReused: GenerateResult["recodedReused"];
   provisional: boolean;
   provisionalNotice: string | null;
@@ -276,10 +277,13 @@ export async function checkAndFix(loaded: LoadedConfig, options: CheckOptions & 
       (unsafe && initial.issues.some((i) => i.type === "duplicate-identifier" || i.type === "retired-code-reused"));
     if (needsGenerate) {
       const r = await generate(loaded, { dryRun, fixDuplicates: unsafe, fixReused: unsafe });
-      if (r.problems.length === 0 && (r.assigned.length > 0 || r.recoded.length > 0 || r.recodedReused.length > 0 || r.registry.changed)) {
+      if (r.problems.length === 0 && (r.assigned.length > 0 || r.restored.length > 0 || r.recoded.length > 0 || r.recodedReused.length > 0 || r.registry.changed)) {
         const parts: string[] = [];
-        if (r.assigned.length > 0 || (r.recoded.length === 0 && r.recodedReused.length === 0)) {
+        if (r.assigned.length > 0 || (r.restored.length === 0 && r.recoded.length === 0 && r.recodedReused.length === 0)) {
           parts.push(`${r.assigned.length} identifiers ${dryRun ? "would be generated" : "generated"}`);
+        }
+        if (r.restored.length > 0) {
+          parts.push(`${r.restored.length} lost ${r.restored.length === 1 ? "identifier" : "identifiers"} ${dryRun ? "would be restored" : "restored"}`);
         }
         if (r.recoded.length > 0) {
           parts.push(`${r.recoded.length} duplicate ${r.recoded.length === 1 ? "copy" : "copies"} ${dryRun ? "would be recoded" : "recoded"}`);
@@ -300,6 +304,7 @@ export async function checkAndFix(loaded: LoadedConfig, options: CheckOptions & 
         if (dryRun) {
           preview = {
             assigned: r.assigned,
+            restored: r.restored,
             recoded: r.recoded,
             recodedReused: r.recodedReused,
             provisional: r.provisional,
