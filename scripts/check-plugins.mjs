@@ -45,6 +45,7 @@ const versionPatterns = [
   new RegExp(String.raw`(runtimes/go/callsign/v)(${SEMVER})(\b)`, "g"),
   new RegExp(String.raw`(Callsign@v)(${SEMVER})(\b)`, "g"),
   new RegExp(String.raw`(runtimes/go/callsign@v)(${SEMVER})(\b)`, "g"),
+  new RegExp(String.raw`(\bgo get \.\.\.@v)(${SEMVER})(\b)`, "g"),
   new RegExp(String.raw`(\bfor \x60?v)(${SEMVER})(\b)`, "g"),
   new RegExp(String.raw`(gh release download v)(${SEMVER})(\b)`, "g"),
   new RegExp(String.raw`(\bV=|CALLSIGN_VERSION(?:=|: \x22))(${SEMVER})()`, "g"),

@@ -85,6 +85,13 @@ call). Anything that might return an existing error, such as a helper function, 
 ambiguous and left alone, exactly as in TypeScript. Re-raising the error being handled is never
 coded.
 
+In **Python and Go** an error held in a variable is followed to where it was created
+(`err = ValueError("x")` ... `raise err`, `err := fmt.Errorf("x")` ... `return err`), and the code is
+written there. That happens only when the function binds the name exactly once, by a plain
+assignment or declaration. A parameter, a second assignment, a loop or `except` binding, unpacking,
+Go's `&err` or a shared module or package value leaves it alone. Java, Kotlin, C#, PHP and Ruby do
+not follow variables yet.
+
 | Language | Gets a code | Written as | Runtime library |
 |---|---|---|---|
 | Python | `raise ValueError("...")`, `raise MyError(...)`, `raise MyError` | `raise identify(ValueError("..."), "APP-…")` | `callsign-runtime` (`from callsign import identify`) |
@@ -148,7 +155,7 @@ npm, PyPI, Maven Central, NuGet.org, Packagist or RubyGems.
 | Language | Release file | Install |
 |---|---|---|
 | Python | `callsign_runtime-0.8.1-py3-none-any.whl` | `pip install <url>` (above) |
-| Go | tag `runtimes/go/callsign/v0.8.1` | `go get ...@v0.7.0` (above) |
+| Go | tag `runtimes/go/callsign/v0.8.1` | `go get ...@v0.8.1` (above) |
 | Java, Kotlin | `callsign-runtime-jvm-0.8.1.jar` and `.pom` | see below |
 | C# | `Callsign.Runtime.0.8.1.nupkg` | see below |
 | PHP | `callsign-runtime-php-0.8.1.zip` | see below |

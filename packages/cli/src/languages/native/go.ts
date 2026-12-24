@@ -15,7 +15,7 @@
  */
 import type { Lexed } from "../lexer.js";
 import { braceSymbols } from "../symbols.js";
-import { closeOf, lastSegment, readName, skipSpaces, splitTop, standsAlone, trim, valueEnd } from "../text.js";
+import { closeOf, lastSegment, lineStartOf, readName, skipSpaces, splitTop, standsAlone, trim, valueEnd } from "../text.js";
 import {
   callShape,
   eolOf,
@@ -90,6 +90,55 @@ function imports(lx: Lexed): { list: GoImport[]; block: { close: number } | null
   return { list, block, lastSingle };
 }
 
+/**
+ * The value of the variable at [s, e), when the enclosing top-level function binds that name exactly
+ * once, with `name :=` or `var name =`, in a block that holds this use. A parameter, a named result,
+ * a second assignment or `&name` means it is not followed.
+ */
+function declaredOnce(mask: string, funcs: () => number[], s: number, e: number): [number, number] | null {
+  const name = mask.slice(s, e);
+  if (!/^[A-Za-z_]\w*$/.test(name) || name === "nil" || name === "_") return null;
+  // The last top-level `func` before the use.
+  const starts = funcs();
+  let low = 0;
+  for (let high = starts.length; low < high; ) {
+    const mid = (low + high) >> 1;
+    if (starts[mid]! <= s) low = mid + 1;
+    else high = mid;
+  }
+  if (low === 0) return null;
+  const from = starts[low - 1]!;
+  const closing = /^\}/gm;
+  closing.lastIndex = from;
+  const text = mask.slice(from, closing.exec(mask)?.index ?? mask.length);
+  if (s >= from + text.length) return null;
+  const n = `(?<![\\w.])${name}(?!\\w)`;
+  if (new RegExp(`&[ \\t]*${n}`).test(text)) return null;
+  const body = /\{[ \t]*\r?$/m.exec(text);
+  if (!body || new RegExp(n).test(text.slice(0, body.index))) return null;
+  // A closure with a parameter of the same name means something else inside it.
+  if (new RegExp(`\\bfunc[ \\t]*\\([^)]*${n}`).test(text.slice(body.index))) return null;
+
+  const bindings = [...text.matchAll(new RegExp(`(?:\\bvar[ \\t]+)?${n}(?:[ \\t]*,[ \\t]*[\\w.]+)*[ \\t]*(?:error[ \\t]*)?:?=(?!=)|\\bvar[ \\t]+${n}`, "g"))];
+  if (bindings.length !== 1) return null;
+  const binding = bindings[0]!;
+  const at = from + binding.index!;
+  const plain = new RegExp(`^(?:var[ \\t]+${name}[ \\t]*(?:error[ \\t]*)?=|${name}[ \\t]*:=)$`);
+  if (at >= s || !plain.test(binding[0])) return null;
+  const before = mask.slice(lineStartOf(mask, at), at).trim();
+  if (before !== "" && !before.endsWith("{") && !before.endsWith(";")) return null;
+
+  // The use must be inside the block (or switch case) that declares the variable.
+  let depth = 0;
+  for (let k = at; k < s; k++) {
+    if (mask[k] === "{") depth++;
+    else if (mask[k] === "}" && --depth < 0) return null;
+    else if (mask[k] === "\n" && depth === 0 && /^[ \t]*(?:case\b|default[ \t]*:)/.test(mask.slice(k + 1, k + 200))) return null;
+  }
+  const start = skipSpaces(mask, at + binding[0].length);
+  return trim(mask, start, valueEnd(mask, start, { newline: true }));
+}
+
 function detect({ lx, identifiers }: DetectInput): FileDetection {
   const { mask, source } = lx;
   const imp = imports(lx);
@@ -124,9 +173,23 @@ function detect({ lx, identifiers }: DetectInput): FileDetection {
     return skip("other", OTHER);
   };
 
+  let funcStarts: number[] | null = null;
+  const funcs = () => (funcStarts ??= [...mask.matchAll(/^func\b/gm)].map((m) => m.index!));
+
+  /** `err := fmt.Errorf("x") ... return err`: the variable stands for the error it was given. */
+  const follow = (s: number, e: number): [number, number] | null => {
+    const value = declaredOnce(mask, funcs, s, e);
+    if (!value) return null;
+    const [vs, ve] = value;
+    if (identifyCalls.some((c) => c.start === vs && c.end === ve)) return value;
+    const call = callShape(mask, vs, ve, ["."]);
+    return call && ctors.has(call.name) ? value : null;
+  };
+
   /** A returned value worth accounting for: an error constructor, an identify call or a typed error literal. */
   const relevant = (s: number, e: number) => {
     const text = mask.slice(s, e);
+    if (follow(s, e)) return true;
     if (identifyCalls.some((c) => c.start === s && c.end === e)) return true;
     const call = callShape(mask, s, e, ["."]);
     if (call && ctors.has(call.name)) return true;
@@ -174,6 +237,7 @@ function detect({ lx, identifiers }: DetectInput): FileDetection {
     raises,
     identifyCalls,
     classify,
+    follow,
     instrument: { wrap: (expr, code) => `${local}.Identify(${expr}, "${code}")`, importEdit },
     symbol: braceSymbols(mask, {
       cls: /(?!)/,

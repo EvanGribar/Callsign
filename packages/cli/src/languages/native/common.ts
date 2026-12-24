@@ -61,6 +61,11 @@ export interface FileDetection {
   raises: Raise[];
   identifyCalls: IdentifyCall[];
   classify(start: number, end: number): Classified;
+  /**
+   * For a raised value that is a variable: the range of the expression that created the error, when
+   * the variable can only hold that one new error (it is bound exactly once in the same function).
+   */
+  follow?(start: number, end: number): [number, number] | null;
   instrument: Instrument;
   symbol: SymbolFinder;
 }
