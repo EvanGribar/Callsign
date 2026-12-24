@@ -54,6 +54,33 @@ describe("an error that lost its identify() wrapper", () => {
     expect(registry().errors[code].status).toBe("retired");
   });
 
+  it.each([
+    ["a route handler replaced by another", `app.get("/users", () => { throw new Error("Not found"); });\n`, `app.delete("/invoices", () => { throw new Error("Not found"); });\n`],
+    ["a callback inside a named function", `export function routes(app: any) { app.get("/a", () => { throw new Error("Not found"); }); }\n`, `export function routes(app: any) { app.get("/b", () => { throw new Error("Not found"); }); }\n`],
+    ["a method name two objects share", `const a = { get() { throw new Error("nf"); } };\nconst b = { get() {} };\n`, `const a = { get() {} };\nconst b = { get() { throw new Error("nf"); } };\n`],
+    ["top-level code", `throw new Error("boot");\n`, `throw new Error("boot");\n`],
+  ])("never moves a code to another error: %s", async (_name, first, second) => {
+    const { code } = await project(first);
+    fx.write("src/a.ts", second);
+    await fx.cli("generate");
+    expect(codesIn(fx.read("src/a.ts"))).not.toContain(code);
+  });
+
+  it.each([
+    ["Python", "a.py", `def f():\n    raise ValueError("v")\n`, true],
+    ["Python, a def name used twice", "a.py", `class A:\n    def f(self):\n        raise ValueError("v")\nclass B:\n    def f(self):\n        pass\n`, false],
+    ["Go", "a.go", `package x\n\nimport "errors"\n\nfunc F() error {\n\treturn errors.New("v")\n}\n`, true],
+    ["Go, a function literal", "a.go", `package x\n\nimport "errors"\n\nfunc F() {\n\trun(func() error {\n\t\treturn errors.New("v")\n\t})\n}\n`, false],
+  ])("in %s", async (_name, file, source, restores) => {
+    fx = fixture({ [file]: source }, { namespace: "APP", include: [file] });
+    await fx.cli("generate");
+    const coded = fx.read(file);
+    const code = coded.match(/APP-[0-9A-F]{8}/)![0];
+    fx.write(file, coded.replace(/(?:callsign\.Identify|identify)\((.*\)), "APP-[0-9A-F]{8}"\)/, "$1"));
+    await fx.cli("generate");
+    expect(fx.read(file).includes(code)).toBe(restores);
+  });
+
   it("gets a new code when the message is not written out in full", async () => {
     const { code } = await project("export function f(id: string) { throw new Error(`no order ${id}`); }\n");
     fx.write("src/a.ts", "export function f(id: string) { throw new Error(`no user ${id}`); }\n");

@@ -15,7 +15,7 @@
  */
 import type { Lexed } from "../lexer.js";
 import { braceSymbols } from "../symbols.js";
-import { closeOf, lastSegment, lineStartOf, readName, skipSpaces, splitTop, standsAlone, trim, valueEnd } from "../text.js";
+import { closeOf, lastSegment, readName, skipSpaces, splitTop, standsAlone, trim, valueEnd } from "../text.js";
 import {
   callShape,
   eolOf,
@@ -91,52 +91,87 @@ function imports(lx: Lexed): { list: GoImport[]; block: { close: number } | null
 }
 
 /**
- * The value of the variable at [s, e), when the enclosing top-level function binds that name exactly
- * once, with `name :=` or `var name =`, in a block that holds this use. A parameter, a named result,
- * a second assignment or `&name` means it is not followed.
+ * Finds the value of a variable that the enclosing top-level function binds exactly once, with
+ * `name :=` or `var name =`, in a block that holds the use. A parameter, a named result, a second
+ * assignment or `&name` means it is not followed. Each function is read once per name.
  */
-function declaredOnce(mask: string, funcs: () => number[], s: number, e: number): [number, number] | null {
-  const name = mask.slice(s, e);
-  if (!/^[A-Za-z_]\w*$/.test(name) || name === "nil" || name === "_") return null;
-  // The last top-level `func` before the use.
-  const starts = funcs();
-  let low = 0;
-  for (let high = starts.length; low < high; ) {
-    const mid = (low + high) >> 1;
-    if (starts[mid]! <= s) low = mid + 1;
-    else high = mid;
-  }
-  if (low === 0) return null;
-  const from = starts[low - 1]!;
-  const closing = /^\}/gm;
-  closing.lastIndex = from;
-  const text = mask.slice(from, closing.exec(mask)?.index ?? mask.length);
-  if (s >= from + text.length) return null;
-  const n = `(?<![\\w.])${name}(?!\\w)`;
-  if (new RegExp(`&[ \\t]*${n}`).test(text)) return null;
-  const body = /\{[ \t]*\r?$/m.exec(text);
-  if (!body || new RegExp(n).test(text.slice(0, body.index))) return null;
-  // A closure with a parameter of the same name means something else inside it.
-  if (new RegExp(`\\bfunc[ \\t]*\\([^)]*${n}`).test(text.slice(body.index))) return null;
+function followGo(mask: string): (s: number, e: number) => [number, number] | null {
+  let starts: number[] | null = null;
+  type Body = { text: string; assigned: { from: number; op: number; target: string }[] };
+  const bodies = new Map<number, Body>();
+  const names = new Map<string, { at: number; until: number; value: [number, number] } | null>();
 
-  const bindings = [...text.matchAll(new RegExp(`(?:\\bvar[ \\t]+)?${n}(?:[ \\t]*,[ \\t]*[\\w.]+)*[ \\t]*(?:error[ \\t]*)?:?=(?!=)|\\bvar[ \\t]+${n}`, "g"))];
-  if (bindings.length !== 1) return null;
-  const binding = bindings[0]!;
-  const at = from + binding.index!;
-  const plain = new RegExp(`^(?:var[ \\t]+${name}[ \\t]*(?:error[ \\t]*)?=|${name}[ \\t]*:=)$`);
-  if (at >= s || !plain.test(binding[0])) return null;
-  const before = mask.slice(lineStartOf(mask, at), at).trim();
-  if (before !== "" && !before.endsWith("{") && !before.endsWith(";")) return null;
+  return (s, e) => {
+    const name = mask.slice(s, e);
+    if (!/^[A-Za-z_]\w*$/.test(name) || name === "nil" || name === "_") return null;
+    starts ??= [...mask.matchAll(/^func\b/gm)].map((m) => m.index!);
+    // The last top-level `func` before the use.
+    let low = 0;
+    for (let high = starts.length; low < high; ) {
+      const mid = (low + high) >> 1;
+      if (starts[mid]! <= s) low = mid + 1;
+      else high = mid;
+    }
+    if (low === 0) return null;
+    const from = starts[low - 1]!;
+    const key = `${from}\0${name}`;
+    let found = names.get(key);
+    if (found === undefined) names.set(key, (found = find(name, from)));
+    return found && found.at < s && s < found.until ? found.value : null;
+  };
 
-  // The use must be inside the block (or switch case) that declares the variable.
-  let depth = 0;
-  for (let k = at; k < s; k++) {
-    if (mask[k] === "{") depth++;
-    else if (mask[k] === "}" && --depth < 0) return null;
-    else if (mask[k] === "\n" && depth === 0 && /^[ \t]*(?:case\b|default[ \t]*:)/.test(mask.slice(k + 1, k + 200))) return null;
+  function read(from: number): Body {
+    let body = bodies.get(from);
+    if (body) return body;
+    const closing = /^\}/gm;
+    closing.lastIndex = from;
+    const text = mask.slice(from, closing.exec(mask)?.index ?? mask.length);
+    const assigned: Body["assigned"] = [];
+    let start = 0;
+    for (let k = 0; k < text.length; k++) {
+      const ch = text[k]!;
+      if (ch === "\n" || ch === ";" || ch === "{" || ch === "}") start = k + 1;
+      else if (ch === "=" && text[k + 1] !== "=" && !/[=!<>+\-*/%&|^]/.test(text[k - 1] ?? "")) {
+        const op = text[k - 1] === ":" ? k - 1 : k;
+        assigned.push({ from: start, op: k, target: text.slice(start, op).trim() });
+      }
+    }
+    bodies.set(from, (body = { text, assigned }));
+    return body;
   }
-  const start = skipSpaces(mask, at + binding[0].length);
-  return trim(mask, start, valueEnd(mask, start, { newline: true }));
+
+  function find(name: string, from: number): { at: number; until: number; value: [number, number] } | null {
+    const { text, assigned } = read(from);
+    const n = `(?<![\\w.])${name}(?!\\w)`;
+    if (new RegExp(`&[ \\t]*${n}`).test(text)) return null;
+    const body = /\{[ \t]*\r?$/m.exec(text);
+    if (!body || new RegExp(n).test(text.slice(0, body.index))) return null;
+    // A closure with a parameter of the same name means something else inside it.
+    if (new RegExp(`\\bfunc[ \\t]*\\([^)]*${n}`).test(text.slice(body.index))) return null;
+
+    // Every assignment that names it anywhere on the left: `err, m["k"] = two()` rebinds it too.
+    const bare = new RegExp(`${n}(?![ \\t]*[.\\[])`);
+    const bindings = assigned.filter((a) => bare.test(a.target));
+    if (bindings.length !== 1) return null;
+    const binding = bindings[0]!;
+    const op = text[binding.op - 1] === ":" ? ":=" : "=";
+    const plain = op === ":=" ? new RegExp(`^${name}$`) : new RegExp(`^var[ \\t]+${name}(?:[ \\t]+error)?$`);
+    if (!plain.test(binding.target)) return null;
+    const at = from + binding.from;
+
+    // It can be used only inside the block (or switch case) that declares it.
+    let until = from + text.length;
+    let depth = 0;
+    for (let k = from + binding.op; k < from + text.length; k++) {
+      if (mask[k] === "{") depth++;
+      else if ((mask[k] === "}" && --depth < 0) || (mask[k] === "\n" && depth === 0 && /^[ \t]*(?:case\b|default[ \t]*:)/.test(mask.slice(k + 1, k + 200)))) {
+        until = k;
+        break;
+      }
+    }
+    const start = skipSpaces(mask, from + binding.op + 1);
+    return { at, until, value: trim(mask, start, valueEnd(mask, start, { newline: true })) };
+  }
 }
 
 function detect({ lx, identifiers }: DetectInput): FileDetection {
@@ -173,12 +208,11 @@ function detect({ lx, identifiers }: DetectInput): FileDetection {
     return skip("other", OTHER);
   };
 
-  let funcStarts: number[] | null = null;
-  const funcs = () => (funcStarts ??= [...mask.matchAll(/^func\b/gm)].map((m) => m.index!));
+  const variable = followGo(mask);
 
   /** `err := fmt.Errorf("x") ... return err`: the variable stands for the error it was given. */
   const follow = (s: number, e: number): [number, number] | null => {
-    const value = declaredOnce(mask, funcs, s, e);
+    const value = variable(s, e);
     if (!value) return null;
     const [vs, ve] = value;
     if (identifyCalls.some((c) => c.start === vs && c.end === ve)) return value;

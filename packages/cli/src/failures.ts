@@ -617,13 +617,31 @@ export function scanFailureAst(file: string, source: string, program: Node, rawC
   /** Predicate-style functions (`isX`, `hasX`, `supportsX`) answer a question; false is an answer. */
   const predicateName = (symbol: string | null) => !!symbol && /(?:^|\.)(?:is|has|can|should|supports?|try|detect|probe|check|safe|maybe)[A-Z_]/.test(symbol);
 
+  /**
+   * Whether a block calls something other than a probe for more than building a value. A call inside
+   * an object or array literal fills in data; any other may do work whose failure matters.
+   */
+  const actsBeyondBuilding = (root: Node | Node[] | null): boolean => {
+    let acts = false;
+    const go = (n: Node, building: boolean): void => {
+      if (n.type === "CallExpression" || n.type === "OptionalCallExpression" || n.type === "NewExpression") {
+        const chain = `${n.type === "NewExpression" ? "new " : ""}${chainOf(n.callee, source)}`;
+        const name = chain.replace(/\(\)/g, "");
+        if (!building && !isProbe(chain) && !isLog(name) && !(TRIVIAL.test(name) && !dependencyOf(name))) acts = true;
+      }
+      forEachChild(n, (c) => go(c, building || n.type === "ObjectExpression" || n.type === "ArrayExpression"));
+    };
+    for (const n of Array.isArray(root) ? root : root ? [root] : []) go(n, false);
+    return acts;
+  };
+
   /** A synchronous parse whose failure just drops the value (`new URL(x)` ... `return null`). */
   const parsesInput = (root: Node | Node[] | null, handler: Node[]): boolean => {
     let awaits = false;
     visit(root, (n) => {
       if (n.type === "AwaitExpression") awaits = true;
     }, true);
-    if (awaits || !callsIn(root, source).some((c) => PARSE_PROBE.test(c.chain))) return false;
+    if (awaits || !callsIn(root, source).some((c) => PARSE_PROBE.test(c.chain)) || actsBeyondBuilding(root)) return false;
     return handler.some((s) => s.type === "ContinueStatement" || (s.type === "ReturnStatement" && isLiteralDefault(s.argument)));
   };
 

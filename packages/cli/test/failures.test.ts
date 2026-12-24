@@ -462,12 +462,17 @@ describe("scan --failures", () => {
 
 describe("failure sites: parse-and-skip and hidden send failures (issues 319 and 320)", () => {
   it("a parse that skips bad input is an expected outcome", () => {
-    const s = only(`function f(x: string) { try { const u = new URL(x); return build(u); } catch { console.error("skipping", x); return null; } }`);
+    const s = only(`function f(x: string) { try { const u = new URL(x); return { host: u.host, short: build(u) }; } catch { console.error("skipping", x); return null; } }`);
     expect(s.classification).toBe("expected-outcome");
   });
 
   it("a parse followed by awaited work is still a candidate", () => {
     const s = only(`async function f(x: string) { try { const u = new URL(x); await publish(u); } catch (e) { console.error(e); return null; } }`);
+    expect(s.classification).toBe("failure-candidate");
+  });
+
+  it("a parse followed by work that is not just building a value is still a candidate", () => {
+    const s = only(`function f(b: string) { try { const e = JSON.parse(b); billing.markPaid(e.id); shipOrder(e.order); } catch (e) { console.error(e); return null; } }`);
     expect(s.classification).toBe("failure-candidate");
   });
 

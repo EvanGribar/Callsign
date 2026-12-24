@@ -44,7 +44,8 @@ For a catch block, it looks at what the guarded code calls:
   mail and webhook senders such as `sendWebhooks`, file storage, `fs`, subprocesses): failure candidate. A failure that is only logged gets
   medium confidence.
 - **Parsing input and skipping what does not parse** (`new URL`, `JSON.parse`, … with nothing
-  awaited, answered by `continue` or `return null`): expected outcome, even next to other local calls.
+  awaited, answered by `continue` or `return null`): expected outcome. Other calls are allowed only
+  where they fill in an object or array being built.
 - **An unrecognized call**: if it only logs, a candidate (a log helper named like `captureWebhookLog`,
   also inside `waitUntil`, and a stand-in `new Response("…")` with no status count as log and default); if it silently returns a default, an
   expected outcome with low confidence (usually a local parse or computation).

@@ -631,7 +631,7 @@ export async function generateFromScan(
   const idSource = options.idSource ?? randomHex;
   const mint = () => mintCode(namespace, taken, idSource);
   // An error whose code was dropped by an edit gets that code back instead of a new one.
-  const restorable = restorableCodes(previous, scan.files.flatMap((f) => f.sites));
+  const restorable = restorableCodes(previous, scan.files);
   const restoredCodes = new Set(restorable.values());
   const mintFor = (site: ErrorSite) => restorable.get(site) ?? mint();
   const newSites: ErrorSite[] = [];

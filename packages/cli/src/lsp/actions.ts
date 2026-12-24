@@ -137,7 +137,7 @@ export function computeCodeActions(
     const taken = collectTakenCodes(project);
     const restorable = restorableCodes(
       project.registry,
-      [...project.fileScans].flatMap(([path, scan]) => (path === relPath ? fileScan : scan).sites),
+      [...project.fileScans].map(([path, scan]) => (path === relPath ? fileScan : scan)),
     );
     const mint = (site: ErrorSite) => restorable.get(site) ?? mintCode(namespace, taken);
     const plan = planFileRewrite(fileScan, project.loaded.root, {
