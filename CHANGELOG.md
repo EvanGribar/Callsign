@@ -6,6 +6,14 @@ After 0.1.0, [release-please](https://github.com/googleapis/release-please) writ
 from [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [RELEASING.md](RELEASING.md).
 
+## [0.8.2](https://github.com/EvanGribar/Callsign/compare/v0.8.1...v0.8.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **cli:** **upgrade note:** `check` can now fail on projects that passed before, because it now finds Python and Go errors held in a variable and errors passed to `next(...)`; run `generate` to give them codes ([61a0c0e](https://github.com/EvanGribar/Callsign/commit/61a0c0e614f740a7dcf50bbd43720fdd3b5c75e4))
+* **cli:** keep codes through rewrites and close detection gaps ([#338](https://github.com/EvanGribar/Callsign/issues/338)) ([61a0c0e](https://github.com/EvanGribar/Callsign/commit/61a0c0e614f740a7dcf50bbd43720fdd3b5c75e4))
+
 ## [0.8.1](https://github.com/EvanGribar/Callsign/compare/v0.8.0...v0.8.1) (2026-12-23)
 
 

@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0   # lets the action compare with the base branch
-      - uses: EvanGribar/Callsign@v0.8.1
+      - uses: EvanGribar/Callsign@v0.8.2
 ```
 
 The tag you write after `@` is the Callsign release that runs. `@v0.6.0` runs CLI 0.6.0, always.
@@ -64,7 +64,7 @@ Output: `ok` is `true` when the check passed (useful with `if: always()` steps).
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - uses: EvanGribar/Callsign@v0.8.1
+      - uses: EvanGribar/Callsign@v0.8.2
         with:
           enforcement: baseline
           changed-only: true
