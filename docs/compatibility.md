@@ -7,8 +7,9 @@ path. Every release made so far is replayed against the current build in CI, so 
 tested, not just written down.
 
 Callsign is used by people, by CI jobs and by coding agents, and other tools may build on it. They
-should be able to trust what follows. Before 1.0 (the 0.x releases) the same rules are followed as a
-goal, and the tests below already enforce them.
+should be able to trust what follows. The promise covers every 1.x release. The 0.x releases followed
+the same rules as a goal, and 1.0 still reads what every one of them wrote: see
+[Upgrading from a 0.x release](install.md#upgrading-from-a-0x-release).
 
 **Contents:** [What is covered](#what-is-covered) · [What may change](#what-may-change) ·
 [Changing a file format](#changing-a-file-format) · [Deprecation](#deprecation) ·
@@ -21,15 +22,21 @@ goal, and the tests below already enforce them.
 | **Identifiers** | A published code keeps meaning the same error site, and is never reused or renumbered. The syntax `NAMESPACE-8HEX` does not change. |
 | **CLI commands and flags** | A command or flag that shipped is not removed or renamed, and keeps its meaning. Defaults do not change in a way that makes a passing project fail. |
 | **Exit codes** | `0` success, `1` a problem was found, `2` Callsign could not run. |
-| **`--json` output** | The envelope (`schemaVersion`, `command`, `ok`, `error`) and every field that shipped stay, with the same JSON types. New fields may appear, so consumers must ignore fields they do not know. |
+| **`--json` output** | The envelope (`schemaVersion`, `cliVersion`, `command`, `ok`, `error`) and every field that shipped stay, with the same JSON types. New fields may appear, so consumers must ignore fields they do not know. |
+| **Error types** | The `error.type` values in the [CLI reference](cli.md#json-output) are not renamed or removed, and keep their exit code. New ones may be added, so handle an unknown one by its exit code. |
 | **Issue types and fix actions** | `check` issue `type` values and fix `action` names are not renamed or removed. New ones may be added in a minor version, so handle an unknown one as "a problem to show". |
 | **Files in your repository** | `callsign.config.json`, `.callsign/errors.json`, `.callsign/baseline.json` and release manifests written by any earlier release of the same major version are read by every later one, and reconciling them never changes a code. |
 | **`@callsign/runtime`** | Every export of every subpath (`.`, `/http`, `/next`, `/next/client`, `/observability`, `/express`, `/hono`, `/fastify`), in ESM and CommonJS, keeps its name and kind (function, class, constant). The attached code stays under `Symbol.for("callsign.code")`, and the runtime stays free of dependencies. |
+| **Configuration** | Every option in [`config.schema.json`](../spec/schemas/config.schema.json) keeps its name, meaning and default. |
+| **Native runtime libraries** | The documented functions and constants of the [Python, Go, Java/Kotlin, C#, PHP and Ruby libraries](languages.md) keep their names, parameters and package names. New optional parameters may appear. |
+| **GitHub Action** | Every [input and output](github-action.md) keeps its name, meaning and default. |
+| **MCP server** | The tools `callsign_inspect`, `callsign_context`, `callsign_check` and `callsign_diff` keep their names and arguments, and stay read-only. Fields in their results are not removed or renamed. |
 | **HTTP responses** | The RFC 9457 body (`code`, `incidentId`) and the telemetry key `callsign.code`. |
 | **The spec** | The rules in [the specification](spec.md) and the schemas in [`spec/schemas/`](../spec/schemas/). |
 
 The machine-readable parts are the [JSON Schemas](../spec/README.md) in `spec/schemas/`
-(registry, manifest, baseline, `check --json`, `diff --json`, `exposure --json`, problem details). Other commands'
+(configuration, registry, manifest, baseline, `check --json`, `diff --json`, `exposure --json`, problem
+details). All of them are stable from 1.0. Other commands'
 `--json` results follow the same rules but have no schema yet; their fields are protected by the
 tests described below.
 
@@ -47,7 +54,10 @@ These are not covered, and may change in any release:
   new option needs that release or later; the registry, manifest and baseline formats have their
   own version number, described next.
 - **Failure candidates** (`scan --failures` and its `failures` JSON object). The report is experimental: the classification, fields and wording may change. (Explicit
-  [failure annotations](failure-annotations.md) are stable once released.)
+  [failure annotations](failure-annotations.md) are stable.)
+- **`annotate --plan` files.** The plan format is experimental, like the candidates it is built from.
+- **What the language server offers in an editor** (`callsign lsp`): the command stays, but which
+  diagnostics, hovers and actions it provides may grow or change.
 - **The `@callsign/cli` library entry point** (`import ... from "@callsign/cli"`). It exists for this
   repository's own tests and tools, and is not a stable API. Use the command line with `--json`.
 - **Anything undocumented**, including internal file layouts under `.callsign/` that are not the
@@ -96,7 +106,7 @@ next major version at the earliest. Older spellings that still work today, such 
 
 ## How it is tested
 
-Three automated checks run on every pull request.
+Four automated checks run on every pull request.
 
 1. **Replay of every past release** (`packages/cli/test/compat.test.ts`). `compat/releases/<version>/`
    holds, for each release, what that release's own packages produced: a project with its config,
@@ -105,9 +115,16 @@ Three automated checks run on every pull request.
    `scripts/compat-capture.mjs`, and are never edited. The test replays all of them against the
    current build and fails if a code changed or went missing, if a `--json` field vanished or
    changed type, or if a runtime export disappeared.
+   Every published release has a record except v0.3.0, which never had tarballs to install (v0.3.1
+   replaced it the same day). The test also checks that a registry without failure sites stays
+   `schemaVersion` 1, byte for byte, and that a version 2 registry is never downgraded.
 2. **Command surface** (`scripts/skill-compat.mjs`, records in `compat/cli-surface/`). Every command
    and flag any release shipped must still exist.
-3. **The spec** (`packages/cli/test/spec.test.ts`). Everything the CLI writes and prints validates
+3. **Every other public name** (`scripts/stable-surface.mjs`, recorded in
+   `compat/stable-surface.json`): error types, exit codes, issue types, fix actions, configuration
+   options, MCP tools, Action inputs and outputs, and the native libraries' functions. A missing or
+   changed name fails the test, and a new one has to be recorded on purpose.
+4. **The spec** (`packages/cli/test/spec.test.ts`). Everything the CLI writes and prints validates
    against the JSON Schemas, and the schema enums match the code.
 
 Newer-format handling is covered by `packages/cli/test/format-versions.test.ts`.

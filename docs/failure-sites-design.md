@@ -52,5 +52,20 @@ that only the projects using the feature ever see.
 
 How a site is marked: a `// callsign:failure` comment, see [failure annotations](failure-annotations.md).
 Release manifests already represent failure sites with `type: "failure-site"` under `schemaVersion` 2.
-Still open: whether `check` can be configured to require review of unmarked candidates. That waits
-for review of real `scan --failures` output.
+
+## Decision: `check` does not gate on unmarked candidates
+
+`callsign check` never fails because of a failure that nobody marked, and 1.0 has no option to make
+it do so. `scan --failures` stays an advisory report.
+
+- **The report is not accurate enough to block a merge.** In the last independent measurement, 26 of
+  43 catch-block candidates (60.5%) were real failures and 35% of the real ones were not reported
+  ([how accurate it is](failure-candidates.md#how-accurate-it-is)). Confidence levels do not
+  predict which are real either. A gate would mostly teach people to silence it.
+- **Everything `check` fails on today can be proven from the source** or was opted into for error
+  locations. A heuristic would be the first exception.
+- **Adding it later breaks nobody.** An opt-in setting is a new configuration option, which a minor
+  release may add. Removing a gate that turned out noisy would need a major version.
+
+What would reopen this: a new, untouched set of labeled sites on which at least 9 in 10 candidates are
+real. Marking a failure explicitly already gives it a code that `check` protects.

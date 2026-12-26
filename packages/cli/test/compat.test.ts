@@ -11,7 +11,7 @@
  * A failure here means a change breaks something docs/compatibility.md promises. Either undo it,
  * or make it a deliberate breaking change in the next major version.
  */
-import { cpSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
@@ -25,6 +25,8 @@ const BIN = join(ROOT, "packages/cli/dist/bin.js");
 const RUNTIME = join(ROOT, "packages/runtime");
 const readJson = (p: string): any => JSON.parse(readFileSync(p, "utf8"));
 
+const lf = (text: string): string => text.replaceAll("\r\n", "\n");
+
 const releases: string[] = listReleases(ROOT);
 const scratch: string[] = [];
 const fresh = (label: string): string => {
@@ -36,8 +38,13 @@ afterAll(() => scratch.forEach((d) => rmSync(d, { recursive: true, force: true }
 
 describe("recorded releases", () => {
   it("has records to test against", () => {
-    expect(releases.length).toBeGreaterThanOrEqual(4);
-    for (const v of ["0.1.0", "0.2.0", "0.3.1", "0.4.0"]) expect(releases).toContain(v);
+    // Every published release. v0.3.0 is missing because it never had tarballs; v0.3.1 replaced it.
+    const changelog = readFileSync(join(ROOT, "CHANGELOG.md"), "utf8");
+    const published = [...changelog.matchAll(/^## \[?(\d+\.\d+\.\d+)\]?/gm)].map((m) => m[1]!).filter((v) => v !== "0.3.0");
+    expect(published).toContain("0.1.0");
+    // The release pull request adds its own changelog entry before its record is captured.
+    const version = readJson(join(ROOT, "package.json")).version;
+    for (const v of published) if (v !== version) expect(releases, v).toContain(v);
   });
 
   // One run of the standard scenario with the current CLI is shared by every release below.
@@ -89,6 +96,12 @@ describe("recorded releases", () => {
           expect(after.errors[code].status, code).toBe(entry.status);
           expect(after.errors[code].file, code).toBe(entry.file);
         }
+        // An error-only registry never moves to version 2, and nothing about it is rewritten: without
+        // the codes newer detection added, it is the file that release wrote, byte for byte.
+        expect(before.schemaVersion).toBe(1);
+        expect(after.schemaVersion).toBe(1);
+        const kept = { ...after, errors: Object.fromEntries(Object.entries(after.errors).filter(([code]) => code in before.errors)) };
+        expect(`${JSON.stringify(kept, null, 2)}\n`).toBe(lf(readFileSync(join(dir, "project/.callsign/errors.json"), "utf8")));
         expect(runCli(BIN, work, ["check", "--json"]).json.ok).toBe(true);
 
         // Its release manifest still works with `diff` and `inspect`, and nothing was retired.
@@ -144,6 +157,17 @@ describe("recorded releases", () => {
           expect(exposure.code, exposure.out + exposure.err).toBe(0);
           expect(exposure.json.ok).toBe(true);
           expect(exposure.json.summary.failureAnnotations).toBeGreaterThan(0);
+
+          // Version 2 is kept for good: removing every failure mark retires the codes, not the format.
+          for (const file of new Set(beforeEntries.filter(([, e]) => e.type === "failure-site").map(([, e]) => e.file as string))) {
+            const path = join(work, file);
+            writeFileSync(path, readFileSync(path, "utf8").replace(/^.*callsign:failure.*\r?\n/gm, ""));
+          }
+          const removed = runCli(BIN, work, ["generate", "--json"]);
+          expect(removed.code, removed.out + removed.err).toBe(0);
+          const last = readJson(join(work, ".callsign/errors.json"));
+          expect(last.schemaVersion).toBe(2);
+          for (const [code, entry] of beforeEntries) expect(last.errors[code].status, code).toBe(entry.type === "failure-site" ? "retired" : entry.status);
         });
       }
 
