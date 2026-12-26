@@ -138,7 +138,7 @@ that message; upgrade. Upgrading never changes a code a project already has.
 
 Coming from 0.8.2 or older with Ruby, Python or Kotlin: run the project's own syntax check or tests on the
 files that hold codes. Those versions could write invalid code around a message with a quote inside
-`#{...}` or `${...}`, or a `raise` continued with `\`. Restore such a file from before its codes were added,
+`#{...}`, `${...}` or an f-string's `{...}`, or a `raise` continued with `\`. Restore such a file from before its codes were added,
 then run `callsign generate` again.
 
 ## Safety

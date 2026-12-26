@@ -233,7 +233,7 @@ Add [failure annotations](failure-annotations.md#marking-after-review-callsign-a
 ## generate
 
 ```bash
-callsign generate [--dry-run] [--fix-duplicates] [--fix-reused] [--json]
+callsign generate [paths... | --staged] [--dry-run] [--fix-duplicates] [--fix-reused] [--json]
 ```
 
 Wraps each [supported error](supported-patterns.md) that has no code in
@@ -245,6 +245,9 @@ previews**: codes are random, and a real run mints different ones. Text output m
 `(provisional)` and ends with a notice; JSON has `provisional: true`, a `provisionalNotice`, and
 `provisional: true` on every entry of `assigned`, `recoded` and `recodedReused` (`false` on a real run). Never quote
 or document a dry-run code; read the real ones from the output of `callsign generate`.
+
+By default every file is covered. With `paths`, or with `--staged` for what is in the git index (useful in
+a pre-commit hook), only those files are rewritten.
 
 Safety rules:
 
@@ -339,8 +342,9 @@ Use `--format github` in custom GitHub Actions workflows to emit one escaped `::
 command per issue with repository-relative POSIX file paths and line numbers, `--format sarif` (or
 `--sarif-file <path>`) for SARIF 2.1.0 output, or `--format json` (alias `--json`) for structured
 JSON. `--max-issues <n>` lists at most that many issues in the JSON, and `truncated`
-then says how many were left out, by type. With `paths`, only issues in those files or directories are
-reported.
+then says how many were left out, by type. With `paths`, issues in other files are left out;
+problems with the project as a whole, such as an invalid registry or a file that does not parse, are
+always reported.
 
 Pass `--fix` (or its alias `--write`) to apply safe automatic fixes in deterministic order and then
 re-run `check`:

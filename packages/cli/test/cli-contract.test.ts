@@ -670,4 +670,19 @@ describe("output piped to a program that stops reading", () => {
     expect(err).toBe("");
     expect(code).toBe(1);
   });
+
+  it.each([
+    ["mcp", (m: string) => `${m}\n`],
+    ["lsp", (m: string) => `Content-Length: ${Buffer.byteLength(m)}\r\n\r\n${m}`],
+  ])("ends the %s server when its client stops reading but keeps stdin open", async (command, frame) => {
+    fx = fixture({ "src/a.ts": "export {};\n" });
+    const bin = fileURLToPath(new URL("../dist/bin.js", import.meta.url));
+    const child = spawn(process.execPath, [bin, "--cwd", fx.root, command], { stdio: ["pipe", "pipe", "ignore"] });
+    const closed = new Promise((done) => child.on("close", done));
+    child.stdin.on("error", () => {});
+    child.stdout.destroy();
+    const ping = setInterval(() => child.stdin.write(frame('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}')), 50);
+    await closed;
+    clearInterval(ping);
+  }, 15_000);
 });

@@ -22,7 +22,7 @@ The packages only change when a release is cut.
 |---|---|
 | `callsign-cli-X.Y.Z.tgz` | The CLI, with its dependencies bundled in and their licenses in `THIRD-PARTY-LICENSES.txt` |
 | `callsign-runtime-X.Y.Z.tgz` | The JavaScript runtime, no dependencies |
-| `callsign-cli-bundle-X.Y.Z.mjs` | The CLI as one file, which the GitHub Action downloads and checks against `SHA256SUMS` |
+| `callsign-cli-bundle-X.Y.Z.mjs` | The CLI as one file, which the GitHub Action downloads and checks against the hash pinned in the setup skill |
 | `callsign_runtime-X.Y.Z-py3-none-any.whl` | Python runtime |
 | `callsign-runtime-jvm-X.Y.Z.jar`, `.pom` | Java and Kotlin runtime |
 | `Callsign.Runtime.X.Y.Z.nupkg` | C# runtime |
@@ -86,23 +86,27 @@ See [docs/security.md](docs/security.md).
 
 ## Before merging a release PR
 
-1. Its checks are green, and its head is the commit release-please wrote (nobody pushed to it).
-2. A dry run of the Release workflow on `main` passed (below).
-3. The changelog says what a user will notice. To add a line, append it to the body of the merged
-   pull request it belongs to, between `BEGIN_COMMIT_OVERRIDE` and `END_COMMIT_OVERRIDE`, and run the
-   release-please workflow again.
+1. Its checks are green, and its last commit is the workflow's own `chore: sync versioned install URLs
+   and plugin skills` (nobody else pushed to it).
+2. A [dry run](#dry-run-and-manual-releases) of the Release workflow on the release PR's branch passed.
+3. The changelog says what a user will notice. To change what a merged pull request contributed, add a
+   block to its body that starts with `BEGIN_COMMIT_OVERRIDE` and ends with `END_COMMIT_OVERRIDE`,
+   and run the release-please workflow again. The block **replaces** the commit message, so repeat
+   the original `fix: ...` or `feat: ...` line in it along with the new ones.
 4. For a new major version: every `0.x` or earlier-major record in `compat/releases/` still replays,
    and [Upgrading](docs/install.md#upgrading) says what changes. The Go library's module path also
    has to end in `/v2`, `/v3` and so on from 2.0; 1.x needs nothing.
 
 ## Dry run and manual releases
 
-- **Dry run:** run the **Release** workflow by hand from the Actions tab. It builds and verifies
+- **Dry run:** run the **Release** workflow by hand from the Actions tab, on the release PR's branch
+  (`release-please--branches--main--components--callsign`). On `main` it fails between releases: the
+  setup skill still pins the last release's hashes there, and the build checks them. It builds and verifies
   every file and uploads them as a workflow artifact without touching any release. Attestations are
   the one part it does not cover, because only a published release is signed.
 - **Manual release:** pushing a `vX.Y.Z` tag still runs the Release workflow and creates the release.
   The version must already be `X.Y.Z` in every versioned file and doc (`pnpm plugins:check` verifies
-  them). Prefer the release PR.
+  them), and the setup skill must already pin the hashes of what the tag builds. Prefer the release PR.
 
 For any release, the Release workflow:
 

@@ -35,7 +35,14 @@ describe("stable surface", () => {
     const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
     const cli = read("docs/cli.md");
     const surface: { global: string[]; commands: Record<string, string[]> } = readSurface(join(ROOT, "packages/cli/dist/bin.js"));
-    const undocumented = [...surface.global, ...Object.entries(surface.commands).flatMap(([name, flags]) => [`callsign ${name}`, ...flags])].filter((text) => !cli.includes(text));
+    const mentions = (text: string, flag: string) => new RegExp(`${flag}(?![\\w-])`).test(text);
+    const undocumented = surface.global.filter((flag) => !mentions(cli, flag));
+    for (const [name, flags] of Object.entries(surface.commands)) {
+      // Each option has to be in its own command's section.
+      const section = cli.split(/^## /m).find((s) => new RegExp(`^\`?${name}\`?\\s*\\n`).test(s)) ?? "";
+      if (!section.includes(`callsign ${name}`)) undocumented.push(name);
+      undocumented.push(...flags.filter((flag) => !mentions(section, flag)).map((flag) => `${name} ${flag}`));
+    }
     expect(undocumented).toEqual([]);
     const configuration = read("docs/configuration.md");
     for (const option of recorded.configOptions!) expect(configuration).toContain(option.split(/[.:]/)[0]);
