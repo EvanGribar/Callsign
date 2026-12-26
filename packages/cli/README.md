@@ -1,10 +1,10 @@
 # @callsign/cli
 
 The `callsign` command for [Callsign](https://github.com/EvanGribar/Callsign), which automates the
-lifecycle of software error codes in JavaScript and TypeScript: it gives each error a persistent
+lifecycle of software error codes in JavaScript, TypeScript, Python, Go, Java, Kotlin, C#, PHP and Ruby: it gives each error a persistent
 code, records it in a registry, checks codes in CI and retires them when errors are removed.
 
-Install it as a dev dependency, together with `@callsign/runtime`, from a
+In a JavaScript or TypeScript project, install it as a dev dependency together with `@callsign/runtime`, from a
 [GitHub release](https://github.com/EvanGribar/Callsign/releases). Callsign is not published to the
 npm registry. See the [install guide](https://github.com/EvanGribar/Callsign/blob/main/docs/install.md).
 
@@ -15,7 +15,7 @@ npx --no -- callsign check          # run in CI
 npx --no -- callsign inspect APP-8F29C2A1 --json
 ```
 
-Every command accepts `--json`. Requires Node.js ^22.18.0 or >=24.11.0.
+Every command except the `lsp` and `mcp` servers accepts `--json`. Requires Node.js ^22.18.0 or >=24.11.0.
 
 See the [CLI reference](https://github.com/EvanGribar/Callsign/blob/main/docs/cli.md) for every
 command, flag, exit code and JSON field.

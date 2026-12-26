@@ -23,7 +23,8 @@ and Ruby, and lets you mark failures with a comment in 45 more languages (see
 [Languages](docs/languages.md)). Everything runs on your own machine and lives in
 your own repository: no account, hosted service or AI model is involved.
 
-> **Status:** pre-1.0, in active use. Callsign is distributed through
+> **Status:** in active use. From 1.0 on, codes, files, commands and APIs follow a tested
+> [stability promise](docs/compatibility.md). Callsign is distributed through
 > [GitHub Releases](https://github.com/EvanGribar/Callsign/releases/latest) and coding agent plugins,
 > not the npm registry. See [Install](docs/install.md).
 
@@ -183,6 +184,7 @@ Start with what you need. Each page begins with a plain summary and then goes in
 | [CLI reference](docs/cli.md) | Look up every command, flag, exit code and `--json` field |
 | [Configuration and registry](docs/configuration.md) | Configure Callsign and read the registry and release manifest formats |
 | [Runtime and frameworks](docs/runtime.md) | Show codes to users, return them from APIs, and use them in Next.js |
+| [Compatibility and stability](docs/compatibility.md) | Know what will not break within 1.x, and how that is tested |
 | [Monorepos](docs/monorepos.md) | Give each app or package its own codes, and run everything from the repository root |
 | [Security](docs/security.md) | See what Callsign touches, verify a release, and report a vulnerability |
 | [Development](docs/development.md) | Work on Callsign itself |

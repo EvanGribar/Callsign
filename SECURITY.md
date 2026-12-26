@@ -31,8 +31,9 @@ Callsign is maintained by one person in their spare time; these are targets, not
 
 ## Supported versions
 
-Only the latest release receives security fixes. Callsign is below 1.0, so fixes ship as a new patch
-or minor release rather than backports.
+Only the latest release receives security fixes. They ship as a new patch or minor release, not as
+backports, and [upgrading](docs/install.md#upgrading) within a major version keeps your codes and files
+working.
 
 ## Scope
 

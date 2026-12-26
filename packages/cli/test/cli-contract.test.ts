@@ -1,6 +1,7 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { VERSION } from "../src/cli.js";
 import { fixture, type Fixture } from "./helpers.js";
@@ -655,3 +656,18 @@ describe("runner-aware runtime hints", () => {
   });
 });
 
+
+describe("output piped to a program that stops reading", () => {
+  it("does not crash, and keeps the command's own exit code", async () => {
+    // Far more output than a pipe buffers, from a project whose check fails.
+    fx = fixture(Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`src/f${i}.ts`, `export function f${i}() {\n  throw new Error("message number ${i}");\n}\n`])));
+    const bin = fileURLToPath(new URL("../dist/bin.js", import.meta.url));
+    const child = spawn(process.execPath, [bin, "--cwd", fx.root, "check", "--json"], { stdio: ["ignore", "pipe", "pipe"] });
+    let err = "";
+    child.stderr.on("data", (d) => (err += d));
+    child.stdout.destroy();
+    const code = await new Promise((done) => child.on("close", done));
+    expect(err).toBe("");
+    expect(code).toBe(1);
+  });
+});

@@ -113,10 +113,9 @@ does not already use.
 
 ## 7. Report to the user
 
-If your installed CLI has `doctor` (see [references/cli-versions.md](references/cli-versions.md); the
-pinned release may predate it), run `npx --no -- callsign doctor --json` first. Every check should
-be `pass` (or `skip`); fix any `fail` before reporting, and mention each remaining `warn` with its
-`fix.instructions`. Otherwise run `callsign check --json` and report its result.
+Run `npx --no -- callsign doctor --json` first. Every check should be `pass` (or `skip`); fix any
+`fail` before reporting, and mention each remaining `warn` with its `fix.instructions`.
+([references/cli-versions.md](references/cli-versions.md) says which release first had each command.)
 
 Tell the user, in plain language: how many errors got codes, the namespace, which files to review
 and commit, that CI now checks the codes, and where you added the agent instructions. Mention any
@@ -136,6 +135,11 @@ need Callsign **0.6.0 or newer**. Never run 0.5.0 or older on a project that use
 install a build from `main`. An old CLI refuses such a project ("schemaVersion is 2 ... upgrade
 Callsign") and changes nothing: do not delete or regenerate `.callsign/errors.json` to get past
 that message; upgrade. Upgrading never changes a code a project already has.
+
+Coming from 0.8.2 or older with Ruby, Python or Kotlin: run the project's own syntax check or tests on the
+files that hold codes. Those versions could write invalid code around a message with a quote inside
+`#{...}` or `${...}`, or a `raise` continued with `\`. Restore such a file from before its codes were added,
+then run `callsign generate` again.
 
 ## Safety
 

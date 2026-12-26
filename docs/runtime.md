@@ -247,7 +247,9 @@ hashes), which connects the incident id a user sees to the server log and stack 
 function to log elsewhere; it receives `{ code, incidentId, digest, path, method, routeType, error }`.
 Control errors are ignored, and the hook never throws.
 
-`isNextControlError(error)` is also exported, if you need the same check elsewhere.
+`isNextControlError(error)` is also exported, if you need the same check elsewhere. So is
+`parseErrorDigest(digest)`, which splits a digest made by the Next.js `identify` into `{ code, incidentId }`
+and returns `null` for any other, such as Next.js's own hash.
 
 ## Express, Hono and Fastify
 

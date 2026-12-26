@@ -38,7 +38,8 @@ runs every package's project and groups the results by project; see [Monorepos](
 | Option | Meaning |
 |---|---|
 | `--cwd <dir>` | Project root (default: the current directory). Callsign reads `callsign.config.json` from here and never touches files outside it. |
-| `--json` | Print one machine-readable JSON document to stdout instead of text. Accepted by every command. |
+| `--json` | Print one machine-readable JSON document to stdout instead of text. Accepted by every command except the `lsp` and `mcp` servers. |
+| `--compact` | With `--json`: print it on one line. `check` also lists each distinct fix once, in a top-level `fixes` map, and gives every issue a `fixKey` into it instead of its own `fix`. |
 | `--version`, `-V` | Print the version |
 | `--help`, `-h` | Print help for the CLI or a command |
 
@@ -161,7 +162,7 @@ counts them so that the choice is made on day one rather than discovered later. 
 ## setup
 
 ```bash
-callsign setup [--namespace <NS>] [--ci auto|none] [--no-agents] [--single-project] [--json]
+callsign setup [--namespace <NS>] [--ci auto|none] [--no-agents] [--single-project] [--allow-unverified-runtime] [--json]
 ```
 
 Everything between "the CLI is installed" and "`callsign check` passes in CI", in one command.
@@ -170,6 +171,8 @@ Safe to run again: it never overwrites a file it did not create.
 1. **Config:** runs [`init`](#init). The namespace is `--namespace`, else made from the project name
    in `package.json`, `pyproject.toml` or `go.mod` (`@acme/billing-api` becomes `BILLINGAPI`), else `APP`.
 2. **Identifiers:** runs [`generate`](#generate), which changes source files (review with `git diff`).
+   In a project in another language it first confirms that the language's runtime library is
+   installed, because the inserted calls need it; `--allow-unverified-runtime` goes ahead without.
 3. **CI:** unless CI already runs `callsign check`, adds `.github/workflows/callsign.yml`, which uses
    the [Callsign action](github-action.md) pinned to the running version. Only in a GitHub
    repository; elsewhere it tells you the command to add. `--ci none` skips this.
@@ -326,7 +329,7 @@ by hand (`git log` usually shows which is newer), then run `generate`.
 ## check
 
 ```bash
-callsign check [--changed [base] | --staged] [--base <ref> [--allow-identifier-changes]] [--strict | --baseline] [--fix | --write] [--unsafe] [--dry-run] [--format text|json|sarif|github] [--sarif-file <path>] [--json]
+callsign check [paths...] [--changed [base] | --staged] [--base <ref> [--allow-identifier-changes]] [--strict | --baseline] [--fix | --write] [--unsafe] [--dry-run] [--format text|json|sarif|github] [--sarif-file <path>] [--max-issues <n>] [--json]
 ```
 
 Validates the project without modifying anything by default. Run it without `--fix` in CI. Exit 0
@@ -335,7 +338,9 @@ locations are enforced (also `"enforcement"` in the config); see [Enforcement le
 Use `--format github` in custom GitHub Actions workflows to emit one escaped `::error` workflow
 command per issue with repository-relative POSIX file paths and line numbers, `--format sarif` (or
 `--sarif-file <path>`) for SARIF 2.1.0 output, or `--format json` (alias `--json`) for structured
-JSON.
+JSON. `--max-issues <n>` lists at most that many issues in the JSON, and `truncated`
+then says how many were left out, by type. With `paths`, only issues in those files or directories are
+reported.
 
 Pass `--fix` (or its alias `--write`) to apply safe automatic fixes in deterministic order and then
 re-run `check`:
@@ -807,7 +812,7 @@ files (`@generated` header), `.d.ts`, `.d.mts`, `.d.cts` files, dependencies or 
 If a file with annotations cannot be parsed, the report lists it under `problems`, says it is
 incomplete, and `doctor` does not report the check as passing. A misspelled intent bracket
 (`[internl]`) appears under `diagnostics` as a non-blocking `invalid-intent` note; the mark counts
-as `unspecified`. Brackets need a release newer than 0.5.0 (see
+as `unspecified`. Brackets need 0.6.0 or newer (see
 [failure annotations](failure-annotations.md)).
 
 For Next.js projects it also lists the `error.*` and `global-error.*` files under `app/` and notes
@@ -861,11 +866,14 @@ identifier argument is `invalid-identifier`, not `no-code`.
 ## list
 
 ```bash
-callsign list [--status active|retired] [--file <prefix>] [--json]
+callsign list [--status active|retired] [--file <prefix>] [--search <text>] [--symbol <name>] [--kind <name>] [--limit <n>] [--verbose] [--json]
 ```
 
 Lists registered codes, sorted. `--file` keeps entries whose file starts with the given path
-(`--file src/payments`). JSON fields: `count`, and `errors`, an array of registry entries with
+(`--file src/payments`). `--search` matches text in the code, file, symbol, kind or message,
+`--symbol` matches part of the function name, and `--kind` matches the whole error class name; none
+of them is case-sensitive. `--limit` stops after that many entries, and `--verbose` adds the kind and
+message to text output. JSON fields: `count`, and `errors`, an array of registry entries with
 their `code`. Always exits 0 when the registry is readable.
 
 ## manifest
