@@ -14,6 +14,31 @@ version and are released together.
 The plugin and skills are read straight from the default branch, so they update when changes merge.
 The packages only change when a release is cut.
 
+## Branches
+
+| Branch | Role | What merges into it |
+|---|---|---|
+| `nightly` | Staging: everything finished but not yet in production | Every pull request, squash-merged |
+| `main` | Production, and the default branch, because plugin and skill users install from it | Promotions from `nightly`, the release PR, and `hotfix/*` for urgent fixes |
+
+The `Base branch` workflow fails any other pull request into `main`. Both branches must be covered by
+the repository ruleset, which also stops GitHub from deleting `nightly` when a promotion merges.
+
+**To promote and release:**
+
+1. Stop merging into `nightly`. Open a pull request from `nightly` to `main` titled
+   `Promote nightly to main`, and merge it with **Create a merge commit**. Squashing would lose the
+   individual commit titles that the changelog and the version number come from.
+2. Review and merge the release PR as described below.
+3. Open a pull request from `main` to `nightly`, titled `Sync main to nightly`, and also merge it with a merge
+   commit. It brings back the version bump and changelog. Then merging into `nightly` can resume.
+
+**Why the pause:** release-please reads `main` newest first and stops at the last release commit. A
+commit that reached `nightly` before a release but `main` after it is older than that release, so it is
+left out of the next changelog and version number. If that happens (always check after a hotfix release),
+list the missed `fix: ...` and `feat: ...` lines in a `BEGIN_COMMIT_OVERRIDE` /
+`END_COMMIT_OVERRIDE` block in the promotion pull request's body before merging it.
+
 ## What a release contains
 
 `pnpm pack:release` builds all of it into `release/`:
@@ -36,8 +61,8 @@ The packages only change when a release is cut.
 
 Releases are automated with [release-please](https://github.com/googleapis/release-please):
 
-1. **Write Conventional Commit titles.** PRs are squash-merged, so the PR title becomes the commit on
-   `main`. `fix: ...` makes a patch release, `feat: ...` a minor one, and `feat!: ...` or a
+1. **Write Conventional Commit titles.** PRs are squash-merged into `nightly`, so the PR title becomes the
+   commit that a promotion brings to `main`. `fix: ...` makes a patch release, `feat: ...` a minor one, and `feat!: ...` or a
    `BREAKING CHANGE:` footer a breaking one: a new major version from 1.0 on, which
    [the stability promise](docs/compatibility.md) allows only with a migration path. `docs:`,
    `chore:`, `ci:`, `test:` and `refactor:` don't trigger a release. To choose the version yourself

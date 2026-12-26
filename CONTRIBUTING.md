@@ -16,10 +16,13 @@ pnpm verify         # typecheck, tests, skills/plugin checks, script tests, work
 ```
 
 Run `pnpm verify:full` for changes that touch benchmarks, runtime size, lifecycle or the demo.
-`pnpm project:changes --base main` lists the checks your branch needs.
+`pnpm project:changes --base origin/nightly` lists the checks your branch needs.
 
 ## Pull requests
 
+- Branch from `nightly` and open the pull request against `nightly`. GitHub preselects `main`, so change
+  the base branch. `main` is production and only takes promotions and releases
+  ([Branches](RELEASING.md#branches)).
 - Use a [Conventional Commits](https://www.conventionalcommits.org/) title, for example
   `fix(cli): keep codes through renames`. PRs are squash-merged and release-please builds the
   changelog from the titles.

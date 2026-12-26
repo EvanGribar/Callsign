@@ -26,7 +26,7 @@ and pnpm.
 pnpm install
 pnpm verify         # fast local gate: typecheck, test, skills:check (including pinned release check), script unit tests, workflow security check
 pnpm verify:full    # broader local gate: verify + bench:cli-scale:check, maintenance bench, compat benchmark tests, runtime size/zero-dep check, lifecycle e2e, public demo test
-pnpm project:changes --base main  # deterministic risk & verification projection for current branch
+pnpm project:changes --base origin/nightly  # deterministic risk & verification projection for current branch
 pnpm test           # builds the packages, then runs vitest
 pnpm typecheck
 pnpm example:build  # Next.js production build of the demo
