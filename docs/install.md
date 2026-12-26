@@ -45,7 +45,10 @@ the installer's hash.
 ```bash
 curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v0.8.2/callsign-install.mjs
 node callsign-install.mjs --namespace APP
+rm callsign-install.mjs
 ```
+
+The last line deletes the installer, which your project does not need afterwards.
 
 The installer checks every download against its SHA-256 hash and refuses to install anything that
 does not match, then installs those verified copies with your package manager (npm, pnpm, Yarn or
@@ -207,6 +210,10 @@ What you may see in that diff:
 | 0.6.0 or older, with Ruby | Codes written inside heredoc templates (generated source, not an error in your program) are retired. Remove the `identify` call from the template. |
 | 0.5.0 or older | Failure annotations become available. They move the registry to `schemaVersion` 2 the first time you use one, and not before. |
 | 0.5.0 or older, with the GitHub Action | On pull requests, the Action now also compares the registry with the base branch, and fails if a code was deleted or replaced. Set `registry-history: false` to turn that off. |
+
+**If you ran the installer from your project folder with 1.0.0 or older,** `setup` also gave codes to
+`callsign-install.mjs` itself. Newer versions ignore that file, so `check` reports those codes as no
+longer in source. Delete the file and run `callsign generate` once: it retires them.
 
 If you scripted against 0.x: every `--json` field, command, flag and exit code from every published
 release still works. See [Compatibility and stability](compatibility.md) for what 1.x promises.

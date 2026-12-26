@@ -16,6 +16,9 @@ export const ENFORCEMENT_LEVELS = ["default", "strict", "baseline"] as const;
 export type Enforcement = (typeof ENFORCEMENT_LEVELS)[number];
 export const EXPOSURE_LEVELS = ["report", "strict"] as const;
 
+/** The release installer. People download it into the project they set up, so it is never project code. */
+export const INSTALLER_GLOB = "**/callsign-install.mjs";
+
 const DEFAULT_EXCLUDE = [
   "**/.callsign/**",
   "**/node_modules/**",
@@ -33,6 +36,7 @@ const DEFAULT_EXCLUDE = [
   "**/*.d.mts",
   "**/*.d.cts",
   "**/*.min.js",
+  INSTALLER_GLOB,
 ];
 
 function isProjectRelative(p: string): boolean {

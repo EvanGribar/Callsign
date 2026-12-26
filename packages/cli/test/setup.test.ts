@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderAgentsSnippet } from "../src/agents-snippet.js";
 import { checkCi, readPackageJson } from "../src/doctor.js";
+import { detectLanguages } from "../src/languages/detect.js";
 import { detectCliRunner, suggestNamespace, workflowFor } from "../src/setup.js";
 import { fixture, type Fixture } from "./helpers.js";
 
@@ -29,6 +30,22 @@ describe("callsign setup", () => {
     expect(agents).not.toContain("npx --no --");
     expect((await fx.cli("check", "--json")).code).toBe(0);
     expect((await fx.cli("doctor", "--json")).json.checks.filter((c: any) => c.status === "warn" && ["ci", "agents"].includes(c.id))).toEqual([]);
+  });
+
+  it("leaves the release installer alone when it was downloaded into the project", async () => {
+    const installer = `const fail = (m) => {\n  throw new Error("install failed");\n};\nfail();\n`;
+    fx = fixture({ "package.json": "{}", "src/a.ts": SRC, "callsign-install.mjs": installer }, null);
+    expect((await fx.cli("setup", "--json")).code).toBe(0);
+    expect(fx.read("callsign-install.mjs")).toBe(installer);
+    expect(fx.read("src/a.ts")).toContain("identify(");
+    const registry = fx.read(".callsign/errors.json");
+    expect(registry).toContain("src/a.ts");
+    expect(registry).not.toContain("callsign-install.mjs");
+  });
+
+  it("does not count the release installer as project JavaScript", async () => {
+    fx = fixture({ "app.py": `def a():\n    raise ValueError("a")\n`, "callsign-install.mjs": `throw new Error("x");\n` }, null);
+    expect(detectLanguages(fx.root).map((l) => l.id)).toEqual(["python"]);
   });
 
   it("is safe to run again and changes nothing", async () => {

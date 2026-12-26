@@ -12,7 +12,7 @@
 //
 // Usage: node scripts/verify-packaged-workflow.mjs [<dir with callsign-*.tgz>]   (default: release/)
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -196,10 +196,13 @@ try {
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  // Run it from inside the project, where the documented download command puts it.
   const runInstaller = (dir, extraArgs = []) =>
     new Promise((done) => {
       let out = "";
-      const child = spawn(process.execPath, [installerPath, ...extraArgs], {
+      const local = join(dir, "callsign-install.mjs");
+      copyFileSync(installerPath, local);
+      const child = spawn(process.execPath, [local, ...extraArgs], {
         cwd: dir,
         env: { ...process.env, CALLSIGN_RELEASE_BASE_URL: baseUrl },
         stdio: ["ignore", "pipe", "inherit"],
@@ -219,6 +222,8 @@ try {
   const freshBin = join(fresh, "node_modules/@callsign/cli/dist/bin.js");
   const csFresh = (...a) => spawnSync(process.execPath, [freshBin, ...a], { cwd: fresh, encoding: "utf8" });
   eq(csFresh("check", "--json").status, 0, "check passes in the freshly onboarded project");
+  eq(readFileSync(join(fresh, "callsign-install.mjs"), "utf8"), readFileSync(installerPath, "utf8"), "setup did not edit the installer");
+  eq(readFileSync(join(fresh, ".callsign/errors.json"), "utf8").includes("callsign-install.mjs"), false, "setup did not register the installer's own errors");
   eq(readFileSync(join(fresh, ".github/workflows/callsign.yml"), "utf8").includes(`EvanGribar/Callsign@v${version}`), true, "CI workflow pins this release");
   eq(readFileSync(join(fresh, "AGENTS.md"), "utf8").includes("## Error codes (Callsign)"), true, "agent instructions added");
   const doc = JSON.parse(csFresh("doctor", "--json").stdout);
