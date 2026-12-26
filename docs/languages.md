@@ -30,7 +30,7 @@ You do not need npm or a `package.json` in your Python or Go repository (Node.js
 needed on the machine to run the installer and the local CLI). From the project root:
 
 ```bash
-curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v0.8.2/callsign-install.mjs
+curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v1.0.0/callsign-install.mjs
 node callsign-install.mjs
 ```
 
@@ -47,16 +47,16 @@ To install the runtime library by hand:
   the repository:
 
   ```bash
-  pip install https://github.com/EvanGribar/Callsign/releases/download/v0.8.2/callsign_runtime-0.8.2-py3-none-any.whl
+  pip install https://github.com/EvanGribar/Callsign/releases/download/v1.0.0/callsign_runtime-1.0.0-py3-none-any.whl
   ```
 
   In `pyproject.toml` or `requirements.txt`, use PEP 508 direct URL syntax:
-  `"callsign-runtime @ https://github.com/EvanGribar/Callsign/releases/download/v0.8.2/callsign_runtime-0.8.2-py3-none-any.whl"`.
+  `"callsign-runtime @ https://github.com/EvanGribar/Callsign/releases/download/v1.0.0/callsign_runtime-1.0.0-py3-none-any.whl"`.
 
 - **Go:** require the Go submodule directly from GitHub:
 
   ```bash
-  go get github.com/EvanGribar/Callsign/runtimes/go/callsign@v0.8.2
+  go get github.com/EvanGribar/Callsign/runtimes/go/callsign@v1.0.0
   ```
 
 ### Configuration and language discovery
@@ -154,31 +154,31 @@ npm, PyPI, Maven Central, NuGet.org, Packagist or RubyGems.
 
 | Language | Release file | Install |
 |---|---|---|
-| Python | `callsign_runtime-0.8.2-py3-none-any.whl` | `pip install <url>` (above) |
-| Go | tag `runtimes/go/callsign/v0.8.2` | `go get ...@v0.8.2` (above) |
-| Java, Kotlin | `callsign-runtime-jvm-0.8.2.jar` and `.pom` | see below |
-| C# | `Callsign.Runtime.0.8.2.nupkg` | see below |
-| PHP | `callsign-runtime-php-0.8.2.zip` | see below |
-| Ruby | `callsign-runtime-0.8.2.gem` | see below |
+| Python | `callsign_runtime-1.0.0-py3-none-any.whl` | `pip install <url>` (above) |
+| Go | tag `runtimes/go/callsign/v1.0.0` | `go get ...@v1.0.0` (above) |
+| Java, Kotlin | `callsign-runtime-jvm-1.0.0.jar` and `.pom` | see below |
+| C# | `Callsign.Runtime.1.0.0.nupkg` | see below |
+| PHP | `callsign-runtime-php-1.0.0.zip` | see below |
+| Ruby | `callsign-runtime-1.0.0.gem` | see below |
 
-Download the file first (`curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v0.8.2/<file>`),
+Download the file first (`curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v1.0.0/<file>`),
 then:
 
 - **Java and Kotlin** (one jar for both, compiled for Java 8). Install it into your local Maven
-  repository, then depend on it as `io.github.evangribar:callsign-runtime:0.8.2`:
+  repository, then depend on it as `io.github.evangribar:callsign-runtime:1.0.0`:
 
   ```bash
-  mvn install:install-file -Dfile=callsign-runtime-jvm-0.8.2.jar -DpomFile=callsign-runtime-jvm-0.8.2.pom
+  mvn install:install-file -Dfile=callsign-runtime-jvm-1.0.0.jar -DpomFile=callsign-runtime-jvm-1.0.0.pom
   ```
 
-  Without Maven, put the jar on the classpath (`javac -cp callsign-runtime-jvm-0.8.2.jar ...`, or a
-  Gradle `files("libs/callsign-runtime-jvm-0.8.2.jar")` dependency).
+  Without Maven, put the jar on the classpath (`javac -cp callsign-runtime-jvm-1.0.0.jar ...`, or a
+  Gradle `files("libs/callsign-runtime-jvm-1.0.0.jar")` dependency).
 
 - **C#** (`netstandard2.0`). Put the `.nupkg` in a folder and add that folder as a NuGet source:
 
   ```bash
   dotnet nuget add source ./callsign-packages --name callsign
-  dotnet add package Callsign.Runtime --version 0.8.2
+  dotnet add package Callsign.Runtime --version 1.0.0
   ```
 
 - **PHP** (8.0 or later). Declare the zip as a Composer `package` repository in `composer.json`,
@@ -190,19 +190,19 @@ then:
       "type": "package",
       "package": {
         "name": "callsign/runtime",
-        "version": "0.8.2",
-        "dist": { "url": "https://github.com/EvanGribar/Callsign/releases/download/v0.8.2/callsign-runtime-php-0.8.2.zip", "type": "zip" },
+        "version": "1.0.0",
+        "dist": { "url": "https://github.com/EvanGribar/Callsign/releases/download/v1.0.0/callsign-runtime-php-1.0.0.zip", "type": "zip" },
         "autoload": { "files": ["src/callsign.php"] }
       }
     }],
-    "require": { "callsign/runtime": "0.8.2" }
+    "require": { "callsign/runtime": "1.0.0" }
   }
   ```
 
 - **Ruby** (2.7 or later):
 
   ```bash
-  gem install --local callsign-runtime-0.8.2.gem
+  gem install --local callsign-runtime-1.0.0.gem
   ```
 
 Each package is built from `runtimes/` by `pnpm pack:release` (`scripts/native-packages.mjs`). The
