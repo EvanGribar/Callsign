@@ -100,6 +100,8 @@ describe("recorded releases", () => {
         // the codes newer detection added, it is the file that release wrote, byte for byte.
         expect(before.schemaVersion).toBe(1);
         expect(after.schemaVersion).toBe(1);
+        const written = readFileSync(join(work, ".callsign/errors.json"), "utf8");
+        expect(written).toBe(`${JSON.stringify(after, null, 2)}\n`);
         const kept = { ...after, errors: Object.fromEntries(Object.entries(after.errors).filter(([code]) => code in before.errors)) };
         expect(`${JSON.stringify(kept, null, 2)}\n`).toBe(lf(readFileSync(join(dir, "project/.callsign/errors.json"), "utf8")));
         expect(runCli(BIN, work, ["check", "--json"]).json.ok).toBe(true);

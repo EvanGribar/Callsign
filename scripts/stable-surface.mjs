@@ -27,11 +27,27 @@ function tableKeys(markdown, heading) {
   return all(table, /^\| `([^`]+)` \|/gm).filter((name) => !heading.includes(`\`${name}\``));
 }
 
-/** Names directly under a top-level `key:` of the (simple, two-space indented) action.yml. */
+/** Names directly under a top-level `key:` of the (simple, two-space indented) action.yml, with their defaults. */
 function yamlKeys(yaml, key) {
   const block = new RegExp(`^${key}:\\n((?:(?: .*)?\\n)+)`, "m").exec(yaml)?.[1] ?? "";
-  return all(block, /^ {2}([a-z][a-z-]*):/gm);
+  return all(block, /^ {2}([a-z][a-z-]*:\n(?: {4,}.*\n?)*)/gm).map((entry) => {
+    const fallback = / default: (.*)$/.exec(entry)?.[1];
+    return entry.split(":")[0] + (fallback === undefined ? "" : ` = ${fallback}`);
+  });
 }
+
+/** Every option of a JSON Schema object as `path: type or values = default`, following local `$ref`s. */
+function schemaKeys(schema, node = schema, path = "") {
+  const at = node.$ref ? { ...node.$ref.slice(2).split("/").reduce((o, k) => o[k], schema), ...node } : node;
+  const own = path ? [`${path}: ${[at.const ?? at.enum ?? at.type ?? "any"].flat().join(" | ")}${"default" in at ? ` = ${JSON.stringify(at.default)}` : ""}`] : [];
+  const variants = [...(at.anyOf ?? []), ...(at.oneOf ?? [])].flatMap((v) => schemaKeys(schema, v, path));
+  const properties = Object.entries(at.properties ?? {}).flatMap(([k, v]) => schemaKeys(schema, v, path ? `${path}.${k}` : k));
+  const entries = typeof at.additionalProperties === "object" ? schemaKeys(schema, at.additionalProperties, `${path}.*`) : [];
+  return [...own, ...variants, ...properties, ...entries];
+}
+
+/** Exported names in Go's grouped `const (...)` and `var (...)` blocks. */
+const goGroups = (go) => [...go.matchAll(/^(const|var) \(\n([\s\S]*?)^\)/gm)].flatMap((m) => all(m[2], /^\t([A-Z]\w*)/gm).map((name) => `${m[1]} ${name}`));
 
 /** Public declarations of each native runtime library, as written in its one source file. */
 function nativeRuntimes(read) {
@@ -45,7 +61,7 @@ function nativeRuntimes(read) {
   const ruby = read("runtimes/ruby/lib/callsign.rb");
   return {
     python: exported.map((name) => pythonDefs.get(name) ?? name),
-    go: [...all(go, /^((?:func [A-Z]\w*\(.*?)|(?:(?:const|var) [A-Z]\w*)|(?:type [A-Z]\w* struct \{[^}]*\}))(?: = .*| \{.*)?$/gm)],
+    go: [...all(go, /^((?:func [A-Z]\w*(?:\[.*?\])?\(.*?)|(?:(?:const|var) [A-Z]\w*)|(?:type [A-Z]\w* struct \{[^}]*\}))(?: = .*| \{.*)?$/gm), ...goGroups(go)],
     jvm: all(jvm, /^ {2}(public static [^={]+?)(?: =[^;]*;| \{)/gm),
     dotnet: all(dotnet, /^ {8}(public (?:static|const) [^\n]+)$/gm).map((d) => d.replace(/\) =>.*$/, ")").replace(/^([^(]+?) = .*$/, "$1")),
     // Lookup tables and `@internal` helpers are not part of the API.
@@ -66,8 +82,8 @@ export async function currentSurface(root = ROOT) {
     errorTypes: tableKeys(cliDocs, "| `error.type` | Meaning |"),
     checkIssueTypes: check.issue.properties.type.enum,
     checkFixActions: check.fixHint.properties.action.enum,
-    configOptions: Object.keys(config.properties),
-    mcpTools: TOOLS.flatMap((t) => [t.name, ...Object.keys(t.inputSchema.properties ?? {}).map((p) => `${t.name}.${p}`)]),
+    configOptions: schemaKeys(config),
+    mcpTools: TOOLS.flatMap((t) => [t.name, ...schemaKeys(t.inputSchema).map((p) => `${t.name}.${p}`), ...(t.inputSchema.required ?? []).map((p) => `${t.name}.${p} is required`)]),
     actionInputs: yamlKeys(action, "inputs"),
     actionOutputs: yamlKeys(action, "outputs"),
   };
@@ -92,7 +108,7 @@ if (process.argv[1] === import.meta.filename) {
   }
   const { missing, added } = compareSurface(recorded, current);
   if (missing.length) {
-    console.error(`stable-surface: these are promised by docs/compatibility.md but are gone or changed:\n  ${missing.join("\n  ")}\nThat is a breaking change: restore them, or hold it for the next major version.`);
+    console.error(`stable-surface: these are promised by docs/compatibility.md but are gone or changed:\n  ${missing.join("\n  ")}\nThat is a breaking change: restore them, or hold it for the next major version. If the change is one that page allows (a new optional parameter), edit ${RECORD} by hand.`);
     process.exit(1);
   }
   if (added.length && !write) {

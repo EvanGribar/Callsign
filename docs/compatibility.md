@@ -2,7 +2,7 @@
 
 **In short:** from 1.0, anything on the list below only changes in a way that keeps existing
 projects, scripts and agents working, until the next major version. New things can be added in
-any release. A change that breaks something on the list needs a major version and a migration
+any release, and a release can find errors an earlier one missed, so pin the version in CI. A change that breaks something on the list needs a major version and a migration
 path. Every release made so far is replayed against the current build in CI, so the promise is
 tested, not just written down.
 
@@ -20,7 +20,7 @@ the same rules as a goal, and 1.0 still reads what every one of them wrote: see
 | Surface | The promise within a major version |
 |---|---|
 | **Identifiers** | A published code keeps meaning the same error site, and is never reused or renumbered. The syntax `NAMESPACE-8HEX` does not change. |
-| **CLI commands and flags** | A command or flag that shipped is not removed or renamed, and keeps its meaning. Defaults do not change in a way that makes a passing project fail. |
+| **CLI commands and flags** | A command or flag that shipped is not removed or renamed, and keeps its meaning. Defaults do not change in a way that makes a passing project fail (better detection can: see [What may change](#what-may-change)). |
 | **Exit codes** | `0` success, `1` a problem was found, `2` Callsign could not run. |
 | **`--json` output** | The envelope (`schemaVersion`, `cliVersion`, `command`, `ok`, `error`) and every field that shipped stay, with the same JSON types. New fields may appear, so consumers must ignore fields they do not know. |
 | **Error types** | The `error.type` values in the [CLI reference](cli.md#json-output) are not renamed or removed, and keep their exit code. New ones may be added, so handle an unknown one by its exit code. |
@@ -48,14 +48,17 @@ These are not covered, and may change in any release:
   Scripts and agents should read `--json`.
 - **What Callsign finds.** Detection gets better over time: a release may identify error sites that
   were ambiguous before, so a registry can gain `active` codes. It never removes or renumbers an
-  existing code, and a site that already has a code keeps it. See [Supported patterns](supported-patterns.md).
+  existing code, and a site that already has a code keeps it. **`check` can then fail on a project that
+  passed before,** because a newly found error has no code yet: run `callsign generate` when you
+  upgrade, and pin the version in CI so this happens only when you choose to. See [Supported patterns](supported-patterns.md).
 - **New fields, commands, flags, issue types, config options and runtime exports.** Adding is always
   allowed. Older Callsign versions reject config options they do not know, so a project that uses a
   new option needs that release or later; the registry, manifest and baseline formats have their
   own version number, described next.
 - **Failure candidates** (`scan --failures` and its `failures` JSON object). The report is experimental: the classification, fields and wording may change. (Explicit
   [failure annotations](failure-annotations.md) are stable.)
-- **`annotate --plan` files.** The plan format is experimental, like the candidates it is built from.
+- **`callsign annotate`**, its plan files and its `--json` result. It is experimental, like the
+  candidates it works from. The annotations it writes are stable.
 - **What the language server offers in an editor** (`callsign lsp`): the command stays, but which
   diagnostics, hovers and actions it provides may grow or change.
 - **The `@callsign/cli` library entry point** (`import ... from "@callsign/cli"`). It exists for this
@@ -122,8 +125,9 @@ Four automated checks run on every pull request.
    and flag any release shipped must still exist.
 3. **Every other public name** (`scripts/stable-surface.mjs`, recorded in
    `compat/stable-surface.json`): error types, exit codes, issue types, fix actions, configuration
-   options, MCP tools, Action inputs and outputs, and the native libraries' functions. A missing or
-   changed name fails the test, and a new one has to be recorded on purpose.
+   options with their values and defaults, MCP tools and arguments, Action inputs with their
+   defaults, and the native libraries' functions. A missing or changed one fails the test, and a new
+   one has to be recorded on purpose.
 4. **The spec** (`packages/cli/test/spec.test.ts`). Everything the CLI writes and prints validates
    against the JSON Schemas, and the schema enums match the code.
 

@@ -203,10 +203,10 @@ What you may see in that diff:
 | Coming from | What changes |
 |---|---|
 | Any 0.x | New codes, on errors the old version did not recognize. Upgrading 64 published packages from 0.6.0 added 225 codes to 24,843. |
-| 0.8.2 or older, with Ruby or Kotlin | Some Ruby strings (a quote inside `#{...}`, or a line continued with `\`) were rewritten into code that does not parse. If a file is broken that way, restore it from before the codes were added and run `generate` again. `eject` could also delete the comment after a Kotlin file's imports; the new version does not. |
+| 0.8.2 or older, with Ruby, Python or Kotlin | Two kinds of message were rewritten into code that does not parse: a Ruby or Python `raise` continued on the next line with `\`, and a string with a quote inside embedded code, such as `"#{h["key"]}"` in Ruby or `"${h["key"]}"` in Kotlin. If a file is broken that way, restore it from before the codes were added and run `generate` again. |
 | 0.6.0 or older, with Ruby | Codes written inside heredoc templates (generated source, not an error in your program) are retired. Remove the `identify` call from the template. |
 | 0.5.0 or older | Failure annotations become available. They move the registry to `schemaVersion` 2 the first time you use one, and not before. |
-| 0.4.0 or older | `check` can compare the registry with your base branch (`check --base`), and the GitHub Action now does so by default on pull requests. It fails if a code was deleted or replaced. |
+| 0.5.0 or older, with the GitHub Action | On pull requests, the Action now also compares the registry with the base branch, and fails if a code was deleted or replaced. Set `registry-history: false` to turn that off. |
 
 If you scripted against 0.x: every `--json` field, command, flag and exit code from every published
 release still works. See [Compatibility and stability](compatibility.md) for what 1.x promises.
