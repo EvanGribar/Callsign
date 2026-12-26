@@ -99,13 +99,32 @@ export interface ValueEndOptions {
   stopWords?: string[];
 }
 
+/**
+ * `end`, or the offset of the line-continuation backslash just before it. In
+ * `raise ArgumentError, "bad" \` + newline + `unless ok`, the backslash belongs to the statement: a
+ * wrap that kept it would put `\)` in the source.
+ */
+function beforeContinuation(mask: string, s: number, end: number): number {
+  let k = end;
+  for (;;) {
+    let p = k - 1;
+    while (p >= s && /\s/.test(mask[p]!)) p--;
+    if (p < s || mask[p] !== "\\" || p === k - 1) return k;
+    k = p;
+  }
+}
+
 /** The end of a value that starts at `s`: the first statement end at bracket depth 0. */
 export function valueEnd(mask: string, s: number, opts: ValueEndOptions): number {
   let depth = 0;
   let ternary = 0;
   for (let k = s; k < mask.length; k++) {
     const ch = mask[k]!;
-    if (OPENERS[ch]) depth++;
+    if (ch === '"') {
+      // A literal is its quotes with blanks between them: skip it, so its line breaks end nothing.
+      const close = mask.indexOf('"', k + 1);
+      if (close > 0 && mask.slice(k + 1, close).trim() === "") k = close;
+    } else if (OPENERS[ch]) depth++;
     else if (CLOSERS.has(ch)) {
       if (depth === 0) return k;
       depth--;
@@ -142,7 +161,7 @@ export function valueEnd(mask: string, s: number, opts: ValueEndOptions): number
       }
       if (opts.stopWords && isIdentStart(ch) && !isIdent(mask[k - 1])) {
         for (const w of opts.stopWords) {
-          if (mask.startsWith(w, k) && !isIdent(mask[k + w.length]) && /\s/.test(mask[k - 1] ?? "")) return k;
+          if (mask.startsWith(w, k) && !isIdent(mask[k + w.length]) && /\s/.test(mask[k - 1] ?? "")) return beforeContinuation(mask, s, k);
         }
       }
     }

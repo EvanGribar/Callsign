@@ -49,6 +49,13 @@ export interface StringRule {
   heredoc?: boolean | "php" | "ruby";
   /** Ruby-style regex literals: `/.../` in expression positions. */
   regex?: boolean;
+  /** Ruby percent literals: `%(...)`, `%w[...]`, `%q{...}`, with any delimiter. */
+  percent?: boolean;
+  /**
+   * How the literal embeds code (`#{` in Ruby, `${` in Kotlin, `{$` in PHP, `{` in Python and C#).
+   * The embedded code may hold the same quote: `"type #{h["content-type"]}"` is one literal.
+   */
+  interpolation?: { open: string; /** Only with this prefix letter (`f"..."`). */ prefix?: RegExp };
 }
 
 export interface BlockComment {
@@ -81,6 +88,9 @@ const C_NESTED = { line: ["//"], block: [{ open: "/*", close: "*/", nested: true
 const DQ: StringRule = { open: '"', escapes: true };
 const SQ: StringRule = { open: "'", escapes: true };
 const CHAR: StringRule = { open: "'", escapes: true, char: true };
+const PY_INTERPOLATION = { open: "{", prefix: /[fFtT]/ };
+const CS_INTERPOLATION = { open: "{", prefix: /\$/ };
+const KT_INTERPOLATION = { open: "${" };
 const HASH = { line: ["#"], block: [] as BlockComment[] };
 
 export const LANGUAGES: LanguageSpec[] = [
@@ -91,10 +101,10 @@ export const LANGUAGES: LanguageSpec[] = [
     extensions: [".py", ".pyw"],
     ...HASH,
     strings: [
-      { open: '"""', escapes: true, multiline: true, prefixes: "rRbBuUfFtT" },
-      { open: "'''", escapes: true, multiline: true, prefixes: "rRbBuUfFtT" },
-      { ...DQ, prefixes: "rRbBuUfFtT" },
-      { ...SQ, prefixes: "rRbBuUfFtT" },
+      { open: '"""', escapes: true, multiline: true, prefixes: "rRbBuUfFtT", interpolation: PY_INTERPOLATION },
+      { open: "'''", escapes: true, multiline: true, prefixes: "rRbBuUfFtT", interpolation: PY_INTERPOLATION },
+      { ...DQ, prefixes: "rRbBuUfFtT", interpolation: PY_INTERPOLATION },
+      { ...SQ, prefixes: "rRbBuUfFtT", interpolation: PY_INTERPOLATION },
     ],
     native: "python",
   },
@@ -119,7 +129,7 @@ export const LANGUAGES: LanguageSpec[] = [
     name: "Kotlin",
     extensions: [".kt", ".kts"],
     ...C_NESTED,
-    strings: [{ open: '"""', multiline: true }, DQ, CHAR],
+    strings: [{ open: '"""', multiline: true, interpolation: KT_INTERPOLATION }, { ...DQ, interpolation: KT_INTERPOLATION }, CHAR],
     native: "kotlin",
   },
   {
@@ -131,7 +141,7 @@ export const LANGUAGES: LanguageSpec[] = [
       { open: '"""', multiline: true, prefixes: "$" },
       { open: '@"', close: '"', doubled: true, multiline: true, prefixes: "$" },
       { open: '@$"', close: '"', doubled: true, multiline: true },
-      { ...DQ, prefixes: "$" },
+      { ...DQ, prefixes: "$", interpolation: CS_INTERPOLATION },
       CHAR,
     ],
     native: "csharp",
@@ -143,7 +153,7 @@ export const LANGUAGES: LanguageSpec[] = [
     line: ["//", "#"],
     block: [{ open: "/*", close: "*/" }],
     lineNotBefore: { "#": ["["] },
-    strings: [{ open: "<<<", heredoc: "php" }, { ...DQ, multiline: true }, { ...SQ, multiline: true }],
+    strings: [{ open: "<<<", heredoc: "php" }, { ...DQ, multiline: true, interpolation: { open: "{$" } }, { ...SQ, multiline: true }],
     native: "php",
   },
   {
@@ -152,7 +162,7 @@ export const LANGUAGES: LanguageSpec[] = [
     extensions: [".rb", ".rake", ".gemspec"],
     line: ["#"],
     block: [{ open: "=begin", close: "=end", lineStart: true }],
-    strings: [{ open: "<<", heredoc: "ruby" }, { ...DQ, multiline: true }, { ...SQ, multiline: true }, { open: "`", escapes: true }, { open: "/", regex: true }],
+    strings: [{ open: "<<", heredoc: "ruby" }, { ...DQ, multiline: true, interpolation: { open: "#{" } }, { ...SQ, multiline: true }, { open: "`", escapes: true }, { open: "/", regex: true }, { open: "%", percent: true }],
     native: "ruby",
   },
 

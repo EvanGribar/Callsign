@@ -62,6 +62,13 @@ const TRIG_STR_PREFIX = 8;
 const TRIG_AFTER_PREFIX = 16;
 const TRIG_NEWLINE = 32;
 
+const PERCENT_OPEN = /%([qQwWiIrxs]?)([(\[{<|!\/^~])/y;
+const PERCENT_CLOSE: Record<string, string> = { "(": ")", "[": "]", "{": "}", "<": ">" };
+
+/** Longest embedded code, and deepest nesting of literals in it, that is followed; past it the literal ends at its quote. */
+const MAX_INTERPOLATION = 10_000;
+const MAX_INTERPOLATION_DEPTH = 16;
+
 interface CompiledBlock {
   open: string;
   openCode: number;
@@ -92,6 +99,9 @@ interface CompiledStringRule {
   longBracket: boolean;
   heredoc: "php" | "ruby" | null;
   regex: boolean;
+  percent: boolean;
+  interpolation: string | null;
+  interpolationPrefix: RegExp | null;
   hasPrefixes: boolean;
   prefixAscii: Uint8Array | null;
   prefixHasNonAscii: boolean;
@@ -210,6 +220,9 @@ function compileLanguage(lang: LanguageSpec): CompiledLanguage {
       longBracket: Boolean(rule.longBracket),
       heredoc,
       regex: Boolean(rule.regex),
+      percent: Boolean(rule.percent),
+      interpolation: rule.interpolation?.open ?? null,
+      interpolationPrefix: rule.interpolation?.prefix ?? null,
       hasPrefixes,
       prefixAscii,
       prefixHasNonAscii,
@@ -339,6 +352,34 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
     return false;
   };
 
+  /** End of the Ruby percent literal at `at` (`%(...)`, `%w[...]`), or -1 when `%` is an operator there. */
+  const percentLiteralEnd = (at: number): number => {
+    PERCENT_OPEN.lastIndex = at;
+    const m = PERCENT_OPEN.exec(source);
+    if (!m) return -1;
+    const kind = m[1]!;
+    // After a name, `x %w[a b]` passes a literal, while `x %(y)` could be a remainder.
+    if (!isRegexPosition(at)) {
+      const before = /(\w+)[ \t]+$/.exec(source.slice(Math.max(0, at - 80), at))?.[1];
+      if (kind === "" || before === undefined || /^\d/.test(before)) return -1;
+    }
+    const open = m[2]!;
+    const close = PERCENT_CLOSE[open] ?? open;
+    const interpolates = kind === "" || /[QWIrx]/.test(kind);
+    let depth = 1;
+    for (let k = at + m[0].length; k < len; k++) {
+      const ch = source[k]!;
+      if (ch === "\\") k++;
+      else if (interpolates && ch === "#" && source[k + 1] === "{") {
+        const end = interpolationEnd(k + 2);
+        if (end > 0) k = end - 1;
+      } else if (ch === close) {
+        if (--depth === 0) return k + 1;
+      } else if (ch === open) depth++;
+    }
+    return -1;
+  };
+
   /** Whether `<<` at `at` can open a Ruby heredoc rather than acting as shift/append. */
   const isHeredocPosition = (at: number): boolean => {
     if (at > 0) {
@@ -421,9 +462,47 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
     return pos;
   };
 
+  const interpolationEnds = new Map<number, number>();
+  let interpolationDepth = 0;
+
+  /**
+   * `at` is just inside the brace that opens embedded code in a literal: the offset after the brace
+   * that closes it, skipping over literals in between, or -1 when it does not close.
+   */
+  const interpolationEnd = (at: number): number => {
+    const known = interpolationEnds.get(at);
+    if (known !== undefined) return known;
+    if (interpolationDepth >= MAX_INTERPOLATION_DEPTH) return -1;
+    interpolationDepth++;
+    let result = -1;
+    let braces = 1;
+    const limit = Math.min(len, at + MAX_INTERPOLATION);
+    let k = at;
+    while (k < limit) {
+      const ch = source.charCodeAt(k);
+      if (ch === 34 || ch === 39 || ch === 96) {
+        const str = readString(k, ch, true);
+        // A quote that opens no closed literal (a format spec such as `{x:'>8}`) is plain text.
+        if (str && str.end > str.contentEnd && str.end > k) {
+          k = str.end;
+          continue;
+        }
+      } else if (ch === 123) braces++;
+      else if (ch === 125 && --braces === 0) {
+        result = k + 1;
+        break;
+      }
+      k++;
+    }
+    interpolationDepth--;
+    interpolationEnds.set(at, result);
+    return result;
+  };
+
   /** Try to read a string, heredoc, or regex literal at `i`. Returns the `LexString`, or null. */
-  const readString = (i: number, code: number): (LexString & { isRegex?: true; isHeredocOpener?: true }) | null => {
-    const prevIsIdent = i > 0 && isIdentCode(source.charCodeAt(i - 1));
+  const readString = (i: number, code: number, embedded = false): (LexString & { isRegex?: true; isOpaque?: true }) | null => {
+    // In embedded code the caller stops at quotes only, so a prefix (`f"..."`) has already gone by.
+    const prevIsIdent = !embedded && i > 0 && isIdentCode(source.charCodeAt(i - 1));
     if (prevIsIdent) {
       // A quote right after an identifier character starts a string only for prefixed literals,
       // which are tried from the prefix itself; `it's` in code is not a string start.
@@ -519,7 +598,7 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
             label = source.slice(labelStart, k);
           }
           pendingHeredocs.push({ label, allowIndent });
-          return { start: i, end: k, contentStart: at, contentEnd: k, prefix: "", open: source.slice(at, k), isHeredocOpener: true };
+          return { start: i, end: k, contentStart: at, contentEnd: k, prefix: "", open: source.slice(at, k), isOpaque: true };
         }
         if (rule.regex) {
           if (p > 0) break;
@@ -557,6 +636,13 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
             k++;
           }
           return { start: i, end: len, contentStart: at + 1, contentEnd: len, prefix: "", open: "/", isRegex: true };
+        }
+        if (rule.percent) {
+          if (p > 0) break;
+          if (embedded || source.charCodeAt(at) !== 37) continue;
+          const end = percentLiteralEnd(at);
+          if (end < 0) continue;
+          return { start: i, end, contentStart: at, contentEnd: end, prefix: "", open: "%", isOpaque: true };
         }
         if (rule.longBracket) {
           if (p > 0) break;
@@ -602,9 +688,30 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
           if (closeLen === 1 ? after >= len || source.charCodeAt(after) !== closeCode : !source.startsWith(close, after)) continue;
           return { start: i, end: after + closeLen, contentStart, contentEnd: after, prefix, open: rule.open };
         }
+        const interpolation = rule.interpolation !== null && (rule.interpolationPrefix === null || rule.interpolationPrefix.test(prefix)) ? rule.interpolation : null;
+        const interpolationCode = interpolation === null ? -1 : interpolation.charCodeAt(0);
+        /** Inside embedded code: where it starts, and how many braces are open. */
+        let embeddedAt = -1;
+        let braces = 0;
         let k = contentStart;
         while (k < len) {
           const ch = source.charCodeAt(k);
+          if (interpolation !== null) {
+            if (braces > 0) {
+              if (ch === 123) braces++;
+              else if (ch === 125) braces--;
+            } else if (ch === interpolationCode && source.startsWith(interpolation, k)) {
+              // `{{` is a literal brace where a lone `{` opens embedded code.
+              if (interpolation === "{" && source.charCodeAt(k + 1) === 123) {
+                k += 2;
+                continue;
+              }
+              embeddedAt = k + interpolation.indexOf("{") + 1;
+              braces = 1;
+              k = embeddedAt;
+              continue;
+            }
+          }
           if (rule.escapes && ch === 92) {
             k += k + 2 < len && source.charCodeAt(k + 1) === 13 && source.charCodeAt(k + 2) === 10 ? 3 : 2;
             continue;
@@ -612,6 +719,13 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
           if (closeLen === 1 ? ch === closeCode : closeLen === 0 || (ch === closeCode && source.startsWith(close, k))) {
             if (rule.doubled && (closeLen === 1 ? k + 1 < len && source.charCodeAt(k + 1) === closeCode : source.startsWith(close, k + closeLen))) {
               k += closeLen * 2;
+              continue;
+            }
+            // The quote is inside embedded code: it opens a literal there instead of closing this one.
+            const resume = braces > 0 ? interpolationEnd(embeddedAt) : -1;
+            if (resume > k) {
+              braces = 0;
+              k = resume;
               continue;
             }
             return { start: i, end: k + closeLen, contentStart, contentEnd: k, prefix, open: rule.open };
@@ -772,7 +886,7 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
         if (i > plainStart) mask.push(source.slice(plainStart, i));
         if (str.isRegex) {
           blank(i, str.end);
-        } else if (str.isHeredocOpener) {
+        } else if (str.isOpaque) {
           mask.push('"');
           blank(i + 1, str.end - 1);
           if (str.end - i > 1) mask.push('"');
