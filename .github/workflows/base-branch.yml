@@ -1,7 +1,7 @@
 name: Base branch
 
-# Pull requests go to `nightly`. `main` is production and only takes promotions from `nightly`,
-# release-please's release PR and `hotfix/*` branches. See "Branches" in RELEASING.md.
+# Pull requests go to `nightly`. `main` is production and only takes promotions from `nightly`
+# and `hotfix/*` branches. See "Branches" in RELEASING.md.
 
 on:
   pull_request:
@@ -28,7 +28,7 @@ jobs:
         run: |
           if [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; then
             case "$HEAD_REF" in
-              nightly | release-please--* | hotfix/*) exit 0 ;;
+              nightly | hotfix/*) exit 0 ;;
             esac
           fi
           echo "::error::Pull requests go to nightly, not main. Change this pull request's base branch to nightly."
