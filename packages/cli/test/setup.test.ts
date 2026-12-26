@@ -61,6 +61,19 @@ describe("callsign setup", () => {
     expect(fx.read("callsign-install.mjs")).toBe(SRC);
   });
 
+  it("retires the old codes when setup runs again from a freshly downloaded installer", async () => {
+    fx = fixture({ "package.json": "{}", "src/a.ts": SRC, "old.mjs": SRC }, null);
+    await fx.cli("setup", "--json");
+    rmSync(join(fx.root, "old.mjs"));
+    fx.write(".callsign/errors.json", fx.read(".callsign/errors.json").replace('"old.mjs"', '"callsign-install.mjs"'));
+    fx.write("callsign-install.mjs", SRC);
+
+    expect((await fx.cli("setup", "--json")).code).toBe(0);
+    expect(fx.read("callsign-install.mjs")).toBe(SRC);
+    rmSync(join(fx.root, "callsign-install.mjs"));
+    expect((await fx.cli("check", "--json")).code).toBe(0);
+  });
+
   it("does not count the release installer as project JavaScript", async () => {
     fx = fixture({ "app.py": `def a():\n    raise ValueError("a")\n`, "callsign-install.mjs": `throw new Error("x");\n` }, null);
     expect(detectLanguages(fx.root).map((l) => l.id)).toEqual(["python"]);

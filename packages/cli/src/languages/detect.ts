@@ -4,7 +4,7 @@
 import { join, posix } from "node:path";
 import { globSync } from "tinyglobby";
 import { insideRootChecker } from "../boundary.js";
-import { INSTALLER_GLOB } from "../config.js";
+import { INSTALLER_NAME } from "../discover.js";
 import { includeGlob, JS_EXTENSIONS, LANGUAGES, languageOf } from "./catalog.js";
 import { toPosix } from "../util.js";
 
@@ -97,7 +97,7 @@ export function detectLanguages(root: string): LanguageUse[] {
   const insideRoot = insideRootChecker(root, { rejectSymlinks: true });
   const matched = globSync(DETECT_PATTERNS, {
     cwd: root,
-    ignore: [...NEVER, "**/*.d.ts", "**/*.d.mts", "**/*.d.cts", "**/*.min.js", INSTALLER_GLOB],
+    ignore: [...NEVER, "**/*.d.ts", "**/*.d.mts", "**/*.d.cts", "**/*.min.js", `**/${INSTALLER_NAME}`],
     onlyFiles: true,
     dot: false,
     expandDirectories: false,

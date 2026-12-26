@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import { isInsideRoot, isSymlink, resolveInside } from "./boundary.js";
 import { formatIssues, toPosix } from "./util.js";
@@ -15,10 +15,6 @@ export const EXTENDS_ROOT = "//";
 export const ENFORCEMENT_LEVELS = ["default", "strict", "baseline"] as const;
 export type Enforcement = (typeof ENFORCEMENT_LEVELS)[number];
 export const EXPOSURE_LEVELS = ["report", "strict"] as const;
-
-/** The release installer. People download it into the project they set up, so it is never project code. */
-const INSTALLER_NAME = "callsign-install.mjs";
-export const INSTALLER_GLOB = `**/${INSTALLER_NAME}`;
 
 const DEFAULT_EXCLUDE = [
   "**/.callsign/**",
@@ -327,22 +323,6 @@ function resolveConfigChain(filePath: string, boundaryRoot: string, wsRoot: stri
   return mergeInheritedConfig(parent, raw);
 }
 
-/**
- * Whether the registry holds active codes in the release installer, which 1.0.0 and older assigned.
- * Such a project keeps scanning it: skipping it would make a passing `check` fail after an upgrade.
- */
-function installerHasCodes(root: string, registry: string): boolean {
-  try {
-    const text = readFileSync(resolveInside(root, registry, "registry"), "utf8");
-    if (!text.includes(INSTALLER_NAME)) return false;
-    const entries = Object.values((JSON.parse(text) as { errors?: Record<string, { status?: string; file?: string }> }).errors ?? {});
-    return entries.some((e) => e.status === "active" && posix.basename(e.file ?? "") === INSTALLER_NAME);
-  } catch {
-    // Missing or unreadable: the registry loader reports that.
-    return false;
-  }
-}
-
 export function loadConfig(root: string): LoadedConfig {
   const absRoot = resolve(root);
   const path = resolveInside(absRoot, CONFIG_FILE, CONFIG_FILE);
@@ -371,11 +351,7 @@ export function loadConfig(root: string): LoadedConfig {
     root,
     config: parsed.data,
     fromFile,
-    exclude: [
-      ...DEFAULT_EXCLUDE,
-      ...(installerHasCodes(absRoot, parsed.data.registry) ? [] : [INSTALLER_GLOB]),
-      ...parsed.data.exclude,
-    ],
+    exclude: [...DEFAULT_EXCLUDE, ...parsed.data.exclude],
   };
 }
 

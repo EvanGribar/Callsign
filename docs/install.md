@@ -189,7 +189,7 @@ installer and `uses: EvanGribar/Callsign@v<version>` both run exactly that relea
 
 **If you ran the installer from your project folder with 1.0.0 or older,** `setup` also gave codes to
 `callsign-install.mjs` itself. Nothing breaks if you leave them. To clean up, delete that file and run
-`callsign generate`, which retires its codes. Newer versions ignore the installer.
+`callsign generate`, which retires its codes. Newer versions leave a freshly downloaded installer alone.
 
 ### Upgrading from a 0.x release
 
