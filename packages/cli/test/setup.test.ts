@@ -43,6 +43,24 @@ describe("callsign setup", () => {
     expect(registry).not.toContain("callsign-install.mjs");
   });
 
+  it("keeps passing where an older version gave the installer codes, until the file is deleted", async () => {
+    fx = fixture({ "package.json": "{}", "src/a.ts": SRC, "old.mjs": SRC }, null);
+    await fx.cli("setup", "--json");
+    // What 1.0.0 left behind: a coded installer, registered as active.
+    fx.write("callsign-install.mjs", fx.read("old.mjs"));
+    rmSync(join(fx.root, "old.mjs"));
+    fx.write(".callsign/errors.json", fx.read(".callsign/errors.json").replace('"old.mjs"', '"callsign-install.mjs"'));
+    expect((await fx.cli("check", "--json")).code).toBe(0);
+
+    rmSync(join(fx.root, "callsign-install.mjs"));
+    expect((await fx.cli("generate", "--json")).code).toBe(0);
+    expect((await fx.cli("check", "--json")).code).toBe(0);
+    fx.write("callsign-install.mjs", SRC);
+    expect((await fx.cli("check", "--json")).code).toBe(0);
+    await fx.cli("generate", "--json");
+    expect(fx.read("callsign-install.mjs")).toBe(SRC);
+  });
+
   it("does not count the release installer as project JavaScript", async () => {
     fx = fixture({ "app.py": `def a():\n    raise ValueError("a")\n`, "callsign-install.mjs": `throw new Error("x");\n` }, null);
     expect(detectLanguages(fx.root).map((l) => l.id)).toEqual(["python"]);

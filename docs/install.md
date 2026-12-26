@@ -187,6 +187,10 @@ changes a code a project already has; CI proves this against the published previ
 change (`scripts/verify-upgrade.mjs`). Pin the version in CI by pinning the release: the setup
 installer and `uses: EvanGribar/Callsign@v<version>` both run exactly that release.
 
+**If you ran the installer from your project folder with 1.0.0 or older,** `setup` also gave codes to
+`callsign-install.mjs` itself. Nothing breaks if you leave them. To clean up, delete that file and run
+`callsign generate`, which retires its codes. Newer versions ignore the installer.
+
 ### Upgrading from a 0.x release
 
 Any 0.x release upgrades straight to 1.0, with no steps in between and nothing to convert. The
@@ -210,10 +214,6 @@ What you may see in that diff:
 | 0.6.0 or older, with Ruby | Codes written inside heredoc templates (generated source, not an error in your program) are retired. Remove the `identify` call from the template. |
 | 0.5.0 or older | Failure annotations become available. They move the registry to `schemaVersion` 2 the first time you use one, and not before. |
 | 0.5.0 or older, with the GitHub Action | On pull requests, the Action now also compares the registry with the base branch, and fails if a code was deleted or replaced. Set `registry-history: false` to turn that off. |
-
-**If you ran the installer from your project folder with 1.0.0 or older,** `setup` also gave codes to
-`callsign-install.mjs` itself. Newer versions ignore that file, so `check` reports those codes as no
-longer in source. Delete the file and run `callsign generate` once: it retires them.
 
 If you scripted against 0.x: every `--json` field, command, flag and exit code from every published
 release still works. See [Compatibility and stability](compatibility.md) for what 1.x promises.

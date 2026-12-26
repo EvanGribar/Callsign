@@ -45,7 +45,7 @@ config file, Callsign uses the defaults.
 
 **Always excluded:** `.callsign`, `node_modules`, `.venv`, `venv`, `__pycache__`, `dist`, `build`, `out`, `coverage`, `.next`, `.turbo` and
 `.vercel` directories, `*.d.ts`, `*.d.mts`, `*.d.cts` and `*.min.js` files, and the release installer
-(`callsign-install.mjs`).
+(`callsign-install.mjs`), unless the registry already has active codes in it from 1.0.0 or older.
 
 **Git ignores:** with `gitignore: true`, files matched by the root `.gitignore`, nested
 `.gitignore` files (including `!` negations) and `.git/info/exclude` are skipped.
