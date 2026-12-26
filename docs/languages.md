@@ -32,6 +32,7 @@ needed on the machine to run the installer and the local CLI). From the project 
 ```bash
 curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v1.0.0/callsign-install.mjs
 node callsign-install.mjs
+rm callsign-install.mjs
 ```
 
 The installer verifies every download by SHA-256, installs `@callsign/cli` into `.callsign/cli/`

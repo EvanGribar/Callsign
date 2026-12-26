@@ -1,10 +1,26 @@
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, posix, relative, resolve } from "node:path";
 import ignore, { type Ignore } from "ignore";
 import { globSync } from "tinyglobby";
 import { insideRootChecker } from "./boundary.js";
 import { CONFIG_FILE, type LoadedConfig } from "./config.js";
 import { toPosix } from "./util.js";
+
+/** The release installer. People download it into the project they set up, but it is not project code. */
+export const INSTALLER_NAME = "callsign-install.mjs";
+
+/**
+ * Whether to leave a file alone because it is the release installer. 1.0.0 and older gave the installer
+ * codes; a copy that has them stays scanned, so upgrading doesn't make a passing `check` fail.
+ */
+function isUntouchedInstaller(root: string, file: string): boolean {
+  if (posix.basename(file) !== INSTALLER_NAME) return false;
+  try {
+    return !/"[A-Z][A-Z0-9]{1,9}-[0-9A-F]{8}"/.test(readFileSync(join(root, file), "utf8"));
+  } catch {
+    return false;
+  }
+}
 
 export interface DiscoveryResult {
   files: string[];
@@ -69,7 +85,7 @@ export function discoverProjectFilesSync(loaded: LoadedConfig): DiscoveryResult 
   const insideRoot = insideRootChecker(loaded.root, { rejectSymlinks: true });
   const normalized = candidates.filter((f) => {
     const abs = join(loaded.root, f);
-    return insideRoot(abs) && !nestedPrefixes.some((d) => f.startsWith(d));
+    return insideRoot(abs) && !nestedPrefixes.some((d) => f.startsWith(d)) && !isUntouchedInstaller(loaded.root, f);
   });
   const projectIgnoreFiles = nestedPrefixes.length
     ? ignoreFiles.filter((f) => !nestedPrefixes.some((d) => f.startsWith(d)))

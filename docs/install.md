@@ -45,7 +45,10 @@ the installer's hash.
 ```bash
 curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v1.0.0/callsign-install.mjs
 node callsign-install.mjs --namespace APP
+rm callsign-install.mjs
 ```
+
+The last line deletes the installer, which your project does not need afterwards.
 
 The installer checks every download against its SHA-256 hash and refuses to install anything that
 does not match, then installs those verified copies with your package manager (npm, pnpm, Yarn or
@@ -183,6 +186,10 @@ the registry to get past the message, and do not install a build from `main`. Up
 changes a code a project already has; CI proves this against the published previous release on every
 change (`scripts/verify-upgrade.mjs`). Pin the version in CI by pinning the release: the setup
 installer and `uses: EvanGribar/Callsign@v<version>` both run exactly that release.
+
+**If you ran the installer from your project folder with 1.0.0 or older,** `setup` also gave codes to
+`callsign-install.mjs` itself. Nothing breaks if you leave them. To clean up, delete that file and run
+`callsign generate`, which retires its codes. Newer versions leave a freshly downloaded installer alone.
 
 ### Upgrading from a 0.x release
 
