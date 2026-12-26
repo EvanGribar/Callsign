@@ -27,7 +27,7 @@ Knowledge index, invariant-to-evidence map, and AI-native SDLC governance live i
 
 ## Branches
 - `nightly` is staging: branch from it, and open every pull request against it (`--base nightly`), squash-merged.
-- `main` is production. It only takes `nightly` promotions (merge commit, never squash), the release-please PR and `hotfix/*`. See `RELEASING.md`.
+- `main` is production. It only takes `nightly` promotions after a release (merge commit, never squash) and `hotfix/*`. The release-please PR merges into `nightly`. See `RELEASING.md`.
 
 ## Invariants
 - **Do not skip Git hooks:** `pnpm install` (or manual `pnpm prepare`) configures repository-local `core.hooksPath` to `.githooks`. `.githooks/pre-commit` automatically runs path-scoped checks on staged files (`check-workflows.mjs`, `check-agent-docs.mjs`, `check-plugins.mjs`, `pinned-release.mjs`, and `pnpm typecheck`). Never bypass pre-commit checks with `git commit --no-verify` (`-n`); fix the underlying error instead.
