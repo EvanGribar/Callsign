@@ -304,6 +304,10 @@ export class LspTransport {
     this.input.on("data", this.handleData);
     this.input.on("end", this.handleEnd);
     this.input.on("error", this.handleError);
+    // The client stopped reading: nothing can be answered any more.
+    this.output.on("error", () => {
+      if (!this.closed) this.onClose();
+    });
   }
 
   close(): void {

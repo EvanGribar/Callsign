@@ -215,6 +215,11 @@ class McpServer {
         // Finish queued work first so a client that closes stdin right after its last request still gets the answer.
         void this.queue.then(() => this.exitResolve?.(EXIT.ok));
       });
+      // The client stopped reading: nothing can be answered any more.
+      this.output.on("error", () => {
+        this.input.destroy();
+        resolve(EXIT.ok);
+      });
       this.input.on("error", (err: Error) => this.log(`input error: ${err.message}`));
     });
   }

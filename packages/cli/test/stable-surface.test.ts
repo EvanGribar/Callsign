@@ -8,6 +8,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error plain ES module without types
+import { readSurface } from "../../../scripts/cli-surface.mjs";
+// @ts-expect-error plain ES module without types
 import { compareSurface, currentSurface, RECORD } from "../../../scripts/stable-surface.mjs";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
@@ -27,6 +29,25 @@ describe("stable surface", () => {
 
   it("reports removals, changes and additions", () => {
     expect(compareSurface({ a: ["x", "f(a)"] }, { a: ["x", "f(a, b)"], b: ["y"] })).toEqual({ missing: ["a: f(a)"], added: ["a: f(a, b)", "b: y"] });
+  });
+
+  it("documents every command, option, configuration key and Action input", () => {
+    const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
+    const cli = read("docs/cli.md");
+    const surface: { global: string[]; commands: Record<string, string[]> } = readSurface(join(ROOT, "packages/cli/dist/bin.js"));
+    const mentions = (text: string, flag: string) => new RegExp(`${flag}(?![\\w-])`).test(text);
+    const undocumented = surface.global.filter((flag) => !mentions(cli, flag));
+    for (const [name, flags] of Object.entries(surface.commands)) {
+      // Each option has to be in its own command's section.
+      const section = cli.split(/^## /m).find((s) => new RegExp(`^\`?${name}\`?\\s*\\n`).test(s)) ?? "";
+      if (!section.includes(`callsign ${name}`)) undocumented.push(name);
+      undocumented.push(...flags.filter((flag) => !mentions(section, flag)).map((flag) => `${name} ${flag}`));
+    }
+    expect(undocumented).toEqual([]);
+    const configuration = read("docs/configuration.md");
+    for (const option of recorded.configOptions!) expect(configuration).toContain(option.split(/[.:]/)[0]);
+    const action = read("docs/github-action.md");
+    for (const input of recorded.actionInputs!) expect(action).toContain(`| \`${input.split(" ")[0]}\` |`);
   });
 
   it("documents exactly the error types the code can report", () => {

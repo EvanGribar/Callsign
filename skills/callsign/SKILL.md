@@ -78,8 +78,8 @@ When you have a Sentry event (a saved JSON file, or one fetched with a Sentry to
 have), let Callsign read the code and the release from it: `callsign context --event event.json
 --json` (`--event -` reads standard input). If it answers `no-code`, the event did not come from a
 registered error: read its stack trace. `context` is `inspect` plus the surrounding source, recent
-commits, where the code was in the event's release, and a summary of the event (needs a Callsign
-release newer than 0.5.0). On an older CLI use `callsign inspect APP-8F29C2A1 --json`.
+commits, where the code was in the event's release, and a summary of the event (needs Callsign
+0.6.0 or newer). On an older CLI use `callsign inspect APP-8F29C2A1 --json`.
 
 The `inspect` part of the result (`context` puts it under `inspect`) gives `status`, `source.file`, `source.line`, `source.symbol` (enclosing function),
 `kind` (error class), and `message` or, when `message` is `null`, `messagePattern`. Then:

@@ -149,7 +149,7 @@ in the [CLI reference](cli.md#json-output). The parts automation depends on:
   rather than retrying.
 - `inspect` returns `status` (`active` or `retired`), `source` (`file`, `line`, `column`,
   `symbol`), `kind`, `message` and `sourceVerified`.
-- `context` (CLI >0.5.0) combines `inspect` with surrounding source and related context in one call
+- `context` (CLI 0.6.0 or newer) combines `inspect` with surrounding source and related context in one call
   (`callsign context <code> --json`, or `callsign context --event <file|-> --json`). See
   [context](cli.md#context).
 - `check` returns `issues`, each with a `type` and a `fix` (`action`, `command`, `autoFixable`,
@@ -170,7 +170,7 @@ in the [CLI reference](cli.md#json-output). The parts automation depends on:
 
 ### The rules agents follow
 
-1. Given a code, run `callsign context <code> --json` (on CLI >0.5.0) or `callsign inspect <code> --json`
+1. Given a code, run `callsign context <code> --json` (on CLI 0.6.0 or newer) or `callsign inspect <code> --json`
    before anything else and open the reported file and line. The code says *where* a failure was
    raised, not *why*: investigate before fixing.
 2. If the error came from an older release, or the code is `retired`, run

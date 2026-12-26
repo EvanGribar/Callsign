@@ -4,7 +4,7 @@ Use these guidelines when tracking non-throwing or user-visible failures, or whe
 
 ## Failures that do not throw
 
-Failures that do not throw (a `catch` that returns a default, a failed request that is only logged, a 5xx response) get no code by themselves. When you find one that someone would need to act on, and the user wants it tracked, mark it with a comment inside the failing function: `// callsign:failure Short label of what failed`. Step 3 (`callsign generate --json`) turns the comment into a permanent code, like any other. Never write the code by hand, never mark harmless fallbacks (an optional prefetch, an allowed parse failure), and never mark every `scan --failures` candidate in bulk: the report is only a list of suggestions. Needs a Callsign release newer than 0.5.0.
+Failures that do not throw (a `catch` that returns a default, a failed request that is only logged, a 5xx response) get no code by themselves. When you find one that someone would need to act on, and the user wants it tracked, mark it with a comment inside the failing function: `// callsign:failure Short label of what failed`. Step 3 (`callsign generate --json`) turns the comment into a permanent code, like any other. Never write the code by hand, never mark harmless fallbacks (an optional prefetch, an allowed parse failure), and never mark every `scan --failures` candidate in bulk: the report is only a list of suggestions. Needs Callsign 0.6.0 or newer.
 
 ## Failures a person sees
 

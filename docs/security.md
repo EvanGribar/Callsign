@@ -31,7 +31,9 @@ file in a pull request cannot execute anything through Callsign.
   source files to be rewritten.
 - **Verified rewrites.** Before `generate` writes a source file, it re-parses the rewritten file and checks
   that it still has exactly the same error locations, carrying exactly the expected codes. If not,
-  the file is left alone and reported as an "unsafe transformation".
+  the file is left alone and reported as an "unsafe transformation". JavaScript and TypeScript are
+  re-parsed in full; the other languages are re-read by Callsign's own lexer, not by their compiler, so
+  build or test those files before you commit the first run.
 - **Git is called without a shell.** Revisions are passed as arguments, never as options (a value
   starting with `-` is refused), and never through a shell.
 - **Hostile text stays inert.** Error messages and file names come from source code and can come

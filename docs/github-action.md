@@ -21,7 +21,7 @@ jobs:
       - uses: EvanGribar/Callsign@v0.8.2
 ```
 
-The tag you write after `@` is the Callsign release that runs. `@v0.6.0` runs CLI 0.6.0, always.
+The tag you write after `@` is the Callsign release that runs. `@v1.0.0` runs CLI 1.0.0, always.
 Runs directly on GitHub's native Node 24 action runtime — no `actions/setup-node` step is required.
 For organizations that require commit-SHA pinning, see [Troubleshooting](#troubleshooting).
 
@@ -54,8 +54,10 @@ For organizations that require commit-SHA pinning, see [Troubleshooting](#troubl
 | `annotations` | `true` | Emit inline file and line pull request annotations (`::error file=...,line=...,title=...::...`) on failed checks. Set to `false` to keep only the workflow log, job summary, and summary error line. |
 | `comment` | `false` | Also post the diff as a pull request comment, updated in place on each push. Requires `diff: true` on pull requests (setting `comment: true` with `diff: false` emits a warning and skips posting a comment). Needs `pull-requests: write`. Each `working-directory` gets its own comment, so one step per app in a monorepo does not overwrite the others. Accepts `true`, `1` or `yes`. |
 | `github-token` | `${{ github.token }}` | Token used to post the pull request comment. Passed to `action/run.mjs` on every run, read only when `comment` is enabled, and stripped from the environment before running `callsign` or `git`. |
+| `sarif-file` | none | Also write a SARIF 2.1.0 report to this path, relative to `working-directory`, for [GitHub code scanning](https://docs.github.com/en/code-security/code-scanning). |
 
-Output: `ok` is `true` when the check passed (useful with `if: always()` steps).
+Outputs: `ok` is `true` when the check passed (useful with `if: always()` steps). `sarif-file` is the
+report's path from the repository root, when the input is set.
 
 ```yaml
     permissions:
