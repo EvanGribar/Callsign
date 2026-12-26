@@ -11,6 +11,9 @@ dependency to one.
 | [cli-scale](cli-scale/README.md) | CLI speed at 1k, 10k and 100k error locations | yes (smoke run) |
 | [failures](failures/README.md) | Failure-site detection against labelled real code | no |
 
+[1.0 readiness](results/v1-readiness-2026-12-26.md) records a run on 64 published packages, what it
+found, and speed before and after the fixes.
+
 `fixture/` is the small shop-service project the maintenance benchmark starts from.
 
 ## Archived: agent debugging pilots (completed, closed)

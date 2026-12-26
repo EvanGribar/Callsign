@@ -57,8 +57,10 @@ Exit codes are part of the public contract.
 Every `--json` result is one object with a shared envelope:
 
 ```json
-{ "schemaVersion": 1, "command": "check", "ok": true, "...": "command-specific fields" }
+{ "schemaVersion": 1, "cliVersion": "1.0.0", "command": "check", "ok": true, "...": "command-specific fields" }
 ```
+
+`cliVersion` is the version of Callsign that printed the result.
 
 - `schemaVersion` changes only on a breaking change to the output.
 - `ok` matches the exit code: `true` for 0, `false` otherwise.
@@ -70,6 +72,7 @@ When a command cannot run (exit code 2), the result carries an `error` instead:
 ```json
 {
   "schemaVersion": 1,
+  "cliVersion": "1.0.0",
   "command": "generate",
   "ok": false,
   "error": {

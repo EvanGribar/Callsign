@@ -367,8 +367,10 @@ message changed, possibly also moved) or unchanged. Schema:
   they have a fixed set of fields.
 - Codes are forever. A new version of the spec may change how codes are found, never what a
   published code refers to.
-- This spec is versioned together with the reference implementation for now. It is at the level of
-  the TypeScript tools' version 0.5.0, plus the failure annotations (`schemaVersion` 2) that follow it.
+- This spec is versioned together with the reference implementation, and is **stable from 1.0**: for
+  all of 1.x the rules here, the file formats and the schemas in `spec/schemas/` change only by the
+  additions this section allows. `schemaVersion` 1 and 2 are both final. Parts marked experimental
+  elsewhere (failure candidates) are not in this spec.
 
 ## 10. Conformance
 

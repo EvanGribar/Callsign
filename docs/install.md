@@ -184,6 +184,39 @@ changes a code a project already has; CI proves this against the published previ
 change (`scripts/verify-upgrade.mjs`). Pin the version in CI by pinning the release: the setup
 installer and `uses: EvanGribar/Callsign@v<version>` both run exactly that release.
 
+### Upgrading from a 0.x release
+
+Any 0.x release upgrades straight to 1.0, with no steps in between and nothing to convert. The
+registry, configuration, baseline and release manifests that every earlier release wrote are still
+read, and a code that is on an error today stays on it.
+
+1. Commit your work, so the upgrade is a diff you can review.
+2. Install the new release's URLs, and change the version everywhere it is pinned: `package.json`,
+   native runtime dependencies, `uses: EvanGribar/Callsign@v…` and any CI download.
+3. Run `callsign generate`, then `callsign check`. Read the diff and commit it, source and
+   `.callsign/` together.
+4. Upgrade everyone who runs `generate` at the same time, CI included. An older version does not
+   recognize everything a newer one does.
+
+What you may see in that diff:
+
+| Coming from | What changes |
+|---|---|
+| Any 0.x | New codes, on errors the old version did not recognize. Upgrading 64 published packages from 0.6.0 added 225 codes to 24,843. |
+| 0.8.2 or older, with Ruby, Python or Kotlin | Two kinds of message were rewritten into code that does not parse: a Ruby or Python `raise` continued on the next line with `\`, and a string with a quote inside embedded code, such as `"#{h["key"]}"` in Ruby or `"${h["key"]}"` in Kotlin. If a file is broken that way, restore it from before the codes were added and run `generate` again. |
+| 0.6.0 or older, with Ruby | Codes written inside heredoc templates (generated source, not an error in your program) are retired. Remove the `identify` call from the template. |
+| 0.5.0 or older | Failure annotations become available. They move the registry to `schemaVersion` 2 the first time you use one, and not before. |
+| 0.5.0 or older, with the GitHub Action | On pull requests, the Action now also compares the registry with the base branch, and fails if a code was deleted or replaced. Set `registry-history: false` to turn that off. |
+
+If you scripted against 0.x: every `--json` field, command, flag and exit code from every published
+release still works. See [Compatibility and stability](compatibility.md) for what 1.x promises.
+
+**Going back.** Before you use a failure annotation, an older version can still read the registry.
+Prefer reverting the upgrade commit, because the older version may retire codes on errors it cannot
+find. Once the registry is `schemaVersion` 2, releases before 0.6.0 refuse it and change nothing.
+
+### Agent plugin
+
 The agent plugin and skills update separately: they are read from this repository's default branch,
 and your agent picks up a new plugin version through its usual plugin update mechanism.
 
