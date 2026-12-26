@@ -1,9 +1,12 @@
 # Keeps the pinned GitHub Actions (full commit SHAs) and the npm dependencies current.
+# Updates go to nightly like every other change; GitHub reads this file from main and sends security
+# updates there, so change the base of those PRs to nightly.
 # PRs use Conventional Commit titles, which this repository's release automation expects.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
+    target-branch: nightly
     schedule:
       interval: weekly
     commit-message:
@@ -13,6 +16,7 @@ updates:
         patterns: ["*"]
   - package-ecosystem: npm
     directory: /
+    target-branch: nightly
     schedule:
       interval: weekly
     commit-message:

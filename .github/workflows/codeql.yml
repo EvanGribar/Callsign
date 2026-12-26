@@ -5,7 +5,7 @@ name: CodeQL
 
 on:
   push:
-    branches: [main]
+    branches: [main, nightly]
   pull_request:
   # release-please starts this on its release PR branch (see release-please.yml).
   workflow_dispatch:
