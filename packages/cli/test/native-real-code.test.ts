@@ -73,8 +73,25 @@ describe("a quote inside embedded code", () => {
   it("follows literals nested in literals, and gives up on hostile nesting quickly", () => {
     const nested = `"a #{b("c #{d["e"]}")} f"`;
     expect(strings("ruby", `x = ${nested}\n`)).toEqual([nested]);
+  });
+
+  it("treats a brace in a nested literal as text", () => {
+    const ruby = `"x #{a.tr('}', h["k"])} y"`;
+    expect(strings("ruby", `a = ${ruby}\n`)).toEqual([ruby]);
+    const kotlin = `"x \${a.trim('}', "z")} y"`;
+    expect(strings("kotlin", `val a = ${kotlin}\n`)).toEqual([kotlin]);
+    // A lone quote in a regex is not a literal that swallows what follows.
+    expect(strings("ruby", `a = "#{s =~ /'/} y"\nb = 'z}'\n`)).toEqual([`"#{s =~ /'/} y"`, `'z}'`]);
+  });
+
+  it.each([
+    ["ruby", `"#{`],
+    ["ruby", "x = %(\n"],
+    ["kotlin", '"${\''],
+    ["csharp", '$"{\''],
+  ])("stays fast on unclosed literals in %s: %j", (lang, unit) => {
     const start = performance.now();
-    lex(`"#{`.repeat(20_000), languageById("ruby")!);
+    lex(unit.repeat(50_000), languageById(lang)!);
     expect(performance.now() - start).toBeLessThan(5_000);
   });
 });

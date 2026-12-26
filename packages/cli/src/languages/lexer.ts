@@ -68,6 +68,9 @@ const PERCENT_CLOSE: Record<string, string> = { "(": ")", "[": "]", "{": "}", "<
 /** Longest embedded code, and deepest nesting of literals in it, that is followed; past it the literal ends at its quote. */
 const MAX_INTERPOLATION = 10_000;
 const MAX_INTERPOLATION_DEPTH = 16;
+/** Unclosed literals followed per file before giving up: valid source has almost none, and each one costs a long scan. */
+const MAX_UNCLOSED_INTERPOLATIONS = 500;
+const MAX_UNCLOSED_PERCENT = 8;
 
 interface CompiledBlock {
   open: string;
@@ -352,8 +355,11 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
     return false;
   };
 
+  let unclosedPercent = 0;
+
   /** End of the Ruby percent literal at `at` (`%(...)`, `%w[...]`), or -1 when `%` is an operator there. */
   const percentLiteralEnd = (at: number): number => {
+    if (unclosedPercent >= MAX_UNCLOSED_PERCENT) return -1;
     PERCENT_OPEN.lastIndex = at;
     const m = PERCENT_OPEN.exec(source);
     if (!m) return -1;
@@ -377,6 +383,7 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
         if (--depth === 0) return k + 1;
       } else if (ch === open) depth++;
     }
+    unclosedPercent++;
     return -1;
   };
 
@@ -464,6 +471,7 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
 
   const interpolationEnds = new Map<number, number>();
   let interpolationDepth = 0;
+  let unclosedInterpolations = 0;
 
   /**
    * `at` is just inside the brace that opens embedded code in a literal: the offset after the brace
@@ -472,7 +480,7 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
   const interpolationEnd = (at: number): number => {
     const known = interpolationEnds.get(at);
     if (known !== undefined) return known;
-    if (interpolationDepth >= MAX_INTERPOLATION_DEPTH) return -1;
+    if (interpolationDepth >= MAX_INTERPOLATION_DEPTH || unclosedInterpolations >= MAX_UNCLOSED_INTERPOLATIONS) return -1;
     interpolationDepth++;
     let result = -1;
     let braces = 1;
@@ -495,6 +503,7 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
       k++;
     }
     interpolationDepth--;
+    if (result < 0) unclosedInterpolations++;
     interpolationEnds.set(at, result);
     return result;
   };
@@ -699,7 +708,15 @@ export function lex(source: string, lang: LanguageSpec): Lexed {
           if (interpolation !== null) {
             if (braces > 0) {
               if (ch === 123) braces++;
-              else if (ch === 125) braces--;
+              else if (ch === 125 && --braces === 0 && interpolation !== "{") {
+                // The brace may be text in a literal (`#{s.tr('}', h["k"])}`). A later end counts only on
+                // the same line, so a lone quote in a regex (`#{s =~ /'/}`) doesn't run into other code.
+                const end = interpolationEnd(embeddedAt);
+                if (end > k + 1 && !source.slice(k, end).includes("\n")) {
+                  k = end;
+                  continue;
+                }
+              }
             } else if (ch === interpolationCode && source.startsWith(interpolation, k)) {
               // `{{` is a literal brace where a lone `{` opens embedded code.
               if (interpolation === "{" && source.charCodeAt(k + 1) === 123) {
