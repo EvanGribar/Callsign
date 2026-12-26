@@ -171,6 +171,10 @@ function wholeLineDeletion(source: string, start: number, end: number): TextEdit
         s -= 1;
         if (s > 0 && source[s - 1] === "\r") s -= 1;
       }
+    } else if (/(?:^|\n)\r?\n$/.test(source.slice(Math.max(0, s - 4), s))) {
+      // Blank lines on both sides: `generate` adds the import with one of its own, so take it along.
+      if (source[e] === "\r" && source[e + 1] === "\n") e += 2;
+      else if (source[e] === "\n") e += 1;
     }
     return { start: s, end: e, text: "" };
   }
@@ -882,7 +886,9 @@ function ejectJvmImports(file: string, lx: Lexed): NativeImportPlan {
   let importsRemoved = 0;
 
   const pkgRe = escapeRegExp(JVM_PACKAGE);
-  const re = new RegExp(`^[ \\t]*import\\s+(?:static\\s+)?${pkgRe}\\.([^\\r\\n;]+)\\s*;?`, "gm");
+  // The optional `;` must be on the same line: comments are blank in the mask, so `\s*` would run on
+  // through the comment after a Kotlin import (which has no `;`) and delete it with the import.
+  const re = new RegExp(`^[ \\t]*import\\s+(?:static\\s+)?${pkgRe}\\.([^\\r\\n;]+)[ \\t]*;?`, "gm");
   for (const m of mask.matchAll(re)) {
     const stmtStart = m.index!;
     const stmtEnd = stmtStart + m[0].length;
