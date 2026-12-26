@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 2,
+  "namespace": "APP",
+  "release": "1.0.0",
+  "commit": null,
+  "errors": {
+    "APP-168B0258": {
+      "type": "failure-site",
+      "file": "src/failures.ts",
+      "line": 14,
+      "symbol": "flushMetrics",
+      "kind": "annotation",
+      "message": "Metrics flush failed"
+    },
+    "APP-21D1FA8B": {
+      "file": "src/payments.ts",
+      "line": 5,
+      "symbol": "charge",
+      "kind": "Error",
+      "message": "Payment provider unavailable"
+    },
+    "APP-3F75042F": {
+      "type": "failure-site",
+      "file": "src/failures.ts",
+      "line": 5,
+      "symbol": "syncCart",
+      "kind": "annotation",
+      "message": "Cart sync failed"
+    },
+    "APP-A20CC87F": {
+      "file": "src/users.ts",
+      "line": 5,
+      "symbol": "findUser",
+      "kind": "UserNotFound",
+      "message": null
+    },
+    "APP-A71D08F9": {
+      "file": "src/payments.ts",
+      "line": 4,
+      "symbol": "charge",
+      "kind": "RangeError",
+      "message": "Amount must be positive"
+    }
+  }
+}

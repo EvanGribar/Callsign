@@ -6,6 +6,20 @@ After 0.1.0, [release-please](https://github.com/googleapis/release-please) writ
 from [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [RELEASING.md](RELEASING.md).
 
+## [1.0.0](https://github.com/EvanGribar/Callsign/compare/v0.8.2...v1.0.0) (2026-12-26)
+
+
+### Features
+
+* a tested promise that 1.x releases keep your codes, files, commands and APIs working (see docs/compatibility.md) ([19a5880](https://github.com/EvanGribar/Callsign/commit/19a5880748ff9c313738b9a247eaefdf722fabc4))
+
+
+### Bug Fixes
+
+* **cli:** don't crash when output is cut off, and finish the 1.0 docs ([#343](https://github.com/EvanGribar/Callsign/issues/343)) ([433a69f](https://github.com/EvanGribar/Callsign/commit/433a69fb2b15e17bd0758c205d5df29a220232ca))
+* **cli:** keep the comments after a Kotlin file's imports when running eject ([473a213](https://github.com/EvanGribar/Callsign/commit/473a213e951a90cb244a80fa95000232aaf08c95))
+* **cli:** stop corrupting Ruby, Python and Kotlin files that real packages contain; if you used 0.8.2 or older with these languages, read "Upgrading from a 0.x release" in docs/install.md ([473a213](https://github.com/EvanGribar/Callsign/commit/473a213e951a90cb244a80fa95000232aaf08c95))
+
 ## [0.8.2](https://github.com/EvanGribar/Callsign/compare/v0.8.1...v0.8.2) (2026-12-24)
 
 
