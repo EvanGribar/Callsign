@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { z } from "zod";
-import { isInsideRoot, isSymlink, resolveInside } from "./boundary.js";
+import { BoundaryError, isInsideRoot, isSymlink, resolveInside } from "./boundary.js";
+import { fsError, isFsError } from "./fs-error.js";
 import { formatIssues, toPosix } from "./util.js";
 import { findWorkspaceRoot } from "./workspace-cache.js";
 
@@ -325,7 +326,14 @@ function resolveConfigChain(filePath: string, boundaryRoot: string, wsRoot: stri
 
 export function loadConfig(root: string): LoadedConfig {
   const absRoot = resolve(root);
-  const path = resolveInside(absRoot, CONFIG_FILE, CONFIG_FILE);
+  let path: string;
+  try {
+    path = resolveInside(absRoot, CONFIG_FILE, CONFIG_FILE);
+  } catch (err) {
+    if (err instanceof BoundaryError) throw err;
+    if (isFsError(err)) throw fsError("access", root, err);
+    throw err;
+  }
   const fromFile = existsSync(path);
   let merged: RawConfig = {};
   if (fromFile) {

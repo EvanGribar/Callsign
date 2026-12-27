@@ -93,7 +93,7 @@ When a command cannot run (exit code 2), the result carries an `error` instead:
 | `manifest-not-found` | (`inspect --manifest`/`--release`, `context --release`/`--manifest`) The manifest file or release cannot be found |
 | `manifest-invalid` | (`inspect --manifest`/`--release`, `context --release`/`--manifest`, `diff`) The manifest file is not valid JSON or fails validation |
 | `diff-source-not-found` | (`diff`) The `<from>` or `[to]` release, manifest file, or git revision cannot be found |
-| `usage` | The command line itself is wrong (a missing required argument or option, an unknown flag, an invalid flag value, or conflicting flags). With `--json` this is the same envelope, on stdout, and nothing is written to stderr |
+| `usage` | The command line itself is wrong (a missing required argument or option, an unknown flag, an invalid flag value, or conflicting flags), or a path the command needs cannot be read or written. With `--json` this is the same envelope, on stdout, and nothing is written to stderr |
 | `event-invalid` | (`context --event`) The event file is missing, not a regular file, over 8 MB, or not a JSON object |
 | `workspace-root` | (`setup`, `annotate`, `manifest`) Run at a workspace root; run in a single package with `--cwd <package>` (or pass `--single-project` for `setup`) |
 | `internal` | Anything else; please report it |
