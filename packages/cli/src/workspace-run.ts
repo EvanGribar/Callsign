@@ -26,7 +26,6 @@ import {
   fromRoot,
   loadProjects,
   runInWorkspace,
-  WorkspaceRootError,
   type LoadedProject,
 } from "./workspace-helpers.js";
 
