@@ -28,9 +28,14 @@ the repository ruleset, which also stops GitHub from deleting `nightly` when it 
 **To ship:**
 
 1. Merge the release PR into `nightly`. This publishes nothing.
-2. Open a pull request from `nightly` to `main` titled `Promote X.Y.Z to main` and merge it with
-   **Create a merge commit**. That merge publishes the release, so a version never appears under
+2. The `Promote` workflow opens (or updates) a pull request from `nightly` to `main` titled
+   `Promote X.Y.Z to main`, with that version's changelog entry as its body. Review it and merge it
+   with **Create a merge commit**. That merge publishes the release, so a version never appears under
    Releases before `main` has it.
+
+The `Promote` workflow runs on every push to `nightly` and can also be run by hand
+(`workflow_dispatch`). It does nothing when `main` already has `nightly`'s version, when `nightly` is
+not newer than `main`, or when the tag `vX.Y.Z` already exists. It never merges the pull request.
 
 Nothing has to be merged back afterwards, and other pull requests can keep merging into `nightly`
 throughout. A release is always built from the release PR's own commit, so whatever merges after it is
@@ -85,7 +90,8 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
 3. **Approve the release PR's checks.** GitHub holds the workflows of a pull request opened by a bot
    until a maintainer clicks **Approve workflows to run** on it.
 4. **Merging `nightly` into `main` publishes the release.** Merging the release PR only puts the new
-   version on `nightly`. When `main` holds a version that has no tag, `release-please.yml` creates the
+   version on `nightly`; the `Promote` workflow then opens the `nightly` → `main` pull request with
+   the release notes ready. When `main` holds a version that has no tag, `release-please.yml` creates the
    tag `vX.Y.Z` on the release PR's commit and the GitHub release, then calls the Release workflow,
    which builds, verifies and attaches
    [every file](#what-a-release-contains), pushes the Go submodule tag, adds install instructions to
@@ -113,8 +119,11 @@ See [docs/security.md](docs/security.md).
   `GITHUB_TOKEN` pushes, so after each update the `release-pr-checks` job in `release-please.yml`
   starts CI and CodeQL on the release PR branch with `workflow_dispatch`. Those runs are an early
   signal; they do not count as the ruleset's required checks, which is why step 3 above is needed.
-  Optional: a fine-grained personal access token for this repository (Contents and Pull requests:
-  read and write) as the secret `RELEASE_PLEASE_TOKEN` is used when set.
+- The promotion PR needs no secret either: without one it still opens, but GitHub holds its
+  `pull_request` workflows at **action_required** until a maintainer approves them. Optional: a
+  fine-grained personal access token for this repository (Contents and Pull requests: read and write)
+  as the secret `RELEASE_PLEASE_TOKEN`. When set, both `release-please.yml` and `promote.yml` use it,
+  so the promotion PR's checks start on their own.
 
 ## Before merging a release PR
 

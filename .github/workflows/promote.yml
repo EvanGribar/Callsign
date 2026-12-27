@@ -1,0 +1,45 @@
+name: Promote
+
+# Opens (or updates) the nightly -> main promotion pull request once nightly carries a version that
+# main does not have yet. Merging that PR with a merge commit is what publishes the release:
+# release-please.yml tags vX.Y.Z, creates the GitHub release and calls release.yml. Nothing is
+# merged automatically; a person reviews and merges. See RELEASING.md.
+#
+# Tokens: GitHub doesn't start workflows for pull requests made with the default GITHUB_TOKEN, so
+# the promotion PR's checks would wait at action_required until someone approves them. When the
+# optional RELEASE_PLEASE_TOKEN secret is set, the PR is opened with it and its checks start on
+# their own. Without it the PR still opens.
+
+on:
+  push:
+    branches: [nightly]
+  workflow_dispatch:
+
+# Nothing by default: the job below asks for exactly what it needs.
+permissions: {}
+
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    name: Open or update the promotion PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read # read main's manifest and the tags
+      pull-requests: write # open or update the promotion PR
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: nightly
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Open or update the promotion PR
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: node scripts/promote.mjs
