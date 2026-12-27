@@ -6,6 +6,13 @@ After 0.1.0, [release-please](https://github.com/googleapis/release-please) writ
 from [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [RELEASING.md](RELEASING.md).
 
+## [1.0.1](https://github.com/EvanGribar/Callsign/compare/v1.0.0...v1.0.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **cli:** don't give codes to Callsign's own installer ([#346](https://github.com/EvanGribar/Callsign/issues/346)) ([94546e4](https://github.com/EvanGribar/Callsign/commit/94546e45b825bce778f4f83e18d3852f44684820))
+
 ## [1.0.0](https://github.com/EvanGribar/Callsign/compare/v0.8.2...v1.0.0) (2026-12-26)
 
 
