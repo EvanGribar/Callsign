@@ -7,7 +7,7 @@ import { CONFIG_FILE, ConfigError, RUNTIME_MODULE, loadConfig, type LoadedConfig
 import { docsUrl, REPO_URL } from "./constants.js";
 import { isDirectory, readTextFile } from "./ci-coverage.js";
 import { generateFromScan } from "./generate.js";
-import { DOCTOR_AUTO_FIX_ORDER, formatAutoFixCommand, type DoctorAutoFixAction } from "./hints.js";
+import { DOCTOR_AUTO_FIX_ORDER, formatAutoFixCommand } from "./hints.js";
 import { languageById } from "./languages/catalog.js";
 import {
   checkAgents,

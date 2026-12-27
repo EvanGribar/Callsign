@@ -1,12 +1,13 @@
 name: release-please
 
-# Opens and updates a release PR from Conventional Commits on nightly (version bumps for both
-# packages and both plugin manifests, plus CHANGELOG.md). Merging that PR creates the tag and the
-# GitHub release, then the Release workflow builds, verifies and attaches the tarballs.
+# Opens and updates a release PR into nightly from its Conventional Commits (version bumps for both
+# packages and both plugin manifests, plus CHANGELOG.md). Nothing is published when that PR merges:
+# the tag and the GitHub release are created once nightly has been merged into main, and then the
+# Release workflow builds, verifies and attaches the tarballs.
 #
-# It runs on nightly, not main, because release-please reads one branch's history newest first and
-# stops at the last release: a commit that reached main in a later merge than its date suggests would
-# be left out of the changelog. main receives each release afterwards. See RELEASING.md.
+# release-please reads nightly, not main, because it goes through one branch's history newest first
+# and stops at the last release: a commit that reached main in a later merge than its date suggests
+# would be left out of the changelog. See RELEASING.md.
 #
 # Tokens: GitHub doesn't start workflows for pushes or PRs made with the default GITHUB_TOKEN, so
 # the release PR would get no checks and could not pass the required checks on nightly. It does start
@@ -16,7 +17,7 @@ name: release-please
 
 on:
   push:
-    branches: [nightly]
+    branches: [nightly, main]
   workflow_dispatch:
 
 # Nothing by default: each job below asks for exactly what it needs.
@@ -39,11 +40,24 @@ jobs:
       prs_created: ${{ steps.release.outputs.prs_created }}
       pr: ${{ steps.release.outputs.pr }}
     steps:
+      # main holds a version that has no tag yet only after a release was merged into it.
+      - name: Does main have a version to publish?
+        id: main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version="$(gh api "repos/$GH_REPO/contents/.release-please-manifest.json?ref=main" -H "Accept: application/vnd.github.raw+json" | jq -er '.["."]')"
+          tagged="$(gh api "repos/$GH_REPO/git/matching-refs/tags/v$version" | jq --arg ref "refs/tags/v$version" 'any(.[]; .ref == $ref)')"
+          echo "main has $version, already tagged: $tagged"
+          echo "tagged=$tagged" >> "$GITHUB_OUTPUT"
       - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         id: release
         with:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
           target-branch: nightly
+          skip-github-release: ${{ steps.main.outputs.tagged }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 

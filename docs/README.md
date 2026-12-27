@@ -52,4 +52,9 @@ plain language. Each page below opens with a short summary, then goes into full 
 **Contribute**
 
 - [Development](development.md): repository layout and commands.
+- [Knowledge index](knowledge/README.md): curated repository-native index, including
+  [invariants and evidence](knowledge/invariants-and-evidence.md) and
+  [portable agent procedures](knowledge/agent-procedures.md).
+- [AI-native SDLC](ai-sdlc/adoption-matrix.md): adoption matrix, implementation plan and
+  security/governance for the repository's development workflow.
 - [RELEASING.md](../RELEASING.md) and [CHANGELOG.md](../CHANGELOG.md).

@@ -159,7 +159,9 @@ function readConfig(
   if (!isInsideRoot(boundaryAbs, fileAbs)) return null;
   let json: RawTsConfig;
   try {
-    json = JSON.parse(stripJsonComments(readFileSync(fileAbs, "utf8")));
+    const parsed: unknown = JSON.parse(stripJsonComments(readFileSync(fileAbs, "utf8")));
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    json = parsed as RawTsConfig;
   } catch {
     return null;
   }

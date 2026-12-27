@@ -45,8 +45,8 @@ npm --prefix .callsign/cli install --omit=dev --ignore-scripts
 
 Then add the runtime library for your language before running `generate`:
 
-- **Python:** `pip install https://github.com/EvanGribar/Callsign/releases/download/v1.0.1/callsign_runtime-1.0.1-py3-none-any.whl` (or pass `--vendor-python` to `callsign-install.mjs`).
-- **Go:** `go get github.com/EvanGribar/Callsign/runtimes/go/callsign@v1.0.1`.
+- **Python:** `pip install https://github.com/EvanGribar/Callsign/releases/download/v1.0.2/callsign_runtime-1.0.2-py3-none-any.whl` (or pass `--vendor-python` to `callsign-install.mjs`).
+- **Go:** `go get github.com/EvanGribar/Callsign/runtimes/go/callsign@v1.0.2`.
 - **Java, Kotlin, C#, PHP, and Ruby:** runtimes live in `runtimes/` in the Callsign repository (`runtimes/jvm` via `mvn install`, `runtimes/dotnet` via `ProjectReference`, `runtimes/php` via a Composer `path` repository, `runtimes/ruby` via `gem build`, or copy the single source file; see `docs/languages.md` and `runtimes/examples`). `callsign setup` skips source rewrites until the runtime is added (pass `--allow-unverified-runtime` to override).
 
 ### Check the installed version
@@ -99,8 +99,9 @@ recommendation, and ask before changing `enforcement` in `callsign.config.json`:
 to set, not yours. (An older CLI has no `advice`: `throwSummary.ambiguous` in `scan --json` is the
 same count.)
 
-In a monorepo, run `init` once per app or package, each with its own namespace: read
-[monorepos.md](monorepos.md) first.
+In a monorepo, `callsign setup` at the root configures every package; if you set up by hand, run
+`init` once per app or package, each with its own namespace: read [monorepos.md](monorepos.md)
+first.
 
 ## 5. Wire it into the project
 

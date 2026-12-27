@@ -493,8 +493,8 @@ copy it from the comment `callsign generate` wrote.
 1. Open the Sentry issue (or trace, log line or PostHog event) and read `callsign.code`.
 2. Run `callsign context APP-8F29C2A1 --json` in the repository. It gives the file, line,
    function, error class, the surrounding source, recent commits and, for an older release, where
-   the code was then. With a saved Sentry event, run `callsign context --event event.json --json`
-   and Callsign reads the code and release itself.
+   the code was then. With a saved telemetry event (Sentry, OpenTelemetry, PostHog or Pino), run
+   `callsign context --event event.json --json` and Callsign reads the code and release itself.
 3. `callsign inspect APP-8F29C2A1 --json` is the shorter lookup, and `--manifest <version>` adds the
    old-release location. See [CLI](cli.md#context).
 

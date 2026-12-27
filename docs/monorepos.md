@@ -123,7 +123,7 @@ When the folder Callsign runs in is a workspace root and at least one workspace 
 | `list` | Lists every project's codes; `--file` takes a path from the root |
 | `doctor` | Runs in every project |
 | `recover` | Runs in every project; results are grouped by project |
-| `context [code]` | Goes to the project whose namespace the code has, like `inspect` |
+| `context [codes...]` | Goes to the project whose namespace each code has, like `inspect` |
 | `setup` | Creates a shared root `callsign.config.json`, thin per-package configs with `"extends": "//"` and unique namespaces, generates error codes, writes one root CI workflow and `AGENTS.md` section, and runs `check`; pass `--single-project` to give the whole repository one namespace |
 | `annotate` | Stops with exit code 2 (`workspace-root`): run it inside one package (`callsign --cwd apps/web annotate --plan`) |
 | `manifest` | Stops with exit code 2 (`workspace-root`): a manifest is one project's release, so run it in the package being released (`callsign --cwd apps/web manifest --release 1.4.0 --out callsign-manifest-1.4.0.json`) |
@@ -165,8 +165,8 @@ them all) and a `summary` with totals:
 }
 ```
 
-`inspect` adds `workspace` to its result, and each `list` entry has `workspace` with `file`
-relative to that project.
+`inspect` and `context` add `workspace` to their results, and each `list` entry has `workspace`
+with `file` relative to that project.
 
 ## Errors shared between packages
 

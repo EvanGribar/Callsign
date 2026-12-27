@@ -66,7 +66,7 @@ and frozen only in a [release manifest](configuration.md#release-manifest).
 | A retired code comes back (for example, a revert) | A retired code appears in source again | If it is the same error (same type, and the same function or message), `generate` marks it `active` again. If it is a *different* error, `check` fails with `retired-code-reused`, `generate` leaves the retired record alone, and `generate --fix-reused` gives that error a new code. |
 | History is damaged (a code deleted, a retired record edited, a code swapped) | `check --base origin/main` compares the registry with the base branch | Fails with `registry-code-removed`, `registry-history-modified` or `identifier-changed`, each with the fix. Retired codes, once recorded, are never edited. |
 | A release ships | You run `callsign manifest --release 1.4.0` | Callsign writes a snapshot of every active code with its file and line in that release. Later, `callsign inspect <code> --manifest 1.4.0` shows where an error reported from that version was raised, and where it is now. It refuses to run unless `check` passes. |
-| Every change | `callsign check` in CI | Fails (exit code 1) if any error is missing a code, any code is duplicated or malformed, or the registry does not match the source. It never modifies files. |
+| Every change | `callsign check` in CI | Fails (exit code 1) if any error is missing a code, any code is duplicated or malformed, or the registry does not match the source. It never modifies files unless you pass `--fix`. |
 
 ## What happens at runtime
 

@@ -6,6 +6,19 @@ After 0.1.0, [release-please](https://github.com/googleapis/release-please) writ
 from [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [RELEASING.md](RELEASING.md).
 
+## [1.0.2](https://github.com/EvanGribar/Callsign/compare/v1.0.1...v1.0.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **cli:** ignore tsconfig files that are not JSON objects ([#356](https://github.com/EvanGribar/Callsign/issues/356)) ([a30c6fc](https://github.com/EvanGribar/Callsign/commit/a30c6fc1403c18b2e97a4c53e22f9bc04d25a535))
+* **cli:** report filesystem failures as clean usage errors ([#357](https://github.com/EvanGribar/Callsign/issues/357)) ([eb8f785](https://github.com/EvanGribar/Callsign/commit/eb8f785336a1adc4025c2fba6c861f102fde52f4))
+
+
+### Performance Improvements
+
+* **cli:** minify the bundled CLI release tarball ([#351](https://github.com/EvanGribar/Callsign/issues/351)) ([29ea08e](https://github.com/EvanGribar/Callsign/commit/29ea08e84dafe91bdea0d559ca252a88949fae16))
+
 ## [1.0.1](https://github.com/EvanGribar/Callsign/compare/v1.0.0...v1.0.1) (2026-12-26)
 
 

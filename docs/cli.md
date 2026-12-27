@@ -13,13 +13,13 @@ print JSON for scripts and coding agents.
 | [`callsign scan`](#scan) | List every supported error location | No |
 | [`callsign annotate`](#annotate) | Add [failure annotations](failure-annotations.md) after review (`--plan`, then `--apply`) | Yes with `--apply` (not with `--dry-run`) |
 | [`callsign generate`](#generate) | Assign codes to new errors and update the registry | Yes (not with `--dry-run`) |
-| [`callsign check`](#check) | Validate codes and registry, with a fix for each problem; exit 1 on problems | No |
+| [`callsign check`](#check) | Validate codes and registry, with a fix for each problem; exit 1 on problems | Only with `--fix` or `--sarif-file` |
 | [`callsign doctor`](#doctor) | Check the whole setup (packages, config, registry, CI, agent instructions, monitoring, framework adapters) and say how to fix each problem | Only with `--fix` |
 | [`callsign baseline`](#baseline) | Record existing ambiguous locations so only new ones fail ([baseline enforcement](#enforcement-levels)) | Yes (not with `--dry-run`) |
 | [`callsign recover`](#recover) | Rebuild a lost or damaged registry from git history and release manifests, losing no code | Yes (not with `--dry-run`) |
 | [`callsign inspect <code>`](#inspect) | Look up one code | No |
 | [`callsign exposure`](#exposure) | Check, from source only, that each failure annotation's code is written in its function; exit 1 on violations or parse errors | No |
-| [`callsign context [code]`](#context) | Everything to debug one code in one answer: location, source, history, release and a Sentry event | No |
+| [`callsign context [codes...]`](#context) | Everything to debug one or more codes in one answer: location, source, history, release and a telemetry event | No |
 | [`callsign list`](#list) | List registered codes | No |
 | [`callsign manifest`](#manifest) | Snapshot codes and their lines for a release | Only with `--out` |
 | [`callsign diff <from> [to]`](#diff) | Show codes added, retired, relocated or modified between releases or branches | No |
@@ -58,7 +58,7 @@ Exit codes are part of the public contract.
 Every `--json` result is one object with a shared envelope:
 
 ```json
-{ "schemaVersion": 1, "cliVersion": "1.0.0", "command": "check", "ok": true, "...": "command-specific fields" }
+{ "schemaVersion": 1, "cliVersion": "1.0.1", "command": "check", "ok": true, "...": "command-specific fields" }
 ```
 
 `cliVersion` is the version of Callsign that printed the result.
@@ -73,7 +73,7 @@ When a command cannot run (exit code 2), the result carries an `error` instead:
 ```json
 {
   "schemaVersion": 1,
-  "cliVersion": "1.0.0",
+  "cliVersion": "1.0.1",
   "command": "generate",
   "ok": false,
   "error": {
@@ -93,14 +93,14 @@ When a command cannot run (exit code 2), the result carries an `error` instead:
 | `manifest-not-found` | (`inspect --manifest`/`--release`, `context --release`/`--manifest`) The manifest file or release cannot be found |
 | `manifest-invalid` | (`inspect --manifest`/`--release`, `context --release`/`--manifest`, `diff`) The manifest file is not valid JSON or fails validation |
 | `diff-source-not-found` | (`diff`) The `<from>` or `[to]` release, manifest file, or git revision cannot be found |
-| `usage` | The command line itself is wrong (a missing required argument or option, an unknown flag, an invalid flag value, or conflicting flags). With `--json` this is the same envelope, on stdout, and nothing is written to stderr |
+| `usage` | The command line itself is wrong (a missing required argument or option, an unknown flag, an invalid flag value, or conflicting flags), or a path the command needs cannot be read or written. With `--json` this is the same envelope, on stdout, and nothing is written to stderr |
 | `event-invalid` | (`context --event`) The event file is missing, not a regular file, over 8 MB, or not a JSON object |
-| `workspace-root` | (`setup`, `annotate`, `manifest`) Run at a workspace root; run in a single package with `--cwd <package>` (or pass `--single-project` for `setup`) |
+| `workspace-root` | (`annotate`, `manifest`) Run at a workspace root; run in a single package with `--cwd <package>` |
 | `internal` | Anything else; please report it |
 | `invalid-identifier` | (`inspect`, exit 1) The argument is not a well-formed code |
 | `not-found` | (`inspect`, exit 1) The code is not in the registry |
 | `not-in-manifest` | (`inspect --manifest`, exit 1) The code is not in the given release manifest |
-| `no-code` | (`context`, exit 1) No code was given and the `--event` has no `callsign.code` tag |
+| `no-code` | (`context`, exit 1) No code was given and the `--event` carries no Callsign code |
 | `registry-inconsistent` | (`manifest`, exit 1) `check` does not pass; the `issues` field lists why |
 
 ### Error locations
@@ -182,13 +182,20 @@ Safe to run again: it never overwrites a file it did not create.
    warnings: unproven throws (with the recommended enforcement level), web framework adapters,
    monitoring helpers.
 
-At a workspace root with member packages and no root config, it stops (exit 2) and prints one
-`callsign --cwd <package> setup --namespace <NS>` line per package, since each package gets its own
-namespace; `--single-project` gives the whole repository one instead.
+At a workspace root with member packages, `setup` sets up the whole workspace instead: it creates a
+shared root `callsign.config.json`, writes a thin `callsign.config.json` with `"extends": "//"` and
+a unique namespace in each package that has scannable source files, runs `generate` in every
+package, adds one root CI workflow and one root `AGENTS.md` section, and verifies everything with
+`check`. Re-running is idempotent and never overwrites existing package configs or namespaces.
+`--single-project` treats the whole repository as one project with one namespace instead. See
+[Monorepos](monorepos.md#two-ways-to-set-it-up).
 
-Exit 1 when identifiers could not be generated or the final check fails. JSON fields: `namespace`,
-`packageManager` (`null` in non-JavaScript projects), `runner`, `steps` (`{ id, status: done|skipped|failed, message, files }`), `init`,
-`generate`, `check` and `nextSteps`.
+Exit 1 when identifiers could not be generated or the final check fails. JSON fields for a single
+project: `namespace`, `packageManager` (`null` when none is detected, for example in non-JavaScript
+projects), `runner`, `steps` (`{ id, status: done|skipped|failed, message, files }`), `init`,
+`generate`, `check` and `nextSteps`. At a workspace root: `workspace` (`{ root, source }`),
+`packageManager`, `runner`, `steps`, `workspaces` (one `{ dir, name, namespace, configCreated,
+generate }` per package), `check` and `nextSteps`.
 
 ## scan
 
@@ -247,7 +254,7 @@ previews**: codes are random, and a real run mints different ones. Text output m
 or document a dry-run code; read the real ones from the output of `callsign generate`.
 
 By default every file is covered. With `paths`, or with `--staged` for what is in the git index (useful in
-a pre-commit hook), only those files are rewritten.
+a pre-commit hook), only those files are rewritten. `--staged` cannot be combined with paths.
 
 Safety rules:
 
@@ -278,6 +285,9 @@ JSON fields:
 | Field | Meaning |
 |---|---|
 | `dryRun` | Whether this was a dry run |
+| `scope` | What was scanned: `{ mode: "full" }`, `{ mode: "staged", stagedFiles }` or `{ mode: "paths", paths }` |
+| `provisional` | `true` with `--dry-run`: every code shown is a preview, not the code a real run assigns |
+| `provisionalNotice` | The notice printed with `--dry-run`, or `null` on a real run |
 | `assigned` | Newly identified locations, as [sites](#error-locations) with their new `code` |
 | `restored` | Errors whose code was dropped by an edit and who got the same one back, as [sites](#error-locations). Only when the registry still records the code as active, it is nowhere in source, and exactly one uncoded error matches its type, file, function, error class and full message. The function must be unambiguous: not top-level code, not an anonymous callback, not a name two functions share. JavaScript, TypeScript, Python and Go only. These codes are real, also with `--dry-run` |
 | `preserved` | Number of locations that already had a code |
@@ -290,7 +300,7 @@ JSON fields:
 | `invalid` | Locations with a malformed code or another namespace's code |
 | `ambiguous` | Locations left unchanged because Callsign could not prove they create an error, as in [`scan`](#scan) |
 | `throwSummary` | [Throw accounting](#throw-accounting) for the whole scan, as found before this run (`unregistered` are the throws that needed a code) |
-| `registry` | `{ path, changed, changes }`; each change is `{ code, change, fields? }` where `change` is `added`, `updated`, `retired` or `reactivated` and `fields` lists what was updated |
+| `registry` | `{ path, changed, changes, resolvedConflict }`; each change is `{ code, change, fields? }` where `change` is `added`, `updated`, `retired` or `reactivated` and `fields` lists what was updated |
 | `problems` | Files that could not be read or parsed |
 
 Exit 1 if there are `problems`, `duplicates`, `skipped`, `invalid` or `reused` entries (the rest of the work
@@ -341,7 +351,7 @@ locations are enforced (also `"enforcement"` in the config); see [Enforcement le
 Use `--format github` in custom GitHub Actions workflows to emit one escaped `::error` workflow
 command per issue with repository-relative POSIX file paths and line numbers, `--format sarif` (or
 `--sarif-file <path>`) for SARIF 2.1.0 output, or `--format json` (alias `--json`) for structured
-JSON. `--max-issues <n>` lists at most that many issues in the JSON, and `truncated`
+JSON. `--json` cannot be combined with another `--format`. `--max-issues <n>` lists at most that many issues in the JSON, and `truncated`
 then says how many were left out, by type. With `paths`, issues in other files are left out;
 problems with the project as a whole, such as an invalid registry or a file that does not parse, are
 always reported.
@@ -355,9 +365,9 @@ re-run `check`:
 
 Add `--unsafe` (requires `--fix`) to also replace fixable duplicate identifiers and reused retired
 codes during the `generate` step. Add `--dry-run` (requires `--fix`) to preview planned fixes and
-provisional codes without writing any files. `--fix` cannot be combined with `--changed`. Under
-`--json`, `--fix` adds an `appliedFixes` array (and `dryRun` / `provisional` / `provisionalNotice`
-when previewing).
+provisional codes without writing any files. `--fix` cannot be combined with `--changed`,
+`--staged` or paths. Under `--json`, `--fix` adds an `appliedFixes` array (and `dryRun` /
+`provisional` / `provisionalNotice` / `preview` when previewing).
 
 Retired codes on unrelated errors are always reported (`retired-code-reused`). With `--base <ref>`
 (for example `--base origin/main`), `check` also compares the registry with the one committed at
@@ -555,14 +565,14 @@ what to do about anything that is not.
 `check` and also looks at the packages, CI, agent instructions and monitoring around it.
 
 ```text
-Callsign doctor (0.2.0)
+Callsign doctor (1.0.1)
 
   ✓ Configuration valid
       callsign.config.json: namespace APP, enforcement default
   ✓ CLI installed
-      @callsign/cli 0.2.0 (devDependencies)
+      @callsign/cli 1.0.1 (devDependencies)
   ✓ Runtime installed
-      @callsign/runtime 0.2.0 (dependencies)
+      @callsign/runtime 1.0.1 (dependencies)
   ✓ Registry in sync with the source
       34 identified error locations in 128 files
   ! 3 ambiguous error locations are not enforced
@@ -615,7 +625,7 @@ commit what `--fix` changed.
   "schemaVersion": 1,
   "command": "doctor",
   "ok": false,
-  "version": "0.2.0",
+  "version": "1.0.1",
   "checks": [
     {
       "id": "check",
@@ -638,7 +648,7 @@ commit what `--fix` changed.
 `status` is `pass`, `warn`, `fail` or `skip`. `fix` is `null` on a passing or skipped check, and
 otherwise has the same shape as a [`check` fix hint](#fix-hints), plus an optional `docs`: a page
 that explains the fix in more depth, as a URL pinned to the running release (for example
-`https://github.com/EvanGribar/Callsign/blob/v0.3.1/docs/agents.md`). `instructions` is complete
+`https://github.com/EvanGribar/Callsign/blob/v1.0.1/docs/agents.md`). `instructions` is complete
 without it and never points at a path inside this repository, because the project that runs
 `doctor` has only the installed packages, not a copy of the repository. Its `action` is one of
 `create-config`, `choose-namespace`, `fix-config`, `install-cli`, `install-runtime`, `match-versions`, `generate`,
@@ -667,16 +677,21 @@ It reads, best first:
 5. release manifests (`callsign-manifest-*.json`, `.callsign/manifests/`), which work even without git.
 
 Records with another namespace, and revisions that do not exist, are skipped and listed under
-`skipped`. If any source file fails to parse, `recover` changes nothing (exit 1), as `generate` does.
+`skipped` (explicit `--from` or `--history` sources that fail to load are also listed under
+`failures`). If any source file fails to parse, or an explicit `--from` or `--history` source fails
+to load, `recover` changes nothing (exit 1), as `generate` does.
 Afterwards run `callsign check`: errors that still have no code are fixed with `generate`.
 
 | JSON field | Meaning |
 |---|---|
+| `dryRun` | Whether this was a dry run |
 | `sources` | What was read: `{ kind, ref, codes }`, where `kind` is `from`, `working-tree`, `head`, `history` or `manifest` |
 | `skipped` | Records that could not be used: `{ source, reason }` |
+| `failures` | Explicit recovery sources (`--from` or `--history`) that failed to load: `{ source, reason }` |
 | `recovered` | Codes that were not in the registry on disk: `{ code, status, from }` |
 | `registry` | `{ path, changed, changes, total }` |
 | `corruptCopy` | Where an unreadable registry was kept, or `null` |
+| `problems` | Files that could not be read or parsed |
 | `nextSteps` | What to do next |
 
 The `restore-registry-history` fix hint of [`check --base`](#check) is this command:
@@ -729,6 +744,7 @@ values exits with code 2 (`usage`).
   "status": "active",
   "kind": "Error",
   "message": "Payment provider unavailable",
+  "messagePattern": null,
   "source": { "file": "lib/payments.ts", "line": 20, "column": 11, "symbol": "processPayment" },
   "sourceVerified": true
 }
@@ -832,40 +848,49 @@ information as "reference integrity".
 **In short:** `inspect` tells you where a code lives. `context` is the same lookup plus everything
 an agent would otherwise fetch with five more commands: the surrounding source, the last commits
 on that file, where the code was in the release the failure came from, and a short summary of the
-Sentry event. It works offline. Nothing is sent anywhere and no Sentry token is needed.
+telemetry event. It works offline. Nothing is sent anywhere and no Sentry token is needed.
 
 ```bash
-callsign context <code> [--release <file|release> | --manifest <file|release>] [--lines <n>] [--json]
+callsign context <code>... [--release <file|release> | --manifest <file|release>] [--lines <n>] [--json]
 callsign context --event <file|-> [--release <file|release> | --manifest <file|release>] [--lines <n>] [--json]
 ```
 
-`--event` takes a Sentry event as JSON (saved from the Sentry UI, fetched from the Sentry API, or
-returned by a Sentry tool the agent already has; `-` reads standard input). Callsign reads the
-`callsign.code` tag (an object, `[key, value]` pairs or `{ key, value }` objects all work) and the
-event's `release`. Give a `<code>` as well to override the event's. `--release` (or its alias
-`--manifest`) names a release (or a manifest file) when the event has none; passing both with
-different values exits with code 2 (`usage`). `--lines` is how many lines of source to show on each
-side of the location (default 8).
+Pass one or more codes. With two or more, Callsign looks each one up and prints them separated by
+`---`; `--json` returns `{ count, results }`, where each result is the single-code object below or
+`{ code, ok: false, error }` for a code that failed. Exit 1 if any code fails. `--event` cannot be
+combined with more than one code.
+
+`--event` takes a telemetry event as JSON: a Sentry event (saved from the Sentry UI, fetched from
+the Sentry API, or returned by a Sentry tool the agent already has), an OpenTelemetry span, a
+PostHog event, a Pino log line, or an RFC 9457 problem-details response; `-` reads standard input.
+Callsign detects the source (`source` in the JSON) and reads the Callsign code (`callsign.code`
+tag, attribute, property or field, or `code` in problem details) and the event's `release`. Give a
+`<code>` as well to override the event's. `--release` (or its alias `--manifest`) names a release
+(or a manifest file) when the event has none; passing both with different values exits with code 2
+(`usage`). `--lines` is how many lines of source to show on each side of the location (default 8;
+0 to 200).
 
 A release read from an event is treated only as a release name (letters, digits and `. _ + @ -`),
 never as a file path; only `--release` / `--manifest` can point at a manifest file.
 
-`--json` prints `{ code, type, inspect, excerpt, history, release, event, notes }`:
+`--json` prints `{ code, type, inspect, excerpt, history, release, event, notes }` for one code
+(and `{ count, results }` for two or more):
 
 | Field | Meaning |
 |---|---|
 | `type` | `error`, or `failure-site` for an explicit [`// callsign:failure`](failure-annotations.md) mark |
-| `inspect` | The same object `callsign inspect --json` prints (status, kind, message, source, `sourceVerified`) |
+| `inspect` | The same object `callsign inspect --json` prints (status, kind, message, `messagePattern`, source, `sourceVerified`) |
 | `excerpt` | `{ file, lines: [{ line, text }] }` around the current location; `null` for a retired code |
 | `history` | Up to 5 recent commits touching the file: `{ commit, date, subject }`; empty outside a git checkout |
 | `release` | `reported` (the release asked for or read from the event), `status` (`not-reported`, `no-manifest`, `not-in-manifest` or `matched`), `manifest`, `released` (file, line and function in that release) and `releasedExcerpt` (that release's source, when its manifest commit is in this checkout) |
-| `event` | `eventId`, `release`, `environment`, `level`, `exception` (`type`, `value`) and the top 5 stack `frames`; `null` without `--event` |
+| `event` | `source` (`sentry`, `opentelemetry`, `posthog`, `pino`, `problem-details` or `unknown`), `eventId`, `release`, `environment`, `level`, `exception` (`type`, `value`) and the top 5 stack `frames` (Sentry only; empty for other sources); `null` without `--event` |
 | `notes` | Plain-language warnings: the code moved since that release, no manifest was found, the code is retired, or it is a failure mark and not a thrown error |
 
-Errors (exit 1): `no-code` (no argument and the event has no `callsign.code`: it did not come from
-a registered error, so read its stack trace), `invalid-identifier`, `not-found`. A file that is not
-a JSON object, or a missing, oversized or unreadable event file, is `event-invalid` (exit 2). An empty
-identifier argument is `invalid-identifier`, not `no-code`.
+Errors (exit 1): `no-code` (no argument and the event carries no Callsign code: it did not come
+from a registered error, so read its stack trace), `invalid-identifier`, `not-found`. In a batch, a
+failed code appears as `{ code, ok: false, error }` in `results` and the command exits 1. A file
+that is not a JSON object, or a missing, oversized or unreadable event file, is `event-invalid`
+(exit 2). An empty identifier argument is `invalid-identifier`, not `no-code`.
 
 ## list
 

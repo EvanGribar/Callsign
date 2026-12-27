@@ -10,7 +10,7 @@ of materials, and can be verified with one command. To report a vulnerability, s
 
 | Part | Reads | Writes | Network |
 |---|---|---|---|
-| CLI (`callsign ...`) | Source files that match `include`, `callsign.config.json`, the registry, the baseline, release manifests, git history (for `--changed` and `diff`) | Only: source files, when you run `generate` (adds or changes the code in an error); the registry; the baseline; `callsign.config.json` (`init`); `manifest --out`; and CI and `AGENTS.md` files (`setup`) | None |
+| CLI (`callsign ...`) | Source files that match `include`, `callsign.config.json`, the registry, the baseline, release manifests, git history (for `--changed` and `diff`) | Only: source files (`generate`, `check --fix`, `annotate --apply`, `eject`); the registry (`generate`, `recover`, `check --fix`); the baseline (`baseline`, `check --fix`); `callsign.config.json` (`init`, `setup`); `manifest --out`; a SARIF report (`check --sarif-file`); CI and `AGENTS.md` files (`setup`); and removals (`eject`). `lsp` applies workspace edits when the editor asks | None |
 | Runtime (`@callsign/runtime`) | Nothing | Nothing | None. It has no dependencies. |
 | GitHub Action | Your checkout | The job summary, and a pull request comment only if you turn `comment` on | Downloads the pinned, self-contained CLI release tarball from GitHub (zero npm registry calls for bundled releases; see below) |
 | Installer (`callsign-install.mjs`) | `package.json` (and lockfiles), plus Python (`pyproject.toml`, `requirements*.txt`, `*.py`, virtualenv) and Go (`go.mod`, `*.go`) project markers | For JS/TS: what your package manager writes (restored on failure); without `package.json`: `.callsign/cli/`; for Python: installs the verified wheel into an active or project virtualenv (or writes `callsign/__init__.py` with `--vendor-python`); for Go: updates `go.mod` via `go get`; plus `callsign setup`'s files | Downloads the needed GitHub release assets (CLI tarball, JS runtime tarball when `package.json` is present, and Python wheel when Python is detected), checks every SHA-256 before installing (recording the release URL and the integrity computed from those verified copies for JS/TS, and restoring `package.json` and lockfiles on failure), and runs `go get` for Go projects |
@@ -101,14 +101,14 @@ With the [GitHub CLI](https://cli.github.com/), download a file from the release
 was built by this repository's workflow:
 
 ```bash
-gh release download v1.0.1 --repo EvanGribar/Callsign --pattern 'callsign-cli-*.tgz'
-gh attestation verify callsign-cli-1.0.1.tgz --repo EvanGribar/Callsign
+gh release download v1.0.2 --repo EvanGribar/Callsign --pattern 'callsign-cli-*.tgz'
+gh attestation verify callsign-cli-1.0.2.tgz --repo EvanGribar/Callsign
 ```
 
 Without it, compare checksums:
 
 ```bash
-gh release download v1.0.1 --repo EvanGribar/Callsign --pattern SHA256SUMS
+gh release download v1.0.2 --repo EvanGribar/Callsign --pattern SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 

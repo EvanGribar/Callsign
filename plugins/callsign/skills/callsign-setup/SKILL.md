@@ -53,15 +53,15 @@ URLs are final, and you can download it without the GitHub API, `gh` or a login.
 release only if the user asks for one, and then read its notes first.
 
 <!-- callsign:pinned-release:start -->
-Pinned release: **v1.0.1**
+Pinned release: **v1.0.2**
 
 | File | URL | SHA-256 |
 | --- | --- | --- |
-| runtime | https://github.com/EvanGribar/Callsign/releases/download/v1.0.1/callsign-runtime-1.0.1.tgz | `1e5bd93c2b653544987869ae4395a659e4870ba542be4d444f25f6910716a231` |
-| cli | https://github.com/EvanGribar/Callsign/releases/download/v1.0.1/callsign-cli-1.0.1.tgz | `6023daabad058ccd0b74a35aab3898906c11e7fb5fc121da2a8a3d1db7d00004` |
-| cli-bundle | https://github.com/EvanGribar/Callsign/releases/download/v1.0.1/callsign-cli-bundle-1.0.1.mjs | `8b1520e7fe7e92198abf2bd3d03d1ebf29761692d8386095d3505c46630bc161` |
-| installer | https://github.com/EvanGribar/Callsign/releases/download/v1.0.1/callsign-install.mjs | `dcea2af45b78b0c33b63aaeb30cb951cbcfe3ac61512d52bd5146e54725c3c9d` |
-| python | https://github.com/EvanGribar/Callsign/releases/download/v1.0.1/callsign_runtime-1.0.1-py3-none-any.whl | `b86f42cb39fad2f08609b45eeec357d3da945613a5345aeed5b2d93ced38732e` |
+| runtime | https://github.com/EvanGribar/Callsign/releases/download/v1.0.2/callsign-runtime-1.0.2.tgz | `13f50ef90553c271e35233fd8c3b754ce0a9241f8f3ddd01b5df72c8ed71d300` |
+| cli | https://github.com/EvanGribar/Callsign/releases/download/v1.0.2/callsign-cli-1.0.2.tgz | `a8afe029563ac7f0c8793b18989db14651ef2cd4f38f38341122217434462c35` |
+| cli-bundle | https://github.com/EvanGribar/Callsign/releases/download/v1.0.2/callsign-cli-bundle-1.0.2.mjs | `f82f77663d67fd6036125a95a6026596da1f0777a9541ff622dec54b9139e61a` |
+| installer | https://github.com/EvanGribar/Callsign/releases/download/v1.0.2/callsign-install.mjs | `8fb9008567a83a6d3a7073bae4e4817e70ad3152a332f7f012df3d3bfe9ddabc` |
+| python | https://github.com/EvanGribar/Callsign/releases/download/v1.0.2/callsign_runtime-1.0.2-py3-none-any.whl | `04ae6569968372ebd2119756e36abd09f36e021c0ca138e7133b43bac072d8f2` |
 <!-- callsign:pinned-release:end -->
 
 Both packages share one version. Always install the runtime and the CLI from the same release, and
@@ -96,8 +96,9 @@ throws, or Python/Go runtime steps if no venv/`go` toolchain ran): follow
 [references/frameworks.md](references/frameworks.md),
 [references/monitoring.md](references/monitoring.md) and
 [references/enforcement.md](references/enforcement.md) for those, then go to step 7. Setup is safe
-to run again. In a monorepo it asks for one setup per package
-(`callsign --cwd <package> setup --namespace NS`): read [references/monorepos.md](references/monorepos.md).
+to run again. In a monorepo, run it once at the repository root: it creates a shared root config,
+a thin config with its own namespace in each package, generates codes, and adds one root CI
+workflow and agent section. Read [references/monorepos.md](references/monorepos.md).
 Pass `--no-agents` or `--ci none` to leave those alone, `--vendor-python` to copy `callsign/__init__.py`
 into a Python repo instead of using a virtualenv, and `--no-setup` to install only.
 

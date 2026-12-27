@@ -22,6 +22,7 @@ Lives at the project root. Every field is optional. `callsign init` writes one l
 
 | Field | Default | Meaning |
 |---|---|---|
+| `extends` | none | Inherit shared settings from the nearest workspace root config (`"//"`) or a path relative to this config file that stays inside the workspace root. See [Shared root configuration](monorepos.md#shared-root-configuration-extends) |
 | `namespace` | `"APP"` | Prefix of every code: 2 to 10 characters, a capital letter followed by capitals or digits |
 | `include` | `["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]` | Glob patterns of files to scan, relative to the project root |
 | `exclude` | `[]` | Glob patterns to skip, added to the built-in exclusions below |
