@@ -13,7 +13,7 @@
 //                   type it did not print before.
 //   runtime.json    the exports of every @callsign/runtime subpath and what kind of value each is.
 //                   The current runtime must still have all of them.
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -115,6 +115,36 @@ export function runV2Scenario(bin, dir) {
   return shapes;
 }
 
+async function recordShapeAsync(shapes, bin, dir, name, args, expectCodes = [0, 1]) {
+  const r = await runCliAsync(bin, dir, args);
+  if (r.json && expectCodes.includes(r.code) && r.json.command === name.split(":")[0].split(".")[0]) {
+    merge((shapes[name] ??= {}), shapeOf(r.json));
+  }
+  return r;
+}
+
+/** Async variant of runV2Scenario. */
+export async function runV2ScenarioAsync(bin, dir) {
+  writeFiles(dir, { ...SOURCE, ...V2_FAILURE_SOURCE });
+  writeFileSync(join(dir, "callsign.config.json"), JSON.stringify(CONFIG));
+  const shapes = {};
+  await runCliAsync(bin, dir, ["generate", "--json"]);
+  await runCliAsync(bin, dir, ["manifest", "--release", "1.0.0", "--out", "callsign-manifest-1.0.0.json", "--json"]);
+  await recordShapeAsync(shapes, bin, dir, "exposure", ["exposure", "--json"]);
+  await recordShapeAsync(shapes, bin, dir, "annotate.plan", ["annotate", "--plan", "--json"]);
+  const planPath = join(dir, ".callsign/annotation-plan.json");
+  if (existsSync(planPath)) {
+    const plan = JSON.parse(readFileSync(planPath, "utf8"));
+    if (Array.isArray(plan.entries) && plan.entries.length > 0) {
+      plan.entries[0].decision = "accept";
+      writeFileSync(planPath, JSON.stringify(plan, null, 2) + "\n");
+    }
+    await recordShapeAsync(shapes, bin, dir, "annotate.apply", ["annotate", "--apply", "--json"]);
+    rmSync(planPath, { force: true });
+  }
+  return shapes;
+}
+
 /** A stable choice among random codes: the site in src/payments.ts that throws a plain Error. */
 export function pickCode(reg) {
   const hit = Object.entries(reg.errors).find(([, e]) => e.file === "src/payments.ts" && e.kind === "Error");
@@ -138,6 +168,22 @@ export function runCli(bin, cwd, args) {
     json = JSON.parse(out);
   } catch {}
   return { code, out, err, json };
+}
+
+/** Async variant of runCli for tests that run many CLI invocations concurrently. */
+export function runCliAsync(bin, cwd, args) {
+  return new Promise((resolve) => {
+    execFile(process.execPath, [bin, "--cwd", cwd, ...args], { encoding: "utf8" }, (error, stdout, stderr) => {
+      const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
+      const out = stdout ?? "";
+      const err = stderr ?? "";
+      let json = null;
+      try {
+        json = JSON.parse(out);
+      } catch {}
+      resolve({ code, out, err, json });
+    });
+  });
 }
 
 /** The JSON types at every key path. Objects keyed by identifiers collapse to `{code}`. */
@@ -236,6 +282,118 @@ export function runScenario(bin, dir, options = {}) {
     rmSync(isolated, { recursive: true, force: true });
   }
   return shapes;
+}
+
+async function runMainScenarioAsync(bin, dir) {
+  writeFiles(dir, SOURCE);
+  writeFileSync(join(dir, "callsign.config.json"), JSON.stringify(CONFIG));
+  const shapes = {};
+  const record = (name, args, expectCodes = [0, 1]) => recordShapeAsync(shapes, bin, dir, name, args, expectCodes);
+  const recordAll = async (entries) => {
+    const parts = await Promise.all(
+      entries.map(async ([name, args, expectCodes]) => {
+        const part = {};
+        await recordShapeAsync(part, bin, dir, name, args, expectCodes);
+        return part;
+      }),
+    );
+    for (const part of parts) for (const [name, shape] of Object.entries(part)) merge((shapes[name] ??= {}), shape);
+  };
+  await recordAll([
+    ["scan", ["scan", "--json"]],
+    ["generate.dry-run", ["generate", "--dry-run", "--json"]],
+    ["check.failing", ["check", "--json"]],
+  ]);
+  await record("generate", ["generate", "--json"]);
+  const reg = JSON.parse(readFileSync(join(dir, ".callsign/errors.json"), "utf8"));
+  const first = pickCode(reg);
+  await recordAll([
+    ["manifest", ["manifest", "--release", "1.0.0", "--out", "callsign-manifest-1.0.0.json", "--json"]],
+    ["baseline", ["baseline", "--json"]],
+  ]);
+  await recordAll([
+    ["check", ["check", "--json"]],
+    ["list", ["list", "--json"]],
+    ["inspect", ["inspect", first, "--json"]],
+    ["context", ["context", first, "--json"]],
+    ["context.release", ["context", first, "--release", "callsign-manifest-1.0.0.json", "--json"]],
+    ["check.baseline", ["check", "--baseline", "--json"]],
+    ["doctor", ["doctor", "--json"]],
+  ]);
+  // A new error site: registry and source drift apart, then diff against the manifest.
+  writeFileSync(join(dir, "src/orders.ts"), `export function place() {\n  throw new TypeError("Bad order");\n}\n`);
+  await record("check.drift", ["check", "--json"]);
+  await record("generate.after-change", ["generate", "--json"]);
+  await recordAll([
+    ["diff", ["diff", "callsign-manifest-1.0.0.json", "current", "--json"]],
+    ["diff.markdown", ["diff", "callsign-manifest-1.0.0.json", "current", "--markdown"]],
+    ["inspect.manifest", ["inspect", first, "--manifest", "callsign-manifest-1.0.0.json", "--json"]],
+    ["inspect.unknown", ["inspect", "APP-00000000", "--json"], [0, 1, 2]],
+  ]);
+  // Remove the new file again so the project on disk matches the recorded manifest's sources.
+  rmSync(join(dir, "src/orders.ts"));
+  await runCliAsync(bin, dir, ["generate"]);
+  return shapes;
+}
+
+async function runInitAsync(bin, dir) {
+  writeFiles(dir, SOURCE);
+  const shapes = {};
+  await recordShapeAsync(shapes, bin, dir, "init", ["init", "--json"]);
+  return shapes;
+}
+
+async function runSetupAsync(bin, dir) {
+  writeFiles(dir, SOURCE);
+  const shapes = {};
+  await recordShapeAsync(shapes, bin, dir, "setup", ["setup", "--ci", "none", "--no-agents", "--json"]);
+  return shapes;
+}
+
+async function runRecoverAsync(bin, dir) {
+  writeFiles(dir, SOURCE);
+  writeFileSync(join(dir, "callsign.config.json"), JSON.stringify(CONFIG));
+  await runCliAsync(bin, dir, ["generate"]);
+  execFileSync("git", ["init", "-q"], { cwd: dir, stdio: "ignore" });
+  execFileSync("git", ["config", "user.email", "compat@example.com"], { cwd: dir, stdio: "ignore" });
+  execFileSync("git", ["config", "user.name", "Callsign Compat"], { cwd: dir, stdio: "ignore" });
+  execFileSync("git", ["add", "-A"], { cwd: dir, stdio: "ignore" });
+  execFileSync("git", ["commit", "-q", "--no-verify", "--no-gpg-sign", "-m", "initial"], { cwd: dir, stdio: "ignore" });
+  const shapes = {};
+  await recordShapeAsync(shapes, bin, dir, "recover", ["recover", "--dry-run", "--json"]);
+  return shapes;
+}
+
+async function runEjectAsync(bin, dir) {
+  writeFiles(dir, SOURCE);
+  writeFileSync(join(dir, "callsign.config.json"), JSON.stringify(CONFIG));
+  await runCliAsync(bin, dir, ["generate"]);
+  const shapes = {};
+  await recordShapeAsync(shapes, bin, dir, "eject.dry-run", ["eject", "--dry-run", "--json"]);
+  await recordShapeAsync(shapes, bin, dir, "eject", ["eject", "--json"]);
+  return shapes;
+}
+
+/** Async variant of runScenario: independent scenarios and read-only commands run concurrently. */
+export async function runScenarioAsync(bin, dir, options = {}) {
+  const isolated = tempDir("scenario-isolated");
+  try {
+    const [mainShapes, initShapes, setupShapes, recoverShapes, ejectShapes, v2Shapes] = await Promise.all([
+      runMainScenarioAsync(bin, dir),
+      runInitAsync(bin, join(isolated, "init")),
+      runSetupAsync(bin, join(isolated, "setup")),
+      runRecoverAsync(bin, join(isolated, "recover")),
+      runEjectAsync(bin, join(isolated, "eject")),
+      runV2ScenarioAsync(bin, options.v2Dir ?? join(isolated, "project-v2")),
+    ]);
+    const shapes = {};
+    for (const part of [mainShapes, initShapes, setupShapes, recoverShapes, ejectShapes, v2Shapes]) {
+      for (const [name, shape] of Object.entries(part)) merge((shapes[name] ??= {}), shape);
+    }
+    return shapes;
+  } finally {
+    rmSync(isolated, { recursive: true, force: true });
+  }
 }
 
 /** Exports of each runtime subpath, from its package.json "exports" map. */
