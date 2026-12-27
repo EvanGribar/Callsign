@@ -5,7 +5,7 @@ Callsign runtime for Python: carries persistent error codes on exception objects
 Install directly from a Callsign GitHub release wheel (no repository clone or build step):
 
 ```bash
-pip install https://github.com/EvanGribar/Callsign/releases/download/v1.0.1/callsign_runtime-1.0.1-py3-none-any.whl
+pip install https://github.com/EvanGribar/Callsign/releases/download/v1.0.2/callsign_runtime-1.0.2-py3-none-any.whl
 ```
 
 See [docs/languages.md](../../docs/languages.md) in the Callsign repository.
