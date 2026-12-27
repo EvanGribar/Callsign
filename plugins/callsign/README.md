@@ -35,9 +35,9 @@ The skills are instructions only. When you ask your agent to set Callsign up, th
   `github.com/EvanGribar/Callsign/releases` (Callsign is not on the npm registry). The release and
   its SHA-256 hashes are written in the skill, so the agent does not look up the newest version
   unless you ask for it;
-- run the locally installed `callsign` command (`init`, `generate`, `check`, `inspect`) in your
-  project, which edits source files to add codes and writes `callsign.config.json` and
-  `.callsign/errors.json`;
+- run the locally installed `callsign` command (`setup`, `init`, `generate`, `check`, `inspect`,
+  `context`) in your project, which edits source files to add codes and writes
+  `callsign.config.json` and `.callsign/errors.json`;
 - edit `AGENTS.md` or `CLAUDE.md` and your CI workflow, as you asked.
 
 Callsign itself runs entirely on your machine. It has no account, no telemetry, no hosted service
