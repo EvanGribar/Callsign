@@ -16,9 +16,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 // @ts-expect-error plain ES module without types
-import { readSurface } from "../../../scripts/cli-surface.mjs";
+import { readSurfaceAsync } from "../../../scripts/cli-surface.mjs";
 // @ts-expect-error plain ES module without types
-import { compareRuntime, compareShapes, listReleases, pickCode, releasesDir, runCli, runScenario, runtimeSurface, tempDir } from "../../../scripts/compat-lib.mjs";
+import { compareRuntime, compareShapes, listReleases, pickCode, releasesDir, runCliAsync, runScenarioAsync, runtimeSurface, tempDir } from "../../../scripts/compat-lib.mjs";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const BIN = join(ROOT, "packages/cli/dist/bin.js");
@@ -48,19 +48,19 @@ describe("recorded releases", () => {
   });
 
   // One run of the standard scenario with the current CLI is shared by every release below.
-  let current: Record<string, Record<string, string[]>> | undefined;
-  const currentShapes = () => (current ??= runScenario(BIN, join(fresh("scenario"), "project")));
+  let current: Promise<Record<string, Record<string, string[]>>> | undefined;
+  const currentShapes = () => (current ??= runScenarioAsync(BIN, join(fresh("scenario"), "project")));
 
-  it(
+  it.concurrent(
     "current CLI covers every command that accepts --json",
-    () => {
-      const surface: { commands: Record<string, string[]> } = readSurface(BIN);
+    async () => {
+      const surface: { commands: Record<string, string[]> } = await readSurfaceAsync(BIN);
       const jsonCommands = Object.entries(surface.commands)
         .filter(([, flags]) => flags.includes("--json"))
         .map(([name]) => name);
       expect(jsonCommands.length).toBeGreaterThanOrEqual(15);
 
-      const shapes = currentShapes();
+      const shapes = await currentShapes();
       const missing = jsonCommands.filter((cmd) => {
         const matchingKeys = Object.keys(shapes).filter((k) => k.split(":")[0].split(".")[0] === cmd);
         return matchingKeys.length === 0 || matchingKeys.every((k) => Object.keys(shapes[k] ?? {}).length === 0);
@@ -77,18 +77,18 @@ describe("recorded releases", () => {
     describe(`v${version}`, () => {
       const dir = join(releasesDir(ROOT), version);
 
-      it("current CLI keeps every identifier from that release's project", () => {
+      it.concurrent("current CLI keeps every identifier from that release's project", async () => {
         const work = join(fresh("project"), "p");
         cpSync(join(dir, "project"), work, { recursive: true });
         const before = readJson(join(work, ".callsign/errors.json"));
         expect(Object.keys(before.errors).length).toBeGreaterThan(0);
 
         // Reading it: the old registry is valid for the current CLI.
-        const listed = runCli(BIN, work, ["list", "--json"]);
+        const listed = await runCliAsync(BIN, work, ["list", "--json"]);
         expect(listed.code, listed.err).toBe(0);
 
         // Reconciling it: old codes are untouched, whatever newer detection adds.
-        const gen = runCli(BIN, work, ["generate", "--json"]);
+        const gen = await runCliAsync(BIN, work, ["generate", "--json"]);
         expect(gen.code, gen.out + gen.err).toBe(0);
         const after = readJson(join(work, ".callsign/errors.json"));
         for (const [code, entry] of Object.entries<any>(before.errors)) {
@@ -104,20 +104,22 @@ describe("recorded releases", () => {
         expect(written).toBe(`${JSON.stringify(after, null, 2)}\n`);
         const kept = { ...after, errors: Object.fromEntries(Object.entries(after.errors).filter(([code]) => code in before.errors)) };
         expect(`${JSON.stringify(kept, null, 2)}\n`).toBe(lf(readFileSync(join(dir, "project/.callsign/errors.json"), "utf8")));
-        expect(runCli(BIN, work, ["check", "--json"]).json.ok).toBe(true);
-
+        const code = pickCode(before);
         // Its release manifest still works with `diff` and `inspect`, and nothing was retired.
-        const diff = runCli(BIN, work, ["diff", "callsign-manifest-1.0.0.json", "current", "--json"]);
+        const [checked, diff, inspected] = await Promise.all([
+          runCliAsync(BIN, work, ["check", "--json"]),
+          runCliAsync(BIN, work, ["diff", "callsign-manifest-1.0.0.json", "current", "--json"]),
+          runCliAsync(BIN, work, ["inspect", code, "--manifest", "callsign-manifest-1.0.0.json", "--json"]),
+        ]);
+        expect(checked.json.ok).toBe(true);
         expect(diff.code, diff.out + diff.err).toBe(0);
         expect(diff.json.summary.retired).toBe(0);
-        const code = pickCode(before);
-        const inspected = runCli(BIN, work, ["inspect", code, "--manifest", "callsign-manifest-1.0.0.json", "--json"]);
         expect(inspected.code, inspected.out + inspected.err).toBe(0);
       });
 
       const v2Source = join(dir, "project-v2");
       if (existsSync(v2Source)) {
-        it("current CLI keeps every throw and failure code from that release's v2 project", () => {
+        it.concurrent("current CLI keeps every throw and failure code from that release's v2 project", async () => {
           const work = join(fresh("project-v2"), "p");
           cpSync(v2Source, work, { recursive: true });
           const before = readJson(join(work, ".callsign/errors.json"));
@@ -126,10 +128,10 @@ describe("recorded releases", () => {
           expect(beforeEntries.some(([, e]) => e.type === "failure-site" && e.status === "active")).toBe(true);
           expect(beforeEntries.some(([, e]) => e.type !== "failure-site" && e.status === "active")).toBe(true);
 
-          const listed = runCli(BIN, work, ["list", "--json"]);
+          const listed = await runCliAsync(BIN, work, ["list", "--json"]);
           expect(listed.code, listed.err).toBe(0);
 
-          const gen = runCli(BIN, work, ["generate", "--json"]);
+          const gen = await runCliAsync(BIN, work, ["generate", "--json"]);
           expect(gen.code, gen.out + gen.err).toBe(0);
           const after = readJson(join(work, ".callsign/errors.json"));
           expect(after.schemaVersion).toBe(2);
@@ -140,22 +142,20 @@ describe("recorded releases", () => {
             expect(after.errors[code].type, code).toBe(entry.type);
           }
 
-          const checked = runCli(BIN, work, ["check", "--json"]);
-          expect(checked.code, checked.out + checked.err).toBe(0);
-          expect(checked.json.ok).toBe(true);
-
-          const diff = runCli(BIN, work, ["diff", "callsign-manifest-1.0.0.json", "current", "--json"]);
-          expect(diff.code, diff.out + diff.err).toBe(0);
-          expect(diff.json.summary.retired).toBe(0);
-
           const throwCode = pickCode(before);
           const failureCode = beforeEntries.find(([, e]) => e.type === "failure-site" && e.status === "active")![0];
-          for (const code of [throwCode, failureCode]) {
-            const inspected = runCli(BIN, work, ["inspect", code, "--manifest", "callsign-manifest-1.0.0.json", "--json"]);
-            expect(inspected.code, inspected.out + inspected.err).toBe(0);
-          }
-
-          const exposure = runCli(BIN, work, ["exposure", "--json"]);
+          const [checked, diff, inspectedThrow, inspectedFailure, exposure] = await Promise.all([
+            runCliAsync(BIN, work, ["check", "--json"]),
+            runCliAsync(BIN, work, ["diff", "callsign-manifest-1.0.0.json", "current", "--json"]),
+            runCliAsync(BIN, work, ["inspect", throwCode, "--manifest", "callsign-manifest-1.0.0.json", "--json"]),
+            runCliAsync(BIN, work, ["inspect", failureCode, "--manifest", "callsign-manifest-1.0.0.json", "--json"]),
+            runCliAsync(BIN, work, ["exposure", "--json"]),
+          ]);
+          expect(checked.code, checked.out + checked.err).toBe(0);
+          expect(checked.json.ok).toBe(true);
+          expect(diff.code, diff.out + diff.err).toBe(0);
+          expect(diff.json.summary.retired).toBe(0);
+          for (const result of [inspectedThrow, inspectedFailure]) expect(result.code, result.out + result.err).toBe(0);
           expect(exposure.code, exposure.out + exposure.err).toBe(0);
           expect(exposure.json.ok).toBe(true);
           expect(exposure.json.summary.failureAnnotations).toBeGreaterThan(0);
@@ -165,7 +165,7 @@ describe("recorded releases", () => {
             const path = join(work, file);
             writeFileSync(path, readFileSync(path, "utf8").replace(/^.*callsign:failure.*\r?\n/gm, ""));
           }
-          const removed = runCli(BIN, work, ["generate", "--json"]);
+          const removed = await runCliAsync(BIN, work, ["generate", "--json"]);
           expect(removed.code, removed.out + removed.err).toBe(0);
           const last = readJson(join(work, ".callsign/errors.json"));
           expect(last.schemaVersion).toBe(2);
@@ -173,18 +173,19 @@ describe("recorded releases", () => {
         });
       }
 
-      it("current CLI still prints every field that release printed", () => {
+      it.concurrent("current CLI still prints every field that release printed", async () => {
         const then = readJson(join(dir, "shapes.json"));
         const problems: string[] = [];
+        const shapes = await currentShapes();
         for (const [command, shape] of Object.entries<any>(then)) {
-          const now = currentShapes()[command];
+          const now = shapes[command];
           if (!now) problems.push(`${command}: no longer produces JSON`);
           else problems.push(...compareShapes(command, shape, now));
         }
         expect(problems).toEqual([]);
       });
 
-      it("current runtime still exports everything that release did", async () => {
+      it.concurrent("current runtime still exports everything that release did", async () => {
         const then = readJson(join(dir, "runtime.json"));
         expect(existsSync(join(RUNTIME, "dist"))).toBe(true);
         expect(compareRuntime(then, await runtimeSurface(RUNTIME))).toEqual([]);
