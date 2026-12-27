@@ -46,6 +46,7 @@ export async function bundleCli(pkgDir, outDir) {
       entryFileNames: "[name].js",
       chunkFileNames: "[name]-[hash].js",
       sourcemap: false,
+      minify: true,
     });
   } finally {
     await bundle.close();
