@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { CiCoverage, isDirectory, readTextFile, type CiProject } from "./ci-coverage.js";
 import { docsUrl } from "./constants.js";
+import { describeFsError } from "./fs-error.js";
 import type { DoctorAutoFixAction } from "./hints.js";
 import { detectCliRunner, formatCliCommand, readPackageJson, suggestNamespace, suggestProjectName, upToRepoRoot, type PackageJson } from "./runner.js";
 import { toPosix } from "./util.js";
@@ -62,18 +63,23 @@ function shown(root: string, dir: string, file: string): string {
 }
 
 /** CI config files at well-known paths: relative to the project root, and the directory (a repository level) each belongs to. */
-function ciFiles(root: string): { file: string; dir: string }[] {
+function ciFiles(root: string): { files: { file: string; dir: string }[]; unreadable: { path: string; reason: string }[] } {
   const files: { file: string; dir: string }[] = [];
+  const unreadable: { path: string; reason: string }[] = [];
   for (const dir of upToRepoRoot(root)) {
     const workflows = join(dir, ".github", "workflows");
     if (isDirectory(workflows)) {
-      for (const f of readdirSync(workflows)) if (/\.ya?ml$/.test(f)) files.push({ file: shown(root, dir, `.github/workflows/${f}`), dir });
+      try {
+        for (const f of readdirSync(workflows)) if (/\.ya?ml$/.test(f)) files.push({ file: shown(root, dir, `.github/workflows/${f}`), dir });
+      } catch (err) {
+        unreadable.push({ path: shown(root, dir, ".github/workflows"), reason: describeFsError(err) });
+      }
     }
     for (const f of [".gitlab-ci.yml", ".circleci/config.yml", "azure-pipelines.yml", "bitbucket-pipelines.yml", "Jenkinsfile", ".buildkite/pipeline.yml"]) {
       if (existsSync(join(dir, f))) files.push({ file: shown(root, dir, f), dir });
     }
   }
-  return files;
+  return { files, unreadable };
 }
 
 /** The project's package.json scripts, and the workspace root's when the project is a package below it. */
@@ -89,8 +95,23 @@ function ciProject(root: string, pkg: PackageJson | null): CiProject {
 }
 
 export function checkCi(root: string, pkg: PackageJson | null, runner = detectCliRunner(root).runner): DoctorCheck {
-  const files = ciFiles(root);
+  const { files, unreadable } = ciFiles(root);
   const project = ciProject(root, pkg);
+  if (unreadable.length > 0) {
+    const paths = unreadable.map((u) => u.path);
+    return {
+      id: "ci",
+      status: "warn",
+      message: `Cannot read CI configuration: ${paths.join(", ")}`,
+      details: unreadable.map((u) => `${u.path}: ${u.reason}`),
+      fix: {
+        action: "add-ci-check",
+        command: null,
+        autoFixable: false,
+        instructions: `Make ${paths.join(", ")} readable, then run \`${formatCliCommand(runner, "doctor")}\` again.`,
+      },
+    };
+  }
   const found = files.filter(({ file, dir }) => {
     const text = readTextFile(join(root, file), (p) => readFileSync(p, "utf8"));
     return text !== null && new CiCoverage(dir, project).runsCheck(text);

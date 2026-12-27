@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve as resolvePath } from "node:path";
 import { Command, CommanderError } from "commander";
 import { CURRENT, DEFAULT_PLAN, docsUrl, EXIT, VERSION } from "./constants.js";
+import { fsError, isFsError } from "./fs-error.js";
 import { formatAutoFixCommand, type AutoFixAction } from "./hints.js";
 import { detectCliRunner, formatCliCommand, formatCliJsonCommand } from "./runner.js";
 import { describeSite as describe, normalizeRelPosix, stripControls } from "./util.js";
@@ -100,6 +101,7 @@ function errorType(err: unknown): string {
   if (!(err instanceof Error)) return "internal";
   switch (err.name) {
     case "UsageError":
+    case "FileError":
       return "usage";
     case "ConfigError":
       return "config-invalid";
@@ -152,6 +154,11 @@ function errorAdvice(err: unknown, version: string, runner: string): { hint: str
     case "UsageError":
       return {
         hint: `Check the CLI flags and arguments with \`${cmd("--help")}\` (or \`${cmd("<command> --help")}\`).`,
+        docs: docsUrl(version, "cli.md"),
+      };
+    case "FileError":
+      return {
+        hint: "Check that the path exists and that you have permission to read or write it, then re-run the command.",
         docs: docsUrl(version, "cli.md"),
       };
     case "ConfigError":
@@ -264,7 +271,10 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         | undefined;
       try {
         exitCode = await fn(...args);
-      } catch (err) {
+      } catch (caught) {
+        const err = isFsError(caught)
+          ? fsError("access", caught.path ?? (caught as { dest?: string }).dest ?? "the requested path", caught)
+          : caught;
         const type = errorType(err);
         const details = (err as { details?: string[] }).details ?? [];
         const workspace = (err as { workspace?: string }).workspace;
@@ -637,8 +647,12 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
                 ? JSON.stringify((await import("./sarif.js")).formatSarif(r, { version: VERSION }), null, 2)
                 : undefined;
             if (sarifPath !== undefined && sarifJson !== undefined) {
-              mkdirSync(dirname(sarifPath), { recursive: true });
-              writeFileSync(sarifPath, `${sarifJson}\n`);
+              try {
+                mkdirSync(dirname(sarifPath), { recursive: true });
+                writeFileSync(sarifPath, `${sarifJson}\n`);
+              } catch (err) {
+                throw fsError("write", opts.sarifFile!, err);
+              }
             }
             if (format === "json") emit("check", r.ok, formatJson());
             else if (format === "sarif") io.out(sarifJson!);
@@ -1166,8 +1180,12 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         if (opts.out) {
           const { resolveInside } = await import("./boundary.js");
           const outPath = resolveInside(root(), opts.out, "--out");
-          mkdirSync(dirname(outPath), { recursive: true });
-          writeFileSync(outPath, body);
+          try {
+            mkdirSync(dirname(outPath), { recursive: true });
+            writeFileSync(outPath, body);
+          } catch (err) {
+            throw fsError("write", opts.out, err);
+          }
           if (json) emit("manifest", true, { path: opts.out, errors: Object.keys(m.errors).length });
           else io.out(`Wrote ${opts.out} (${Object.keys(m.errors).length} errors, release ${m.release})`);
         } else if (json) {
