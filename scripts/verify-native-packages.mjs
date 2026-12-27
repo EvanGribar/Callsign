@@ -4,7 +4,7 @@
 //   node scripts/verify-native-packages.mjs <release-dir> [--require-all]
 // Packages whose toolchain is missing are skipped unless --require-all is given (CI release job).
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 

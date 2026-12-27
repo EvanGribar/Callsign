@@ -5,7 +5,7 @@ import { mintCode } from "../ids.js";
 import { restorableCodes } from "../restore.js";
 import { findReuses, retiredHistory } from "../integrity.js";
 import { findDuplicates, reconcile, registryPath, serializeRegistry } from "../registry.js";
-import type { ErrorSite, FileScan } from "../scan-types.js";
+import type { ErrorSite } from "../scan-types.js";
 import { splitSites } from "../sites.js";
 import { collectProjectValidSites } from "./diagnostics.js";
 import {

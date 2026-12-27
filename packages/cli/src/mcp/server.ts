@@ -195,7 +195,6 @@ class McpServer {
   private buffer = "";
   private queue: Promise<void> = Promise.resolve();
   private exitResolve: ((code: number) => void) | null = null;
-  private initialized = false;
   private readonly input: Readable;
   private readonly output: Writable;
   private readonly stderr: Writable;
@@ -290,7 +289,6 @@ class McpServer {
       case "initialize": {
         const asked = typeof params.protocolVersion === "string" ? params.protocolVersion : "";
         const protocolVersion = (SUPPORTED_PROTOCOLS as readonly string[]).includes(asked) ? asked : SUPPORTED_PROTOCOLS[0];
-        this.initialized = true;
         return {
           protocolVersion,
           capabilities: { tools: { listChanged: false } },

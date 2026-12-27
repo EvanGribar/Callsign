@@ -18,12 +18,6 @@ const { parse } = require("@babel/parser");
 const PACKAGES = ["packages/cli", "packages/runtime"];
 const SOURCE_EXTS = new Set([".ts", ".tsx", ".mts", ".cts"]);
 const CONSUMER_EXTS = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]);
-// Dead zero-reference functions tracked for removal in a separate issue; do not expand this list.
-const KNOWN_DEAD_EXPORTS = new Set([
-  "packages/cli/src/errors.ts:constInitializers",
-  "packages/cli/src/languages/native/common.ts:afterLine",
-  "packages/cli/src/languages/text.ts:nextLineStart",
-]);
 
 function toPosix(p) {
   return p.replace(/\\/g, "/");
@@ -368,7 +362,6 @@ export function checkInternalExports(rootDir) {
     for (const exp of exports) {
       if (importedNames?.has("*") || importedNames?.has(exp.name)) continue;
       const relFile = toPosix(relative(absRoot, file));
-      if (KNOWN_DEAD_EXPORTS.has(`${relFile}:${exp.name}`)) continue;
       problems.push({
         file: relFile,
         line: exp.line,

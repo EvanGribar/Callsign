@@ -21,7 +21,7 @@ import {
 } from "./errors.js";
 import { packageErrors } from "./packages.js";
 import { ancestorsAt, collectMarks, markToSite } from "./failure-marks.js";
-import { createFailureCollector, isFailureFile, scanFailureAst, type FailureCollector, type FailureReport, type RawComment } from "./failures.js";
+import { createFailureCollector, isFailureFile, scanFailureAst, type FailureCollector, type RawComment } from "./failures.js";
 import { toPosix } from "./util.js";
 import { subpathImportResolver, withWorkspaceCache, workspaceModules } from "./workspaces.js";
 import { languageOf } from "./languages/catalog.js";
