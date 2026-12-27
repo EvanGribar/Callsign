@@ -99,8 +99,9 @@ recommendation, and ask before changing `enforcement` in `callsign.config.json`:
 to set, not yours. (An older CLI has no `advice`: `throwSummary.ambiguous` in `scan --json` is the
 same count.)
 
-In a monorepo, run `init` once per app or package, each with its own namespace: read
-[monorepos.md](monorepos.md) first.
+In a monorepo, `callsign setup` at the root configures every package; if you set up by hand, run
+`init` once per app or package, each with its own namespace: read [monorepos.md](monorepos.md)
+first.
 
 ## 5. Wire it into the project
 

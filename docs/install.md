@@ -71,9 +71,9 @@ and sets up the Python wheel or Go module (see [Languages](languages.md)), then 
    enforcement level), and web framework or monitoring wiring it found in your dependencies.
 
 That is one command instead of six, plus the CI and agent-instruction edits you would otherwise
-write by hand. Review `git diff` and commit. In a monorepo it asks for one setup per package (see
-[Monorepos](monorepos.md)). `--ci none` and `--no-agents` leave CI and the agent file alone, and
-`--no-setup` only installs.
+write by hand. Review `git diff` and commit. In a monorepo it sets up every package from the root
+with one shared config and one namespace per package (see [Monorepos](monorepos.md)). `--ci none`
+and `--no-agents` leave CI and the agent file alone, and `--no-setup` only installs.
 
 ## Option 3: by hand
 

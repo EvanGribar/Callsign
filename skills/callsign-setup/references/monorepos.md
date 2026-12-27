@@ -1,9 +1,16 @@
 # Callsign in a monorepo
 
-In a monorepo, run `init` once in each app or package that throws errors, from the root with
-`--cwd <package dir>`, and give each its own namespace (for example `WEB`, `API`). Packages that
-only define shared error classes need no config: Callsign follows imports into their source. A
-single config at the root (one namespace for everything) also works; ask the user if it is unclear.
-Then run `generate` and `check` at the root, which run every project. See the [monorepo guide](https://github.com/EvanGribar/Callsign/blob/main/docs/monorepos.md).
+At a workspace root (`pnpm-workspace.yaml`, `package.json` `workspaces`, `lerna.json`, `nx.json` or
+`rush.json`), run `callsign setup` once from the root. It creates a shared root
+`callsign.config.json`, writes a thin `callsign.config.json` with `"extends": "//"` and a unique
+namespace in each package that has scannable source files, runs `generate` in every package, adds
+one root CI workflow and one root `AGENTS.md` section, and verifies everything with `check`.
+Re-running is safe and never overwrites existing package configs or namespaces.
 
-Never copy a code from one package to another.
+To give the whole repository one namespace instead, run `callsign setup --single-project` (or
+create a single root config with a `namespace`). You can also initialize packages individually
+with `callsign --cwd <package dir> init --namespace WEB`, then run `generate` and `check` at the
+root, which run every project. Packages that only define shared error classes need no config:
+Callsign follows imports into their source.
+
+Never copy a code from one package to another. See the [monorepo guide](https://github.com/EvanGribar/Callsign/blob/main/docs/monorepos.md).

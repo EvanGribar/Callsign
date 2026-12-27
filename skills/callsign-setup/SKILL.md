@@ -96,8 +96,9 @@ throws, or Python/Go runtime steps if no venv/`go` toolchain ran): follow
 [references/frameworks.md](references/frameworks.md),
 [references/monitoring.md](references/monitoring.md) and
 [references/enforcement.md](references/enforcement.md) for those, then go to step 7. Setup is safe
-to run again. In a monorepo it asks for one setup per package
-(`callsign --cwd <package> setup --namespace NS`): read [references/monorepos.md](references/monorepos.md).
+to run again. In a monorepo, run it once at the repository root: it creates a shared root config,
+a thin config with its own namespace in each package, generates codes, and adds one root CI
+workflow and agent section. Read [references/monorepos.md](references/monorepos.md).
 Pass `--no-agents` or `--ci none` to leave those alone, `--vendor-python` to copy `callsign/__init__.py`
 into a Python repo instead of using a virtualenv, and `--no-setup` to install only.
 
