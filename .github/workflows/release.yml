@@ -8,7 +8,7 @@ name: Release
 # job installs the demo app again from the real release URLs.
 #
 # It runs in three ways:
-#   - called by release-please.yml when a release-please release PR is merged (the usual path);
+#   - called by release-please.yml when a merged release PR reaches main (the usual path);
 #     release-please has already created the tag and the release, so this only adds the assets;
 #   - on a pushed vX.Y.Z tag (manual releases, such as v0.1.0);
 #   - by hand (workflow_dispatch) as a dry run: it builds and verifies the tarballs and uploads

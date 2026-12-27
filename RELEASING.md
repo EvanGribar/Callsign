@@ -20,16 +20,22 @@ The packages only change when a release is cut.
 | Branch | Role | What merges into it |
 |---|---|---|
 | `nightly` | Staging: everything finished, released or not | Every pull request and the release PR, squash-merged |
-| `main` | Production, and the default branch, because plugin and skill users install from it | `nightly` after each release, and `hotfix/*` for urgent fixes |
+| `main` | Production, and the default branch, because plugin and skill users install from it | `nightly`, to publish each release, and `hotfix/*` for urgent fixes |
 
 The `Base branch` workflow fails any other pull request into `main`. Both branches must be covered by
 the repository ruleset, which also stops GitHub from deleting `nightly` when it merges into `main`.
 
-**To ship:** merge the release PR into `nightly` and wait for the Release workflow to finish. Then open
-a pull request from `nightly` to `main` titled `Promote X.Y.Z to main` and merge it with **Create a
-merge commit**. Nothing has to be merged back afterwards, and other pull requests can keep merging into
-`nightly` throughout. Anything merged after the release PR also reaches `main` with that promotion, so
-promote soon after the release.
+**To ship:**
+
+1. Merge the release PR into `nightly`. This publishes nothing.
+2. Open a pull request from `nightly` to `main` titled `Promote X.Y.Z to main` and merge it with
+   **Create a merge commit**. That merge publishes the release, so a version never appears under
+   Releases before `main` has it.
+
+Nothing has to be merged back afterwards, and other pull requests can keep merging into `nightly`
+throughout. A release is always built from the release PR's own commit, so whatever merges after it is
+listed in the next changelog, even if the same promotion brings it to `main`. release-please opens no
+new release PR until the merged one is published.
 
 **Hotfix:** open a `hotfix/*` pull request into `main`, then a pull request from `main` to `nightly`
 (also a merge commit) so the next release includes it. A hotfix to the packages reaches users only
@@ -67,8 +73,8 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
    `chore:`, `ci:`, `test:` and `refactor:` don't trigger a release. To choose the version yourself
    (as for 1.0.0), put `Release-As: X.Y.Z` on its own line at the end of the commit message.
 2. **release-please keeps a release PR open** (`chore(nightly): release X.Y.Z`) into `nightly` and
-   updates it on every push to `nightly`, including pushes that leave the release notes unchanged (`always-update`), so the
-   release PR's pinned hashes are recomputed for what it will release. It bumps the version in
+   updates it on every push to `nightly`, including pushes that leave the release notes unchanged
+   (`always-update`), so the release PR's pinned hashes are recomputed for what it will release. It bumps the version in
    the root `package.json` and in every file listed under `extra-files` in
    [`release-please-config.json`](release-please-config.json) (both packages, both plugin manifests
    and the native libraries), along with `.release-please-manifest.json`, and writes the
@@ -78,8 +84,10 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
    skills.
 3. **Approve the release PR's checks.** GitHub holds the workflows of a pull request opened by a bot
    until a maintainer clicks **Approve workflows to run** on it.
-4. **Merging the release PR is the release.** release-please creates the tag `vX.Y.Z` and the GitHub
-   release, then calls the Release workflow, which builds, verifies and attaches
+4. **Merging `nightly` into `main` publishes the release.** Merging the release PR only puts the new
+   version on `nightly`. When `main` holds a version that has no tag, `release-please.yml` creates the
+   tag `vX.Y.Z` on the release PR's commit and the GitHub release, then calls the Release workflow,
+   which builds, verifies and attaches
    [every file](#what-a-release-contains), pushes the Go submodule tag, adds install instructions to
    the release notes, and re-verifies from the public URLs.
 
