@@ -151,8 +151,9 @@ in the [CLI reference](cli.md#json-output). The parts automation depends on:
 - `inspect` returns `status` (`active` or `retired`), `source` (`file`, `line`, `column`,
   `symbol`), `kind`, `message` and `sourceVerified`.
 - `context` (CLI 0.6.0 or newer) combines `inspect` with surrounding source and related context in one call
-  (`callsign context <code> --json`, `callsign context <code1> <code2> --json` for `{ count, results }`,
-  or `callsign context --event <file|-> --json`). See
+  (`callsign context <code> --json`, or `callsign context --event <file|-> --json`; OpenTelemetry,
+  PostHog and Pino events need 0.7.0 or newer). CLI 0.7.0 or newer also accepts several codes
+  (`callsign context <code1> <code2> --json` returns `{ count, results }`). See
   [context](cli.md#context).
 - `check` returns `issues`, each with a `type` and a `fix` (`action`, `command`, `autoFixable`,
   `instructions`), and a top-level `autoFixable` that is `true` when `callsign generate` alone
