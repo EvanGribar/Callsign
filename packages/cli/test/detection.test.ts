@@ -512,6 +512,22 @@ describe("TypeScript path aliases", () => {
     expect(locs(off.json.ambiguous)).toEqual(["src/a.ts:2"]);
   });
 
+  it("ignores a tsconfig that is not a JSON object", async () => {
+    fx = fixture(
+      {
+        "tsconfig.json": "null",
+        "src/a.ts": `import { NotFoundError } from "@/lib/errors";\nexport function f() { throw new NotFoundError("a"); }\n`,
+      },
+      CONFIG,
+    );
+    const r = await fx.cli("scan", "--json");
+    expect(r.code).toBe(0);
+    expect(r.json.problems).toEqual([]);
+    expect(r.json.ambiguous.map((a: any) => [`${a.file}:${a.line}`, a.reason])).toEqual([
+      ["src/a.ts:2", expect.stringMatching(/imported from "@\/lib\/errors", and `NotFoundError` is not a known error class/)],
+    ]);
+  });
+
   it("keeps built-in packages and packageErrors working when baseUrl is set", async () => {
     fx = fixture(
       {
