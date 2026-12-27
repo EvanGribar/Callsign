@@ -153,8 +153,8 @@ JS/TS project by hand, install both packages from a GitHub release (Callsign is 
 registry), then run four commands:
 
 ```bash
-npm install https://github.com/EvanGribar/Callsign/releases/download/v1.0.0/callsign-runtime-1.0.0.tgz
-npm install --save-dev https://github.com/EvanGribar/Callsign/releases/download/v1.0.0/callsign-cli-1.0.0.tgz
+npm install https://github.com/EvanGribar/Callsign/releases/download/v1.0.1/callsign-runtime-1.0.1.tgz
+npm install --save-dev https://github.com/EvanGribar/Callsign/releases/download/v1.0.1/callsign-cli-1.0.1.tgz
 
 npx --no -- callsign init --namespace APP   # look at the project and report what it found
 npx --no -- callsign generate --dry-run     # preview the changes

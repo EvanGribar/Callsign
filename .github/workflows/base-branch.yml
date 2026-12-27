@@ -1,0 +1,35 @@
+name: Base branch
+
+# Pull requests go to `nightly`. `main` is production and only takes promotions from `nightly`
+# and `hotfix/*` branches. See "Branches" in RELEASING.md.
+
+on:
+  pull_request:
+    branches: [main]
+    # `edited` covers changing the base branch of an open pull request.
+    types: [opened, reopened, synchronize, edited]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  base-branch:
+    name: Pull request may target main
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the source branch
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          if [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; then
+            case "$HEAD_REF" in
+              nightly | hotfix/*) exit 0 ;;
+            esac
+          fi
+          echo "::error::Pull requests go to nightly, not main. Change this pull request's base branch to nightly."
+          exit 1

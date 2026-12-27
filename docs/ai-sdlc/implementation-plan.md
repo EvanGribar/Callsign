@@ -31,7 +31,7 @@ Measured locally on Windows (`Node >=22.12`, `pnpm@10.28.0`, Callsign `0.6.0`, b
 1. **Unified agent instructions & gates:** `AGENTS.md` + scoped `packages/*/AGENTS.md` + `runtimes/AGENTS.md` with thin `CLAUDE.md` delegates; `pnpm verify` and `pnpm verify:full`.
 2. **Structured issue & PR templates:** `.github/ISSUE_TEMPLATE/goal.yml`, `bug_report.yml`, `config.yml`, and `.github/PULL_REQUEST_TEMPLATE.md`.
 3. **Repo-native knowledge index:** `docs/knowledge/README.md`, `docs/knowledge/invariants-and-evidence.md`, and `docs/knowledge/agent-procedures.md`.
-4. **Deterministic change projection:** `scripts/project-changes.mjs` (`pnpm project:changes --base main`) + unit tests in `scripts/test/project-changes.test.mjs`.
+4. **Deterministic change projection:** `scripts/project-changes.mjs` (`pnpm project:changes --base origin/nightly`) + unit tests in `scripts/test/project-changes.test.mjs`.
 5. **Windows benchmark portability:** Replaced Unix-only `> /dev/null` redirection in `bench:runtime:check` and `bench:cli-scale:check` with a portable Node `execFileSync` call.
 
 ## Cost Summary

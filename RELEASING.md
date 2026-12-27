@@ -11,8 +11,32 @@ version and are released together.
 | Codex plugin | The same plugin directory | [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json), [`plugins/callsign/plugin.json`](plugins/callsign/plugin.json) |
 | skills.sh | The two skills | [`skills/`](skills) |
 
-The plugin and skills are read straight from the default branch, so they update when changes merge.
+The plugin and skills are read straight from the default branch, `main`, so they update when `nightly`
+is promoted.
 The packages only change when a release is cut.
+
+## Branches
+
+| Branch | Role | What merges into it |
+|---|---|---|
+| `nightly` | Staging: everything finished, released or not | Every pull request and the release PR, squash-merged |
+| `main` | Production, and the default branch, because plugin and skill users install from it | `nightly` after each release, and `hotfix/*` for urgent fixes |
+
+The `Base branch` workflow fails any other pull request into `main`. Both branches must be covered by
+the repository ruleset, which also stops GitHub from deleting `nightly` when it merges into `main`.
+
+**To ship:** merge the release PR into `nightly` and wait for the Release workflow to finish. Then open
+a pull request from `nightly` to `main` titled `Promote X.Y.Z to main` and merge it with **Create a
+merge commit**. Nothing has to be merged back afterwards, and other pull requests can keep merging into
+`nightly` throughout. Anything merged after the release PR also reaches `main` with that promotion, so
+promote soon after the release.
+
+**Hotfix:** open a `hotfix/*` pull request into `main`, then a pull request from `main` to `nightly`
+(also a merge commit) so the next release includes it. A hotfix to the packages reaches users only
+with a release; a hotfix to the plugin's skills is live once it is on `main`.
+
+Never squash or rebase a pull request between the two branches: release-please finds the last release
+by its commit, and a squash hides it.
 
 ## What a release contains
 
@@ -36,14 +60,14 @@ The packages only change when a release is cut.
 
 Releases are automated with [release-please](https://github.com/googleapis/release-please):
 
-1. **Write Conventional Commit titles.** PRs are squash-merged, so the PR title becomes the commit on
-   `main`. `fix: ...` makes a patch release, `feat: ...` a minor one, and `feat!: ...` or a
+1. **Write Conventional Commit titles.** PRs are squash-merged into `nightly`, so the PR title becomes the
+   commit there. `fix: ...` makes a patch release, `feat: ...` a minor one, and `feat!: ...` or a
    `BREAKING CHANGE:` footer a breaking one: a new major version from 1.0 on, which
    [the stability promise](docs/compatibility.md) allows only with a migration path. `docs:`,
    `chore:`, `ci:`, `test:` and `refactor:` don't trigger a release. To choose the version yourself
    (as for 1.0.0), put `Release-As: X.Y.Z` on its own line at the end of the commit message.
-2. **release-please keeps a release PR open** (`chore(main): release X.Y.Z`) and updates it on every
-   push to `main`, including pushes that leave the release notes unchanged (`always-update`), so the
+2. **release-please keeps a release PR open** (`chore(nightly): release X.Y.Z`) into `nightly` and
+   updates it on every push to `nightly`, including pushes that leave the release notes unchanged (`always-update`), so the
    release PR's pinned hashes are recomputed for what it will release. It bumps the version in
    the root `package.json` and in every file listed under `extra-files` in
    [`release-please-config.json`](release-please-config.json) (both packages, both plugin manifests
@@ -100,7 +124,7 @@ See [docs/security.md](docs/security.md).
 ## Dry run and manual releases
 
 - **Dry run:** run the **Release** workflow by hand from the Actions tab, on the release PR's branch
-  (`release-please--branches--main--components--callsign`). On `main` it fails between releases: the
+  (`release-please--branches--nightly--components--callsign`). On `nightly` it fails between releases: the
   setup skill still pins the last release's hashes there, and the build checks them. It builds and verifies
   every file and uploads them as a workflow artifact without touching any release. Attestations are
   the one part it does not cover, because only a published release is signed.
@@ -193,7 +217,7 @@ skills can mention commands that no release has yet. To keep that safe:
   [docs/compatibility.md](docs/compatibility.md). Never edit an existing record; if a test fails
   because of an intended breaking change, that change waits for the next major version.
 - `skills/*/references/cli-versions.md` is generated from those records: it tells an agent which
-  release first shipped each command, and marks the ones on `main` only as `unreleased`.
+  release first shipped each command, and marks the ones on `nightly` only as `unreleased`.
   After changing the CLI's commands, run `pnpm skills:sync` and commit the result.
 - `scripts/verify-packaged-workflow.mjs` (CI, and the Release workflow before publishing) installs
   the tarballs in a clean TypeScript project and runs the commands the skills describe.
@@ -211,11 +235,11 @@ lookups, and check its downloads before installing. `scripts/pinned-release.mjs`
 
 - release PR: the sync job builds the tarballs and runs `pinned-release.mjs --write --built release`;
 - release PR checks: the required plugin-manifest job builds the tarballs again and runs `--built release`,
-  so a release PR whose head changed after the sync (for example, main merged into it by hand) fails
+  so a release PR whose head changed after the sync (for example, nightly merged into it by hand) fails
   before it can merge. Let release-please rebuild the release PR instead of pushing to it;
 - tag build: `--built release` fails the release if the hashes differ from what was just built;
 - after publishing: `--published` fails if the hashes differ from the published `SHA256SUMS`;
 - every PR: the block must be well-formed and pin the current package version.
 
-Between releases the block keeps the last release's published hashes, even though `main` builds
+Between releases the block keeps the last release's published hashes, even though `nightly` builds
 different tarballs. Never edit it by hand, and never take its hashes from a local `release/` folder.

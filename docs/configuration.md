@@ -44,7 +44,8 @@ Unknown fields are rejected, so typos fail loudly (exit code 2) instead of being
 config file, Callsign uses the defaults.
 
 **Always excluded:** `.callsign`, `node_modules`, `.venv`, `venv`, `__pycache__`, `dist`, `build`, `out`, `coverage`, `.next`, `.turbo` and
-`.vercel` directories, `*.d.ts`, `*.d.mts`, `*.d.cts` and `*.min.js` files.
+`.vercel` directories, `*.d.ts`, `*.d.mts`, `*.d.cts` and `*.min.js` files, and the release installer
+(`callsign-install.mjs`), unless 1.0.0 or older already put codes in it.
 
 **Git ignores:** with `gitignore: true`, files matched by the root `.gitignore`, nested
 `.gitignore` files (including `!` negations) and `.git/info/exclude` are skipped.

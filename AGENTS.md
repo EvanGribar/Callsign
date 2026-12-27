@@ -20,10 +20,14 @@ Scoped instructions live in `packages/cli/AGENTS.md`, `packages/runtime/AGENTS.m
 - `pnpm verify` — fast local development gate (`typecheck`, `test`, `skills:check` including pinned release validation, script unit tests, workflow security check)
 - `pnpm verify:full` — comprehensive locally supported gate (`verify`, CLI-scale smoke, maintenance benchmark check, compatibility benchmark tests, runtime size/zero-dep check, lifecycle e2e, public demo test); does not replace cross-OS, Next.js matrix, or native-runtime CI
 - `pnpm plugins:sync` / `pnpm skills:sync` — sync `plugins/callsign/skills/` and versioned URLs after editing `skills/`
-- `pnpm project:changes --base main` — deterministic change projection (risk class, critical paths, required checks)
+- `pnpm project:changes --base origin/nightly` — deterministic change projection (risk class, critical paths, required checks)
 - `node scripts/check-workflows.mjs` — check GitHub Actions SHA pinning, `permissions:`, and injection safety
 
 Knowledge index, invariant-to-evidence map, and AI-native SDLC governance live in `docs/knowledge/` and `docs/ai-sdlc/`.
+
+## Branches
+- `nightly` is staging: branch from it, and open every pull request against it (`--base nightly`), squash-merged.
+- `main` is production. It only takes `nightly` promotions after a release (merge commit, never squash) and `hotfix/*`. The release-please PR merges into `nightly`. See `RELEASING.md`.
 
 ## Invariants
 - **Do not skip Git hooks:** `pnpm install` (or manual `pnpm prepare`) configures repository-local `core.hooksPath` to `.githooks`. `.githooks/pre-commit` automatically runs path-scoped checks on staged files (`check-workflows.mjs`, `check-agent-docs.mjs`, `check-plugins.mjs`, `pinned-release.mjs`, and `pnpm typecheck`). Never bypass pre-commit checks with `git commit --no-verify` (`-n`); fix the underlying error instead.

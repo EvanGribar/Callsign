@@ -36,7 +36,7 @@ __all__ = [
     "PROBLEM_CONTENT_TYPE",
 ]
 
-__version__ = "1.0.0"  # x-release-please-version
+__version__ = "1.0.1"  # x-release-please-version
 
 #: The one name the code goes under in logs, spans, tags and event properties.
 CODE_ATTRIBUTE = "callsign.code"
