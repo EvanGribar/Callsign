@@ -222,6 +222,10 @@ Next.js storefront gets a stable code, shows it with a per-occurrence reference 
 against a stubbed store), resolves to its source, and keeps its code through a move, a rename and a
 reworded message. Showing the code is still done by an agent or a person, and Callsign does not yet verify it.
 
+## Contributing
+
+Contributions are welcome. Start with a [`good first issue`](https://github.com/EvanGribar/Callsign/labels/good%20first%20issue) or [`help wanted`](https://github.com/EvanGribar/Callsign/labels/help%20wanted) issue and comment to claim it. [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, the checks to run and pull request rules; use [Discussions](https://github.com/EvanGribar/Callsign/discussions) for ideas and questions.
+
 ## License
 
 [MIT](LICENSE)

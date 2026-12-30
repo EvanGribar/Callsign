@@ -18,6 +18,24 @@ Two skills, and nothing else: no hooks, no MCP servers, no commands and no bundl
 | `callsign-setup` | Install Callsign in a project, give every existing error a code, add the check to CI, and add an "Error codes" section to `AGENTS.md` or `CLAUDE.md` |
 | `callsign` | Look up a code from a bug report or log, keep codes correct while editing, run the check before finishing a task, and fix a failing Callsign check in CI |
 
+## Install
+
+In Claude Code:
+
+```text
+/plugin marketplace add EvanGribar/Callsign
+/plugin install callsign@callsign
+```
+
+You can also install it in one step with `/plugin install callsign --marketplace EvanGribar/Callsign`.
+
+In Codex:
+
+```bash
+codex plugin marketplace add EvanGribar/Callsign
+codex plugin add callsign@callsign
+```
+
 ## Try it
 
 After installing, ask your agent:
