@@ -94,8 +94,14 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
    the release notes ready. When `main` holds a version that has no tag, `release-please.yml` creates the
    tag `vX.Y.Z` on the release PR's commit and the GitHub release, then calls the Release workflow,
    which builds, verifies and attaches
-   [every file](#what-a-release-contains), pushes the Go submodule tag, adds install instructions to
-   the release notes, and re-verifies from the public URLs.
+   [every file](#what-a-release-contains), pushes the Go submodule tag, writes the release notes with
+   `scripts/release-notes.mjs`, and re-verifies from the public URLs.
+
+The release notes are the install instructions, that version's `CHANGELOG.md` section, and a
+`## Contributors` list of the commit authors between the previous release tag and this one (bots
+excluded, GitHub logins as @-mentions, in alphabetical order). The Release workflow checks out full
+history and tags (`fetch-depth: 0`) for it; when history is shallow or no previous tag exists, the
+Contributors section is omitted.
 
 Claude Code keeps users on a plugin version until it changes, so the plugin version bump in the
 release PR is what delivers skill updates to them.
