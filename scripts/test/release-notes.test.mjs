@@ -94,6 +94,7 @@ function releaseFixture() {
   commitAs(dir, "chore: googleapis release please", "googleapis/release-please", "release-please@google.com");
   commitAs(dir, "fix: alice", "Alice", "alice@example.com");
   commitAs(dir, "fix: evan again", "Evan Gribar", "100376868+EvanGribar@users.noreply.github.com");
+  commitAs(dir, "fix: nora", "Nora [Docs] `QA` ``Tools``", "nora@example.com");
   git(dir, ["tag", "v1.0.2"]);
   return dir;
 }
@@ -171,7 +172,7 @@ describe("release contributors helpers", () => {
         "alice\u0000alice@users.noreply.github.com",
       ].join("\n"),
     );
-    assert.deepEqual(formatContributors(authors), ["@alice", "Claude", "@EvanGribar"]);
+    assert.deepEqual(formatContributors(authors), ["@alice", "` Claude `", "@EvanGribar"]);
   });
 
   it("omits contributors when git history is shallow or unavailable", () => {
@@ -201,9 +202,12 @@ describe("release notes contributors section", () => {
     dir = releaseFixture();
   });
 
-  it("lists v1.0.2 contributors since v1.0.1 with @-mentions and without bots", () => {
+  it("lists v1.0.2 contributors with @-mentions and literal names, excluding bots", () => {
     const out = runNotes(dir, "v1.0.2");
-    assert.match(out, /\n## Contributors\n\n- Alice\n- @EvanGribar\n$/);
+    assert.equal(
+      out.split("\n## Contributors\n\n")[1],
+      "- ` Alice `\n- @EvanGribar\n- ``` Nora [Docs] `QA` ``Tools`` ```\n",
+    );
     assert.doesNotMatch(out, /dependabot|github-actions|capy-ai|release-please/);
     assert.match(out, /^## Install\n/);
     assert.match(out, /### Bug Fixes\n\n\* \*\*cli:\*\* ignore tsconfig files that are not JSON objects/);
@@ -212,7 +216,7 @@ describe("release notes contributors section", () => {
 
   it("lists v1.0.1 contributors since v1.0.0", () => {
     const out = runNotes(dir, "v1.0.1");
-    assert.match(out, /\n## Contributors\n\n- Claude\n- @EvanGribar\n$/);
+    assert.match(out, /\n## Contributors\n\n- ` Claude `\n- @EvanGribar\n$/);
     assert.doesNotMatch(out, /github-actions/);
   });
 

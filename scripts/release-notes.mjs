@@ -69,7 +69,18 @@ export function parseAuthors(output) {
   return authors;
 }
 
-/** Formats authors as @login when known (or the author name), deduplicated and sorted. */
+function renderAuthorName(name) {
+  // A code span keeps a Git author name literal in the published Markdown.
+  const singleLine = name.replace(/[\r\n]+/g, " ");
+  let delimiterLength = 1;
+  for (const [backticks] of singleLine.matchAll(/`+/g)) {
+    delimiterLength = Math.max(delimiterLength, backticks.length + 1);
+  }
+  const delimiter = "`".repeat(delimiterLength);
+  return `${delimiter} ${singleLine} ${delimiter}`;
+}
+
+/** Formats authors for release Markdown, deduplicated and sorted by their display names. */
 export function formatContributors(authors) {
   const loginByName = new Map();
   for (const author of authors) {
@@ -84,14 +95,16 @@ export function formatContributors(authors) {
     const display = login ? `@${login}` : author.name;
     if (!display) continue;
     const key = login ? `login:${login.toLowerCase()}` : `name:${display.toLowerCase()}`;
-    if (!seen.has(key)) seen.set(key, display);
+    if (!seen.has(key)) seen.set(key, { display, login });
   }
-  return [...seen.values()].sort((a, b) => {
-    const left = a.replace(/^@/, "").toLowerCase();
-    const right = b.replace(/^@/, "").toLowerCase();
-    if (left !== right) return left < right ? -1 : 1;
-    return a < b ? -1 : a > b ? 1 : 0;
-  });
+  return [...seen.values()]
+    .sort(({ display: a }, { display: b }) => {
+      const left = a.replace(/^@/, "").toLowerCase();
+      const right = b.replace(/^@/, "").toLowerCase();
+      if (left !== right) return left < right ? -1 : 1;
+      return a < b ? -1 : a > b ? 1 : 0;
+    })
+    .map(({ display, login }) => (login ? display : renderAuthorName(display)));
 }
 
 /** Lists formatted contributors for the commits between the previous release tag and tag. */
