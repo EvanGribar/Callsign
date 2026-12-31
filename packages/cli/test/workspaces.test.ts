@@ -134,6 +134,20 @@ describe("workspaces", () => {
     expect(g.json.workspaces[0].assigned.map((a: any) => a.file)).toEqual(["scripts/build.ts"]);
   });
 
+  it("reports an invalid namespace in the workspace root config", async () => {
+    f = monorepo();
+    expect((await f.cli("generate")).code).toBe(0);
+    f.write("callsign.config.json", JSON.stringify({ namespace: 123 }));
+
+    const result = await f.cli("check", "--json");
+    expect(result.code).toBe(2);
+    expect(result.json.error).toMatchObject({
+      type: "config-invalid",
+      workspace: ".",
+      details: [expect.stringContaining("namespace")],
+    });
+  });
+
   it("follows imports of a nested project's package from the root project that excludes it", async () => {
     f = monorepo();
     f.write("callsign.config.json", JSON.stringify({ namespace: "ROOT", include: ["**/*.ts"] }));
