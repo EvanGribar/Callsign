@@ -321,20 +321,29 @@ class LspServer {
         }
         const resolved = this.workspace.resolveUri(textDocument.uri);
         if (!resolved) return;
-        resolved.project.openDocs.delete(resolved.relPath);
+        const { project, relPath, absPath } = resolved;
+        project.openDocs.delete(relPath);
+        let touchedCodes: Set<string> | undefined;
         // Re-sync cached scan from disk if file exists, else remove it.
-        if (existsSync(resolved.absPath)) {
+        if (existsSync(absPath)) {
           try {
-            const diskText = readFileSync(resolved.absPath, "utf8");
-            diagnoseFile(resolved.project, resolved.relPath, diskText);
+            const diskText = readFileSync(absPath, "utf8");
+            const result = diagnoseFile(project, relPath, diskText);
+            touchedCodes = result.touchedCodes;
+            if (!result.fileScan) project.fileScans.delete(relPath);
           } catch {
             // Keep prior state on read error.
           }
         } else {
-          resolved.project.fileScans.delete(resolved.relPath);
-          resolved.project.fileProblems.delete(resolved.relPath);
+          touchedCodes = new Set();
+          for (const site of project.fileScans.get(relPath)?.sites ?? []) {
+            if (site.code) touchedCodes.add(site.code);
+          }
+          project.fileScans.delete(relPath);
+          project.fileProblems.delete(relPath);
         }
         this.publishDiagnostics(textDocument.uri, []);
+        if (touchedCodes) this.publishRelatedDiagnostics(project, relPath, touchedCodes);
         return;
       }
 
@@ -359,7 +368,10 @@ class LspServer {
   private diagnoseAndPublish(project: ProjectState, relPath: string, uri: string, text: string): void {
     const { diagnostics, touchedCodes } = diagnoseFile(project, relPath, text);
     this.publishDiagnostics(uri, diagnostics);
+    this.publishRelatedDiagnostics(project, relPath, touchedCodes);
+  }
 
+  private publishRelatedDiagnostics(project: ProjectState, relPath: string, touchedCodes: Set<string>): void {
     // Refresh any other open documents in the same project that mention a touched code (for live cross-file duplicates).
     if (touchedCodes.size > 0) {
       for (const [otherRel, otherDoc] of project.openDocs) {

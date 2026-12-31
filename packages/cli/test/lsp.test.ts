@@ -317,6 +317,38 @@ describe("callsign lsp", () => {
     expect(await client.shutdownAndExit()).toBe(0);
   });
 
+  it.each([
+    ["an existing file", "export function copy() { return 1; }"],
+    ["a new file", null],
+    ["a file with a syntax error on disk", "export function broken( {"],
+  ])("clears duplicate diagnostics after discarding edits in %s", async (_file, diskText) => {
+    const identify = `import { identify } from "@callsign/runtime";`;
+    const original = `${identify}\nexport function original() { throw identify(new Error("original"), "APP-11111111"); }`;
+    const duplicate = `${identify}\nexport function copy() { throw identify(new Error("copy"), "APP-11111111"); }`;
+    const f = makeFixture({ "src/original.ts": original });
+    if (diskText !== null) f.write("src/copy.ts", diskText);
+    const client = spawnLsp(["--cwd", f.root, "lsp"]);
+    await client.request("initialize", { rootUri: pathToFileURL(f.root).href, capabilities: {} });
+
+    const originalUri = pathToFileURL(join(f.root, "src/original.ts")).href;
+    const copyUri = pathToFileURL(join(f.root, "src/copy.ts")).href;
+    client.notify("textDocument/didOpen", {
+      textDocument: { uri: originalUri, languageId: "typescript", version: 1, text: original },
+    });
+    expect(await client.waitForDiagnostics(originalUri)).toEqual([]);
+
+    client.notify("textDocument/didOpen", {
+      textDocument: { uri: copyUri, languageId: "typescript", version: 1, text: duplicate },
+    });
+    expect((await client.waitForDiagnostics(copyUri)).map((d) => d.code)).toEqual(["duplicate-identifier"]);
+    expect((await client.waitForDiagnostics(originalUri)).map((d) => d.code)).toEqual(["duplicate-identifier"]);
+
+    client.notify("textDocument/didClose", { textDocument: { uri: copyUri } });
+    expect(await client.waitForDiagnostics(copyUri)).toEqual([]);
+    expect(await client.waitForDiagnostics(originalUri)).toEqual([]);
+    expect(await client.shutdownAndExit()).toBe(0);
+  });
+
   it("provides quickfix for unidentified error that updates source and registry so callsign check passes", async () => {
     const f = makeFixture({
       "src/app.ts": `export function fail() {\n  throw new Error("boom");\n}\n`,
