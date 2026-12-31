@@ -208,8 +208,8 @@ export function isRootProjectConfig(root: string): boolean {
   const path = join(root, CONFIG_FILE);
   if (!existsSync(path)) return false;
   const raw = readJson(path);
-  // If invalid JSON or explicitly has a namespace, treat it as a root project so errors are surfaced.
-  return raw === null || typeof raw.namespace === "string";
+  // Keep malformed configs and explicit namespaces in scope for config validation.
+  return raw === null || Object.hasOwn(raw, "namespace");
 }
 
 /**
