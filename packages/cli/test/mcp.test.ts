@@ -89,15 +89,18 @@ describe("callsign mcp", () => {
     expect((await f.cli("generate")).code).toBe(0);
     const all = await f.cli("list", "--json");
     const filtered = await f.cli("list", "--json", "--status", "active", "--file", "src", "--search", "boom", "--symbol", "a", "--limit", "1");
+    const largeLimit = await f.cli("list", "--json", "--limit", "5000");
     const { replies } = await talk(f.root, [
       INIT,
       call(2, "callsign_list", {}),
       call(3, "callsign_list", { status: "active", file: "src", search: "boom", symbol: "a", limit: 1 }),
+      call(4, "callsign_list", { limit: 5000 }),
     ]);
     expect(replies[1].result.isError).toBeUndefined();
     expect(replies[1].result.structuredContent).toEqual(all.json);
     expect(replies[2].result.isError).toBeUndefined();
     expect(replies[2].result.structuredContent).toEqual(filtered.json);
+    expect(replies[3].result.structuredContent).toEqual(largeLimit.json);
   });
 
   it("reports check issues without failing the call and never fixes them", async () => {
@@ -131,7 +134,7 @@ describe("callsign mcp", () => {
       call(17, "callsign_list", { kind: "Error\n" }),
       call(18, "callsign_list", { limit: 0 }),
       call(19, "callsign_list", { limit: "10" }),
-      call(20, "callsign_list", { limit: 100000 }),
+      call(20, "callsign_list", { limit: 1.5 }),
       call(21, "callsign_list", { verbose: true }),
       call(22, "callsign_generate", {}),
     ];

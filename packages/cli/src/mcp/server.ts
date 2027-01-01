@@ -220,7 +220,7 @@ export const TOOLS: ToolDef[] = [
         search: { type: "string", description: "Case-insensitive text to match in code, file, symbol, kind or message" },
         symbol: { type: "string", description: "Case-insensitive text to match in the enclosing symbol" },
         kind: { type: "string", description: "Exact case-insensitive error kind" },
-        limit: { type: "integer", minimum: 1, maximum: 1000, description: "Maximum number of entries to return" },
+        limit: { type: "integer", minimum: 1, description: "Maximum number of entries to return" },
       },
       additionalProperties: false,
     },
@@ -233,7 +233,11 @@ export const TOOLS: ToolDef[] = [
       const search = text(a, "search");
       const symbol = text(a, "symbol");
       const kind = text(a, "kind");
-      const limit = int(a, "limit", 1, 1000);
+      const limitValue = a.limit;
+      if (limitValue !== undefined && limitValue !== null && (typeof limitValue !== "number" || !Number.isSafeInteger(limitValue) || limitValue < 1)) {
+        throw new ArgError('"limit" must be a positive integer');
+      }
+      const limit = limitValue as number | null | undefined;
       return [
         "list",
         ...(status ? ["--status", status] : []),
