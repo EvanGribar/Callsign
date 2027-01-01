@@ -1166,6 +1166,54 @@ describe("Python and Go simplified setup and doctor", () => {
 });
 
 describe("detectLanguages", () => {
+  it("detects annotation-only languages from their manifests", async () => {
+    const cases: [string, string, string][] = [
+      ["Cargo.toml", "rust", "**/*.rs"],
+      ["Package.swift", "swift", "**/*.swift"],
+      ["build.sbt", "scala", "**/*.{scala,sc}"],
+      ["mix.exs", "elixir", "**/*.{ex,exs}"],
+      ["pubspec.yaml", "dart", "**/*.dart"],
+    ];
+    for (const [manifest, id, includeGlob] of cases) {
+      fx?.cleanup();
+      fx = fixture({ [manifest]: "# manifest\n" }, null);
+      const langs = detectLanguages(fx.root);
+      expect(langs.map((l) => [l.id, l.included]), manifest).toEqual([[id, true]]);
+      const init = await fx.cli("init", "--json");
+      expect(init.code, manifest).toBe(0);
+      expect(init.json.languages.map((l: any) => l.id)).toEqual([id]);
+      expect(JSON.parse(fx.read("callsign.config.json")).include).toEqual([includeGlob]);
+    }
+  });
+
+  it("keeps detecting native languages from their manifests and source files", () => {
+    const cases: [string, string, string][] = [
+      ["package.json", "src/a.ts", "javascript"],
+      ["pyproject.toml", "app.py", "python"],
+      ["go.mod", "main.go", "go"],
+      ["pom.xml", "src/Main.java", "java"],
+      ["build.gradle.kts", "src/Main.kt", "kotlin"],
+      ["App.csproj", "Program.cs", "csharp"],
+      ["composer.json", "index.php", "php"],
+      ["Gemfile", "app.rb", "ruby"],
+    ];
+    for (const [manifest, source, id] of cases) {
+      fx?.cleanup();
+      fx = fixture({ [manifest]: "", [source]: "" }, null);
+      const langs = detectLanguages(fx.root);
+      expect(langs.map((l) => [l.id, l.included]), manifest).toEqual([[id, true]]);
+    }
+  });
+
+  it("includes an annotation-only language with a manifest beside a native language, but not a stray file", () => {
+    fx?.cleanup();
+    fx = fixture({ "package.json": "{}", "src/a.ts": "export const a = 1;\n", "src/b.rs": "fn f() {}\n" }, null);
+    expect(detectLanguages(fx.root).find((l) => l.id === "rust")).toMatchObject({ included: false });
+
+    fx.write("Cargo.toml", "[package]\nname = \"x\"\n");
+    expect(detectLanguages(fx.root).find((l) => l.id === "rust")).toMatchObject({ included: true });
+  });
+
   it("excludes .d.ts, .d.mts, and .d.cts from file counts while keeping .ts, .mts, and .cts", () => {
     fx = fixture(
       {

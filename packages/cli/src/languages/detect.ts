@@ -37,6 +37,12 @@ const MANIFESTS: Record<string, string[]> = {
   csharp: ["*.csproj", "*.sln", "*.slnx"],
   php: ["composer.json"],
   ruby: ["Gemfile", "*.gemspec"],
+  // Annotation-only languages: their manifest shows the language is part of the project.
+  rust: ["Cargo.toml"],
+  swift: ["Package.swift"],
+  scala: ["build.sbt"],
+  elixir: ["mix.exs"],
+  dart: ["pubspec.yaml"],
 };
 
 /** Directories that hold dependencies, build output or tooling, never the project's own source. */
@@ -129,10 +135,16 @@ export function detectLanguages(root: string): LanguageUse[] {
     }
   }
 
-  const found = [...counts.entries()].map(([id, n]) => {
+  // Annotation-only languages can be found by their manifest alone; native languages still need
+  // source files, because Callsign only wraps errors in a language whose runtime is set up.
+  const annotationManifestIds = Object.keys(MANIFESTS).filter((id) => {
+    const lang = LANGUAGES.find((l) => l.id === id);
+    return lang !== undefined && !lang.native && manifestsFound.has(id);
+  });
+  const found = [...new Set([...counts.keys(), ...annotationManifestIds])].map((id) => {
     const lang = LANGUAGES.find((l) => l.id === id);
     const support: LanguageUse["support"] = lang && !lang.native ? "annotations" : "native";
-    return { id, name: lang?.name ?? "JavaScript / TypeScript", files: n, support, manifest: support === "native" && manifestsFound.has(id) };
+    return { id, name: lang?.name ?? "JavaScript / TypeScript", files: counts.get(id) ?? 0, support, manifest: manifestsFound.has(id) };
   });
   // The language with the most files is the project's own, manifest or not.
   const dominant = [...found].sort((x, y) => y.files - x.files || x.id.localeCompare(y.id))[0]?.id;
@@ -144,7 +156,7 @@ export function detectLanguages(root: string): LanguageUse[] {
       const files = (MANIFESTS[l.id] ?? []).join(", ");
       return { ...l, included: false, reason: `no ${files} found, so these may be stray scripts; add its glob to "include" to cover them (generate then needs the ${l.name} runtime)` };
     }
-    if (l.id === dominant || !nativeCovered) return { ...l, included: true, reason: "annotations only: callsign:failure marks are registered" };
+    if (manifest || l.id === dominant || !nativeCovered) return { ...l, included: true, reason: "annotations only: callsign:failure marks are registered" };
     return { ...l, included: false, reason: `annotations only; add its glob to "include" to register callsign:failure marks in ${l.name}` };
   });
   return uses.sort((a, b) => Number(b.included) - Number(a.included) || b.files - a.files || a.id.localeCompare(b.id));
