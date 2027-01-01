@@ -185,7 +185,7 @@ if (transcriptPath) transcript = createWriteStream(resolve(transcriptPath));
 const work = mkdtempSync(join(tmpdir(), "callsign-demo-"));
 const app = join(work, "store");
 cpSync(appSource, app, { recursive: true });
-mkdirSync(join(app, "node_modules/@callsign"), { recursive: true });
+mkdirSync(join(app, "node_modules/@callsign-dev"), { recursive: true });
 symlinkSync(runtimeDir, join(app, "node_modules/@callsign-dev/runtime"), process.platform === "win32" ? "junction" : "dir");
 
 let failed = false;
