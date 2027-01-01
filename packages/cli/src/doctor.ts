@@ -353,9 +353,14 @@ function localCliStatus(root: string): { name: string; declared: boolean; instal
   const dir = join(root, ".callsign", "cli");
   const pkg = readPackageJson(dir);
   const found = declaredAny(pkg, CLI_PACKAGE, LEGACY_CLI_PACKAGE);
-  const name = found?.name ?? CLI_PACKAGE;
-  const installed = installedVersion(dir, name) ?? installedVersion(dir, LEGACY_CLI_PACKAGE);
-  return { name, declared: found !== null, installed };
+  if (found) {
+    return { name: found.name, declared: true, installed: installedVersion(dir, found.name) };
+  }
+  const devInstalled = installedVersion(dir, CLI_PACKAGE);
+  if (devInstalled) return { name: CLI_PACKAGE, declared: false, installed: devInstalled };
+  const legacyInstalled = installedVersion(dir, LEGACY_CLI_PACKAGE);
+  if (legacyInstalled) return { name: LEGACY_CLI_PACKAGE, declared: false, installed: legacyInstalled };
+  return { name: CLI_PACKAGE, declared: false, installed: null };
 }
 
 function pythonRuntimeStatus(root: string): string | null {
@@ -566,12 +571,13 @@ function checkRuntime(
     };
   }
   if (installed !== version && installed !== "unknown") {
+    const matchingCli = runtimeName === LEGACY_RUNTIME_MODULE ? LEGACY_CLI_PACKAGE : CLI_PACKAGE;
     return {
       id: "runtime",
       status: "warn",
       message: `${runtimeName} ${installed} does not match the CLI (${version})`,
       details: foreign.verified,
-      fix: { action: "match-versions", command: null, autoFixable: false, instructions: `Install ${runtimeName} and ${CLI_PACKAGE} from the same GitHub release (${releaseUrl(version)}), at the same version, so the runtime and the registry format agree.`, docs: docsUrl(version, "install.md") },
+      fix: { action: "match-versions", command: null, autoFixable: false, instructions: `Install ${runtimeName} and ${matchingCli} from the same GitHub release (${releaseUrl(version)}), at the same version, so the runtime and the registry format agree.`, docs: docsUrl(version, "install.md") },
     };
   }
   if (foreign.missingIds.length > 0 || foreign.unverifiedNames.length > 0) {
@@ -745,9 +751,14 @@ function checkFramework(pkg: PackageJson | null, scan: ScanResult, version: stri
   const modulesFor = (f: (typeof FRAMEWORKS)[number]) => [`${RUNTIME_MODULE}/${f.module}`, `${LEGACY_RUNTIME_MODULE}/${f.module}`];
   const modules = used.flatMap(modulesFor);
   const sources = scan.files.filter((f) => modules.some((m) => f.source.includes(m))).map(strip);
-  const wired = used.filter((f) => sources.some((s) => modulesFor(f).some((m) => importsModule(s, m)) && f.helpers.some((h) => usesName(s, h))));
+  const matched = new Map<string, string>();
+  const wired = used.filter((f) => {
+    const found = modulesFor(f).find((m) => sources.some((s) => importsModule(s, m) && f.helpers.some((h) => usesName(s, h))));
+    if (found) matched.set(f.name, found);
+    return found !== undefined;
+  });
   const missing = used.filter((f) => !wired.includes(f));
-  const details = used.map((f) => `${f.name}: ${RUNTIME_MODULE}/${f.module} ${wired.includes(f) ? "in use" : "not found"}`);
+  const details = used.map((f) => `${f.name}: ${matched.get(f.name) ?? `${RUNTIME_MODULE}/${f.module}`} ${wired.includes(f) ? "in use" : "not found"}`);
   if (missing.length === 0) {
     return { id: "framework", status: "pass", message: `Error responses carry the code (${wired.map((f) => f.name).join(", ")})`, details, fix: null };
   }

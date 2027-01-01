@@ -156,29 +156,26 @@ function runtimeModuleFor(root: string, file: string, cache: Map<string, string>
   // in apps/web/package.json while the single config sits at the monorepo root).
   const top = resolvePath(root);
   let hasNext = false;
-  let usesCurrent = false;
-  let usesLegacy = false;
+  let base: string | null = null;
   for (let dir = start; ; dir = dirname(dir)) {
-    const hit = cache.get(dir);
-    if (hit !== undefined && dir === start) {
-      return hit;
-    }
     try {
       const path = join(dir, "package.json");
       if (existsSync(path)) {
         const pkg = JSON.parse(readFileSync(path, "utf8")) as Record<string, Record<string, string> | undefined>;
         if (["dependencies", "devDependencies", "peerDependencies"].some((f) => pkg[f]?.next !== undefined)) hasNext = true;
-        const fields = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
-        if (fields.some((f) => pkg[f]?.[RUNTIME_MODULE] !== undefined)) usesCurrent = true;
-        if (fields.some((f) => pkg[f]?.[LEGACY_RUNTIME_MODULE] !== undefined)) usesLegacy = true;
+        if (base === null) {
+          const fields = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
+          if (fields.some((f) => pkg[f]?.[RUNTIME_MODULE] !== undefined)) base = RUNTIME_MODULE;
+          else if (fields.some((f) => pkg[f]?.[LEGACY_RUNTIME_MODULE] !== undefined)) base = LEGACY_RUNTIME_MODULE;
+        }
       }
     } catch {
       // An unreadable package.json says nothing about dependencies.
     }
     if (resolvePath(dir) === top || dirname(dir) === dir) break;
   }
-  const base = usesLegacy && !usesCurrent ? LEGACY_RUNTIME_MODULE : RUNTIME_MODULE;
-  const result = hasNext ? `${base}/next` : base;
+  const resolvedBase = base ?? RUNTIME_MODULE;
+  const result = hasNext ? `${resolvedBase}/next` : resolvedBase;
   cache.set(start, result);
   return result;
 }

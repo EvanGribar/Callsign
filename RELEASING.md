@@ -149,9 +149,12 @@ See [docs/security.md](docs/security.md).
        when `release-please.yml` invokes `release.yml` via `workflow_call`)*
      - **Environment:** leave blank
 
-  The `publish-npm` job in `release.yml` runs only after `publish` and `verify-release` pass,
-  re-checks `SHA256SUMS`, skips any version already on npm, and publishes the exact bundled `.tgz`
-  artifacts with `npm publish --access public --provenance` using npm ≥ 11.5.1 and `id-token: write`.
+  The `publish-npm` job in `release.yml` runs only when invoked from `release-please.yml`
+  (manual tag pushes skip npm publish because Trusted Publishing binds to one top-level workflow
+  filename) and only after `publish` and `verify-release` pass. It downloads the published GitHub
+  Release tarballs, verifies `SHA256SUMS` and their Sigstore attestations, requires npm ≥ 11.5.1
+  (failing explicitly instead of running a floating `npm@latest` install under `id-token: write`),
+  skips any version already on npm, and publishes with `npm publish --access public --provenance`.
 
 ## Before merging a release PR
 
