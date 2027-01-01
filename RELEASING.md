@@ -64,7 +64,7 @@ by its commit, and a squash hides it.
 | `callsign-runtime-X.Y.Z.gem` | Ruby runtime |
 | `callsign-runtime-php-X.Y.Z.zip` | PHP runtime |
 | `callsign-install.mjs` | The installer, with this release's URLs and hashes written into it |
-| `callsign-cli-X.Y.Z.cdx.json`, `callsign-runtime-X.Y.Z.cdx.json`, `callsign_runtime-X.Y.Z-py3-none-any.cdx.json` | CycloneDX SBOMs. The JVM, C#, Ruby and PHP libraries have none: each is one source file with no dependencies |
+| `callsign-cli-X.Y.Z.cdx.json`, `callsign-runtime-X.Y.Z.cdx.json`, `callsign_runtime-X.Y.Z-py3-none-any.cdx.json` | CycloneDX SBOMs for the CLI tarball, the JavaScript runtime tarball and the Python wheel. The JVM, C#, Ruby and PHP libraries have none: each is one source file with no dependencies |
 | `SHA256SUMS` | The hash of every file above |
 
 ## How releases work
@@ -108,12 +108,12 @@ release PR is what delivers skill updates to them.
 
 ### Supply-chain notes
 
-The Release workflow signs build provenance for every asset (`actions/attest-build-provenance`; it needs
+The Release workflow signs build provenance for every file in `release/` (`actions/attest-build-provenance`; it needs
 `id-token: write` and `attestations: write`, which `release-please.yml` grants to its call) and then
 verifies each attestation with `gh attestation verify` against the published files. `scripts/bundle-cli.mjs`
 bundles all `@callsign/cli` runtime dependencies into the CLI tarball (stripping `dependencies` from its
-packed `package.json` and adding `THIRD-PARTY-LICENSES.txt`), and `scripts/sbom.mjs` writes the CycloneDX
-SBOMs from the workspace dependency tree (they record the hash of each dependency and of the package); both run inside `pnpm pack:release`. Actions are pinned by full
+packed `package.json` and adding `THIRD-PARTY-LICENSES.txt`), and `scripts/sbom.mjs` writes the three CycloneDX
+SBOMs (CLI, JavaScript runtime, Python wheel) from the workspace dependency tree (they record the hash of each dependency and of the package); both run inside `pnpm pack:release`. Actions are pinned by full
 commit SHA (`node scripts/check-workflows.mjs` enforces it); Dependabot keeps the pins current.
 See [docs/security.md](docs/security.md).
 

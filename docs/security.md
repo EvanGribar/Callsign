@@ -2,8 +2,9 @@
 
 **In short:** Callsign is built to be safe to run in a repository you care about. It never runs
 your code, never makes network calls of its own, and only writes to a short list of files inside
-the project. Releases are built by GitHub Actions, come with signed provenance and a software bill
-of materials, and can be verified with one command. To report a vulnerability, see
+the project. Releases are built by GitHub Actions, come with signed provenance, include software
+bills of materials for the CLI, the JavaScript runtime and the Python wheel, and can be verified
+with one command. To report a vulnerability, see
 [SECURITY.md](../SECURITY.md).
 
 ## What Callsign does to your repository
@@ -80,14 +81,19 @@ the tarball as `THIRD-PARTY-LICENSES.txt`.
 - **Built in CI from a tag.** The Release workflow runs the tests, packs the tarballs, installs them
   into real projects with npm and pnpm, and only then publishes. It runs with the least privilege
   each job needs, and every third-party action is pinned to a commit SHA (a CI check enforces this).
-- **Signed provenance.** Every release file (tarballs, Python wheel `callsign_runtime-X.Y.Z-py3-none-any.whl`,
-  installer, SBOMs and `SHA256SUMS`) has a
+- **Signed provenance.** Every file in `release/` — the CLI and JavaScript runtime tarballs, the CLI
+  bundle, the Python wheel `callsign_runtime-X.Y.Z-py3-none-any.whl`, the JVM, .NET, Ruby and PHP
+  libraries, the installer, the SBOMs and `SHA256SUMS` — has a
   Sigstore-signed [build provenance attestation](https://docs.github.com/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds)
   that names the repository, workflow and commit that built it. The workflow verifies them after
   publishing.
-- **SBOM.** `callsign-cli-X.Y.Z.cdx.json` and `callsign-runtime-X.Y.Z.cdx.json` are
-  [CycloneDX](https://cyclonedx.org/) software bills of materials of what each tarball depends on
-  (production dependencies only, with SHA-512 hashes from the lockfile). The runtime has none.
+- **SBOM.** Callsign ships three [CycloneDX](https://cyclonedx.org/) software bills of materials:
+  `callsign-cli-X.Y.Z.cdx.json` for the CLI tarball, `callsign-runtime-X.Y.Z.cdx.json` for the
+  JavaScript runtime tarball, and `callsign_runtime-X.Y.Z-py3-none-any.cdx.json` for the Python
+  wheel. Each records what that package depends on (production dependencies only, with SHA-512
+  hashes from the lockfile); the JavaScript runtime has no dependencies, so its SBOM has no
+  components. The JVM, C#, Ruby and PHP libraries have no SBOM: each is one source file with no
+  dependencies.
 - **Pinned hashes.** The setup skill, the installer and the Action pin the SHA-256 of each
   downloaded release archive (the CLI and JS runtime tarballs, plus the Python wheel in the
   installer), so a changed download is refused.
