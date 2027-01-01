@@ -256,6 +256,9 @@ jobs:
     name: Other languages (${{ matrix.runtime }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    env:
+      KOTLIN_VERSION: "2.5.0"
+      KOTLIN_COMPILER_SHA256: "eed3e0c994d7588d27f74e80c5623a97118006d78ed2c5bb756af97903815a27"
     strategy:
       fail-fast: false
       matrix:
@@ -364,8 +367,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version="2.5.0"
-          curl -fsSL -o "$RUNNER_TEMP/kotlin-compiler.zip" "https://github.com/JetBrains/kotlin/releases/download/v$version/kotlin-compiler-$version.zip"
+          curl -fsSL -o "$RUNNER_TEMP/kotlin-compiler.zip" "https://github.com/JetBrains/kotlin/releases/download/v$KOTLIN_VERSION/kotlin-compiler-$KOTLIN_VERSION.zip"
+          echo "$KOTLIN_COMPILER_SHA256  $RUNNER_TEMP/kotlin-compiler.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/kotlin-compiler.zip" -d "$RUNNER_TEMP"
           chmod +x "$RUNNER_TEMP/kotlinc/bin/kotlinc"
           echo "$RUNNER_TEMP/kotlinc/bin" >> "$GITHUB_PATH"
@@ -373,9 +376,10 @@ jobs:
         if: matrix.runtime == 'jvm' && matrix.os == 'windows-latest'
         shell: pwsh
         run: |
-          $version = "2.5.0"
           $zip = "$env:RUNNER_TEMP\kotlin-compiler.zip"
-          Invoke-WebRequest -Uri "https://github.com/JetBrains/kotlin/releases/download/v$version/kotlin-compiler-$version.zip" -OutFile $zip
+          Invoke-WebRequest -Uri "https://github.com/JetBrains/kotlin/releases/download/v$env:KOTLIN_VERSION/kotlin-compiler-$env:KOTLIN_VERSION.zip" -OutFile $zip
+          $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $env:KOTLIN_COMPILER_SHA256.ToLowerInvariant()) { throw "Kotlin compiler SHA-256 mismatch: $hash" }
           Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP -Force
           echo "$env:RUNNER_TEMP\kotlinc\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       # Every native language end to end: generate writes the wrappers, check passes, the program
