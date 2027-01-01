@@ -135,17 +135,28 @@ export function detectLanguages(root: string): LanguageUse[] {
     }
   }
 
-  // Annotation-only languages can be found by their manifest alone; native languages still need
-  // source files, because Callsign only wraps errors in a language whose runtime is set up.
+  // Source files decide native languages. Annotation-only languages can also be found by their
+  // manifest alone; native languages still need source files, because Callsign only wraps errors in
+  // a language whose runtime is set up.
   const annotationManifestIds = Object.keys(MANIFESTS).filter((id) => {
     const lang = LANGUAGES.find((l) => l.id === id);
-    return lang !== undefined && !lang.native && manifestsFound.has(id);
+    return lang !== undefined && !lang.native && manifestsFound.has(id) && !counts.has(id);
   });
-  const found = [...new Set([...counts.keys(), ...annotationManifestIds])].map((id) => {
+  const sourceFound = [...counts.entries()].map(([id, n]) => {
     const lang = LANGUAGES.find((l) => l.id === id);
     const support: LanguageUse["support"] = lang && !lang.native ? "annotations" : "native";
-    return { id, name: lang?.name ?? "JavaScript / TypeScript", files: counts.get(id) ?? 0, support, manifest: manifestsFound.has(id) };
+    return { id, name: lang?.name ?? "JavaScript / TypeScript", files: n, support, manifest: manifestsFound.has(id) };
   });
+  const manifestFound = annotationManifestIds.map((id) => {
+    const lang = LANGUAGES.find((l) => l.id === id);
+    return { id, name: lang?.name ?? "JavaScript / TypeScript", files: 0, support: "annotations" as const, manifest: true };
+  });
+  const found = [...sourceFound, ...manifestFound];
+  // A JavaScript manifest with no source files yet keeps the default JS config instead of letting a
+  // zero-file annotation manifest take over.
+  if (counts.size === 0 && manifestsFound.has("javascript") && manifestFound.length > 0) {
+    found.push({ id: "javascript", name: "JavaScript / TypeScript", files: 0, support: "native", manifest: true });
+  }
   // The language with the most files is the project's own, manifest or not.
   const dominant = [...found].sort((x, y) => y.files - x.files || x.id.localeCompare(y.id))[0]?.id;
   const nativeCovered = found.some((l) => l.support === "native" && (l.manifest || l.id === dominant));

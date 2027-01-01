@@ -1214,6 +1214,19 @@ describe("detectLanguages", () => {
     expect(detectLanguages(fx.root).find((l) => l.id === "rust")).toMatchObject({ included: true });
   });
 
+  it("keeps the JavaScript default beside an annotation manifest when package.json has no source files", async () => {
+    fx?.cleanup();
+    fx = fixture({ "package.json": "{}", "Cargo.toml": "[package]\nname = \"x\"\n" }, null);
+    const langs = detectLanguages(fx.root);
+    expect(langs.find((l) => l.id === "javascript")).toMatchObject({ files: 0, included: true });
+    expect(langs.find((l) => l.id === "rust")).toMatchObject({ files: 0, included: true });
+    const init = await fx.cli("init", "--json");
+    expect(init.code).toBe(0);
+    const config = JSON.parse(fx.read("callsign.config.json"));
+    expect(config.include).toContain("**/*.rs");
+    expect(config.include).toHaveLength(2);
+  });
+
   it("excludes .d.ts, .d.mts, and .d.cts from file counts while keeping .ts, .mts, and .cts", () => {
     fx = fixture(
       {
