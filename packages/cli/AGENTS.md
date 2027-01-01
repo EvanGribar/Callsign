@@ -1,4 +1,4 @@
-# @callsign/cli
+# @callsign-dev/cli
 
 Static-analysis CLI that discovers, assigns, registers, checks, and retires persistent Callsign error codes.
 
@@ -9,8 +9,8 @@ Static-analysis CLI that discovers, assigns, registers, checks, and retires pers
 - **Benchmark impact:** If a CLI change moves scripted maintenance numbers, update with `pnpm bench:maintenance --write` and note why.
 
 ## Verification
-- `pnpm --filter @callsign/cli build`
-- `pnpm --filter @callsign/cli typecheck`
+- `pnpm --filter @callsign-dev/cli build`
+- `pnpm --filter @callsign-dev/cli typecheck`
 - `pnpm test`
 - `pnpm bench:maintenance:check`
 - `pnpm skills:check` (after CLI surface or snippet changes)

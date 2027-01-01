@@ -380,7 +380,7 @@ const TRACK_COMMENT = /^\s*\*?\s*callsign-track\b/;
 function makeIsRuntimeIdentify(scope: ScopeIndex): (callee: Node | undefined) => boolean {
   return (callee: Node | undefined) => {
     if (callee?.type === "Identifier") return scope.resolve(callee.name, callee.start)?.runtimeIdentify === true;
-    // `rt.identify(...)` where `rt` is `import * as rt from "@callsign/runtime"` or `const rt = require("@callsign/runtime")`.
+    // `rt.identify(...)` where `rt` is `import * as rt from "@callsign-dev/runtime"` or `const rt = require("@callsign-dev/runtime")`.
     if (callee?.type !== "MemberExpression" || callee.computed || callee.object?.type !== "Identifier") return false;
     if (callee.property?.type !== "Identifier" || callee.property.name !== "identify") return false;
     const from = scope.resolve(callee.object.name, callee.object.start)?.import;

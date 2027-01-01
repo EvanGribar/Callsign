@@ -61,16 +61,16 @@ try {
   const manualStart = Date.now();
   sh("npm", ["install", "--no-audit", "--no-fund", tarballs[0]]);
   sh("npm", ["install", "--no-audit", "--no-fund", "--save-dev", tarballs[1]]);
-  const bin = join(app, "node_modules/@callsign/cli/dist/bin.js");
+  const bin = join(app, "node_modules/@callsign-dev/cli/dist/bin.js");
   const cs = (...args) => {
     const r = spawnSync(process.execPath, [bin, ...args], { cwd: app, encoding: "utf8" });
     return { code: r.status, out: r.stdout, err: r.stderr, json: () => JSON.parse(r.stdout) };
   };
 
   step("version agrees everywhere");
-  const installedVersion = JSON.parse(readFileSync(join(app, "node_modules/@callsign/cli/package.json"), "utf8")).version;
+  const installedVersion = JSON.parse(readFileSync(join(app, "node_modules/@callsign-dev/cli/package.json"), "utf8")).version;
   const reported = cs("--version").out.trim();
-  eq(installedVersion, version, "installed @callsign/cli version vs repository version");
+  eq(installedVersion, version, "installed @callsign-dev/cli version vs repository version");
   eq(reported, installedVersion, "`callsign --version` vs installed package.json");
   for (const m of ["plugins/callsign/.claude-plugin/plugin.json", "plugins/callsign/plugin.json"]) {
     eq(JSON.parse(readFileSync(join(repo, m), "utf8")).version, reported, `${m} version vs \`callsign --version\``);
@@ -171,15 +171,15 @@ try {
     stdio: ["ignore", "inherit", "inherit"],
     shell: process.platform === "win32",
   });
-  const offlineBin = join(offlineDir, "node_modules/@callsign/cli/dist/bin.js");
+  const offlineBin = join(offlineDir, "node_modules/@callsign-dev/cli/dist/bin.js");
   eq(spawnSync(process.execPath, [offlineBin, "--help"], { cwd: offlineDir, encoding: "utf8" }).status, 0, "offline-installed CLI runs --help");
   eq(spawnSync(process.execPath, [offlineBin, "init", "--namespace", "OFF", "--json"], { cwd: offlineDir, encoding: "utf8" }).status, 0, "offline-installed CLI runs init");
   eq(spawnSync(process.execPath, [offlineBin, "check", "--json"], { cwd: offlineDir, encoding: "utf8" }).status, 0, "offline-installed CLI runs check");
-  const libCheck = spawnSync(process.execPath, ["--input-type=module", "-e", 'import * as cli from "@callsign/cli"; console.log(cli.VERSION);'], {
+  const libCheck = spawnSync(process.execPath, ["--input-type=module", "-e", 'import * as cli from "@callsign-dev/cli"; console.log(cli.VERSION);'], {
     cwd: offlineDir,
     encoding: "utf8",
   });
-  eq(libCheck.status, 0, "offline-installed @callsign/cli library export imports cleanly");
+  eq(libCheck.status, 0, "offline-installed @callsign-dev/cli library export imports cleanly");
   eq(libCheck.stdout.trim(), version, "library export VERSION matches release version");
   const fresh = join(work, "fresh");
   mkdirSync(join(fresh, "src"), { recursive: true });
@@ -219,7 +219,7 @@ try {
   eq(/callsign check passes/.test(installer.out), true, "setup reports a passing check");
   eq(/callsign\.config\.json/.test(readFileSync(join(fresh, "callsign.config.json"), "utf8").length ? "callsign.config.json" : ""), true, "config written");
   eq(JSON.parse(readFileSync(join(fresh, "callsign.config.json"), "utf8")).namespace, "FRESHAPP", "namespace comes from the package name");
-  const freshBin = join(fresh, "node_modules/@callsign/cli/dist/bin.js");
+  const freshBin = join(fresh, "node_modules/@callsign-dev/cli/dist/bin.js");
   const csFresh = (...a) => spawnSync(process.execPath, [freshBin, ...a], { cwd: fresh, encoding: "utf8" });
   eq(csFresh("check", "--json").status, 0, "check passes in the freshly onboarded project");
   eq(readFileSync(join(fresh, "callsign-install.mjs"), "utf8"), readFileSync(installerPath, "utf8"), "setup did not edit the installer");

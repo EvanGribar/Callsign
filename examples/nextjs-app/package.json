@@ -6,17 +6,17 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "callsign": "node ./node_modules/@callsign/cli/dist/bin.js",
+    "callsign": "node ./node_modules/@callsign-dev/cli/dist/bin.js",
     "e2e": "node --test scripts/e2e.test.mjs"
   },
   "dependencies": {
-    "@callsign/runtime": "workspace:*",
+    "@callsign-dev/runtime": "workspace:*",
     "next": "16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@callsign/cli": "workspace:*",
+    "@callsign-dev/cli": "workspace:*",
     "@types/node": "^26.6.12",
     "@types/react": "^19",
     "@types/react-dom": "^19",

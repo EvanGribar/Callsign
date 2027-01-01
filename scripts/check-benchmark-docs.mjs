@@ -113,7 +113,7 @@ export function checkRuntimeDoc(dir) {
   const nodeVersion = /Node v(\d+\.\d+\.\d+)/.exec(report)?.[1];
   const runtimeVersion = /@callsign\/runtime (\d+\.\d+\.\d+)/.exec(report)?.[1];
   if (!nodeVersion || !runtimeVersion) {
-    problems.push("benchmark/runtime/results/report.md: could not parse Node or @callsign/runtime version");
+    problems.push("benchmark/runtime/results/report.md: could not parse Node or @callsign-dev/runtime version");
     return problems;
   }
 
@@ -127,7 +127,7 @@ export function checkRuntimeDoc(dir) {
     problems.push(`docs/runtime.md: Performance section must reference Node ${nodeVersion} (from benchmark/runtime/results/report.md)`);
   }
   if (!perfSection.includes(runtimeVersion)) {
-    problems.push(`docs/runtime.md: Performance section must reference @callsign/runtime ${runtimeVersion} (from benchmark/runtime/results/report.md)`);
+    problems.push(`docs/runtime.md: Performance section must reference @callsign-dev/runtime ${runtimeVersion} (from benchmark/runtime/results/report.md)`);
   }
 
   // Parse bundle sizes from report.md

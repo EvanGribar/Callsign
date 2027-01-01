@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { readErrorReport } from "@callsign/runtime/next/client";
+import { readErrorReport } from "@callsign-dev/runtime/next/client";
 import { fail } from "../actions";
 export default function P() {
   const [out, setOut] = useState("");

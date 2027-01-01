@@ -35,7 +35,7 @@ node callsign-install.mjs
 rm callsign-install.mjs
 ```
 
-The installer verifies every download by SHA-256, installs `@callsign/cli` into `.callsign/cli/`
+The installer verifies every download by SHA-256, installs `@callsign-dev/cli` into `.callsign/cli/`
 (leaving your repository root free of `package.json` and `node_modules/`), wires the runtime
 library for Python or Go, and runs `callsign setup` (deriving the namespace from `pyproject.toml`
 or `go.mod`, assigning codes, adding the GitHub Action, and writing `AGENTS.md` with
@@ -129,7 +129,7 @@ is not taken to be the built-in of the same name.
 ## Runtime libraries
 
 Each library is small, has no dependencies and offers the same functions as
-`@callsign/runtime`: identify an error, read its code (directly or through its causes and
+`@callsign-dev/runtime`: identify an error, read its code (directly or through its causes and
 multi-error containers), make an incident ID, build RFC 9457 problem details and log attributes.
 Codes are attached without changing the error's type, message or stack. All runtimes ignore empty
 string codes without locking the error, enforce first-code-wins for non-empty codes, bound

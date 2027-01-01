@@ -1,10 +1,10 @@
 # Callsign
 
-Monorepo for Callsign (`pnpm@10.28.0`, Node `^22.18.0 || >=24.11.0`, TypeScript 7, Vitest 5): deterministic lifecycle management for persistent software error codes. Distributed via GitHub Releases and agent plugins (not npm).
+Monorepo for Callsign (`pnpm@10.28.0`, Node `^22.18.0 || >=24.11.0`, TypeScript 7, Vitest 5): deterministic lifecycle management for persistent software error codes. Distributed via GitHub Releases, npm (`@callsign-dev/cli`, `@callsign-dev/runtime` via OIDC Trusted Publishing with provenance), and agent plugins.
 
 ## Layout
-- `packages/cli/` — `@callsign/cli` (AST discovery, registry, `check`/`generate`/`inspect`/`doctor`)
-- `packages/runtime/` — `@callsign/runtime` (zero-dependency runtime + framework/observability adapters)
+- `packages/cli/` — `@callsign-dev/cli` (AST discovery, registry, `check`/`generate`/`inspect`/`doctor`)
+- `packages/runtime/` — `@callsign-dev/runtime` (zero-dependency runtime + framework/observability adapters)
 - `runtimes/` — native runtime libraries (Python, Go, Java/Kotlin, .NET, PHP, Ruby)
 - `skills/` — source of truth for distributed agent skills (`callsign`, `callsign-setup`)
 - `plugins/callsign/` — self-contained plugin copy synced from `skills/`

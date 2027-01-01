@@ -115,7 +115,17 @@ jobs:
           version="$(node -p "require('./package.json').version")"
           code="$(curl -sSL --retry 3 -o /dev/null -w '%{http_code}' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v$version/SHA256SUMS")"
           case "$code" in
-            200) echo "ok=true" >> "$GITHUB_OUTPUT" ;;
+            200)
+              echo "ok=true" >> "$GITHUB_OUTPUT"
+              # v1.0.2 and earlier only recognize @callsign/runtime, not @callsign-dev/runtime.
+              # Once a newer release is pinned, the action runs directly on examples/nextjs-app.
+              if [ "$version" = "1.0.2" ] && grep -q '@callsign-dev/runtime' examples/nextjs-app/lib/orders.ts; then
+                echo "workdir=compat/releases/1.0.2/project" >> "$GITHUB_OUTPUT"
+                echo "::notice::Testing action against compat/releases/1.0.2/project because pinned v1.0.2 predates @callsign-dev/runtime."
+              else
+                echo "workdir=examples/nextjs-app" >> "$GITHUB_OUTPUT"
+              fi
+              ;;
             404) echo "::notice::v$version is not published yet, so the action is not tested here." ;;
             *) echo "::error::Checking for v$version answered $code"; exit 1 ;;
           esac
@@ -124,7 +134,7 @@ jobs:
         if: steps.published.outputs.ok == 'true'
         uses: ./
         with:
-          working-directory: examples/nextjs-app
+          working-directory: ${{ steps.published.outputs.workdir }}
           changed-only: true
       - name: The action reported success
         if: steps.published.outputs.ok == 'true'

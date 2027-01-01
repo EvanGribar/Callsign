@@ -172,7 +172,7 @@ describe("Node.js engine compatibility", () => {
     assert.equal(isRangeSubset("^22.18.0 || >=24.11.0", ">=24.11.0"), false);
   });
 
-  it("aligns root and @callsign/cli engines.node with all installed CLI production dependencies", () => {
+  it("aligns root and @callsign-dev/cli engines.node with all installed CLI production dependencies", () => {
     const rootPkg = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"));
     const cliPkg = JSON.parse(readFileSync(join(repo, "packages/cli/package.json"), "utf8"));
 
@@ -180,14 +180,14 @@ describe("Node.js engine compatibility", () => {
     assert.equal(rootPkg.engines?.node, cliPkg.engines.node, "root package.json engines.node must match packages/cli/package.json");
 
     const deps = collectProductionDeps(join(repo, "packages/cli"));
-    assert.ok(deps.length > 0, "expected @callsign/cli to have installed production dependencies");
-    assert.ok(deps.some((d) => d.name === "@babel/parser"), "expected @babel/parser in @callsign/cli production dependencies");
+    assert.ok(deps.length > 0, "expected @callsign-dev/cli to have installed production dependencies");
+    assert.ok(deps.some((d) => d.name === "@babel/parser"), "expected @babel/parser in @callsign-dev/cli production dependencies");
 
     const conflicts = [];
     for (const dep of deps) {
       if (!dep.nodeEngine) continue;
       if (!isRangeSubset(cliPkg.engines.node, dep.nodeEngine)) {
-        conflicts.push(`${dep.name}@${dep.version} requires "${dep.nodeEngine}", which is not satisfied by @callsign/cli engines.node "${cliPkg.engines.node}"`);
+        conflicts.push(`${dep.name}@${dep.version} requires "${dep.nodeEngine}", which is not satisfied by @callsign-dev/cli engines.node "${cliPkg.engines.node}"`);
       }
     }
     assert.deepEqual(conflicts, [], `Node engine conflicts found:\n${conflicts.join("\n")}`);

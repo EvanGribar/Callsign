@@ -44,4 +44,4 @@ Measured locally on Windows (`Node >=22.12`, `pnpm@10.28.0`, Callsign `0.6.0`, b
 
 ## Product Direction Note
 
-Callsign itself remains focused on deterministic error-code lifecycle management for developers and agents. Documenting how users invoke existing `callsign context` and `callsign diff --markdown` outputs from their own workflows requires no changes to `@callsign/cli` or `@callsign/runtime`.
+Callsign itself remains focused on deterministic error-code lifecycle management for developers and agents. Documenting how users invoke existing `callsign context` and `callsign diff --markdown` outputs from their own workflows requires no changes to `@callsign-dev/cli` or `@callsign-dev/runtime`.

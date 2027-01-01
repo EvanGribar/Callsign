@@ -65,7 +65,7 @@ try {
   sh("pnpm", ["install", "--frozen-lockfile", "--ignore-scripts"], app);
   const runtimeVersion = JSON.parse(readFileSync(join(REPO, "packages/runtime/package.json"), "utf8")).version;
   const packs = join(tmp, "packs");
-  sh("pnpm", ["--filter", "@callsign/runtime", "pack", "--pack-destination", packs], REPO);
+  sh("pnpm", ["--filter", "@callsign-dev/runtime", "pack", "--pack-destination", packs], REPO);
   sh("pnpm", ["add", join(packs, `callsign-runtime-${runtimeVersion}.tgz`), "--ignore-scripts"], app);
   sh("pnpm", ["add", "-D", "--save-exact", "--ignore-scripts", `vitest@${DEV.vitest}`, `playwright-core@${DEV["playwright-core"]}`], app);
   sh("git", ["add", "-A"], app);
@@ -267,26 +267,26 @@ try {
   restore();
 
   // ---- 8. migrating to the Next.js entry of the runtime changes no code
-  // `identify` from "@callsign/runtime/next" is the same function plus a digest, so an instrumented
+  // `identify` from "@callsign-dev/runtime/next" is the same function plus a digest, so an instrumented
   // project can switch the import without any code changing. New code from `generate` uses it.
   restore();
   git("clean", "-fdq", "--", ".callsign");
   const registryBefore = read(app, ".callsign/errors.json");
   const listBefore = cs(app, ["list", "--json"]);
-  const importers = sh("git", ["grep", "-l", 'from "@callsign/runtime/next"', "--", "app", "lib", "components"], app).split("\n").filter((f) => f && !/\.test\.|callsign-test/.test(f));
+  const importers = sh("git", ["grep", "-l", 'from "@callsign-dev/runtime/next"', "--", "app", "lib", "components"], app).split("\n").filter((f) => f && !/\.test\.|callsign-test/.test(f));
   check("8 generate imported identify from the Next.js entry (Commerce depends on next)", importers.length > 0, `${importers.length} files`);
   const swap = (from, to) => { for (const f of importers) write(app, f, read(app, f).replaceAll(`from "${from}"`, `from "${to}"`)); };
   // A project instrumented before this entry existed imports identify from the core runtime.
-  swap("@callsign/runtime/next", "@callsign/runtime");
+  swap("@callsign-dev/runtime/next", "@callsign-dev/runtime");
   check("8 with the core import, check passes and the registry is the same", JSON.parse(cs(app, ["check", "--json"])).ok === true && read(app, ".callsign/errors.json") === registryBefore);
   cs(app, ["generate"]);
   check("8 generate changes no code with the core import", read(app, ".callsign/errors.json") === registryBefore);
-  swap("@callsign/runtime", "@callsign/runtime/next");
+  swap("@callsign-dev/runtime", "@callsign-dev/runtime/next");
   check("8 after moving to the Next.js entry, check passes", JSON.parse(cs(app, ["check", "--json"])).ok === true);
   cs(app, ["generate"]);
   check("8 generate changes no code: the registry is byte-identical", read(app, ".callsign/errors.json") === registryBefore);
   check("8 the list of codes is identical", cs(app, ["list", "--json"]) === listBefore);
-  check("8 both runtime entries resolve in the installed package", (() => { try { sh("node", ["-e", "require.resolve('@callsign/runtime/next');require.resolve('@callsign/runtime/next/client')"], app); return true; } catch { return false; } })());
+  check("8 both runtime entries resolve in the installed package", (() => { try { sh("node", ["-e", "require.resolve('@callsign-dev/runtime/next');require.resolve('@callsign-dev/runtime/next/client')"], app); return true; } catch { return false; } })());
   restore();
 
   // ---- overhead, measured
