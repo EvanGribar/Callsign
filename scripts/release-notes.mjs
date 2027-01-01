@@ -168,11 +168,11 @@ node callsign-install.mjs --namespace APP
 rm callsign-install.mjs
 \`\`\`
 
-Or install from npm (published via OIDC Trusted Publishing with provenance; always use the \`@callsign/\` scope, never bare \`callsign\`):
+Or install from npm (published via OIDC Trusted Publishing with provenance; always use the \`@callsign-dev/\` scope, never bare \`callsign\`):
 
 \`\`\`bash
-npm install @callsign/runtime@${version}
-npm install --save-dev @callsign/cli@${version}
+npm install @callsign-dev/runtime@${version}
+npm install --save-dev @callsign-dev/cli@${version}
 \`\`\`
 
 Or install packages directly from this release:

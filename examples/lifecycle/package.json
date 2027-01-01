@@ -6,7 +6,7 @@
     "e2e": "node --test test/lifecycle.test.mjs"
   },
   "devDependencies": {
-    "@callsign/cli": "workspace:*",
-    "@callsign/runtime": "workspace:*"
+    "@callsign-dev/cli": "workspace:*",
+    "@callsign-dev/runtime": "workspace:*"
   }
 }

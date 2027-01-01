@@ -26,7 +26,7 @@ the same rules as a goal, and 1.0 still reads what every one of them wrote: see
 | **Error types** | The `error.type` values in the [CLI reference](cli.md#json-output) are not renamed or removed, and keep their exit code. New ones may be added, so handle an unknown one by its exit code. |
 | **Issue types and fix actions** | `check` issue `type` values and fix `action` names are not renamed or removed. New ones may be added in a minor version, so handle an unknown one as "a problem to show". |
 | **Files in your repository** | `callsign.config.json`, `.callsign/errors.json`, `.callsign/baseline.json` and release manifests written by any earlier release of the same major version are read by every later one, and reconciling them never changes a code. |
-| **`@callsign/runtime`** | Every export of every subpath (`.`, `/http`, `/next`, `/next/client`, `/observability`, `/express`, `/hono`, `/fastify`), in ESM and CommonJS, keeps its name and kind (function, class, constant). The attached code stays under `Symbol.for("callsign.code")`, and the runtime stays free of dependencies. |
+| **`@callsign-dev/runtime`** | Every export of every subpath (`.`, `/http`, `/next`, `/next/client`, `/observability`, `/express`, `/hono`, `/fastify`), in ESM and CommonJS, keeps its name and kind (function, class, constant). The attached code stays under `Symbol.for("callsign.code")`, and the runtime stays free of dependencies. |
 | **Configuration** | Every option in [`config.schema.json`](../spec/schemas/config.schema.json) keeps its name, meaning and default. |
 | **Native runtime libraries** | The documented functions and constants of the [Python, Go, Java/Kotlin, C#, PHP and Ruby libraries](languages.md) keep their names, parameters and package names. New optional parameters may appear. |
 | **GitHub Action** | Every [input and output](github-action.md) keeps its name, meaning and default. |
@@ -61,7 +61,7 @@ These are not covered, and may change in any release:
   candidates it works from. The annotations it writes are stable.
 - **What the language server offers in an editor** (`callsign lsp`): the command stays, but which
   diagnostics, hovers and actions it provides may grow or change.
-- **The `@callsign/cli` library entry point** (`import ... from "@callsign/cli"`). It exists for this
+- **The `@callsign-dev/cli` library entry point** (`import ... from "@callsign-dev/cli"`). It exists for this
   repository's own tests and tools, and is not a stable API. Use the command line with `--json`.
 - **Anything undocumented**, including internal file layouts under `.callsign/` that are not the
   registry, baseline or manifests, and the cache directories Callsign may create.
@@ -147,4 +147,4 @@ find a compatible way, or hold it for the next major version and add it to the m
 - Validate files against [`spec/schemas/`](../spec/schemas/) and refuse a `schemaVersion` you do not
   know, rather than guess.
 - Pin a Callsign version in CI (see [Install and upgrade](install.md)), and upgrade deliberately.
-- Do not parse text output or import `@callsign/cli`.
+- Do not parse text output or import `@callsign-dev/cli`.

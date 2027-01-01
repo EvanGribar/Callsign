@@ -1,4 +1,4 @@
-// Release-time bundling for @callsign/cli: inlines all pure-JS runtime dependencies into dist/
+// Release-time bundling for @callsign-dev/cli: inlines all pure-JS runtime dependencies into dist/
 // using Rolldown so the published CLI tarball is self-contained and offline-capable across every
 // JavaScript package manager, while preserving both ./dist/bin.js and ./dist/index.js + .d.ts.
 import { copyFileSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
@@ -22,7 +22,7 @@ function copyDeclarations(srcDir, destDir) {
 }
 
 /**
- * Bundles `@callsign/cli`'s compiled `dist/bin.js` and `dist/index.js` along with all runtime
+ * Bundles `@callsign-dev/cli`'s compiled `dist/bin.js` and `dist/index.js` along with all runtime
  * dependencies into `outDir`, and copies `.d.ts` files so library types remain intact.
  *
  * Output chunks stay flat inside `outDir` so `new URL("../package.json", import.meta.url)` in
@@ -87,7 +87,7 @@ export function collectThirdPartyLicenses(deps) {
 
   const sorted = [...packages.entries()].sort(([a], [b]) => a.localeCompare(b));
   const sections = [
-    "@callsign/cli bundles the following third-party packages:\n\n" +
+    "@callsign-dev/cli bundles the following third-party packages:\n\n" +
       sorted.map(([key]) => `- ${key}`).join("\n"),
   ];
 

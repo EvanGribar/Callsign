@@ -27,7 +27,7 @@ For organizations that require commit-SHA pinning, see [Troubleshooting](#troubl
 
 ## What it does
 
-1. Downloads that release's standalone `@callsign/cli` bundle from its GitHub Release and checks its
+1. Downloads that release's standalone `@callsign-dev/cli` bundle from its GitHub Release and checks its
    SHA-256 against the hash written in the action's own repository (falling back to the pinned CLI
    tarball on older releases that predate the bundle). It never uses npm for Callsign itself, makes
    no per-run `npm ci` calls when running the bundle, and stops before executing anything if the

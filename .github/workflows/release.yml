@@ -1,6 +1,6 @@
 name: Release
 
-# Callsign is distributed through GitHub Releases and npm (@callsign/cli, @callsign/runtime).
+# Callsign is distributed through GitHub Releases and npm (@callsign-dev/cli, @callsign-dev/runtime).
 #
 # For a release tag vX.Y.Z (matching both package versions) this builds the two packages with
 # `pnpm pack`, proves they install from tarball URLs into the demo app, attaches the
@@ -195,11 +195,11 @@ jobs:
         run: |
           cd release
           sha256sum --check SHA256SUMS
-      - name: Publish @callsign/runtime and @callsign/cli tarballs to npm
+      - name: Publish @callsign-dev/runtime and @callsign-dev/cli tarballs to npm
         run: |
           set -euo pipefail
           version="${TAG#v}"
-          for spec in "@callsign/runtime:callsign-runtime-${version}.tgz" "@callsign/cli:callsign-cli-${version}.tgz"; do
+          for spec in "@callsign-dev/runtime:callsign-runtime-${version}.tgz" "@callsign-dev/cli:callsign-cli-${version}.tgz"; do
             pkg="${spec%%:*}"
             tarball="release/${spec#*:}"
             if [ ! -f "$tarball" ]; then

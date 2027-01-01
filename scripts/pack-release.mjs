@@ -13,7 +13,7 @@
 // Run `pnpm build` first (`pnpm pack:release` does both).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { rolldown } from "rolldown";
@@ -40,7 +40,7 @@ if (tag && tag !== `v${version}`) throw new Error(`Tag ${tag} does not match pac
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out);
 
-// Capture the workspace production dependency trees before bundling/stripping @callsign/cli's
+// Capture the workspace production dependency trees before bundling/stripping @callsign-dev/cli's
 // manifest so the CycloneDX SBOM and third-party license notices record every bundled package.
 const depTrees = Object.fromEntries(packages.map((p) => [p, productionTree(join(repoRoot, "packages", p))]));
 
@@ -55,7 +55,7 @@ const bundledDistPath = join(stageRoot, "dist-bundled");
 let distReplaced = false;
 
 try {
-  // Bundle @callsign/cli runtime dependencies into dist/ and strip `dependencies` from the packed
+  // Bundle @callsign-dev/cli runtime dependencies into dist/ and strip `dependencies` from the packed
   // manifest so direct tarball installs are self-contained and offline-capable.
   await bundleCli(cliDir, bundledDistPath);
   cpSync(cliDistPath, distBackupPath, { recursive: true });
@@ -73,6 +73,11 @@ try {
       stdio: ["ignore", "ignore", "inherit"],
       shell: process.platform === "win32",
     });
+    const scopedName = `callsign-dev-${p}-${version}.tgz`;
+    const canonicalName = `callsign-${p}-${version}.tgz`;
+    if (existsSync(join(out, scopedName)) && !existsSync(join(out, canonicalName))) {
+      renameSync(join(out, scopedName), join(out, canonicalName));
+    }
   }
 } finally {
   writeFileSync(cliPkgPath, originalCliPkgText);

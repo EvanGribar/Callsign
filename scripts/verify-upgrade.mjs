@@ -107,7 +107,8 @@ async function main() {
     writeFileSync(join(dir, "package.json"), '{"name":"cli-host","private":true}');
     const r = run("npm", ["install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund", tarball], dir);
     if (r.status !== 0) fail(`installing ${tarball} failed:\n${r.stderr}`);
-    return join(dir, "node_modules/@callsign/cli/dist/bin.js");
+    const devBin = join(dir, "node_modules/@callsign-dev/cli/dist/bin.js");
+    return existsSync(devBin) ? devBin : join(dir, "node_modules/@callsign/cli/dist/bin.js");
   }
 
   /** Every file of the project except .git, as { path: sha256 }. */

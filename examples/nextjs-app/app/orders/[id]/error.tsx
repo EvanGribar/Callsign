@@ -1,6 +1,6 @@
 "use client";
 
-import { readErrorReport } from "@callsign/runtime/next/client";
+import { readErrorReport } from "@callsign-dev/runtime/next/client";
 
 export default function OrderError({ error }: { error: Error & { digest?: string } }) {
   const { code, incidentId } = readErrorReport(error);

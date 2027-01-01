@@ -26,7 +26,7 @@ your own repository: no account, hosted service or AI model is involved.
 > **Status:** in active use. From 1.0 on, codes, files, commands and APIs follow a tested
 > [stability promise](docs/compatibility.md). Callsign is distributed through
 > [GitHub Releases](https://github.com/EvanGribar/Callsign/releases/latest),
-> npm (`@callsign/cli`, `@callsign/runtime`), and coding agent plugins. See [Install](docs/install.md).
+> npm (`@callsign-dev/cli`, `@callsign-dev/runtime`), and coding agent plugins. See [Install](docs/install.md).
 
 ## Get started with your coding agent
 
@@ -153,8 +153,8 @@ JS/TS project by hand, install both packages from npm (or from pinned GitHub rel
 [Install](docs/install.md#option-3-by-hand)), then run four commands:
 
 ```bash
-npm install @callsign/runtime
-npm install --save-dev @callsign/cli
+npm install @callsign-dev/runtime
+npm install --save-dev @callsign-dev/cli
 
 npx --no -- callsign init --namespace APP   # look at the project and report what it found
 npx --no -- callsign generate --dry-run     # preview the changes

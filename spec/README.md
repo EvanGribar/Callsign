@@ -8,7 +8,7 @@ The specification itself is [docs/spec.md](../docs/spec.md). This folder holds i
   `diff` and `exposure` schemas also describe the workspace envelope printed at a workspace root
   (`workspaces`: one result per project). `config.schema.json` is published at
   `https://raw.githubusercontent.com/EvanGribar/Callsign/main/spec/schemas/config.schema.json`
-  and bundled in `@callsign/cli` as `@callsign/cli/config.schema.json`.
+  and bundled in `@callsign-dev/cli` as `@callsign-dev/cli/config.schema.json`.
 - `conformance/valid/` and `conformance/invalid/`: example documents. File names start with the
   schema they belong to. Valid ones must pass, invalid ones must fail.
 - `conformance/identifiers.json`: identifier syntax vectors.

@@ -1,4 +1,4 @@
-// Compile-only check (pnpm typecheck): @callsign/runtime compiles cleanly in pure-Node
+// Compile-only check (pnpm typecheck): @callsign-dev/runtime compiles cleanly in pure-Node
 // TypeScript projects with lib: ["ES2022"], types: ["node"], and skipLibCheck: false.
 import { problemResponse, toProblemDetails, type ProblemHeadersInit } from "../src/http.js";
 import { callsignErrorHandler as expressHandler } from "../src/express.js";

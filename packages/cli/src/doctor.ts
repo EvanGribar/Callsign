@@ -3,7 +3,16 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { updateBaseline } from "./baseline.js";
 import { checkProject, type CheckProjectResult, type CheckResult } from "./check.js";
-import { CONFIG_FILE, ConfigError, RUNTIME_MODULE, loadConfig, type LoadedConfig } from "./config.js";
+import {
+  CLI_PACKAGE,
+  CONFIG_FILE,
+  ConfigError,
+  LEGACY_CLI_PACKAGE,
+  LEGACY_RUNTIME_MODULE,
+  RUNTIME_MODULE,
+  loadConfig,
+  type LoadedConfig,
+} from "./config.js";
 import { docsUrl, REPO_URL } from "./constants.js";
 import { isDirectory, readTextFile } from "./ci-coverage.js";
 import { generateFromScan } from "./generate.js";
@@ -56,14 +65,12 @@ export interface DoctorResult {
   fixed: { id: DoctorCheckId; action: DoctorFix["action"]; command: string; summary: string }[];
 }
 
-const CLI_PACKAGE = "@callsign/cli";
-
 /** The release that carries the packages `version` is running from. */
 function releaseUrl(version: string): string {
   return `${REPO_URL}/releases/tag/v${version}`;
 }
 
-/** Monitoring SDKs and the `@callsign/runtime/observability` helper that goes with each. */
+/** Monitoring SDKs and the `@callsign-dev/runtime/observability` helper that goes with each. */
 const MONITORING = [
   { name: "Sentry", match: (d: string) => d.startsWith("@sentry/"), helper: "sentryIntegration", where: "in Sentry.init({ integrations })" },
   { name: "OpenTelemetry", match: (d: string) => d.startsWith("@opentelemetry/"), helper: "recordSpanError", where: "where spans record errors" },
@@ -71,7 +78,7 @@ const MONITORING = [
   { name: "PostHog", match: (d: string) => d === "posthog-node" || d === "posthog-js", helper: "errorAttributes", where: "as captureException properties" },
 ] as const;
 
-/** Web frameworks and the `@callsign/runtime` adapter that puts the code in their error responses. */
+/** Web frameworks and the `@callsign-dev/runtime` adapter that puts the code in their error responses. */
 const FRAMEWORKS = [
   { name: "Next.js", dep: "next", module: "next", helpers: ["withCallsign", "createOnRequestError"], where: "wrap route handlers with withCallsign()" },
   { name: "Express", dep: "express", module: "express", helpers: ["callsignErrorHandler"], where: "add app.use(callsignErrorHandler()) after the routes" },
@@ -305,6 +312,15 @@ function declaredIn(pkg: PackageJson | null, name: string): "dependencies" | "de
   return null;
 }
 
+/** Where the primary or legacy package is declared in package.json, if anywhere. */
+function declaredAny(pkg: PackageJson | null, primary: string, legacy: string): { name: string; field: "dependencies" | "devDependencies" | "optionalDependencies" } | null {
+  const f1 = declaredIn(pkg, primary);
+  if (f1) return { name: primary, field: f1 };
+  const f2 = declaredIn(pkg, legacy);
+  if (f2) return { name: legacy, field: f2 };
+  return null;
+}
+
 /** The installed version of a package, looking in node_modules from root upwards (workspaces hoist). */
 function installedVersion(root: string, name: string): string | null {
   let dir = root;
@@ -325,7 +341,7 @@ function installedVersion(root: string, name: string): string | null {
 
 /** Self-contained: prefer exact versioned install and warn against unscoped `callsign` on npm. */
 function installHow(version: string): string {
-  return `Install \`@callsign/runtime@${version}\` and \`@callsign/cli@${version}\` (never unscoped \`callsign\`, which is an unrelated package), or download callsign-runtime-${version}.tgz and callsign-cli-${version}.tgz from ${releaseUrl(version)}, check them against SHA256SUMS on that page, and install both with the project's package manager`;
+  return `Install \`${RUNTIME_MODULE}@${version}\` and \`${CLI_PACKAGE}@${version}\` (never unscoped \`callsign\`, which is an unrelated package), or download callsign-runtime-${version}.tgz and callsign-cli-${version}.tgz from ${releaseUrl(version)}, check them against SHA256SUMS on that page, and install both with the project's package manager`;
 }
 function installFix(action: "install-cli" | "install-runtime", version: string, instructions: string, page = "install.md"): DoctorFix {
   return { action, command: null, autoFixable: false, instructions, docs: docsUrl(version, page) };
@@ -333,12 +349,13 @@ function installFix(action: "install-cli" | "install-runtime", version: string, 
 
 const GO_MODULE = "github.com/EvanGribar/Callsign/runtimes/go/callsign";
 
-function localCliStatus(root: string): { declared: boolean; installed: string | null } {
+function localCliStatus(root: string): { name: string; declared: boolean; installed: string | null } {
   const dir = join(root, ".callsign", "cli");
   const pkg = readPackageJson(dir);
-  const declared = declaredIn(pkg, CLI_PACKAGE) !== null;
-  const installed = installedVersion(dir, CLI_PACKAGE);
-  return { declared, installed };
+  const found = declaredAny(pkg, CLI_PACKAGE, LEGACY_CLI_PACKAGE);
+  const name = found?.name ?? CLI_PACKAGE;
+  const installed = installedVersion(dir, name) ?? installedVersion(dir, LEGACY_CLI_PACKAGE);
+  return { name, declared: found !== null, installed };
 }
 
 function pythonRuntimeStatus(root: string): string | null {
@@ -442,20 +459,21 @@ export function foreignRuntimeDetails(root: string, version: string, foreignIds:
 
 function checkCli(root: string, pkg: PackageJson | null, version: string, workspacePkg: PackageJson | null, hasJs: boolean): DoctorCheck {
   // In a workspace, the CLI is often a dev dependency of the workspace root only.
-  const own = declaredIn(pkg, CLI_PACKAGE);
-  const atRoot = own ? null : declaredIn(workspacePkg, CLI_PACKAGE);
-  const field = own ?? (atRoot ? (`${atRoot} of the workspace root` as const) : null);
-  const installed = installedVersion(root, CLI_PACKAGE);
+  const own = declaredAny(pkg, CLI_PACKAGE, LEGACY_CLI_PACKAGE);
+  const atRoot = own ? null : declaredAny(workspacePkg, CLI_PACKAGE, LEGACY_CLI_PACKAGE);
+  const pkgName = own?.name ?? atRoot?.name ?? CLI_PACKAGE;
+  const field = own?.field ?? (atRoot ? (`${atRoot.field} of the workspace root` as const) : null);
+  const installed = installedVersion(root, pkgName);
   if (!field && !pkg && !hasJs) {
     const local = localCliStatus(root);
     if (local.installed) {
-      return { id: "cli", status: "pass", message: "CLI installed", details: [`${CLI_PACKAGE} ${local.installed} (.callsign/cli)`], fix: null };
+      return { id: "cli", status: "pass", message: "CLI installed", details: [`${local.name} ${local.installed} (.callsign/cli)`], fix: null };
     }
     if (local.declared) {
       return {
         id: "cli",
         status: "warn",
-        message: `${CLI_PACKAGE} is configured in .callsign/cli but not installed`,
+        message: `${local.name} is configured in .callsign/cli but not installed`,
         details: [`Running CLI: ${version}`],
         fix: { action: "install-cli", command: null, autoFixable: false, instructions: "Run `npm --prefix .callsign/cli ci` (or `npm --prefix .callsign/cli install`).", docs: docsUrl(version, "install.md") },
       };
@@ -475,12 +493,12 @@ function checkCli(root: string, pkg: PackageJson | null, version: string, worksp
     return {
       id: "cli",
       status: "warn",
-      message: `${CLI_PACKAGE} is in package.json but not installed`,
+      message: `${pkgName} is in package.json but not installed`,
       details: [],
       fix: { action: "install-cli", command: null, autoFixable: false, instructions: "Run the project's package manager install (npm install, pnpm install, ...)." },
     };
   }
-  return { id: "cli", status: "pass", message: "CLI installed", details: [`${CLI_PACKAGE} ${installed} (${field})`], fix: null };
+  return { id: "cli", status: "pass", message: "CLI installed", details: [`${pkgName} ${installed} (${field})`], fix: null };
 }
 
 function checkRuntime(
@@ -491,8 +509,10 @@ function checkRuntime(
   foreignNative: string[],
   hasJs: boolean,
 ): DoctorCheck {
-  const field = declaredIn(pkg, RUNTIME_MODULE);
-  const installed = installedVersion(root, RUNTIME_MODULE);
+  const declared = declaredAny(pkg, RUNTIME_MODULE, LEGACY_RUNTIME_MODULE);
+  const runtimeName = declared?.name ?? RUNTIME_MODULE;
+  const field = declared?.field ?? null;
+  const installed = installedVersion(root, runtimeName);
   const needed = identified > 0;
   const fix = (instructions: string, page = "install.md"): DoctorFix => installFix("install-runtime", version, instructions, page);
   const foreign = foreignRuntimeDetails(root, version, foreignNative);
@@ -531,7 +551,7 @@ function checkRuntime(
     return {
       id: "runtime",
       status: needed ? "fail" : "warn",
-      message: `${RUNTIME_MODULE} is in package.json but not installed`,
+      message: `${runtimeName} is in package.json but not installed`,
       details: foreign.verified,
       fix: fix("Run the project's package manager install (npm install, pnpm install, ...)."),
     };
@@ -540,18 +560,18 @@ function checkRuntime(
     return {
       id: "runtime",
       status: "warn",
-      message: `${RUNTIME_MODULE} is a dev dependency, but the app imports it at run time`,
-      details: [`${RUNTIME_MODULE} ${installed}`, ...foreign.verified],
-      fix: fix(`Move ${RUNTIME_MODULE} from devDependencies to dependencies in package.json, then install.`),
+      message: `${runtimeName} is a dev dependency, but the app imports it at run time`,
+      details: [`${runtimeName} ${installed}`, ...foreign.verified],
+      fix: fix(`Move ${runtimeName} from devDependencies to dependencies in package.json, then install.`),
     };
   }
   if (installed !== version && installed !== "unknown") {
     return {
       id: "runtime",
       status: "warn",
-      message: `${RUNTIME_MODULE} ${installed} does not match the CLI (${version})`,
+      message: `${runtimeName} ${installed} does not match the CLI (${version})`,
       details: foreign.verified,
-      fix: { action: "match-versions", command: null, autoFixable: false, instructions: `Install ${RUNTIME_MODULE} and ${CLI_PACKAGE} from the same GitHub release (${releaseUrl(version)}), at the same version, so the runtime and the registry format agree.`, docs: docsUrl(version, "install.md") },
+      fix: { action: "match-versions", command: null, autoFixable: false, instructions: `Install ${runtimeName} and ${CLI_PACKAGE} from the same GitHub release (${releaseUrl(version)}), at the same version, so the runtime and the registry format agree.`, docs: docsUrl(version, "install.md") },
     };
   }
   if (foreign.missingIds.length > 0 || foreign.unverifiedNames.length > 0) {
@@ -560,11 +580,11 @@ function checkRuntime(
       id: "runtime",
       status: "warn",
       message: `${names.join(", ")} runtime library is not configured for this project`,
-      details: [`${RUNTIME_MODULE} ${installed} (${field})`, ...foreign.verified],
+      details: [`${runtimeName} ${installed} (${field})`, ...foreign.verified],
       fix: fix(foreign.instructions, "languages.md"),
     };
   }
-  return { id: "runtime", status: "pass", message: "Runtime installed", details: [`${RUNTIME_MODULE} ${installed} (${field})`, ...foreign.verified], fix: null };
+  return { id: "runtime", status: "pass", message: "Runtime installed", details: [`${runtimeName} ${installed} (${field})`, ...foreign.verified], fix: null };
 }
 
 // ---------------------------------------------------------------- source and registry
@@ -685,8 +705,11 @@ function checkMonitoring(pkg: PackageJson | null, scan: ScanResult, version: str
   if (used.length === 0) {
     return { id: "monitoring", status: "skip", message: "No Sentry, OpenTelemetry, Pino or PostHog dependency", details: [], fix: null };
   }
-  const observabilityModule = `${RUNTIME_MODULE}/observability`;
-  const sources = scan.files.filter((f) => f.source.includes(observabilityModule)).map(strip).filter((s) => importsModule(s, observabilityModule));
+  const observabilityModules = [`${RUNTIME_MODULE}/observability`, `${LEGACY_RUNTIME_MODULE}/observability`];
+  const sources = scan.files
+    .filter((f) => observabilityModules.some((m) => f.source.includes(m)))
+    .map(strip)
+    .filter((s) => observabilityModules.some((m) => importsModule(s, m)));
   const wired = used.filter((m) => sources.some((s) => usesName(s, m.helper)));
   const missing = used.filter((m) => !wired.includes(m));
   const details = used.map((m) => `${m.name}: ${wired.includes(m) ? `${m.helper}() in use` : `${m.helper}() not found`}`);
@@ -717,11 +740,12 @@ function checkFramework(pkg: PackageJson | null, scan: ScanResult, version: stri
     return { id: "framework", status: "skip", message: "No Next.js, Express, Hono or Fastify dependency", details: [], fix: null };
   }
   // The adapter itself has to be used. Importing something else from the same entry (`identify` from
-  // `@callsign/runtime/next`, which `generate` adds) does not wire an error response, and neither does a
+  // `@callsign-dev/runtime/next`, which `generate` adds) does not wire an error response, and neither does a
   // mention in a comment or a string.
-  const modules = used.map((f) => `${RUNTIME_MODULE}/${f.module}`);
+  const modulesFor = (f: (typeof FRAMEWORKS)[number]) => [`${RUNTIME_MODULE}/${f.module}`, `${LEGACY_RUNTIME_MODULE}/${f.module}`];
+  const modules = used.flatMap(modulesFor);
   const sources = scan.files.filter((f) => modules.some((m) => f.source.includes(m))).map(strip);
-  const wired = used.filter((f) => sources.some((s) => importsModule(s, `${RUNTIME_MODULE}/${f.module}`) && f.helpers.some((h) => usesName(s, h))));
+  const wired = used.filter((f) => sources.some((s) => modulesFor(f).some((m) => importsModule(s, m)) && f.helpers.some((h) => usesName(s, h))));
   const missing = used.filter((f) => !wired.includes(f));
   const details = used.map((f) => `${f.name}: ${RUNTIME_MODULE}/${f.module} ${wired.includes(f) ? "in use" : "not found"}`);
   if (missing.length === 0) {

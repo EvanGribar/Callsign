@@ -28,11 +28,11 @@ day-to-day work, and come back here only to upgrade (step 8) or to add the agent
 
 Callsign ships as two packages:
 
-- `@callsign/runtime`: a tiny, dependency-free runtime dependency (`identify()` and helpers).
-- `@callsign/cli`: the `callsign` command. A dev dependency.
+- `@callsign-dev/runtime`: a tiny, dependency-free runtime dependency (`identify()` and helpers).
+- `@callsign-dev/cli`: the `callsign` command. A dev dependency.
 
 **For agent setup, install from the pinned GitHub release URLs below** (verified by SHA-256 before
-installing). `@callsign/cli` and `@callsign/runtime` are also published to npm via OIDC Trusted
+installing). `@callsign-dev/cli` and `@callsign-dev/runtime` are also published to npm via OIDC Trusted
 Publishing with provenance, never unscoped `callsign` (an unrelated package owns that name). Do not
 install unpinned `latest` from npm during agent setup; use the pinned release tarballs from
 `EvanGribar/Callsign`, as below.
@@ -45,7 +45,7 @@ install unpinned `latest` from npm during agent setup; use the pinned release ta
   `yarn.lock` (yarn), `bun.lock` or `bun.lockb` (bun). In a monorepo (`pnpm-workspace.yaml` or
   `workspaces` in the root `package.json`), install the CLI as a dev dependency of the workspace
   root and the runtime into each app or package that throws errors, unless the user says otherwise.
-- For Python, Go, Java, Kotlin, C#, PHP, or Ruby repositories without `package.json`, the one-command installer installs `@callsign/cli` into `.callsign/cli/` (keeping the repo root clean), wires the Python wheel or Go module, or prints manual runtime steps from `runtimes/` while skipping source rewrites until the runtime is added.
+- For Python, Go, Java, Kotlin, C#, PHP, or Ruby repositories without `package.json`, the one-command installer installs `@callsign-dev/cli` into `.callsign/cli/` (keeping the repo root clean), wires the Python wheel or Go module, or prints manual runtime steps from `runtimes/` while skipping source rewrites until the runtime is added.
 
 ## 2. Pick the release
 
@@ -87,8 +87,8 @@ echo "<installer hash>  $tmp/callsign-install.mjs" | sha256sum -c -   # macOS: s
 node "$tmp/callsign-install.mjs" --namespace APP   # drop --namespace to derive it from package.json
 ```
 
-The installer checks every artifact against hashes it carries, installs `@callsign/runtime` and
-`@callsign/cli` with the project's package manager (or installs `@callsign/cli` into
+The installer checks every artifact against hashes it carries, installs `@callsign-dev/runtime` and
+`@callsign-dev/cli` with the project's package manager (or installs `@callsign-dev/cli` into
 `.callsign/cli/` and wires the Python wheel / Go module in projects without `package.json`), then
 runs `callsign setup`: config (deriving the namespace from `package.json`, `pyproject.toml` or
 `go.mod`), identifiers, a GitHub Actions check (only in a GitHub repository), the agent

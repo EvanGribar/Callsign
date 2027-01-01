@@ -48,10 +48,10 @@ Later, paste an error code from a bug report and ask your agent to find out why 
 
 The skills are instructions only. When you ask your agent to set Callsign up, the agent may:
 
-- install `@callsign/cli` (and the runtime library for your project's language, such as
-  `@callsign/runtime`, the Python wheel, or the Go module) from one pinned release on
-  `github.com/EvanGribar/Callsign/releases` (verified by SHA-256; `@callsign/cli` and
-  `@callsign/runtime` are also published to npm via OIDC Trusted Publishing with provenance). The
+- install `@callsign-dev/cli` (and the runtime library for your project's language, such as
+  `@callsign-dev/runtime`, the Python wheel, or the Go module) from one pinned release on
+  `github.com/EvanGribar/Callsign/releases` (verified by SHA-256; `@callsign-dev/cli` and
+  `@callsign-dev/runtime` are also published to npm via OIDC Trusted Publishing with provenance). The
   release and its SHA-256 hashes are written in the skill, so the agent does not look up the newest
   version unless you ask for it;
 - run the locally installed `callsign` command (`setup`, `init`, `generate`, `check`, `inspect`,

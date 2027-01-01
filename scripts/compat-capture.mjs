@@ -3,8 +3,8 @@
 //
 // Usage: node scripts/compat-capture.mjs --version <v> --bin <cli bin.js> --runtime <runtime package dir>
 //   For a release already shipped, install its tarballs somewhere and point at them:
-//     node scripts/compat-capture.mjs --version 0.3.1 --bin /tmp/x/node_modules/@callsign/cli/dist/bin.js \
-//          --runtime /tmp/x/node_modules/@callsign/runtime
+//     node scripts/compat-capture.mjs --version 0.3.1 --bin /tmp/x/node_modules/@callsign-dev/cli/dist/bin.js \
+//          --runtime /tmp/x/node_modules/@callsign-dev/runtime
 //   The release workflow runs it on the new release with the freshly built packages.
 // The recording is written to compat/releases/<version>/ and never edited afterwards.
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";

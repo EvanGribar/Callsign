@@ -5,7 +5,7 @@ import { atomicWrite } from "./atomic-write.js";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { isInsideRoot, isSymlink } from "./boundary.js";
 import { stagedFiles, type StagedFiles } from "./changed.js";
-import { ConfigError, RUNTIME_MODULE, type LoadedConfig } from "./config.js";
+import { ConfigError, LEGACY_RUNTIME_MODULE, RUNTIME_MODULE, type LoadedConfig } from "./config.js";
 import { matchesTargetPaths, resolveTargetPaths } from "./target-paths.js";
 import { resolveDuplicate, type DuplicateResolution } from "./duplicates.js";
 import type { ErrorIndex } from "./errors.js";
@@ -155,30 +155,31 @@ function runtimeModuleFor(root: string, file: string, cache: Map<string, string>
   // Every package.json from the file's package up to the project root counts (`next` may be declared
   // in apps/web/package.json while the single config sits at the monorepo root).
   const top = resolvePath(root);
-  const visited: string[] = [];
-  let result = RUNTIME_MODULE;
+  let hasNext = false;
+  let usesCurrent = false;
+  let usesLegacy = false;
   for (let dir = start; ; dir = dirname(dir)) {
     const hit = cache.get(dir);
-    if (hit !== undefined) {
-      result = hit;
-      break;
+    if (hit !== undefined && dir === start) {
+      return hit;
     }
-    visited.push(dir);
     try {
       const path = join(dir, "package.json");
       if (existsSync(path)) {
         const pkg = JSON.parse(readFileSync(path, "utf8")) as Record<string, Record<string, string> | undefined>;
-        if (["dependencies", "devDependencies", "peerDependencies"].some((f) => pkg[f]?.next !== undefined)) {
-          result = `${RUNTIME_MODULE}/next`;
-          break;
-        }
+        if (["dependencies", "devDependencies", "peerDependencies"].some((f) => pkg[f]?.next !== undefined)) hasNext = true;
+        const fields = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
+        if (fields.some((f) => pkg[f]?.[RUNTIME_MODULE] !== undefined)) usesCurrent = true;
+        if (fields.some((f) => pkg[f]?.[LEGACY_RUNTIME_MODULE] !== undefined)) usesLegacy = true;
       }
     } catch {
-      // An unreadable package.json says nothing about `next`.
+      // An unreadable package.json says nothing about dependencies.
     }
     if (resolvePath(dir) === top || dirname(dir) === dir) break;
   }
-  for (const v of visited) cache.set(v, result);
+  const base = usesLegacy && !usesCurrent ? LEGACY_RUNTIME_MODULE : RUNTIME_MODULE;
+  const result = hasNext ? `${base}/next` : base;
+  cache.set(start, result);
   return result;
 }
 

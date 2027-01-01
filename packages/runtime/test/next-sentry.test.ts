@@ -47,7 +47,7 @@ const rscSerializedOccurrence = () => {
   return Object.assign(new Error("An error occurred in the Server Components render."), { digest: serverError.digest });
 };
 
-describe("the real Sentry SDK with identify from @callsign/runtime/next", () => {
+describe("the real Sentry SDK with identify from @callsign-dev/runtime/next", () => {
   it("two occurrences get different digests but the same code tag and the same grouping inputs", async () => {
     const a = occurrence();
     const b = occurrence();

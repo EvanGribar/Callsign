@@ -1,14 +1,14 @@
-# @callsign/cli
+# @callsign-dev/cli
 
 The `callsign` command for [Callsign](https://github.com/EvanGribar/Callsign), which automates the
 lifecycle of software error codes in JavaScript, TypeScript, Python, Go, Java, Kotlin, C#, PHP and Ruby: it gives each error a persistent
 code, records it in a registry, checks codes in CI and retires them when errors are removed.
 
-In a JavaScript or TypeScript project, install it as a dev dependency together with `@callsign/runtime`,
-from npm (`npm install -D @callsign/cli` and `npm install @callsign/runtime`) or from a
+In a JavaScript or TypeScript project, install it as a dev dependency together with `@callsign-dev/runtime`,
+from npm (`npm install -D @callsign-dev/cli` and `npm install @callsign-dev/runtime`) or from a
 [GitHub release](https://github.com/EvanGribar/Callsign/releases). See the
 [install guide](https://github.com/EvanGribar/Callsign/blob/main/docs/install.md). Always use the
-`@callsign/` scope and `npx --no -- callsign` — an unrelated package owns bare `callsign` on npm.
+`@callsign-dev/` scope and `npx --no -- callsign` — an unrelated package owns bare `callsign` on npm.
 
 ```bash
 npx --no -- callsign init --namespace APP

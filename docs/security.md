@@ -11,7 +11,7 @@ of materials, and can be verified with one command. To report a vulnerability, s
 | Part | Reads | Writes | Network |
 |---|---|---|---|
 | CLI (`callsign ...`) | Source files that match `include`, `callsign.config.json`, the registry, the baseline, release manifests, git history (for `--changed` and `diff`) | Only: source files (`generate`, `check --fix`, `annotate --apply`, `eject`); the registry (`generate`, `recover`, `check --fix`); the baseline (`baseline`, `check --fix`); `callsign.config.json` (`init`, `setup`); `manifest --out`; a SARIF report (`check --sarif-file`); CI and `AGENTS.md` files (`setup`); and removals (`eject`). `lsp` applies workspace edits when the editor asks | None |
-| Runtime (`@callsign/runtime`) | Nothing | Nothing | None. It has no dependencies. |
+| Runtime (`@callsign-dev/runtime`) | Nothing | Nothing | None. It has no dependencies. |
 | GitHub Action | Your checkout | The job summary, and a pull request comment only if you turn `comment` on | Downloads the pinned, self-contained CLI release tarball from GitHub (zero npm registry calls for bundled releases; see below) |
 | Installer (`callsign-install.mjs`) | `package.json` (and lockfiles), plus Python (`pyproject.toml`, `requirements*.txt`, `*.py`, virtualenv) and Go (`go.mod`, `*.go`) project markers | For JS/TS: what your package manager writes (restored on failure); without `package.json`: `.callsign/cli/`; for Python: installs the verified wheel into an active or project virtualenv (or writes `callsign/__init__.py` with `--vendor-python`); for Go: updates `go.mod` via `go get`; plus `callsign setup`'s files | Downloads the needed GitHub release assets (CLI tarball, JS runtime tarball when `package.json` is present, and Python wheel when Python is detected), checks every SHA-256 before installing (recording the release URL and the integrity computed from those verified copies for JS/TS, and restoring `package.json` and lockfiles on failure), and runs `go get` for Go projects |
 
@@ -75,8 +75,8 @@ the tarball as `THIRD-PARTY-LICENSES.txt`.
 
 ## How releases are built
 
-- **Zero long-lived npm tokens (OIDC Trusted Publishing).** The npm packages (`@callsign/runtime`
-  and `@callsign/cli`) are published from the exact same bundled, zero-dependency tarballs attached
+- **Zero long-lived npm tokens (OIDC Trusted Publishing).** The npm packages (`@callsign-dev/runtime`
+  and `@callsign-dev/cli`) are published from the exact same bundled, zero-dependency tarballs attached
   to the GitHub Release, using npm OIDC Trusted Publishing with `--provenance` and no `NPM_TOKEN`
   secret. The CLI tarball bundles its pure-JS dependencies and declares no runtime `dependencies`.
 - **Built in CI from a tag.** The Release workflow runs the tests, packs the tarballs, installs them
