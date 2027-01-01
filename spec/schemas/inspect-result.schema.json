@@ -1,0 +1,153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/EvanGribar/Callsign/spec/schemas/inspect-result.schema.json",
+  "title": "Callsign inspect result",
+  "description": "What `inspect --json` prints. It is one of three shapes: the current definition of a code, its definition in an older release manifest, or an error envelope when the code or manifest cannot be looked up. Consumers must ignore unknown properties; producers may add them in minor versions.",
+  "type": "object",
+  "required": ["schemaVersion", "command", "ok"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "cliVersion": { "type": "string", "description": "Version of the Callsign CLI that produced this result." },
+    "command": { "const": "inspect" },
+    "ok": { "type": "boolean" },
+    "workspace": { "type": "string", "description": "The project directory, from the workspace root, when the project is a package in a workspace." },
+    "code": { "$ref": "#/$defs/code" },
+    "status": { "enum": ["active", "retired"] },
+    "kind": { "type": ["string", "null"] },
+    "message": { "type": ["string", "null"] },
+    "messagePattern": { "type": ["string", "null"], "description": "For a template literal message with substitutions, its fixed text with `${…}` for each one (`message` is null then)." },
+    "source": { "$ref": "#/$defs/source" },
+    "sourceVerified": { "type": "boolean", "description": "False when the registry says active but the code was not found in source." },
+    "manifest": { "$ref": "#/$defs/manifest" },
+    "released": { "$ref": "#/$defs/released" },
+    "current": { "$ref": "#/$defs/currentOrNull" },
+    "registryMissing": { "type": "boolean", "description": "True on `not-found` when the registry file does not exist yet." },
+    "error": { "$ref": "#/$defs/error" }
+  },
+  "oneOf": [
+    {
+      "title": "Current code",
+      "required": ["schemaVersion", "command", "ok", "code", "status", "kind", "message", "messagePattern", "source", "sourceVerified"],
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "command": { "const": "inspect" },
+        "ok": { "const": true },
+        "code": { "$ref": "#/$defs/code" },
+        "status": { "enum": ["active", "retired"] },
+        "kind": { "type": ["string", "null"] },
+        "message": { "type": ["string", "null"] },
+        "messagePattern": { "type": ["string", "null"] },
+        "source": { "$ref": "#/$defs/source" },
+        "sourceVerified": { "type": "boolean" },
+        "manifest": false,
+        "released": false,
+        "current": false,
+        "registryMissing": false,
+        "error": false
+      }
+    },
+    {
+      "title": "Release lookup",
+      "required": ["schemaVersion", "command", "ok", "code", "manifest", "released", "current"],
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "command": { "const": "inspect" },
+        "ok": { "const": true },
+        "code": { "$ref": "#/$defs/code" },
+        "manifest": { "$ref": "#/$defs/manifest" },
+        "released": { "$ref": "#/$defs/released" },
+        "current": { "$ref": "#/$defs/currentOrNull" },
+        "status": false,
+        "kind": false,
+        "message": false,
+        "messagePattern": false,
+        "source": false,
+        "sourceVerified": false,
+        "registryMissing": false,
+        "error": false
+      }
+    },
+    {
+      "title": "Error",
+      "required": ["schemaVersion", "command", "ok", "error"],
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "command": { "const": "inspect" },
+        "ok": { "const": false },
+        "error": { "$ref": "#/$defs/error" },
+        "code": false,
+        "status": false,
+        "kind": false,
+        "message": false,
+        "messagePattern": false,
+        "source": false,
+        "sourceVerified": false,
+        "released": false,
+        "current": false
+      }
+    }
+  ],
+  "$defs": {
+    "code": { "type": "string", "pattern": "^[A-Z][A-Z0-9]{1,9}-[0-9A-F]{8}$" },
+    "source": {
+      "type": "object",
+      "required": ["file", "line", "column", "symbol"],
+      "properties": {
+        "file": { "type": "string" },
+        "line": { "type": ["integer", "null"], "minimum": 1 },
+        "column": { "type": ["integer", "null"], "minimum": 1 },
+        "symbol": { "type": ["string", "null"] }
+      }
+    },
+    "current": {
+      "description": "Where the code is today.",
+      "type": "object",
+      "required": ["code", "status", "kind", "message", "messagePattern", "source", "sourceVerified"],
+      "properties": {
+        "code": { "$ref": "#/$defs/code" },
+        "status": { "enum": ["active", "retired"] },
+        "kind": { "type": ["string", "null"] },
+        "message": { "type": ["string", "null"] },
+        "messagePattern": { "type": ["string", "null"] },
+        "source": { "$ref": "#/$defs/source" },
+        "sourceVerified": { "type": "boolean" }
+      }
+    },
+    "currentOrNull": {
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/current" }]
+    },
+    "manifest": {
+      "type": "object",
+      "required": ["path", "release", "commit", "namespace"],
+      "properties": {
+        "path": { "type": "string", "description": "The manifest path, project-relative when inside the project." },
+        "release": { "type": "string" },
+        "commit": { "type": ["string", "null"] },
+        "namespace": { "type": "string", "pattern": "^[A-Z][A-Z0-9]{1,9}$" }
+      }
+    },
+    "released": {
+      "type": "object",
+      "required": ["file", "line", "symbol", "kind", "message"],
+      "properties": {
+        "file": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "symbol": { "type": ["string", "null"] },
+        "kind": { "type": ["string", "null"] },
+        "message": { "type": ["string", "null"] }
+      }
+    },
+    "error": {
+      "type": "object",
+      "required": ["type", "message", "details"],
+      "properties": {
+        "type": { "type": "string" },
+        "message": { "type": "string" },
+        "details": { "type": "array", "items": { "type": "string" } },
+        "workspace": { "type": "string" },
+        "hint": { "type": "string" },
+        "docs": { "type": "string" }
+      }
+    }
+  }
+}
