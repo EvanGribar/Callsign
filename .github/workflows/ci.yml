@@ -270,11 +270,6 @@ jobs:
             e2e: go
           - runtime: jvm
             conformance: java
-            e2e: java
-          # kotlinc ships pre-installed on ubuntu-latest only.
-          - runtime: jvm
-            os: ubuntu-latest
-            conformance: java
             e2e: java kotlin
           - runtime: dotnet
             conformance: csharp
@@ -363,10 +358,20 @@ jobs:
         run: php runtimes/php/tests/run.php
       - if: matrix.runtime == 'ruby'
         run: ruby runtimes/ruby/test/test_callsign.rb
+      # kotlinc ships pre-installed on ubuntu-latest; install a pinned compiler on the other runners.
+      - name: Install Kotlin compiler
+        if: matrix.runtime == 'jvm' && matrix.os != 'ubuntu-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="2.5.0"
+          curl -fsSL -o "$RUNNER_TEMP/kotlin-compiler.zip" "https://github.com/JetBrains/kotlin/releases/download/v$version/kotlin-compiler-$version.zip"
+          unzip -q "$RUNNER_TEMP/kotlin-compiler.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/kotlinc/bin" >> "$GITHUB_PATH"
+          if [ "$RUNNER_OS" != "Windows" ]; then chmod +x "$RUNNER_TEMP/kotlinc/bin/kotlinc"; fi
       # Every native language end to end: generate writes the wrappers, check passes, the program
-      # compiles against the runtime library and prints the codes the registry holds. Kotlin uses
-      # the kotlinc that ships on the runner image.
-      - if: matrix.runtime == 'jvm' && matrix.os == 'ubuntu-latest'
+      # compiles against the runtime library and prints the codes the registry holds.
+      - if: matrix.runtime == 'jvm'
         run: kotlinc -version
       - run: pnpm build && node scripts/runtime-conformance.mjs --require-all js ${{ matrix.conformance }} && node scripts/languages-e2e.mjs --require-all ${{ matrix.e2e }}
 
