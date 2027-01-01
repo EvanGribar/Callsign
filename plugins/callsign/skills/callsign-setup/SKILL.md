@@ -31,9 +31,10 @@ Callsign ships as two packages:
 - `@callsign/runtime`: a tiny, dependency-free runtime dependency (`identify()` and helpers).
 - `@callsign/cli`: the `callsign` command. A dev dependency.
 
-**Callsign is not on the npm registry.** Never run `npm install @callsign/cli` or
-`npm install @callsign/runtime` by name: that fails, or installs an unrelated package if someone
-else ever claims the name. Install from the tarballs attached to a GitHub release of
+**For agent setup, install from the pinned GitHub release URLs below** (verified by SHA-256 before
+installing). `@callsign/cli` and `@callsign/runtime` are also published to npm via OIDC Trusted
+Publishing with provenance, never unscoped `callsign` (an unrelated package owns that name). Do not
+install unpinned `latest` from npm during agent setup; use the pinned release tarballs from
 `EvanGribar/Callsign`, as below.
 
 ## 1. Check the project

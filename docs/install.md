@@ -1,9 +1,9 @@
 # Install and upgrade
 
 **In short:** the easiest way is to install the Callsign plugin in your coding agent and ask it to
-set Callsign up. Without an agent, one command installs Callsign from a GitHub release and sets up
-your project. You can also do each step yourself. Callsign is
-**not** on the npm registry, so `npm install @callsign/cli` will not work.
+set Callsign up. Without an agent, one command installs Callsign from a GitHub release (with SHA-256
+verification) and sets up your project, or you can install `@callsign/runtime` and `@callsign/cli`
+from npm or directly from release tarball URLs.
 
 Requires Node.js ^22.18.0 or >=24.11.0.
 
@@ -79,16 +79,26 @@ and `--no-agents` leave CI and the agent file alone, and `--no-setup` only insta
 
 ### 1. Install the packages
 
-Each [GitHub release](https://github.com/EvanGribar/Callsign/releases) has two package tarballs
-and a `SHA256SUMS` file. Install them by their versioned URLs (shown here for v1.0.2):
+Install both scoped packages from npm (published via OIDC Trusted Publishing with provenance and no
+runtime dependencies):
+
+```bash
+npm install @callsign/runtime
+npm install --save-dev @callsign/cli
+```
+
+Or install directly from a [GitHub release](https://github.com/EvanGribar/Callsign/releases) by
+versioned tarball URL (shown here for v1.0.2):
 
 ```bash
 npm install https://github.com/EvanGribar/Callsign/releases/download/v1.0.2/callsign-runtime-1.0.2.tgz
 npm install --save-dev https://github.com/EvanGribar/Callsign/releases/download/v1.0.2/callsign-cli-1.0.2.tgz
 ```
 
-With pnpm, use `pnpm add` (and `pnpm add -D`) with the same URLs. Your `package.json` records the
-URL and your lockfile pins it with an integrity hash, so installs are reproducible.
+With pnpm, use `pnpm add` (and `pnpm add -D`) with the same package names or URLs. When using
+tarball URLs, your `package.json` records the URL and your lockfile pins it with an integrity hash,
+so installs are reproducible. Always use the `@callsign/` scope — never install bare `callsign`,
+which is an unrelated package on npm.
 
 ### Runtime library for another language
 

@@ -65,5 +65,6 @@ Inside the demo app, run the CLI with `pnpm callsign <command>`.
 
 ## Releasing
 
-See [RELEASING.md](../RELEASING.md). Releases are GitHub Releases with package tarballs, cut by
-merging release-please's release PR; nothing is published to the npm registry.
+See [RELEASING.md](../RELEASING.md). Releases are cut by merging release-please's release PR and
+promoting `nightly` to `main`, publishing signed GitHub Release artifacts and the exact bundled
+`@callsign/runtime` and `@callsign/cli` tarballs to npm via OIDC Trusted Publishing.

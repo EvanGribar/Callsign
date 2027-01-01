@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-// Callsign __VERSION__ installer. Callsign is not on the npm registry: this script installs the
-// CLI (and runtime library for JS, Python or Go) from this release's GitHub artifacts and then
-// runs `callsign setup`.
+// Callsign __VERSION__ installer. Downloads the CLI (and runtime library for JS, Python or Go)
+// from this release's GitHub artifacts, verifies SHA-256 hashes, and runs `callsign setup`.
 //
 //   node callsign-install.mjs [--namespace APP] [--ci none] [--no-agents] [--no-setup] [--no-runtime] [--vendor-python]
 //

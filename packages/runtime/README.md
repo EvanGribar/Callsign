@@ -2,8 +2,8 @@
 
 The tiny, dependency-free runtime for [Callsign](https://github.com/EvanGribar/Callsign) error
 codes. It ships with your app; the `@callsign/cli` dev dependency inserts the calls for you. Install
-both from a [GitHub release](https://github.com/EvanGribar/Callsign/releases); Callsign is not
-published to the npm registry.
+both from npm (`npm install @callsign/runtime` and `npm install -D @callsign/cli`) or from a
+[GitHub release](https://github.com/EvanGribar/Callsign/releases).
 
 ```ts
 import { identify, findErrorCode } from "@callsign/runtime";

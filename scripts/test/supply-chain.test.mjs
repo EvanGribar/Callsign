@@ -187,6 +187,8 @@ describe("release notes", () => {
     const base = `https://github.com/EvanGribar/Callsign/releases/download/${tag}`;
     assert.match(out, new RegExp(`curl -fsSLO ${base}/callsign-install\\.mjs`));
     assert.match(out, /node callsign-install\.mjs --namespace APP/);
+    assert.match(out, new RegExp(`npm install @callsign/runtime@${version}`));
+    assert.match(out, new RegExp(`npm install --save-dev @callsign/cli@${version}`));
     assert.match(out, new RegExp(`npm install ${base}/callsign-runtime-${version}\\.tgz`));
     assert.match(out, new RegExp(`npm install --save-dev ${base}/callsign-cli-${version}\\.tgz`));
     assert.match(out, new RegExp(`pip install ${base}/${wheelFilename(version)}`));

@@ -50,9 +50,10 @@ The skills are instructions only. When you ask your agent to set Callsign up, th
 
 - install `@callsign/cli` (and the runtime library for your project's language, such as
   `@callsign/runtime`, the Python wheel, or the Go module) from one pinned release on
-  `github.com/EvanGribar/Callsign/releases` (Callsign is not on the npm registry). The release and
-  its SHA-256 hashes are written in the skill, so the agent does not look up the newest version
-  unless you ask for it;
+  `github.com/EvanGribar/Callsign/releases` (verified by SHA-256; `@callsign/cli` and
+  `@callsign/runtime` are also published to npm via OIDC Trusted Publishing with provenance). The
+  release and its SHA-256 hashes are written in the skill, so the agent does not look up the newest
+  version unless you ask for it;
 - run the locally installed `callsign` command (`setup`, `init`, `generate`, `check`, `inspect`,
   `context`) in your project, which edits source files to add codes and writes
   `callsign.config.json` and `.callsign/errors.json`;

@@ -323,9 +323,9 @@ function installedVersion(root: string, name: string): string | null {
   }
 }
 
-/** Self-contained: callsign is not on the npm registry, and an unrelated package has its name there. */
+/** Self-contained: prefer exact versioned install and warn against unscoped `callsign` on npm. */
 function installHow(version: string): string {
-  return `Install it from the GitHub release tarballs, never \`npm install\` by name: download callsign-runtime-${version}.tgz and callsign-cli-${version}.tgz from ${releaseUrl(version)}, check them against SHA256SUMS on that page, and install both from the files (or their release URLs) with the project's package manager`;
+  return `Install \`@callsign/runtime@${version}\` and \`@callsign/cli@${version}\` (never unscoped \`callsign\`, which is an unrelated package), or download callsign-runtime-${version}.tgz and callsign-cli-${version}.tgz from ${releaseUrl(version)}, check them against SHA256SUMS on that page, and install both with the project's package manager`;
 }
 function installFix(action: "install-cli" | "install-runtime", version: string, instructions: string, page = "install.md"): DoctorFix {
   return { action, command: null, autoFixable: false, instructions, docs: docsUrl(version, page) };

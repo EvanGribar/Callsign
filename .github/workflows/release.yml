@@ -1,11 +1,12 @@
 name: Release
 
-# Callsign is distributed through GitHub Releases, not the npm registry.
+# Callsign is distributed through GitHub Releases and npm (@callsign/cli, @callsign/runtime).
 #
 # For a release tag vX.Y.Z (matching both package versions) this builds the two packages with
-# `pnpm pack`, proves they install from tarball URLs into the demo app, and attaches the
-# tarballs, native runtime packages and SHA256SUMS to the GitHub release (creating it if it doesn't exist yet). A final
-# job installs the demo app again from the real release URLs.
+# `pnpm pack`, proves they install from tarball URLs into the demo app, attaches the
+# tarballs, native runtime packages and SHA256SUMS to the GitHub release (creating it if it doesn't
+# exist yet), verifies the public release URLs, and publishes the exact verified tarballs to npm
+# via OIDC Trusted Publishing with provenance (no NPM_TOKEN).
 #
 # It runs in three ways:
 #   - called by release-please.yml when a merged release PR reaches main (the usual path);
@@ -163,3 +164,53 @@ jobs:
       - name: The setup skill's pinned hashes match the published release
         run: node scripts/pinned-release.mjs --published
       - run: node scripts/verify-tarball-install.mjs --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}" --pm npm
+
+  publish-npm:
+    name: Publish to npm (OIDC Trusted Publishing)
+    if: inputs.tag || github.ref_type == 'tag'
+    needs: [publish, verify-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # OIDC Trusted Publishing and npm provenance (no NPM_TOKEN)
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release/
+      - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing
+        run: |
+          npm_version="$(npm --version)"
+          echo "Detected npm $npm_version"
+          node -e '
+            const [maj, min, pat] = process.argv[1].split(".").map(Number);
+            const ok = maj > 11 || (maj === 11 && (min > 5 || (min === 5 && pat >= 1)));
+            process.exit(ok ? 0 : 1);
+          ' "$npm_version" || npm install -g npm@latest
+      - name: Verify release artifact checksums before publishing
+        run: |
+          cd release
+          sha256sum --check SHA256SUMS
+      - name: Publish @callsign/runtime and @callsign/cli tarballs to npm
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          for spec in "@callsign/runtime:callsign-runtime-${version}.tgz" "@callsign/cli:callsign-cli-${version}.tgz"; do
+            pkg="${spec%%:*}"
+            tarball="release/${spec#*:}"
+            if [ ! -f "$tarball" ]; then
+              echo "Missing tarball: $tarball" >&2
+              exit 1
+            fi
+            published="$(npm view "${pkg}@${version}" version --registry https://registry.npmjs.org 2>/dev/null || true)"
+            if [ "$published" = "$version" ]; then
+              echo "${pkg}@${version} is already published on npm; skipping."
+              continue
+            fi
+            echo "Publishing ${pkg}@${version} from ${tarball}..."
+            npm publish "$tarball" --access public --provenance --registry https://registry.npmjs.org
+          done

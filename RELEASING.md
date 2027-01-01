@@ -1,12 +1,13 @@
 # Releasing
 
-Callsign is distributed through GitHub Releases and coding agent plugins. Nothing is published to
-the npm registry. The CLI, the runtime, every native runtime library and the agent plugin share one
-version and are released together.
+Callsign is distributed through GitHub Releases, npm (`@callsign/cli` and `@callsign/runtime` via
+OIDC Trusted Publishing with provenance), and coding agent plugins. The CLI, the runtime, every
+native runtime library and the agent plugin share one version and are released together.
 
 | Channel | What ships | Where it's defined |
 |---|---|---|
 | GitHub Releases | The [files below](#what-a-release-contains), each with a signed provenance attestation, plus the Go submodule tag `runtimes/go/callsign/vX.Y.Z` | [`.github/workflows/release.yml`](.github/workflows/release.yml) |
+| npm | `@callsign/runtime` and `@callsign/cli` (the exact bundled `.tgz` tarballs verified above, published with `--provenance` via OIDC Trusted Publishing and no `NPM_TOKEN`) | [`.github/workflows/release.yml`](.github/workflows/release.yml) (`publish-npm`) |
 | Claude Code plugin | The `callsign` plugin (skills `callsign` and `callsign-setup`) | [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json), [`plugins/callsign`](plugins/callsign) |
 | Codex plugin | The same plugin directory | [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json), [`plugins/callsign/plugin.json`](plugins/callsign/plugin.json) |
 | skills.sh | The two skills | [`skills/`](skills) |
@@ -130,6 +131,27 @@ See [docs/security.md](docs/security.md).
   fine-grained personal access token for this repository (Contents and Pull requests: read and write)
   as the secret `RELEASE_PLEASE_TOKEN`. When set, both `release-please.yml` and `promote.yml` use it,
   so the promotion PR's checks start on their own.
+- **npm OIDC Trusted Publishing (one-time setup, no `NPM_TOKEN` secret):**
+  1. Create (or confirm ownership of) the `@callsign` organization on npmjs.com. (Unscoped `callsign`
+     and `callsign-cli` belong to unrelated packages.)
+  2. Claim both package names with a one-time manual publish from the verified GitHub Release
+     tarballs (npm requires a package to exist before a Trusted Publisher can be attached):
+     ```bash
+     gh release download vX.Y.Z --repo EvanGribar/Callsign --pattern '*.tgz'
+     npm publish callsign-runtime-X.Y.Z.tgz --access public
+     npm publish callsign-cli-X.Y.Z.tgz --access public
+     ```
+  3. On npmjs.com, open **Settings → Trusted Publishing** for **both** `@callsign/runtime` and
+     `@callsign/cli` and add GitHub Actions with:
+     - **Organization / User:** `EvanGribar`
+     - **Repository:** `Callsign`
+     - **Workflow filename:** `release-please.yml` *(npm validates the top-level caller workflow
+       when `release-please.yml` invokes `release.yml` via `workflow_call`)*
+     - **Environment:** leave blank
+
+  The `publish-npm` job in `release.yml` runs only after `publish` and `verify-release` pass,
+  re-checks `SHA256SUMS`, skips any version already on npm, and publishes the exact bundled `.tgz`
+  artifacts with `npm publish --access public --provenance` using npm ≥ 11.5.1 and `id-token: write`.
 
 ## Before merging a release PR
 
@@ -169,7 +191,10 @@ For any release, the Release workflow:
    entry in its notes, and pushes the Go submodule tag;
 5. downloads the published assets, checks them against `SHA256SUMS`, verifies their provenance
    attestations and the setup skill's pinned hashes, and repeats the demo install from the real
-   release URLs.
+   release URLs;
+6. publishes the verified `callsign-runtime-X.Y.Z.tgz` and `callsign-cli-X.Y.Z.tgz` tarballs to
+   npm (`@callsign/runtime` and `@callsign/cli`) via OIDC Trusted Publishing with `--provenance`
+   (skipping any version already published).
 
 A release's assets are its install URLs, so don't delete or replace them after publishing. If a
 release is broken, merge a `fix:` and release a new patch version. (If the publish job failed halfway,

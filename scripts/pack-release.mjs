@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds the release artifacts that GitHub Releases serves instead of the npm registry:
+// Builds the release artifacts for GitHub Releases (and the exact tarballs published to npm):
 //   release/callsign-cli-<version>.tgz
 //   release/callsign-cli-bundle-<version>.mjs (standalone ESM bundle for the GitHub Action)
 //   release/callsign-runtime-<version>.tgz

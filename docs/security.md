@@ -75,8 +75,10 @@ the tarball as `THIRD-PARTY-LICENSES.txt`.
 
 ## How releases are built
 
-- **No npm registry.** Callsign ships only as GitHub Release assets, so there is no registry
-  account to take over and no install scripts.
+- **Zero long-lived npm tokens (OIDC Trusted Publishing).** The npm packages (`@callsign/runtime`
+  and `@callsign/cli`) are published from the exact same bundled, zero-dependency tarballs attached
+  to the GitHub Release, using npm OIDC Trusted Publishing with `--provenance` and no `NPM_TOKEN`
+  secret. The CLI tarball bundles its pure-JS dependencies and declares no runtime `dependencies`.
 - **Built in CI from a tag.** The Release workflow runs the tests, packs the tarballs, installs them
   into real projects with npm and pnpm, and only then publishes. It runs with the least privilege
   each job needs, and every third-party action is pinned to a commit SHA (a CI check enforces this).
