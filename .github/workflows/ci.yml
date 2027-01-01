@@ -359,16 +359,25 @@ jobs:
       - if: matrix.runtime == 'ruby'
         run: ruby runtimes/ruby/test/test_callsign.rb
       # kotlinc ships pre-installed on ubuntu-latest; install a pinned compiler on the other runners.
-      - name: Install Kotlin compiler
-        if: matrix.runtime == 'jvm' && matrix.os != 'ubuntu-latest'
+      - name: Install Kotlin compiler (macOS)
+        if: matrix.runtime == 'jvm' && matrix.os == 'macos-latest'
         shell: bash
         run: |
           set -euo pipefail
           version="2.5.0"
           curl -fsSL -o "$RUNNER_TEMP/kotlin-compiler.zip" "https://github.com/JetBrains/kotlin/releases/download/v$version/kotlin-compiler-$version.zip"
           unzip -q "$RUNNER_TEMP/kotlin-compiler.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/kotlinc/bin/kotlinc"
           echo "$RUNNER_TEMP/kotlinc/bin" >> "$GITHUB_PATH"
-          if [ "$RUNNER_OS" != "Windows" ]; then chmod +x "$RUNNER_TEMP/kotlinc/bin/kotlinc"; fi
+      - name: Install Kotlin compiler (Windows)
+        if: matrix.runtime == 'jvm' && matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $version = "2.5.0"
+          $zip = "$env:RUNNER_TEMP\kotlin-compiler.zip"
+          Invoke-WebRequest -Uri "https://github.com/JetBrains/kotlin/releases/download/v$version/kotlin-compiler-$version.zip" -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP -Force
+          echo "$env:RUNNER_TEMP\kotlinc\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       # Every native language end to end: generate writes the wrappers, check passes, the program
       # compiles against the runtime library and prints the codes the registry holds.
       - if: matrix.runtime == 'jvm'
