@@ -30,7 +30,7 @@ the same rules as a goal, and 1.0 still reads what every one of them wrote: see
 | **Configuration** | Every option in [`config.schema.json`](../spec/schemas/config.schema.json) keeps its name, meaning and default. |
 | **Native runtime libraries** | The documented functions and constants of the [Python, Go, Java/Kotlin, C#, PHP and Ruby libraries](languages.md) keep their names, parameters and package names. New optional parameters may appear. |
 | **GitHub Action** | Every [input and output](github-action.md) keeps its name, meaning and default. |
-| **MCP server** | The tools `callsign_inspect`, `callsign_context`, `callsign_check` and `callsign_diff` keep their names and arguments, and stay read-only. Fields in their results are not removed or renamed. |
+| **MCP server** | The tools `callsign_inspect`, `callsign_context`, `callsign_check`, `callsign_diff` and `callsign_list` keep their names and arguments, and stay read-only. Fields in their results are not removed or renamed. |
 | **HTTP responses** | The RFC 9457 body (`code`, `incidentId`) and the telemetry key `callsign.code`. |
 | **The spec** | The rules in [the specification](spec.md) and the schemas in [`spec/schemas/`](../spec/schemas/). |
 

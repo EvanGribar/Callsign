@@ -25,7 +25,7 @@ print JSON for scripts and coding agents.
 | [`callsign diff <from> [to]`](#diff) | Show codes added, retired, relocated or modified between releases or branches | No |
 | [`callsign eject`](#eject) | Remove Callsign: unwrap `identify()` calls, remove runtime imports, and clean up setup artifacts | Yes (not with `--dry-run`) |
 | [`callsign lsp`](#lsp) | Start the Language Server Protocol (LSP) server over stdio for real-time editor diagnostics, quick fixes, hover, and definitions | Editor-driven (via workspace edits) |
-| [`callsign mcp`](#mcp) | Start a local, read-only Model Context Protocol (MCP) server over stdio: `inspect`, `context`, `check` and `diff` for coding agents | Never (read-only) |
+| [`callsign mcp`](#mcp) | Start a local, read-only Model Context Protocol (MCP) server over stdio: `inspect`, `context`, `check`, `diff` and `list` for coding agents | Never (read-only) |
 
 Run the CLI that is installed in your project: `npx --no -- callsign <command>` or
 `pnpm exec callsign <command>` (see [why](install.md#why-npx---no)).
@@ -1036,6 +1036,7 @@ callsign --cwd apps/web mcp
 | `callsign_context` | `context <codes...> --json` | `codes` (1-10), optional `release`, `lines` |
 | `callsign_check` | `check --json` | optional `paths`, `changed`, `base`, `maxIssues` |
 | `callsign_diff` | `diff <from> [to] --json` | `from`, optional `to` |
+| `callsign_list` | `list --json` | optional `status`, `file`, `search`, `symbol`, `kind`, `limit` |
 
 - **Same output as the CLI:** each tool runs the matching command in-process and returns its JSON
   unchanged (as text and as `structuredContent`), so the [JSON contract](agents.md#the-json-contract)

@@ -62,6 +62,26 @@ function str(args: Record<string, unknown>, key: string, required = false): stri
   return v;
 }
 
+/** Free text such as a search term, symbol or error kind. Spaces are allowed; options and control characters are not. */
+function text(args: Record<string, unknown>, key: string): string | undefined {
+  const v = args[key];
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== "string" || v.length === 0 || v.length > 300) throw new ArgError(`"${key}" must be a non-empty string of at most 300 characters`);
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(v)) throw new ArgError(`"${key}" must not contain control characters`);
+  if (v.startsWith("-")) throw new ArgError(`"${key}" must not start with "-"`);
+  return v;
+}
+
+/** A project-relative path prefix. No absolute paths, drive letters, `..` segments or options. */
+function relPath(args: Record<string, unknown>, key: string): string | undefined {
+  const v = text(args, key);
+  if (v === undefined) return undefined;
+  if (isAbsolute(v) || /^[A-Za-z]:/.test(v) || v.startsWith("\\\\")) throw new ArgError(`"${key}" must be a project-relative path`);
+  if (v.split(/[\\/]/).includes("..")) throw new ArgError(`"${key}" must not contain ".."`);
+  return v;
+}
+
 /** A release name, git revision or manifest path. Never an option, never a revision range or reflog form. */
 function ref(args: Record<string, unknown>, key: string, required = false): string | undefined {
   const v = str(args, key, required);
@@ -185,6 +205,44 @@ export const TOOLS: ToolDef[] = [
     argv: (a) => {
       const to = ref(a, "to");
       return ["diff", ref(a, "from", true)!, ...(to ? [to] : [])];
+    },
+  },
+  {
+    name: "callsign_list",
+    title: "List registered error codes",
+    description:
+      "List registered Callsign error codes, optionally filtered by status, file prefix, search text, symbol, kind or limit. Read-only; same JSON as `callsign list --json`.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["active", "retired"], description: "Only entries with this status" },
+        file: { type: "string", description: "Only entries whose project-relative file starts with this path" },
+        search: { type: "string", description: "Case-insensitive text to match in code, file, symbol, kind or message" },
+        symbol: { type: "string", description: "Case-insensitive text to match in the enclosing symbol" },
+        kind: { type: "string", description: "Exact case-insensitive error kind" },
+        limit: { type: "integer", minimum: 1, maximum: 1000, description: "Maximum number of entries to return" },
+      },
+      additionalProperties: false,
+    },
+    argv: (a) => {
+      const status = a.status;
+      if (status !== undefined && status !== null && status !== "active" && status !== "retired") {
+        throw new ArgError('"status" must be "active" or "retired"');
+      }
+      const file = relPath(a, "file");
+      const search = text(a, "search");
+      const symbol = text(a, "symbol");
+      const kind = text(a, "kind");
+      const limit = int(a, "limit", 1, 1000);
+      return [
+        "list",
+        ...(status ? ["--status", status] : []),
+        ...(file !== undefined ? ["--file", file] : []),
+        ...(search !== undefined ? ["--search", search] : []),
+        ...(symbol !== undefined ? ["--symbol", symbol] : []),
+        ...(kind !== undefined ? ["--kind", kind] : []),
+        ...(limit !== undefined ? ["--limit", String(limit)] : []),
+      ];
     },
   },
 ];
