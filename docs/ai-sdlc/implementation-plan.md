@@ -9,12 +9,12 @@ Callsign keeps a **zero-additional-cost, provider-independent** engineering work
 
 ## Baseline & Verification Results (2027-01-01)
 
-Measured locally on macOS (`Node v24.24.0`, `pnpm@10.28.0`, Callsign `1.0.2`, branch `nightly`):
+Measured on Callsign `1.0.2` (`Node v24.24.0`, `pnpm@10.28.0`, branch `nightly`) locally on macOS and in CI:
 
 | Check | Result | Command |
 | :--- | :--- | :--- |
 | Typecheck (`packages/cli`, `packages/runtime`) | Pass | `pnpm verify` |
-| Vitest unit/integration suite | Pass — 87 test files, 1,245 tests passed (2 skipped) | `pnpm verify` |
+| Vitest unit/integration suite | Pass — 87 test files, 1,242 tests passed (2 skipped) | `pnpm verify` |
 | Skill compatibility & plugins | Pass — 29 documented commands/options (`1.0.2`), 13 release records | `pnpm skills:check` |
 | Agent docs sync | Pass | `node scripts/check-agent-docs.mjs` |
 | Workflow security hardening | Pass — 8 workflows OK | `node scripts/check-workflows.mjs` |
@@ -23,7 +23,7 @@ Measured locally on macOS (`Node v24.24.0`, `pnpm@10.28.0`, Callsign `1.0.2`, br
 | Maintenance benchmark | Pass — results are up to date | `node benchmark/maintenance/run.mjs --check` |
 | Lifecycle reference e2e | Pass — 8/8 tests | `pnpm lifecycle:e2e` |
 | Public demo test | Pass — 1/1 test | `pnpm demo:test` |
-| Script unit tests (incl. `project-changes`) | Pass — included in `pnpm verify` | `node --test "scripts/test/*.test.mjs"` |
+| Script unit tests (incl. `project-changes`) | Pass in CI — included in `pnpm verify` (the 7 macOS installer test failures are fixed by #374) | `node --test "scripts/test/*.test.mjs"` |
 | Additional CI inference cost | **$0 / 0 tokens** | Deterministic CI only |
 
 ## Retained Improvements
