@@ -113,6 +113,7 @@ try {
     file: join(out, cliBundle),
     format: "esm",
     codeSplitting: false,
+    minify: true,
   });
 } finally {
   await bundle.close();
