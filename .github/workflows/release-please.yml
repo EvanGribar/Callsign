@@ -141,7 +141,7 @@ jobs:
     # A called workflow can only use what its caller grants.
     permissions:
       contents: write # attach the tarballs to the release
-      id-token: write # sign build provenance (Sigstore)
+      id-token: write # sign build provenance (Sigstore) and npm OIDC Trusted Publishing
       attestations: write # store the attestations
     uses: ./.github/workflows/release.yml
     with:

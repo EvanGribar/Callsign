@@ -1,12 +1,13 @@
 # Releasing
 
-Callsign is distributed through GitHub Releases and coding agent plugins. Nothing is published to
-the npm registry. The CLI, the runtime, every native runtime library and the agent plugin share one
-version and are released together.
+Callsign is distributed through GitHub Releases, npm (`@callsign-dev/cli` and `@callsign-dev/runtime` via
+OIDC Trusted Publishing with provenance), and coding agent plugins. The CLI, the runtime, every
+native runtime library and the agent plugin share one version and are released together.
 
 | Channel | What ships | Where it's defined |
 |---|---|---|
 | GitHub Releases | The [files below](#what-a-release-contains), each with a signed provenance attestation, plus the Go submodule tag `runtimes/go/callsign/vX.Y.Z` | [`.github/workflows/release.yml`](.github/workflows/release.yml) |
+| npm | `@callsign-dev/runtime` and `@callsign-dev/cli` (the exact bundled `.tgz` tarballs verified above, published with `--provenance` via OIDC Trusted Publishing and no `NPM_TOKEN`) | [`.github/workflows/release.yml`](.github/workflows/release.yml) (`publish-npm`) |
 | Claude Code plugin | The `callsign` plugin (skills `callsign` and `callsign-setup`) | [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json), [`plugins/callsign`](plugins/callsign) |
 | Codex plugin | The same plugin directory | [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json), [`plugins/callsign/plugin.json`](plugins/callsign/plugin.json) |
 | skills.sh | The two skills | [`skills/`](skills) |
@@ -111,7 +112,7 @@ release PR is what delivers skill updates to them.
 The Release workflow signs build provenance for every file in `release/` (`actions/attest-build-provenance`; it needs
 `id-token: write` and `attestations: write`, which `release-please.yml` grants to its call) and then
 verifies each attestation with `gh attestation verify` against the published files. `scripts/bundle-cli.mjs`
-bundles all `@callsign/cli` runtime dependencies into the CLI tarball (stripping `dependencies` from its
+bundles all `@callsign-dev/cli` runtime dependencies into the CLI tarball (stripping `dependencies` from its
 packed `package.json` and adding `THIRD-PARTY-LICENSES.txt`), and `scripts/sbom.mjs` writes the three CycloneDX
 SBOMs (CLI, JavaScript runtime, Python wheel) from the workspace dependency tree (they record the hash of each dependency and of the package); both run inside `pnpm pack:release`. Actions are pinned by full
 commit SHA (`node scripts/check-workflows.mjs` enforces it); Dependabot keeps the pins current.
@@ -130,6 +131,30 @@ See [docs/security.md](docs/security.md).
   fine-grained personal access token for this repository (Contents and Pull requests: read and write)
   as the secret `RELEASE_PLEASE_TOKEN`. When set, both `release-please.yml` and `promote.yml` use it,
   so the promotion PR's checks start on their own.
+- **npm OIDC Trusted Publishing (one-time setup, no `NPM_TOKEN` secret):**
+  1. Create (or confirm ownership of) the `@callsign-dev` organization on npmjs.com. (`@callsign`,
+     `callsign`, and `callsign-cli` are unavailable / owned by unrelated accounts.)
+  2. Claim both package names with a one-time manual publish from the verified GitHub Release
+     tarballs (npm requires a package to exist before a Trusted Publisher can be attached):
+     ```bash
+     gh release download vX.Y.Z --repo EvanGribar/Callsign --pattern '*.tgz'
+     npm publish callsign-runtime-X.Y.Z.tgz --access public
+     npm publish callsign-cli-X.Y.Z.tgz --access public
+     ```
+  3. On npmjs.com, open **Settings → Trusted Publishing** for **both** `@callsign-dev/runtime` and
+     `@callsign-dev/cli` and add GitHub Actions with:
+     - **Organization / User:** `EvanGribar`
+     - **Repository:** `Callsign`
+     - **Workflow filename:** `release-please.yml` *(npm validates the top-level caller workflow
+       when `release-please.yml` invokes `release.yml` via `workflow_call`)*
+     - **Environment:** leave blank
+
+  The `publish-npm` job in `release.yml` runs only when invoked from `release-please.yml`
+  (manual tag pushes skip npm publish because Trusted Publishing binds to one top-level workflow
+  filename) and only after `publish` and `verify-release` pass. It downloads the published GitHub
+  Release tarballs, verifies `SHA256SUMS` and their Sigstore attestations, requires npm ≥ 11.5.1
+  (failing explicitly instead of running a floating `npm@latest` install under `id-token: write`),
+  skips any version already on npm, and publishes with `npm publish --access public --provenance`.
 
 ## Before merging a release PR
 
@@ -169,7 +194,10 @@ For any release, the Release workflow:
    entry in its notes, and pushes the Go submodule tag;
 5. downloads the published assets, checks them against `SHA256SUMS`, verifies their provenance
    attestations and the setup skill's pinned hashes, and repeats the demo install from the real
-   release URLs.
+   release URLs;
+6. publishes the verified `callsign-runtime-X.Y.Z.tgz` and `callsign-cli-X.Y.Z.tgz` tarballs to
+   npm (`@callsign-dev/runtime` and `@callsign-dev/cli`) via OIDC Trusted Publishing with `--provenance`
+   (skipping any version already published).
 
 A release's assets are its install URLs, so don't delete or replace them after publishing. If a
 release is broken, merge a `fix:` and release a new patch version. (If the publish job failed halfway,
@@ -246,7 +274,7 @@ skills can mention commands that no release has yet. To keep that safe:
   the tarballs in a clean TypeScript project and runs the commands the skills describe.
 - `scripts/verify-packaged-integrations.mjs` (same places) installs the tarballs next to the real
   Express, Hono and Fastify and checks that each adapter answers with the registered code, that the
-  Next.js handlers, the Sentry/OpenTelemetry/Pino helpers and every `@callsign/runtime/*` entry
+  Next.js handlers, the Sentry/OpenTelemetry/Pino helpers and every `@callsign-dev/runtime/*` entry
   point (ESM and CommonJS) work, and that a two-package monorepo behaves. The Next.js example app is
   built and driven by `verify-tarball-install.mjs`.
 

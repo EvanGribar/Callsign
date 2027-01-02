@@ -186,8 +186,8 @@ describe("workspaces", () => {
     f.write("apps/web/src/new.ts", 'export function x() { throw new Error("n"); }\n');
     f.write("apps/api/src/new.ts", 'export function x() { throw new Error("n"); }\n');
     await f.cli("generate", "--json");
-    expect(f.read("apps/web/src/new.ts")).toContain('from "@callsign/runtime/next"');
-    expect(f.read("apps/api/src/new.ts")).toContain('from "@callsign/runtime"');
+    expect(f.read("apps/web/src/new.ts")).toContain('from "@callsign-dev/runtime/next"');
+    expect(f.read("apps/api/src/new.ts")).toContain('from "@callsign-dev/runtime"');
   });
 
   it("supports one registry for the whole monorepo, following package imports inside it", async () => {

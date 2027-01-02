@@ -118,7 +118,7 @@ describe("callsign setup", () => {
     const r = (await fx.cli("setup", "--json")).json;
     expect(r.ok).toBe(true);
     expect(r.init.advice.recommended).toBe("strict");
-    expect(r.nextSteps.join("\n")).toContain("@callsign/runtime/express");
+    expect(r.nextSteps.join("\n")).toContain("@callsign-dev/runtime/express");
     expect((await fx.cli("setup")).out).toContain("What is left");
   });
 
@@ -251,18 +251,18 @@ describe("callsign setup", () => {
           name: "acme",
           private: true,
           workspaces: ["packages/*"],
-          devDependencies: { "@callsign/cli": `https://example.test/callsign-cli-${cliVersion}.tgz` },
+          devDependencies: { "@callsign-dev/cli": `https://example.test/callsign-cli-${cliVersion}.tgz` },
         }),
-        "node_modules/@callsign/cli/package.json": JSON.stringify({ name: "@callsign/cli", version: cliVersion }),
-        "node_modules/@callsign/runtime/package.json": JSON.stringify({ name: "@callsign/runtime", version: cliVersion }),
+        "node_modules/@callsign-dev/cli/package.json": JSON.stringify({ name: "@callsign-dev/cli", version: cliVersion }),
+        "node_modules/@callsign-dev/runtime/package.json": JSON.stringify({ name: "@callsign-dev/runtime", version: cliVersion }),
         "packages/api/package.json": JSON.stringify({
           name: "@acme/api",
-          dependencies: { "@callsign/runtime": `https://example.test/callsign-runtime-${cliVersion}.tgz` },
+          dependencies: { "@callsign-dev/runtime": `https://example.test/callsign-runtime-${cliVersion}.tgz` },
         }),
         "packages/api/src/a.ts": SRC,
         "packages/web/package.json": JSON.stringify({
           name: "@acme/web",
-          dependencies: { "@callsign/runtime": `https://example.test/callsign-runtime-${cliVersion}.tgz` },
+          dependencies: { "@callsign-dev/runtime": `https://example.test/callsign-runtime-${cliVersion}.tgz` },
         }),
         "packages/web/src/b.ts": SRC,
       },

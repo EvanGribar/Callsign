@@ -1,5 +1,5 @@
 "use client";
-import { readErrorReport } from "@callsign/runtime/next/client";
+import { readErrorReport } from "@callsign-dev/runtime/next/client";
 
 export default function GlobalError({ error }) {
   return (

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { scanSource } from "../src/scan.js";
 import { codesIn, fixture, type Fixture } from "./helpers.js";
 
-const RT = `import { identify } from "@callsign/runtime";\n`;
+const RT = `import { identify } from "@callsign-dev/runtime";\n`;
 
 describe("lexical scope: shadowed Error", () => {
   it("ignores `new Error` when Error is a local, import, class, param or catch binding", () => {
@@ -39,7 +39,7 @@ describe("lexical scope: shadowed identify", () => {
   });
 
   it("ignores type-only imports of identify", () => {
-    const s = scanSource("a.ts", `import type { identify } from "@callsign/runtime";\nthrow identify(new Error("x"), "APP-00000001");`);
+    const s = scanSource("a.ts", `import type { identify } from "@callsign-dev/runtime";\nthrow identify(new Error("x"), "APP-00000001");`);
     expect(s.sites).toEqual([]);
   });
 
@@ -77,8 +77,8 @@ describe("generate: scope safety", () => {
       "src/b.ts": `const identify = 1, callsignIdentify = 2;\nexport function g() {\n  throw new Error("x");\n}\n`,
     });
     await fx.cli("generate");
-    expect(fx.read("src/a.ts")).toContain(`import { identify as callsignIdentify } from "@callsign/runtime";`);
-    expect(fx.read("src/b.ts")).toContain(`import { identify as __callsignIdentify } from "@callsign/runtime";`);
+    expect(fx.read("src/a.ts")).toContain(`import { identify as callsignIdentify } from "@callsign-dev/runtime";`);
+    expect(fx.read("src/b.ts")).toContain(`import { identify as __callsignIdentify } from "@callsign-dev/runtime";`);
     expect((await fx.cli("check")).code).toBe(0);
   });
 

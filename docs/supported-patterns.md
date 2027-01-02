@@ -102,7 +102,7 @@ variable named like `err`. `next()`, `next("route")` and `subscriber.next(value)
 A factory call gets its identifier at each call site, so two places that throw `notFound(...)`
 get two identifiers. A factory whose returns are already wrapped in `identify()` is left alone.
 `identify(<expr>, "CODE")` calls are recognized anywhere, where `identify` is imported or
-required from `@callsign/runtime` (aliases are supported).
+required from `@callsign-dev/runtime` (aliases are supported).
 
 A normalizer such as `throw normalize(err)` may return the incoming error on one
 path and construct a fresh error on another. When the first argument is a name,

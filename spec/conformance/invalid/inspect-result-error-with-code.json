@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "command": "inspect",
+  "ok": false,
+  "code": "APP-8F29C2A1",
+  "error": {
+    "type": "not-found",
+    "message": "APP-8F29C2A1 is not in the registry",
+    "details": []
+  }
+}

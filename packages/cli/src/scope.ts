@@ -81,11 +81,17 @@ function importedName(spec: Node): string {
 }
 
 /**
- * The module identify() comes from: the core runtime, or its Next.js entry, whose `identify` is the
- * same function plus a digest. Moving an import between the two never changes a code.
+ * The module identify() comes from: the core runtime (or legacy `@callsign/runtime`), or its
+ * Next.js entry, whose `identify` is the same function plus a digest. Moving an import between
+ * them never changes a code.
  */
 export function isRuntimeSource(source: unknown, runtimeModule: string): boolean {
-  return source === runtimeModule || source === `${runtimeModule}/next`;
+  return (
+    source === runtimeModule ||
+    source === `${runtimeModule}/next` ||
+    source === "@callsign/runtime" ||
+    source === "@callsign/runtime/next"
+  );
 }
 
 export function collectBindings(program: Node, runtimeModule: string): Binding[] {

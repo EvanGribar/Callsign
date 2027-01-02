@@ -7,7 +7,7 @@
 //   - Express, Hono, Fastify and Next.js route handlers answer with an RFC 9457 problem response
 //     that carries the code `generate` assigned (the same one `inspect` resolves), and a fresh
 //     incident id; an unregistered error carries no code;
-//   - every `@callsign/runtime/*` entry point loads both as ESM and as CommonJS;
+//   - every `@callsign-dev/runtime/*` entry point loads both as ESM and as CommonJS;
 //   - the Sentry, OpenTelemetry and Pino helpers put `callsign.code` and `callsign.incident_id` where each tool reads them;
 //   - `doctor` sees the adapters and helpers as wired;
 //   - a two-package monorepo (own namespaces, own registries) generates, checks, inspects and
@@ -43,7 +43,7 @@ export function charge() {
 }
 `,
   "src/express-app.js": `import express from "express";
-import { callsignErrorHandler } from "@callsign/runtime/express";
+import { callsignErrorHandler } from "@callsign-dev/runtime/express";
 import { charge, findOrder } from "./errors.js";
 
 export function build() {
@@ -55,7 +55,7 @@ export function build() {
 }
 `,
   "src/hono-app.js": `import { Hono } from "hono";
-import { callsignErrorHandler } from "@callsign/runtime/hono";
+import { callsignErrorHandler } from "@callsign-dev/runtime/hono";
 import { charge, findOrder } from "./errors.js";
 
 export function build() {
@@ -67,7 +67,7 @@ export function build() {
 }
 `,
   "src/fastify-app.js": `import Fastify from "fastify";
-import { callsignErrorHandler } from "@callsign/runtime/fastify";
+import { callsignErrorHandler } from "@callsign-dev/runtime/fastify";
 import { charge, findOrder } from "./errors.js";
 
 export function build() {
@@ -78,14 +78,14 @@ export function build() {
   return app;
 }
 `,
-  "src/next-routes.js": `import { createOnRequestError, exposeErrorCode, parseErrorDigest, withCallsign } from "@callsign/runtime/next";
+  "src/next-routes.js": `import { createOnRequestError, exposeErrorCode, parseErrorDigest, withCallsign } from "@callsign-dev/runtime/next";
 import { findOrder } from "./errors.js";
 
 export const GET = withCallsign(() => findOrder("42"), { onError: () => {} });
 export const onRequestError = createOnRequestError((entry) => globalThis.__nextLog?.push(entry));
 export { exposeErrorCode, parseErrorDigest };
 `,
-  "src/monitoring.js": `import { errorAttributes, pinoLogFormatter, recordSpanError, sentryIntegration } from "@callsign/runtime/observability";
+  "src/monitoring.js": `import { errorAttributes, pinoLogFormatter, recordSpanError, sentryIntegration } from "@callsign-dev/runtime/observability";
 export { errorAttributes, pinoLogFormatter, recordSpanError, sentryIntegration };
 `,
 };
@@ -93,7 +93,7 @@ export { errorAttributes, pinoLogFormatter, recordSpanError, sentryIntegration }
 // Runs inside the installed project (so it resolves the installed packages), once per module system.
 const EXERCISE = `import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { findErrorCode, findIncidentId } from "@callsign/runtime";
+import { findErrorCode, findIncidentId } from "@callsign-dev/runtime";
 import { findOrder, charge } from "./src/errors.js";
 import { build as express } from "./src/express-app.js";
 import { build as hono } from "./src/hono-app.js";
@@ -195,8 +195,8 @@ function problem(name, status, contentType, body, code) {
 {
   const require = createRequire(import.meta.url);
   for (const m of ["", "/http", "/next", "/express", "/hono", "/fastify", "/observability"]) {
-    const mod = require("@callsign/runtime" + m);
-    assert.ok(Object.keys(mod).length > 0, "require(@callsign/runtime" + m + ") exports something");
+    const mod = require("@callsign-dev/runtime" + m);
+    assert.ok(Object.keys(mod).length > 0, "require(@callsign-dev/runtime" + m + ") exports something");
   }
   results.commonjs = true;
 }
@@ -221,7 +221,7 @@ try {
   const pkg = JSON.parse(readFileSync(join(app, "package.json"), "utf8"));
   pkg.dependencies = { ...pkg.dependencies, "@sentry/node": "*", "pino": "*", next: "*" };
   writeFileSync(join(app, "package.json"), JSON.stringify(pkg, null, 2));
-  const bin = join(app, "node_modules/@callsign/cli/dist/bin.js");
+  const bin = join(app, "node_modules/@callsign-dev/cli/dist/bin.js");
   const cs = (cwd, ...args) => {
     const r = spawnSync(process.execPath, [bin, ...args], { cwd, encoding: "utf8" });
     return { code: r.status, out: r.stdout, err: r.stderr, json: () => JSON.parse(r.stdout) };
@@ -264,7 +264,7 @@ try {
   }
   writeFileSync(join(mono, "package.json"), JSON.stringify({ name: "mono", private: true, type: "module", workspaces: ["packages/*"] }));
   sh(mono, "npm", ["install", "--no-audit", "--no-fund", "--save-dev", tarballs[1]]);
-  const monoBin = join(mono, "node_modules/@callsign/cli/dist/bin.js");
+  const monoBin = join(mono, "node_modules/@callsign-dev/cli/dist/bin.js");
   const ms = (...args) => {
     const r = spawnSync(process.execPath, [monoBin, ...args], { cwd: mono, encoding: "utf8" });
     return { code: r.status, out: r.stdout, err: r.stderr, json: () => JSON.parse(r.stdout) };

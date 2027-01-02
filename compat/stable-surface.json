@@ -100,7 +100,14 @@
     "callsign_inspect",
     "callsign_inspect.code is required",
     "callsign_inspect.code: string",
-    "callsign_inspect.release: string"
+    "callsign_inspect.release: string",
+    "callsign_list",
+    "callsign_list.file: string",
+    "callsign_list.kind: string",
+    "callsign_list.limit: integer",
+    "callsign_list.search: string",
+    "callsign_list.status: active | retired",
+    "callsign_list.symbol: string"
   ],
   "actionInputs": [
     "allow-identifier-changes = \"false\"",

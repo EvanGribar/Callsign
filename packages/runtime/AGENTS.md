@@ -1,4 +1,4 @@
-# @callsign/runtime
+# @callsign-dev/runtime
 
 Tiny, dependency-free runtime library for Callsign error codes, RFC 9457 problem details, and framework/observability adapters.
 
@@ -9,6 +9,6 @@ Tiny, dependency-free runtime library for Callsign error codes, RFC 9457 problem
 - **Size budgets are enforced in CI.**
 
 ## Verification
-- `pnpm --filter @callsign/runtime build`
-- `pnpm --filter @callsign/runtime typecheck`
+- `pnpm --filter @callsign-dev/runtime build`
+- `pnpm --filter @callsign-dev/runtime typecheck`
 - `pnpm bench:runtime:check`

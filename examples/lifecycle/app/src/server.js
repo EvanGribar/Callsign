@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
-import { PROBLEM_CONTENT_TYPE, toProblemDetails } from "@callsign/runtime/http";
-import { sentryIntegration } from "@callsign/runtime/observability";
+import { PROBLEM_CONTENT_TYPE, toProblemDetails } from "@callsign-dev/runtime/http";
+import { sentryIntegration } from "@callsign-dev/runtime/observability";
 import * as Sentry from "./local-sentry.js";
 import { getOrder } from "./orders.js";
 import { PaymentDeclined, charge } from "./payments.js";

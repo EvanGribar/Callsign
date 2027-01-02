@@ -68,12 +68,12 @@ try {
   const pkgPath = join(app, "package.json");
   const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
   pkg.name = "callsign-tarball-install-check";
-  pkg.dependencies["@callsign/runtime"] = urls.runtime;
-  pkg.devDependencies["@callsign/cli"] = urls.cli;
+  pkg.dependencies["@callsign-dev/runtime"] = urls.runtime;
+  pkg.devDependencies["@callsign-dev/cli"] = urls.cli;
   pkg.scripts.callsign = "callsign";
   writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
-  log(`@callsign/runtime -> ${urls.runtime}`);
-  log(`@callsign/cli     -> ${urls.cli}`);
+  log(`@callsign-dev/runtime -> ${urls.runtime}`);
+  log(`@callsign-dev/cli     -> ${urls.cli}`);
 
   const pm = args.pm;
   log(`1. ${pm} install (writes the lockfile)`);
@@ -84,12 +84,12 @@ try {
   rmSync(join(app, "node_modules"), { recursive: true, force: true });
   if (pm === "npm") await run("npm", ["ci"]);
   else await run("pnpm", ["install", "--frozen-lockfile"]);
-  const installed = JSON.parse(readFileSync(join(app, "node_modules/@callsign/runtime/package.json"), "utf8"));
-  if (installed.version !== version) fail(`Installed @callsign/runtime ${installed.version}, expected ${version}`);
-  const installedCli = JSON.parse(readFileSync(join(app, "node_modules/@callsign/cli/package.json"), "utf8"));
-  if (installedCli.version !== version) fail(`Installed @callsign/cli ${installedCli.version}, expected ${version}`);
+  const installed = JSON.parse(readFileSync(join(app, "node_modules/@callsign-dev/runtime/package.json"), "utf8"));
+  if (installed.version !== version) fail(`Installed @callsign-dev/runtime ${installed.version}, expected ${version}`);
+  const installedCli = JSON.parse(readFileSync(join(app, "node_modules/@callsign-dev/cli/package.json"), "utf8"));
+  if (installedCli.version !== version) fail(`Installed @callsign-dev/cli ${installedCli.version}, expected ${version}`);
   if (installedCli.dependencies && Object.keys(installedCli.dependencies).length > 0) {
-    fail(`Installed @callsign/cli declares runtime dependencies: ${Object.keys(installedCli.dependencies).join(", ")}`);
+    fail(`Installed @callsign-dev/cli declares runtime dependencies: ${Object.keys(installedCli.dependencies).join(", ")}`);
   }
 
   log("3. callsign check, production build, end-to-end test");
@@ -108,7 +108,7 @@ try {
 function checkLockfile(pm) {
   if (pm === "npm") {
     const lock = JSON.parse(readFileSync(join(app, "package-lock.json"), "utf8"));
-    for (const [name, key] of [["@callsign/runtime", "runtime"], ["@callsign/cli", "cli"]]) {
+    for (const [name, key] of [["@callsign-dev/runtime", "runtime"], ["@callsign-dev/cli", "cli"]]) {
       const entry = lock.packages[`node_modules/${name}`];
       if (!entry) fail(`package-lock.json has no entry for ${name}`);
       if (entry.resolved !== urls[key]) fail(`${name} resolved to ${entry.resolved}, expected ${urls[key]}`);
@@ -120,23 +120,23 @@ function checkLockfile(pm) {
     }
   } else {
     // Each tarball dependency has its own entry under `packages:`, for example
-    //   '@callsign/cli@<url>':
+    //   '@callsign-dev/cli@<url>':
     //     resolution: {integrity: sha512-..., tarball: <url>}
     // Check the integrity and tarball inside that entry, not just anywhere in the file.
     const lock = readFileSync(join(app, "pnpm-lock.yaml"), "utf8").split(/\r?\n/);
     for (const key of ["runtime", "cli"]) {
-      const header = `  '@callsign/${key}@${urls[key]}':`;
+      const header = `  '@callsign-dev/${key}@${urls[key]}':`;
       const at = lock.indexOf(header);
       if (at === -1) fail(`pnpm-lock.yaml has no package entry ${header.trim()}`);
       const entry = [];
       for (let i = at + 1; i < lock.length && lock[i].startsWith("    "); i++) entry.push(lock[i].trim());
       const resolution = entry.find((l) => l.startsWith("resolution:")) ?? "";
-      if (!/integrity: sha512-[A-Za-z0-9+/=]+/.test(resolution)) fail(`@callsign/${key} has no sha512 integrity in pnpm-lock.yaml`);
-      if (!resolution.includes(`tarball: ${urls[key]}`)) fail(`@callsign/${key} is not pinned to ${urls[key]} in pnpm-lock.yaml`);
-      if (!entry.includes(`version: ${version}`)) fail(`@callsign/${key} is not locked at ${version} in pnpm-lock.yaml`);
-      const snapshotLine = `  '@callsign/${key}@${urls[key]}': {}`;
+      if (!/integrity: sha512-[A-Za-z0-9+/=]+/.test(resolution)) fail(`@callsign-dev/${key} has no sha512 integrity in pnpm-lock.yaml`);
+      if (!resolution.includes(`tarball: ${urls[key]}`)) fail(`@callsign-dev/${key} is not pinned to ${urls[key]} in pnpm-lock.yaml`);
+      if (!entry.includes(`version: ${version}`)) fail(`@callsign-dev/${key} is not locked at ${version} in pnpm-lock.yaml`);
+      const snapshotLine = `  '@callsign-dev/${key}@${urls[key]}': {}`;
       if (!lock.includes(snapshotLine)) {
-        fail(`@callsign/${key} snapshot in pnpm-lock.yaml is not dependency-free (expected "${snapshotLine.trim()}")`);
+        fail(`@callsign-dev/${key} snapshot in pnpm-lock.yaml is not dependency-free (expected "${snapshotLine.trim()}")`);
       }
     }
   }

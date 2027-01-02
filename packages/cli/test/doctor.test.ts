@@ -5,7 +5,7 @@ import { fixture, type Fixture } from "./helpers.js";
 let fx: Fixture;
 afterEach(() => fx?.cleanup());
 
-const RUNTIME = `import { identify } from "@callsign/runtime";\n`;
+const RUNTIME = `import { identify } from "@callsign-dev/runtime";\n`;
 
 /** A project with both packages declared and "installed" at the given versions. */
 function installed(files: Record<string, string>, pkg: object = {}, versions = { cli: VERSION, runtime: VERSION }): Fixture {
@@ -14,13 +14,13 @@ function installed(files: Record<string, string>, pkg: object = {}, versions = {
     "package.json",
     JSON.stringify({
       name: "app",
-      dependencies: { "@callsign/runtime": "x" },
-      devDependencies: { "@callsign/cli": "x" },
+      dependencies: { "@callsign-dev/runtime": "x" },
+      devDependencies: { "@callsign-dev/cli": "x" },
       ...pkg,
     }),
   );
-  f.write("node_modules/@callsign/cli/package.json", JSON.stringify({ version: versions.cli }));
-  f.write("node_modules/@callsign/runtime/package.json", JSON.stringify({ version: versions.runtime }));
+  f.write("node_modules/@callsign-dev/cli/package.json", JSON.stringify({ version: versions.cli }));
+  f.write("node_modules/@callsign-dev/runtime/package.json", JSON.stringify({ version: versions.runtime }));
   return f;
 }
 
@@ -177,14 +177,14 @@ describe("doctor", () => {
 
   it("fails when code uses identify() but the runtime is not a dependency", async () => {
     fx = fixture({ "src/a.ts": `${RUNTIME}throw identify(new Error("a"), "APP-11111111");\n` });
-    fx.write("package.json", JSON.stringify({ devDependencies: { "@callsign/cli": "x" } }));
+    fx.write("package.json", JSON.stringify({ devDependencies: { "@callsign-dev/cli": "x" } }));
     const r = await fx.cli("doctor", "--json");
     expect(byId(r.json).runtime).toMatchObject({ status: "fail", fix: { action: "install-runtime" } });
     expect(r.code).toBe(1);
   });
 
   it("warns about a dev-dependency runtime and mismatched versions", async () => {
-    fx = installed({}, { dependencies: {}, devDependencies: { "@callsign/cli": "x", "@callsign/runtime": "x" } });
+    fx = installed({}, { dependencies: {}, devDependencies: { "@callsign-dev/cli": "x", "@callsign-dev/runtime": "x" } });
     expect(byId((await fx.cli("doctor", "--json")).json).runtime.message).toContain("dev dependency");
 
     fx.cleanup();
@@ -215,34 +215,34 @@ describe("doctor", () => {
   });
 
   it("checks that monitoring SDKs send the code", async () => {
-    fx = installed({ "src/a.ts": `export const x = 1;\n` }, { dependencies: { "@callsign/runtime": "x", "@sentry/node": "x", pino: "x" } });
+    fx = installed({ "src/a.ts": `export const x = 1;\n` }, { dependencies: { "@callsign-dev/runtime": "x", "@sentry/node": "x", pino: "x" } });
     let c = byId((await fx.cli("doctor", "--json")).json);
     expect(c.monitoring).toMatchObject({ status: "warn", message: "Sentry, Pino are not sending callsign.code", fix: { action: "add-monitoring-helper" } });
 
     fx.write(
       "src/monitoring.ts",
-      `import { sentryIntegration, pinoLogFormatter } from "@callsign/runtime/observability";\nexport const i = [sentryIntegration(), pinoLogFormatter()];\n`,
+      `import { sentryIntegration, pinoLogFormatter } from "@callsign-dev/runtime/observability";\nexport const i = [sentryIntegration(), pinoLogFormatter()];\n`,
     );
     c = byId((await fx.cli("doctor", "--json")).json);
     expect(c.monitoring).toMatchObject({ status: "pass", message: "Monitoring sends callsign.code (Sentry, Pino)" });
   });
 
   it("suggests the adapter for each web framework the project depends on", async () => {
-    fx = installed({ "src/a.ts": `export const x = 1;\n` }, { dependencies: { "@callsign/runtime": "x", express: "x", fastify: "x" } });
+    fx = installed({ "src/a.ts": `export const x = 1;\n` }, { dependencies: { "@callsign-dev/runtime": "x", express: "x", fastify: "x" } });
     let c = byId((await fx.cli("doctor", "--json")).json);
     expect(c.framework).toMatchObject({
       status: "warn",
       message: "Express, Fastify error responses do not carry the code",
       fix: { action: "add-framework-adapter", autoFixable: false, command: null },
     });
-    expect(c.framework.fix.instructions).toContain("@callsign/runtime/express and add app.use(callsignErrorHandler())");
+    expect(c.framework.fix.instructions).toContain("@callsign-dev/runtime/express and add app.use(callsignErrorHandler())");
 
-    fx.write("src/server.ts", `import { callsignErrorHandler } from "@callsign/runtime/express";\nexport const h = callsignErrorHandler();\n`);
+    fx.write("src/server.ts", `import { callsignErrorHandler } from "@callsign-dev/runtime/express";\nexport const h = callsignErrorHandler();\n`);
     c = byId((await fx.cli("doctor", "--json")).json);
     expect(c.framework).toMatchObject({ status: "warn", message: "Fastify error responses do not carry the code" });
-    expect(c.framework.details).toEqual(["Express: @callsign/runtime/express in use", "Fastify: @callsign/runtime/fastify not found"]);
+    expect(c.framework.details).toEqual(["Express: @callsign-dev/runtime/express in use", "Fastify: @callsign-dev/runtime/fastify not found"]);
 
-    fx.write("src/fastify.ts", `import { callsignErrorHandler } from "@callsign/runtime/fastify";\nexport const h = callsignErrorHandler();\n`);
+    fx.write("src/fastify.ts", `import { callsignErrorHandler } from "@callsign-dev/runtime/fastify";\nexport const h = callsignErrorHandler();\n`);
     c = byId((await fx.cli("doctor", "--json")).json);
     expect(c.framework).toMatchObject({ status: "pass", message: "Error responses carry the code (Express, Fastify)" });
   });

@@ -55,7 +55,11 @@ export function detectCliRunner(root: string): { packageManager: PackageManager[
   }
   if (existsSync(join(root, "package.json"))) return { packageManager: "npm", runner: "npx --no -- callsign" };
   if (existsSync(join(root, ".callsign", "cli", "callsign.js"))) return { packageManager: null, runner: "node .callsign/cli/callsign.js" };
-  if (existsSync(join(root, ".callsign", "cli", "package.json"))) return { packageManager: null, runner: "node .callsign/cli/node_modules/@callsign/cli/dist/bin.js" };
+  if (existsSync(join(root, ".callsign", "cli", "package.json"))) {
+    const devBin = ".callsign/cli/node_modules/@callsign-dev/cli/dist/bin.js";
+    const legacyBin = ".callsign/cli/node_modules/@callsign/cli/dist/bin.js";
+    return { packageManager: null, runner: `node ${existsSync(join(root, devBin)) || !existsSync(join(root, legacyBin)) ? devBin : legacyBin}` };
+  }
   return { packageManager: null, runner: "callsign" };
 }
 

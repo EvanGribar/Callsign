@@ -1,4 +1,4 @@
-import { withCallsign } from "@callsign/runtime/next";
+import { withCallsign } from "@callsign-dev/runtime/next";
 import { PaymentDeclined, processPayment } from "@/lib/payments";
 
 export const POST = withCallsign(

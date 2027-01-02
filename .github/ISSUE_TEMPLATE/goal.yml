@@ -42,7 +42,7 @@ body:
     attributes:
       label: Constraints & risk paths
       description: List any invariants, compatibility rules, or critical paths touched (boundary.ts, registry.ts, ids.ts, generate.ts, spec/schemas/, compat/, .github/workflows/, release infra).
-      placeholder: "e.g., Keep @callsign/runtime zero-dependency and within size budgets."
+      placeholder: "e.g., Keep @callsign-dev/runtime zero-dependency and within size budgets."
 
   - type: textarea
     id: verification

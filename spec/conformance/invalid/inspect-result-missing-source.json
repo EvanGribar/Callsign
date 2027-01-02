@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "command": "inspect",
+  "ok": true,
+  "code": "APP-8F29C2A1",
+  "status": "active",
+  "kind": "Error",
+  "message": "Payment provider unavailable",
+  "messagePattern": null,
+  "sourceVerified": true
+}

@@ -12,7 +12,7 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const resolveBin = join(root, "node_modules/@callsign/cli/dist/bin.js");
+const resolveBin = join(root, "node_modules/@callsign-dev/cli/dist/bin.js");
 const nextBin = join(root, "node_modules/next/dist/bin/next");
 
 function resolve(...args) {
