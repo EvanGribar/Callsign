@@ -1,5 +1,7 @@
 # Callsign benchmark results
 
+[Release-to-release performance (Apple M5)](#release-to-release-performance-on-apple-m5)
+
 ## Error-code lifecycle
 
 Across 11 scripted changes and three releases of a 32-location shop API, Callsign
@@ -83,3 +85,114 @@ annotation before applying it. These convenience samples do not estimate reposit
 The [archived agent pilots](benchmark/README.md) were inconclusive. No agent was
 timed debugging in this study. Detection labels include model judgments, while
 the measured classifier and scoring code make no model calls.
+
+## Release-to-release performance on Apple M5
+
+At 95,000 provable error locations, paired runs of Callsign 1.1.0 used 49% less peak memory
+than 0.1.0 for both `check` and a no-op `generate`. Median times fell from 3.97 s to 3.15 s
+and from 4.51 s to 3.01 s, respectively. In the runtime, incident ID generation was 4.1×
+as fast, while `identify` plus throw and catch stayed in the same range. The gzip size
+for importing `identify` and `getErrorCode` increased from 291 to 310 bytes.
+
+### Method
+
+The comparison used one Mac with an Apple M5 (10 cores), 16 GB RAM, and Node.js 24.22.3.
+It covered every release tag from `v0.1.0` through `v1.0.2` and an `origin/main` checkout
+reporting version 1.1.0. The exact commit for that checkout was not recorded in the
+retained summary.
+
+- **Runtime speed:** 446 scenario measurements, each with 21 interleaved rounds using the
+  [runtime benchmark method](benchmark/runtime/README.md).
+- **Bundle size:** 184 bundles with the same bundler and import entries across versions.
+- **CLI scale:** 63 suite runs at nominal fixture sizes of 1,000, 10,000, and 100,000 error
+  locations, in single projects and in monorepos where supported. Extra comparisons alternated
+  versions round by round on identical projects, with five rounds at 10,000 and three at 100,000.
+  Peak memory is the CLI process's maximum resident set. See the [fixture and CLI benchmark](benchmark/cli-scale/README.md).
+
+The compatibility, failure-detection, and maintenance benchmarks are outside this comparison.
+Single runs at the largest size varied by up to about 30% in time. Use the paired medians for
+comparisons. Peak memory was more stable. The timings apply to this machine and workload.
+The temporary checkouts and raw per-round measurements were removed. The tables contain the
+retained comparison figures.
+
+### Runtime speed
+
+Times are in nanoseconds per operation. A leading plus sign marks additional cost over the
+corresponding baseline. Framework adapters use synthetic requests. A dash marks a version
+before the adapter existed.
+
+| Operation | 0.1.0 | 0.4.0 | 0.7.0 | 1.1.0 | Change to 1.1.0 |
+|---|---:|---:|---:|---:|---|
+| `identify` + throw + catch | +83 | +65 | +95 | +94 | About the same |
+| `getErrorCode` | 9 | 10 | 10 | 10 | About the same |
+| `findErrorCode` (own code) | 22 | 25 | 27 | 13 | 1.7× as fast |
+| `createIncidentId` | 783 | 225 | 200 | 193 | 4.1× as fast |
+| `toProblemDetails` | 798 | 249 | 231 | 218 | 3.7× as fast |
+| `problemResponse` | 1,897 | 1,207 | 1,310 | 1,190 | 1.6× as fast |
+| Express handler | — | 506 | 377 | 283 | 4.0× as fast as 0.3.0 |
+| Hono handler | — | 1,364 | 1,376 | 1,173 | 1.8× as fast as 0.3.0 |
+| Fastify handler | — | 515 | 383 | 288 | 4.0× as fast as 0.3.0 |
+| `withCallsign` failure | +2,149 | +1,431 | +1,767 | +1,524 | 29% less overhead |
+| `exposeErrorCode` | 1,435 | 899 | 1,134 | 1,042 | 27% less time |
+
+Framework handlers first shipped in 0.3.0. The largest step in incident ID generation
+landed in 0.4.0, which batched random bytes.
+
+### Runtime size
+
+The import rows report gzip bytes after bundling and minification. The whole-package
+row reports the uncompressed size of the distributed ESM JavaScript files. Growth across
+the releases includes new adapters, observability helpers, and safety checks.
+
+| Import or distribution | 0.1.0 | 1.1.0 | Change |
+|---|---:|---:|---:|
+| `{ identify, getErrorCode }` | 291 | 310 | +7% |
+| Core (`identify`, `getErrorCode`, `findErrorCode`, `isIdentified`, `createIncidentId`) | 590 | 726 | +23% |
+| `/http` problem helpers | 1,005 | 1,538 | +53% |
+| `/next { withCallsign }` | 1,556 | 2,588 | +66% |
+| Whole package, ESM | 13,596 | 45,020 | +231% |
+
+### CLI scale
+
+#### 10,000 nominal locations, single project
+
+| Step | 0.1.0 time / peak memory | 1.1.0 time / peak memory | Time change | Peak memory change |
+|---|---:|---:|---:|---:|
+| `scan` | 436 ms / 301 MB | 337 ms / 224 MB | −23% | −26% |
+| `generate` first run | 836 ms / 468 MB | 738 ms / 308 MB | −12% | −34% |
+| `check` | 463 ms / 316 MB | 360 ms / 199 MB | −22% | −37% |
+| `generate` no-op | 476 ms / 324 MB | 368 ms / 206 MB | −23% | −36% |
+
+#### 100,000 nominal locations, single project
+
+This fixture had 95,000 provable error locations. Both paired tables report medians.
+
+| Step | 0.1.0 time / peak memory | 1.1.0 time / peak memory | Time change | Peak memory change |
+|---|---:|---:|---:|---:|
+| `scan` | 4.49 s / 1,315 MB | 3.19 s / 1,072 MB | −29% | −19% |
+| `check` | 3.97 s / 1,348 MB | 3.15 s / 691 MB | −20% | −49% |
+| `generate` no-op | 4.51 s / 1,404 MB | 3.01 s / 722 MB | −33% | −49% |
+
+The first `generate` writes source and registry files. These figures are single runs at
+100,000 nominal locations. The observed change from 0.1.0 to 1.1.0 was 45% less time and
+35% less peak memory.
+
+| Version | First `generate` time | Peak memory |
+|---|---:|---:|
+| 0.1.0 | 12.03 s | 1,650 MB |
+| 0.5.0 | 7.55 s | 2,128 MB |
+| 0.7.0 | 6.90 s | 1,090 MB |
+| 1.1.0 | 6.63 s | 1,077 MB |
+
+The larger CLI gains landed in 0.5.0 (quadratic work in first `generate`),
+0.7.0 (memory and shared scans), and 0.8.1 (hot-path cleanup). Times for 1.0.x and 1.1.0
+were within run-to-run variation. [Quadratic fix (#62)](https://github.com/EvanGribar/Callsign/issues/62) ·
+[Memory work (#178)](https://github.com/EvanGribar/Callsign/issues/178)
+
+### Additional CLI comparisons
+
+- `check --changed` first shipped in 0.2.0. At 10,000 nominal locations it went from
+  539 ms / 327 MB in 0.2.0 to 421 ms / 204 MB in 1.1.0. The paired 1.1.0 result at
+  100,000 nominal locations was 2.85 s / 692 MB.
+- Monorepo scanning first shipped in 0.3.0. At 10,000 nominal locations, `check`
+  went from 541 ms / 304 MB in 0.3.0 to 441 ms / 262 MB in 1.1.0.
