@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0   # lets the action compare with the base branch
-      - uses: EvanGribar/Callsign@v1.0.2
+      - uses: EvanGribar/Callsign@v1.1.0
 ```
 
 The tag you write after `@` is the Callsign release that runs. `@v1.0.0` runs CLI 1.0.0, always.
@@ -66,7 +66,7 @@ report's path from the repository root, when the input is set.
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - uses: EvanGribar/Callsign@v1.0.2
+      - uses: EvanGribar/Callsign@v1.1.0
         with:
           enforcement: baseline
           changed-only: true
