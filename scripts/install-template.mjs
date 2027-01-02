@@ -518,7 +518,9 @@ function rewriteTextLockfile(text, kind, item, forms) {
     out = out.replace(new RegExp(`"${escapeRegExp(item.name)}@file:[^"]*"`, "g"), `"${item.name}@${item.url}"`);
   }
   if (kind === "npm") {
-    const specs = [...(item.specs ?? [])].sort((a, b) => b.length - a.length);
+    // Longest first: a relative `file:` path can end with the absolute path as a suffix, so
+    // replacing the absolute path first would corrupt the relative one.
+    const specs = [...new Set(item.specs ?? [])].sort((a, b) => b.length - a.length);
     for (const spec of specs) out = replaceAllText(out, escapeJsonStringContent(spec), escapeJsonStringContent(item.url));
     return out;
   }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
@@ -210,6 +210,23 @@ describe("install-template pure helpers", () => {
     assert.ok(out.includes(`'@callsign-dev/runtime@${url}':`), out);
     assert.ok(out.includes(other), "a different file name is left alone");
     assert.ok(!helpers.pnpmFileSpecPattern(localPath).test(out));
+  });
+
+  it("rewrites npm lockfile specs longest-first so a relative file: path is not corrupted", () => {
+    const url = "https://example.test/callsign-cli-1.0.2.tgz";
+    const localPath = "/var/folders/x/T/scratch/callsign-cli-1.0.2.tgz";
+    const relative = `file:../../../../private${localPath}`;
+    const lock = JSON.stringify({
+      packages: {
+        "": { dependencies: { "@callsign-dev/cli": localPath } },
+        "node_modules/@callsign-dev/cli": { version: "1.0.2", resolved: relative, integrity: "sha512-AAA" },
+      },
+    });
+    const out = helpers.rewriteTextLockfile(lock, "npm", { name: "@callsign-dev/cli", url, specs: [localPath, relative] }, []);
+    const parsed = JSON.parse(out);
+    assert.equal(parsed.packages[""].dependencies["@callsign-dev/cli"], url);
+    assert.equal(parsed.packages["node_modules/@callsign-dev/cli"].resolved, url);
+    assert.deepEqual(helpers.npmLockSpecStrings(parsed, "@callsign-dev/cli"), [url]);
   });
 
   it("collects npm lockfile specs and integrity", () => {
@@ -558,7 +575,8 @@ describe("install-template end to end (fake release, local server)", () => {
     writeFileSync(join(project, "pyproject.toml"), '[project]\nname = "spaced-py"\nversion = "0.1.0"\n');
 
     const venvSub = process.platform === "win32" ? ["Scripts", "python.exe"] : ["bin", "python"];
-    const venvPy = join(project, ".venv", ...venvSub);
+    // process.cwd() resolves symlinks (on macOS /var -> /private/var), so compare with the real path.
+    const venvPy = join(realpathSync(project), ".venv", ...venvSub);
     mkdirSync(dirname(venvPy), { recursive: true });
     writeFileSync(venvPy, "");
 
