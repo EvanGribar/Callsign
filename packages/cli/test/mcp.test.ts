@@ -51,7 +51,7 @@ describe("callsign mcp", () => {
     expect(replies[0].result.serverInfo.name).toBe("callsign");
     expect(replies[1].result).toEqual({});
     const tools = replies[2].result.tools as { name: string; annotations: any }[];
-    expect(tools.map((t) => t.name)).toEqual(["callsign_inspect", "callsign_context", "callsign_check", "callsign_diff"]);
+    expect(tools.map((t) => t.name)).toEqual(["callsign_inspect", "callsign_context", "callsign_check", "callsign_diff", "callsign_list"]);
     for (const t of tools) expect(t.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: false });
   });
 
@@ -84,6 +84,25 @@ describe("callsign mcp", () => {
     expect(readFileSync(join(f.root, ".callsign/errors.json"), "utf8")).toBe(registryBefore);
   });
 
+  it("returns the registry list in the same shape as `callsign list --json`", async () => {
+    const f = project();
+    expect((await f.cli("generate")).code).toBe(0);
+    const all = await f.cli("list", "--json");
+    const filtered = await f.cli("list", "--json", "--status", "active", "--file", "src", "--search", "boom", "--symbol", "a", "--limit", "1");
+    const largeLimit = await f.cli("list", "--json", "--limit", "5000");
+    const { replies } = await talk(f.root, [
+      INIT,
+      call(2, "callsign_list", {}),
+      call(3, "callsign_list", { status: "active", file: "src", search: "boom", symbol: "a", limit: 1 }),
+      call(4, "callsign_list", { limit: 5000 }),
+    ]);
+    expect(replies[1].result.isError).toBeUndefined();
+    expect(replies[1].result.structuredContent).toEqual(all.json);
+    expect(replies[2].result.isError).toBeUndefined();
+    expect(replies[2].result.structuredContent).toEqual(filtered.json);
+    expect(replies[3].result.structuredContent).toEqual(largeLimit.json);
+  });
+
   it("reports check issues without failing the call and never fixes them", async () => {
     const f = project(); // no generate: the throw has no code
     const before = f.read("src/a.ts");
@@ -105,11 +124,23 @@ describe("callsign mcp", () => {
       call(7, "callsign_check", { paths: ["/etc"] }),
       call(8, "callsign_check", { paths: ["--fix"] }),
       call(9, "callsign_check", { fix: true }),
-      call(10, "callsign_generate", {}),
+      call(10, "callsign_list", { status: "gone" }),
+      call(11, "callsign_list", { file: "/etc/passwd" }),
+      call(12, "callsign_list", { file: "../secret" }),
+      call(13, "callsign_list", { file: "src/../../etc" }),
+      call(14, "callsign_list", { file: "C:\\Windows" }),
+      call(15, "callsign_list", { file: "--json" }),
+      call(16, "callsign_list", { search: "--fix" }),
+      call(17, "callsign_list", { kind: "Error\n" }),
+      call(18, "callsign_list", { limit: 0 }),
+      call(19, "callsign_list", { limit: "10" }),
+      call(20, "callsign_list", { limit: 1.5 }),
+      call(21, "callsign_list", { verbose: true }),
+      call(22, "callsign_generate", {}),
     ];
     const { replies } = await talk(f.root, [INIT, ...bad]);
-    for (const r of replies.slice(1, 9)) expect(r.result.isError, JSON.stringify(r)).toBe(true);
-    expect(replies[9].error.code).toBe(-32602);
+    for (const r of replies.slice(1, -1)) expect(r.result.isError, JSON.stringify(r)).toBe(true);
+    expect(replies.at(-1)!.error.code).toBe(-32602);
     expect(existsSync(join(f.root, ".callsign"))).toBe(false);
     expect(readdirSync(f.root).sort()).toEqual(["callsign.config.json", "src"]);
   });

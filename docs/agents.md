@@ -198,9 +198,9 @@ in the [CLI reference](cli.md#json-output). The parts automation depends on:
 ### MCP server (optional, read-only)
 
 If your agent or editor speaks the [Model Context Protocol](https://modelcontextprotocol.io),
-`callsign mcp` gives it `callsign_inspect`, `callsign_context`, `callsign_check` and
-`callsign_diff` as tools. They return the same JSON as the CLI, never write files, and make no
-network or model calls. It is an addition to the skills, not a replacement: skills teach an agent
+`callsign mcp` gives it `callsign_inspect`, `callsign_context`, `callsign_check`,
+`callsign_diff` and `callsign_list` as tools. They return the same JSON as the CLI, never write
+files, and make no network or model calls. It is an addition to the skills, not a replacement: skills teach an agent
 *when* to look a code up, the server makes the lookup a tool call. Use the project's own CLI so
 the version matches the registry (replace `npx --no --` with your runner from
 [Running the CLI](#running-the-cli)).

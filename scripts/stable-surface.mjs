@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The public names docs/compatibility.md promises for 1.x that no other compatibility record covers:
 // error types, exit codes, config options, MCP tools, the GitHub Action's inputs and outputs, and the
-// native runtime libraries. (Commands, `--json` fields and @callsign/runtime exports are recorded per
+// native runtime libraries. (Commands, `--json` fields and @callsign-dev/runtime exports are recorded per
 // release in compat/cli-surface/ and compat/releases/.)
 //
 //   node scripts/stable-surface.mjs           compare the current code with compat/stable-surface.json

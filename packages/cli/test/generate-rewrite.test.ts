@@ -30,13 +30,13 @@ describe("generate rewrites nested sites without dropping an edit", () => {
 
   it("recodes a duplicated code that is nested inside a new wrap", async () => {
     fx = fixture({
-      "src/a.ts": `import { identify } from "@callsign/runtime";\nexport function a() {\n  throw identify(new Error("a"), "APP-00000001");\n}\n`,
+      "src/a.ts": `import { identify } from "@callsign-dev/runtime";\nexport function a() {\n  throw identify(new Error("a"), "APP-00000001");\n}\n`,
     });
     await fx.cli("generate");
     const first = /"(APP-[0-9A-F]{8})"/.exec(fx.read("src/a.ts"))![1]!;
     fx.write(
       "src/b.ts",
-      `import { identify } from "@callsign/runtime";
+      `import { identify } from "@callsign-dev/runtime";
 export function b() {
   throw new Error("outer", { cause: identify(new Error("a"), "${first}") });
 }
@@ -73,7 +73,7 @@ describe("generate keeps an unspaced failure mark readable", () => {
 
 describe("generate --fix-reused reporting", () => {
   const throwing = (code: string, msg: string, name: string) =>
-    `import { identify } from "@callsign/runtime";\nexport function ${name}() {\n  throw identify(new Error("${msg}"), "${code}");\n}\n`;
+    `import { identify } from "@callsign-dev/runtime";\nexport function ${name}() {\n  throw identify(new Error("${msg}"), "${code}");\n}\n`;
 
   async function retire(code: string) {
     fx = fixture({ "src/old.ts": throwing(code, "old", "old") });
@@ -99,7 +99,7 @@ describe("generate --fix-reused reporting", () => {
     await retire("APP-00000002");
     fx.write(
       "src/b.ts",
-      `import { identify } from "@callsign/runtime";
+      `import { identify } from "@callsign-dev/runtime";
 export const f = (a: boolean) => { if (a) throw identify(new Error("x"), "APP-00000002"); throw identify(new Error("y"), "APP-0000000\\x32"); };
 `,
     );
@@ -120,10 +120,10 @@ describe("generate inserts the import with care", () => {
     await fx.cli("generate");
     for (const f of ["src/a.ts", "src/b.ts"]) {
       const out = fx.read(f);
-      expect(out).toContain('import { identify } from "@callsign/runtime";');
+      expect(out).toContain('import { identify } from "@callsign-dev/runtime";');
       expect(out.replace(/\r\n/g, "")).not.toContain("\n");
     }
-    expect(fx.read("src/b.ts")).toMatch(/^import \{ identify \} from "@callsign\/runtime";\r\n\r\nexport function g/);
+    expect(fx.read("src/b.ts")).toMatch(/^import \{ identify \} from "@callsign-dev\/runtime";\r\n\r\nexport function g/);
   });
 
   it("does not separate leading comments from the statement they belong to", async () => {
@@ -132,7 +132,7 @@ describe("generate inserts the import with care", () => {
     });
     await fx.cli("generate");
     expect(fx.read("src/a.ts")).toMatch(
-      /^\/\/ Copyright header\n\nimport \{ identify \} from "@callsign\/runtime";\n\n\/\/ @ts-expect-error legacy\n\/\*\* The loader\. \*\/\nexport function f/,
+      /^\/\/ Copyright header\n\nimport \{ identify \} from "@callsign-dev\/runtime";\n\n\/\/ @ts-expect-error legacy\n\/\*\* The loader\. \*\/\nexport function f/,
     );
   });
 
@@ -143,8 +143,8 @@ describe("generate inserts the import with care", () => {
     const r = await fx.cli("generate", "--json");
     expect(r.code).toBe(0);
     const out = fx.read("src/a.cts");
-    expect(out).toContain('import { identify } from "@callsign/runtime";');
-    expect(out).not.toContain('require("@callsign/runtime")');
+    expect(out).toContain('import { identify } from "@callsign-dev/runtime";');
+    expect(out).not.toContain('require("@callsign-dev/runtime")');
     expect((await fx.cli("check")).code).toBe(0);
   });
 });
@@ -177,7 +177,7 @@ describe("generate rejects registry namespace mismatch (#151)", () => {
 describe("generate preserves cross-file fresh branches during rewrite verification", () => {
   it("instruments unrelated sites and skips only a shadowed cross-file helper site", async () => {
     fx = fixture({
-      "src/a.ts": `import { identify } from "@callsign/runtime";
+      "src/a.ts": `import { identify } from "@callsign-dev/runtime";
 export function toError(err: unknown, identify?: (x: unknown) => void) {
   if (err instanceof Error) return err;
   return new Error("shadowed-helper");
@@ -224,7 +224,7 @@ export function run(err: unknown) {
 
   it("shifts cross-file fresh-branch offsets across edits before and after a skipped site", async () => {
     fx = fixture({
-      "src/a.ts": `import { identify } from "@callsign/runtime";
+      "src/a.ts": `import { identify } from "@callsign-dev/runtime";
 export function before() {
   throw new Error("before");
 }
@@ -283,7 +283,7 @@ export function run(err: unknown) {
     expect(r.json.assigned.map((s: { message: string }) => s.message)).toEqual(["helper-fresh", "after"]);
 
     const outA = fx.read("src/a.ts");
-    expect(outA).toContain('import { identify } from "@callsign/runtime";');
+    expect(outA).toContain('import { identify } from "@callsign-dev/runtime";');
     expect(outA).toMatch(new RegExp(`return identify\\(new Error\\("helper-fresh"\\), "${CODE}"\\);`));
     expect(outA).toMatch(new RegExp(`throw identify\\(new Error\\("after"\\), "${CODE}"\\);`));
     expect((await fx.cli("check")).code).toBe(0);
@@ -293,7 +293,7 @@ export function run(err: unknown) {
 describe("generate excludes identify() code spans when updating shown codes", () => {
   it("recodes a duplicate failure mark and shown string without altering a same-function identify() call", async () => {
     fx = fixture({
-      "src/a.ts": `import { identify } from "@callsign/runtime";
+      "src/a.ts": `import { identify } from "@callsign-dev/runtime";
 export function run(flag: boolean) {
   if (flag) {
     throw identify(new Error("original"), "APP-00000001");
@@ -307,7 +307,7 @@ export function run(flag: boolean) {
 
     fx.write(
       "src/a.ts",
-      `import { identify } from "@callsign/runtime";
+      `import { identify } from "@callsign-dev/runtime";
 export function run(flag: boolean) {
   if (flag) {
     throw identify(new Error("original"), "${original}");
@@ -336,7 +336,7 @@ export function run(flag: boolean) {
 
   it("ignores an identify() call inside a nested function instead of refusing the shown-code update", async () => {
     fx = fixture({
-      "src/a.ts": `import { identify } from "@callsign/runtime";
+      "src/a.ts": `import { identify } from "@callsign-dev/runtime";
 export function run() {
   const fail = () => {
     throw identify(new Error("original"), "APP-00000001");
@@ -350,7 +350,7 @@ export function run() {
 
     fx.write(
       "src/a.ts",
-      `import { identify } from "@callsign/runtime";
+      `import { identify } from "@callsign-dev/runtime";
 export function run(flag: boolean) {
   const fail = () => {
     throw identify(new Error("original"), "${original}");

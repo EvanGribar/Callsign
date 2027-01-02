@@ -3,7 +3,7 @@
 //
 // Next.js replaces server error messages with a generic one in production and sends the client only
 // `error.digest`, but it keeps a digest that is already set on the error. Callsign relies on that
-// (`identify` from @callsign/runtime/next sets one). That is not a documented guarantee, so this
+// (`identify` from @callsign-dev/runtime/next sets one). That is not a documented guarantee, so this
 // builds a real production app with the PACKED runtime, for a given Next.js version, and checks what
 // every kind of error page actually receives.
 //
@@ -77,7 +77,7 @@ const walk = (dir) => readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).is
 const REF = /^[0-9A-HJKMNP-TV-Z]{20}$/;
 
 try {
-  console.log(`Next.js ${args.next} production build, @callsign/runtime ${version} from ${tarball}\n`);
+  console.log(`Next.js ${args.next} production build, @callsign-dev/runtime ${version} from ${tarball}\n`);
   writeFileSync(
     join(app, "package.json"),
     JSON.stringify(
@@ -85,7 +85,7 @@ try {
         name: "next-boundaries-fixture",
         private: true,
         version: "0.0.0",
-        dependencies: { next: args.next, react: args.react, "react-dom": args.react, "@callsign/runtime": `file:${tarball}`, "playwright-core": "1.63.0" },
+        dependencies: { next: args.next, react: args.react, "react-dom": args.react, "@callsign-dev/runtime": `file:${tarball}`, "playwright-core": "1.63.0" },
       },
       null,
       2,

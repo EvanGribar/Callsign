@@ -35,7 +35,7 @@ Lives at the project root. Every field is optional. `callsign init` writes one l
 | `exposure` | `"report"` | `"strict"` makes `check` fail when a failure annotation shows an older, retired code of the same failure and not its current one. Never fails on warnings or ambiguity ([`exposure`](cli.md#exposure)) |
 | `errorClasses` | `{}` | Exception classes from libraries, per language, for [Python, Kotlin and Ruby](languages.md#which-names-are-exception-classes): `{ "python": ["requests.HTTPError"] }` |
 | `strict` | none | Older spelling of `"enforcement": "strict"`; cannot be combined with another level |
-| `$schema` | none | JSON Schema URL or local path for editor autocomplete and validation (ignored by Callsign at runtime). `callsign init` sets `"https://raw.githubusercontent.com/EvanGribar/Callsign/main/spec/schemas/config.schema.json"`. For offline or version-pinned validation, use the bundled `@callsign/cli/config.schema.json` export (e.g. `"./node_modules/@callsign/cli/config.schema.json"`) |
+| `$schema` | none | JSON Schema URL or local path for editor autocomplete and validation (ignored by Callsign at runtime). `callsign init` sets `"https://raw.githubusercontent.com/EvanGribar/Callsign/main/spec/schemas/config.schema.json"`. For offline or version-pinned validation, use the bundled `@callsign-dev/cli/config.schema.json` export (e.g. `"./node_modules/@callsign-dev/cli/config.schema.json"`) |
 
 `include` also decides which [other languages](languages.md) are read: a file in one of them is
 scanned when a pattern matches it (`"app/**/*.py"`). `callsign init` writes patterns for the

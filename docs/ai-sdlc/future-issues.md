@@ -5,7 +5,7 @@ These are optional product documentation or benchmark ideas preserved for future
 ## 1. Document `callsign context` & `callsign diff --markdown` for third-party CI & agent workflows
 - **Type:** Product Documentation Opportunity
 - **Objective:** Add a concise recipe in `docs/agents.md` showing Callsign users how to consume existing `callsign context` and `callsign diff --markdown` outputs in their own CI or coding-agent workflows for deterministic error investigation.
-- **Non-goals:** Bundling an AI agent, workflow runner, or orchestration framework inside `@callsign/cli` or `@callsign/runtime`.
+- **Non-goals:** Bundling an AI agent, workflow runner, or orchestration framework inside `@callsign-dev/cli` or `@callsign-dev/runtime`.
 
 ## 2. Targeted runtime bundle-size or CLI scan-speed benchmarks
 - **Type:** Optional Engineering Goal

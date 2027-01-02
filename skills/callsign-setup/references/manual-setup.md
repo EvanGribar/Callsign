@@ -32,14 +32,14 @@ pnpm add -D <cli URL>
 
 `package.json` records the URLs, and the lockfile pins each one with an integrity hash. Commit both.
 
-For non-JavaScript repositories without `package.json`, install `@callsign/cli` into `.callsign/cli/`
+For non-JavaScript repositories without `package.json`, install `@callsign-dev/cli` into `.callsign/cli/`
 so the repository root stays free of `package.json` and `node_modules/`:
 
 ```bash
 mkdir -p .callsign/cli
 printf 'node_modules/\n' > .callsign/cli/.gitignore
-printf '{\n  "name": "callsign-cli-local",\n  "private": true,\n  "type": "module",\n  "dependencies": { "@callsign/cli": "<cli URL>" }\n}\n' > .callsign/cli/package.json
-printf '#!/usr/bin/env node\nimport "./node_modules/@callsign/cli/dist/bin.js";\n' > .callsign/cli/callsign.js
+printf '{\n  "name": "callsign-cli-local",\n  "private": true,\n  "type": "module",\n  "dependencies": { "@callsign-dev/cli": "<cli URL>" }\n}\n' > .callsign/cli/package.json
+printf '#!/usr/bin/env node\nimport "./node_modules/@callsign-dev/cli/dist/bin.js";\n' > .callsign/cli/callsign.js
 npm --prefix .callsign/cli install --omit=dev --ignore-scripts
 ```
 

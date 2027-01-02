@@ -11,7 +11,7 @@
 //   shapes.json     the "shape" of every `--json` result of that release: each key path and the
 //                   JSON types seen there. The current CLI must still print every path, with no
 //                   type it did not print before.
-//   runtime.json    the exports of every @callsign/runtime subpath and what kind of value each is.
+//   runtime.json    the exports of every @callsign-dev/runtime subpath and what kind of value each is.
 //                   The current runtime must still have all of them.
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -428,7 +428,7 @@ export function compareRuntime(then, now) {
   for (const [sub, rec] of Object.entries(then.subpaths)) {
     const cur = now.subpaths[sub];
     if (!cur) {
-      problems.push(`@callsign/runtime${sub.slice(1) ? "/" + sub.slice(2) : ""} no longer exists`);
+      problems.push(`@callsign-dev/runtime${sub.slice(1) ? "/" + sub.slice(2) : ""} no longer exists`);
       continue;
     }
     for (const [name, kind] of Object.entries(rec.esm)) if (cur.esm[name] !== kind) problems.push(`${sub} export ${name} (${kind}) is ${cur.esm[name] ?? "gone"}`);

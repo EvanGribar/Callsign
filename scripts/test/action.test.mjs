@@ -176,7 +176,7 @@ describe("GitHub Action", () => {
     const stage = mkdtempSync(join(tmpdir(), "callsign-action-bundled-"));
     dirs.push(stage);
     mkdirSync(join(stage, "package/dist"), { recursive: true });
-    writeFileSync(join(stage, "package/package.json"), JSON.stringify({ name: "@callsign/cli", version: "1.0.0", type: "module" }));
+    writeFileSync(join(stage, "package/package.json"), JSON.stringify({ name: "@callsign-dev/cli", version: "1.0.0", type: "module" }));
     writeFileSync(join(stage, "package/dist/bin.js"), 'console.log("bundled cli check ok");\n');
     const tgzPath = join(stage, "callsign-cli-1.0.0.tgz");
     const pack = spawnSync("tar", ["-czf", tgzPath, "package"], { cwd: stage, encoding: "utf8" });
@@ -255,11 +255,11 @@ describe("GitHub Action", () => {
     mkdirSync(join(pkgSrc, "dist"), { recursive: true });
     writeFileSync(
       join(pkgSrc, "package.json"),
-      JSON.stringify({ name: "@callsign/cli", version: "1.0.0", type: "module" }),
+      JSON.stringify({ name: "@callsign-dev/cli", version: "1.0.0", type: "module" }),
     );
     writeFileSync(
       join(pkgSrc, "npm-shrinkwrap.json"),
-      JSON.stringify({ name: "@callsign/cli", version: "1.0.0", lockfileVersion: 3, requires: true, packages: { "": { name: "@callsign/cli", version: "1.0.0" } } }),
+      JSON.stringify({ name: "@callsign-dev/cli", version: "1.0.0", lockfileVersion: 3, requires: true, packages: { "": { name: "@callsign-dev/cli", version: "1.0.0" } } }),
     );
     writeFileSync(
       join(pkgSrc, "dist/bin.js"),
@@ -316,11 +316,11 @@ describe("GitHub Action", () => {
     mkdirSync(join(pkgSrc, "dist"), { recursive: true });
     writeFileSync(
       join(pkgSrc, "package.json"),
-      JSON.stringify({ name: "@callsign/cli", version: "1.0.0", type: "module" }),
+      JSON.stringify({ name: "@callsign-dev/cli", version: "1.0.0", type: "module" }),
     );
     writeFileSync(
       join(pkgSrc, "npm-shrinkwrap.json"),
-      JSON.stringify({ name: "@callsign/cli", version: "1.0.0", lockfileVersion: 3, requires: true, packages: { "": { name: "@callsign/cli", version: "1.0.0" } } }),
+      JSON.stringify({ name: "@callsign-dev/cli", version: "1.0.0", lockfileVersion: 3, requires: true, packages: { "": { name: "@callsign-dev/cli", version: "1.0.0" } } }),
     );
     writeFileSync(join(pkgSrc, "dist/bin.js"), binSource);
 

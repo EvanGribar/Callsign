@@ -160,12 +160,19 @@ function main() {
 
   process.stdout.write(`## Install
 
-Callsign is not published to the npm registry. Run the one-command installer from your project directory (verifies SHA-256 hashes and runs \`callsign setup\`):
+Run the one-command installer from your project directory (verifies SHA-256 hashes and runs \`callsign setup\`):
 
 \`\`\`bash
 curl -fsSLO ${base}/callsign-install.mjs
 node callsign-install.mjs --namespace APP
 rm callsign-install.mjs
+\`\`\`
+
+Or install from npm (published via OIDC Trusted Publishing with provenance; always use the \`@callsign-dev/\` scope, never bare \`callsign\`):
+
+\`\`\`bash
+npm install @callsign-dev/runtime@${version}
+npm install --save-dev @callsign-dev/cli@${version}
 \`\`\`
 
 Or install packages directly from this release:

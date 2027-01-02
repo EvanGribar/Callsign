@@ -7,7 +7,7 @@ import { parseErrorDigest, readErrorReport } from "../src/next-client.js";
 const CODE = "APP-8F29C2A1";
 const DIGEST = new RegExp(`^${CODE}:[0-9A-HJKMNP-TV-Z]{20}$`);
 
-describe("identify from @callsign/runtime/next: the digest", () => {
+describe("identify from @callsign-dev/runtime/next: the digest", () => {
   it("gives the error its code and a CODE:INCIDENT digest, without changing anything else about it", () => {
     const cause = new Error("inner");
     const e = identify(new TypeError("boom", { cause }), CODE);

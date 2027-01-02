@@ -290,7 +290,14 @@ export function analyzeSource(file: string, source: string, registry: Registry |
 }
 
 const BOUNDARY_FILE = /(?:^|\/)app\/(?:.*\/)?(error|global-error)\.(?:[cm]?[jt]sx?)$/;
-const RUNTIME_SOURCES = new Set(["@callsign/runtime", "@callsign/runtime/next", "@callsign/runtime/next/client"]);
+const RUNTIME_SOURCES = new Set([
+  "@callsign-dev/runtime",
+  "@callsign-dev/runtime/next",
+  "@callsign-dev/runtime/next/client",
+  "@callsign/runtime",
+  "@callsign/runtime/next",
+  "@callsign/runtime/next/client",
+]);
 const READERS = new Set(["readErrorReport", "parseErrorDigest", "findErrorCode", "getErrorCode"]);
 
 /**
@@ -327,7 +334,7 @@ function analyzeBoundary(file: string, source: string): BoundaryFinding | null {
   const visit = (n: Node): void => {
     if (n.type === "ImportDeclaration") return;
     if (n.type === "CallExpression" && n.callee?.type === "Identifier" && locals.has(n.callee.name)) called = true;
-    if (n.type === "CallExpression" && n.callee?.type === "Identifier" && n.callee.name === "require" && /@callsign\/runtime/.test(String(n.arguments?.[0]?.value ?? ""))) followable = false;
+    if (n.type === "CallExpression" && n.callee?.type === "Identifier" && n.callee.name === "require" && /@callsign(?:-dev)?\/runtime/.test(String(n.arguments?.[0]?.value ?? ""))) followable = false;
     forEachChild(n, visit);
   };
   visit(program);
@@ -339,7 +346,7 @@ function analyzeBoundary(file: string, source: string): BoundaryFinding | null {
     ...base,
     status: "does-not-read-code",
     severity: "info",
-    reason: "this error page does not call a Callsign reader (readErrorReport from @callsign/runtime/next/client), so it does not use the code. Next.js's own default page would print the digest. Leave it as it is if that is intended",
+    reason: "this error page does not call a Callsign reader (readErrorReport from @callsign-dev/runtime/next/client), so it does not use the code. Next.js's own default page would print the digest. Leave it as it is if that is intended",
   };
 }
 
