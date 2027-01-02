@@ -386,8 +386,8 @@ An implementation is compatible when it:
 5. Reports the issue kinds and fix-hint shape in section 7 if it offers a check.
 
 `spec/conformance/valid/` and `spec/conformance/invalid/` hold example documents, named by the
-schema they belong to (`registry-…`, `manifest-…`, `baseline-…`, `check-result-…`,
-`diff-result-…`, `problem-details-…`, `exposure-result-…`). A valid file must pass its schema and an invalid one must
+schema they belong to (`registry-…`, `manifest-…`, `baseline-…`, `inspect-result-…`,
+`check-result-…`, `diff-result-…`, `problem-details-…`, `exposure-result-…`). A valid file must pass its schema and an invalid one must
 fail it. Any JSON Schema 2020-12 validator will do; the reference implementation uses Ajv. To add a
 case, drop a file in the right folder; the test in `packages/cli/test/spec.test.ts` picks it up.
 

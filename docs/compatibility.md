@@ -35,8 +35,8 @@ the same rules as a goal, and 1.0 still reads what every one of them wrote: see
 | **The spec** | The rules in [the specification](spec.md) and the schemas in [`spec/schemas/`](../spec/schemas/). |
 
 The machine-readable parts are the [JSON Schemas](../spec/README.md) in `spec/schemas/`
-(configuration, registry, manifest, baseline, `check --json`, `diff --json`, `exposure --json`, problem
-details). All of them are stable from 1.0. Other commands'
+(configuration, registry, manifest, baseline, `inspect --json`, `check --json`, `diff --json`,
+`exposure --json`, problem details). All of them are stable from 1.0. Other commands'
 `--json` results follow the same rules but have no schema yet; their fields are protected by the
 tests described below.
 
