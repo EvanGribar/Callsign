@@ -65,7 +65,8 @@ To install the runtime library by hand:
 `callsign init` looks at the project and writes an `include` for the languages it finds. A
 native language is included when its manifest is present (`pyproject.toml`, `go.mod`, `pom.xml`,
 `build.gradle(.kts)`, `*.csproj`, `composer.json`, `Gemfile`, ...) or when it is the language with the most files. A language read only for annotations is
-included when it has the most files or when no native language was found. It prints what it found:
+included when it has the most files, when its manifest is present (`Cargo.toml`, `Package.swift`,
+`build.sbt`, `mix.exs`, `pubspec.yaml`), or when no native language was found. It prints what it found:
 
 ```text
 Languages:
