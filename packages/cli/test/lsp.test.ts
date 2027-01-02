@@ -234,9 +234,9 @@ describe("callsign lsp", () => {
   it("publishes accurate inline diagnostics for missing, invalid, duplicate, retired, unresolved, stale, and parse errors", async () => {
     const f = makeFixture(
       {
-        "src/orig.ts": `import { identify } from "@callsign/runtime";\nexport function orig() {\n  throw identify(new Error("orig"), "APP-11111111");\n}\n`,
+        "src/orig.ts": `import { identify } from "@callsign-dev/runtime";\nexport function orig() {\n  throw identify(new Error("orig"), "APP-11111111");\n}\n`,
         "src/test.ts": [
-          `import { identify } from "@callsign/runtime";`,
+          `import { identify } from "@callsign-dev/runtime";`,
           `export function demo(flag: boolean, maker: () => unknown) {`,
           `  if (flag) throw new Error("unidentified");`,
           `  throw identify(new Error("bad"), "WRONG-00000000");`,
@@ -317,6 +317,38 @@ describe("callsign lsp", () => {
     expect(await client.shutdownAndExit()).toBe(0);
   });
 
+  it.each([
+    ["an existing file", "export function copy() { return 1; }"],
+    ["a new file", null],
+    ["a file with a syntax error on disk", "export function broken( {"],
+  ])("clears duplicate diagnostics after discarding edits in %s", async (_file, diskText) => {
+    const identify = `import { identify } from "@callsign-dev/runtime";`;
+    const original = `${identify}\nexport function original() { throw identify(new Error("original"), "APP-11111111"); }`;
+    const duplicate = `${identify}\nexport function copy() { throw identify(new Error("copy"), "APP-11111111"); }`;
+    const f = makeFixture({ "src/original.ts": original });
+    if (diskText !== null) f.write("src/copy.ts", diskText);
+    const client = spawnLsp(["--cwd", f.root, "lsp"]);
+    await client.request("initialize", { rootUri: pathToFileURL(f.root).href, capabilities: {} });
+
+    const originalUri = pathToFileURL(join(f.root, "src/original.ts")).href;
+    const copyUri = pathToFileURL(join(f.root, "src/copy.ts")).href;
+    client.notify("textDocument/didOpen", {
+      textDocument: { uri: originalUri, languageId: "typescript", version: 1, text: original },
+    });
+    expect(await client.waitForDiagnostics(originalUri)).toEqual([]);
+
+    client.notify("textDocument/didOpen", {
+      textDocument: { uri: copyUri, languageId: "typescript", version: 1, text: duplicate },
+    });
+    expect((await client.waitForDiagnostics(copyUri)).map((d) => d.code)).toEqual(["duplicate-identifier"]);
+    expect((await client.waitForDiagnostics(originalUri)).map((d) => d.code)).toEqual(["duplicate-identifier"]);
+
+    client.notify("textDocument/didClose", { textDocument: { uri: copyUri } });
+    expect(await client.waitForDiagnostics(copyUri)).toEqual([]);
+    expect(await client.waitForDiagnostics(originalUri)).toEqual([]);
+    expect(await client.shutdownAndExit()).toBe(0);
+  });
+
   it("provides quickfix for unidentified error that updates source and registry so callsign check passes", async () => {
     const f = makeFixture({
       "src/app.ts": `export function fail() {\n  throw new Error("boom");\n}\n`,
@@ -352,7 +384,7 @@ describe("callsign lsp", () => {
 
     applyWorkspaceEditToDisk(actions[0]!.edit!);
     const updatedSource = f.read("src/app.ts");
-    expect(updatedSource).toContain(`import { identify } from "@callsign/runtime";`);
+    expect(updatedSource).toContain(`import { identify } from "@callsign-dev/runtime";`);
     expect(updatedSource).toMatch(/identify\(new Error\("boom"\), "APP-[0-9A-F]{8}"\)/);
 
     const checkResult = await f.cli("check", "--json");
@@ -365,7 +397,7 @@ describe("callsign lsp", () => {
   it("provides quickfix for duplicate copy and retired-code-reused while preserving original and retired registry entries", async () => {
     const f = makeFixture({
       "src/app.ts": [
-        `import { identify } from "@callsign/runtime";`,
+        `import { identify } from "@callsign-dev/runtime";`,
         `export function originalFn() {`,
         `  throw identify(new Error("same"), "APP-11111111");`,
         `}`,
@@ -441,7 +473,7 @@ describe("callsign lsp", () => {
   it("supports hover on active/retired codes and callsign:failure comments, and Go to Definition", async () => {
     const f = makeFixture({
       "src/errors.ts": [
-        `import { identify } from "@callsign/runtime";`,
+        `import { identify } from "@callsign-dev/runtime";`,
         `export function checkout(id: string) {`,
         `  throw identify(new Error(\`Order \${id} failed\`), "APP-AAAAAAAA");`,
         `}`,
@@ -553,7 +585,7 @@ describe("callsign lsp", () => {
 
   it("refreshes diagnostics when registry changes externally", async () => {
     const f = makeFixture({
-      "src/app.ts": `import { identify } from "@callsign/runtime";\nexport function fn() {\n  throw identify(new Error("new"), "APP-77777777");\n}\n`,
+      "src/app.ts": `import { identify } from "@callsign-dev/runtime";\nexport function fn() {\n  throw identify(new Error("new"), "APP-77777777");\n}\n`,
       ".callsign/errors.json": JSON.stringify({ schemaVersion: 1, namespace: "APP", errors: {} }, null, 2) + "\n",
     });
 
@@ -605,7 +637,7 @@ describe("callsign lsp", () => {
         "packages/api/src/index.ts": `export function apiFail() {\n  throw new Error("api boom");\n}\n`,
         "packages/web/package.json": JSON.stringify({ name: "@mono/web" }),
         "packages/web/callsign.config.json": JSON.stringify({ namespace: "WEB", include: ["src/**/*.ts"] }),
-        "packages/web/src/index.ts": `import { identify } from "@callsign/runtime";\nexport function webFail() {\n  throw identify(new Error("web boom"), "WEB-12345678");\n}\n`,
+        "packages/web/src/index.ts": `import { identify } from "@callsign-dev/runtime";\nexport function webFail() {\n  throw identify(new Error("web boom"), "WEB-12345678");\n}\n`,
         "packages/web/.callsign/errors.json": JSON.stringify(
           {
             schemaVersion: 1,

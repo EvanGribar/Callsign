@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0   # lets the action compare with the base branch
-      - uses: EvanGribar/Callsign@v1.0.2
+      - uses: EvanGribar/Callsign@v1.1.0
 ```
 
 The tag you write after `@` is the Callsign release that runs. `@v1.0.0` runs CLI 1.0.0, always.
@@ -27,7 +27,7 @@ For organizations that require commit-SHA pinning, see [Troubleshooting](#troubl
 
 ## What it does
 
-1. Downloads that release's standalone `@callsign/cli` bundle from its GitHub Release and checks its
+1. Downloads that release's standalone `@callsign-dev/cli` bundle from its GitHub Release and checks its
    SHA-256 against the hash written in the action's own repository (falling back to the pinned CLI
    tarball on older releases that predate the bundle). It never uses npm for Callsign itself, makes
    no per-run `npm ci` calls when running the bundle, and stops before executing anything if the
@@ -66,7 +66,7 @@ report's path from the repository root, when the input is set.
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - uses: EvanGribar/Callsign@v1.0.2
+      - uses: EvanGribar/Callsign@v1.1.0
         with:
           enforcement: baseline
           changed-only: true

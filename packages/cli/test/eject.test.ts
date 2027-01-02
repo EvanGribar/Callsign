@@ -13,7 +13,7 @@ describe("callsign eject: round-trip across all 8 languages", () => {
     const original = `export function pay(amount: number) {\n  if (amount <= 0) {\n    throw new Error("Invalid amount");\n  }\n  return amount;\n}\n`;
     fx = fixture(
       {
-        "package.json": JSON.stringify({ name: "ts-app", type: "module", dependencies: { "@callsign/runtime": "0.6.0" }, devDependencies: { "@callsign/cli": "0.6.0" } }),
+        "package.json": JSON.stringify({ name: "ts-app", type: "module", dependencies: { "@callsign-dev/runtime": "0.6.0" }, devDependencies: { "@callsign-dev/cli": "0.6.0" } }),
         "src/pay.ts": original,
       },
       { namespace: "APP", include: ["src/**/*.ts"] },
@@ -22,7 +22,7 @@ describe("callsign eject: round-trip across all 8 languages", () => {
     const gen = await fx.cli("generate", "--json");
     expect(gen.code).toBe(EXIT.ok);
     expect(fx.read("src/pay.ts")).toContain("identify(");
-    expect(fx.read("src/pay.ts")).toContain("@callsign/runtime");
+    expect(fx.read("src/pay.ts")).toContain("@callsign-dev/runtime");
 
     const ej = await fx.cli("eject", "--json");
     expect(ej.code).toBe(EXIT.ok);
@@ -31,11 +31,11 @@ describe("callsign eject: round-trip across all 8 languages", () => {
     expect(ej.json.ok).toBe(true);
     expect(ej.json.unwrapped).toBe(1);
     expect(ej.json.importsRemoved).toBe(1);
-    expect(ej.json.uninstallCommands).toEqual(["npm uninstall @callsign/runtime @callsign/cli"]);
+    expect(ej.json.uninstallCommands).toEqual(["npm uninstall @callsign-dev/runtime @callsign-dev/cli"]);
 
     const after = fx.read("src/pay.ts");
     expect(after).not.toContain("identify");
-    expect(after).not.toContain("@callsign/runtime");
+    expect(after).not.toContain("@callsign-dev/runtime");
     expect(after.trim()).toBe(original.trim());
     const scan = scanSource("src/pay.ts", after);
     expect(scan.sites.filter((s) => s.code !== null)).toHaveLength(0);
@@ -55,8 +55,8 @@ describe("callsign eject: round-trip across all 8 languages", () => {
     );
 
     expect((await fx.cli("generate")).code).toBe(EXIT.ok);
-    expect(fx.read("src/esm.mjs")).toContain('import { identify } from "@callsign/runtime"');
-    expect(fx.read("src/cjs.cjs")).toContain('require("@callsign/runtime")');
+    expect(fx.read("src/esm.mjs")).toContain('import { identify } from "@callsign-dev/runtime"');
+    expect(fx.read("src/cjs.cjs")).toContain('require("@callsign-dev/runtime")');
 
     const ej = await fx.cli("eject", "--json");
     expect(ej.code).toBe(EXIT.ok);
@@ -69,7 +69,7 @@ describe("callsign eject: round-trip across all 8 languages", () => {
     ] as const) {
       const after = fx.read(file);
       expect(after).not.toContain("identify");
-      expect(after).not.toContain("@callsign/runtime");
+      expect(after).not.toContain("@callsign-dev/runtime");
       expect(after.trim()).toBe(orig.trim());
       expect(scanSource(file, after).sites.filter((s) => s.code !== null)).toHaveLength(0);
     }
@@ -79,16 +79,16 @@ describe("callsign eject: round-trip across all 8 languages", () => {
     fx = fixture(
       {
         "src/aliased.ts": [
-          `import { identify as id } from "@callsign/runtime";`,
+          `import { identify as id } from "@callsign-dev/runtime";`,
           `export function a() { throw id(new Error("a"), "APP-11111111"); }`,
         ].join("\n") + "\n",
         "src/ns.ts": [
-          `import * as rt from "@callsign/runtime/next";`,
+          `import * as rt from "@callsign-dev/runtime/next";`,
           `export function b() { throw rt.identify(new Error("b"), "APP-22222222"); }`,
         ].join("\n") + "\n",
         "src/cjs-alias.cjs": [
-          `const { identify: cid } = require("@callsign/runtime");`,
-          `const rt = require("@callsign/runtime");`,
+          `const { identify: cid } = require("@callsign-dev/runtime");`,
+          `const rt = require("@callsign-dev/runtime");`,
           `function c(flag) {`,
           `  if (flag) throw cid(new Error("c1"), "APP-33333333");`,
           `  throw rt.identify(new Error("c2"), "APP-44444444");`,
@@ -106,7 +106,7 @@ describe("callsign eject: round-trip across all 8 languages", () => {
 
     for (const file of ["src/aliased.ts", "src/ns.ts", "src/cjs-alias.cjs"]) {
       const after = fx.read(file);
-      expect(after).not.toContain("@callsign/runtime");
+      expect(after).not.toContain("@callsign-dev/runtime");
       expect(after).not.toContain("APP-");
       expect(scanSource(file, after).sites.filter((s) => s.code !== null)).toHaveLength(0);
     }
@@ -219,15 +219,15 @@ describe("callsign eject: mixed imports & runtime helper preservation", () => {
     fx = fixture(
       {
         "src/mixed.ts": [
-          `import { identify, getErrorCode } from "@callsign/runtime";`,
-          `import { sentryIntegration } from "@callsign/runtime/observability";`,
+          `import { identify, getErrorCode } from "@callsign-dev/runtime";`,
+          `import { sentryIntegration } from "@callsign-dev/runtime/observability";`,
           `export function init() { return sentryIntegration(); }`,
           `export function fail() { throw identify(new Error("oops"), "APP-12345678"); }`,
           `export function code(err: unknown) { return getErrorCode(err); }`,
         ].join("\n") + "\n",
         "src/mixed.cjs": [
-          `const { identify, getErrorCode } = require("@callsign/runtime");`,
-          `const { callsignErrorHandler } = require("@callsign/runtime/express");`,
+          `const { identify, getErrorCode } = require("@callsign-dev/runtime");`,
+          `const { callsignErrorHandler } = require("@callsign-dev/runtime/express");`,
           `function fail() { throw identify(new Error("oops"), "APP-87654321"); }`,
           `module.exports = { fail, getErrorCode, callsignErrorHandler };`,
         ].join("\n") + "\n",
@@ -241,13 +241,13 @@ describe("callsign eject: mixed imports & runtime helper preservation", () => {
     expect(ej.json.importsPruned).toBe(2);
 
     const tsAfter = fx.read("src/mixed.ts");
-    expect(tsAfter).toContain('import { getErrorCode } from "@callsign/runtime";');
-    expect(tsAfter).toContain('import { sentryIntegration } from "@callsign/runtime/observability";');
+    expect(tsAfter).toContain('import { getErrorCode } from "@callsign-dev/runtime";');
+    expect(tsAfter).toContain('import { sentryIntegration } from "@callsign-dev/runtime/observability";');
     expect(tsAfter).not.toContain("identify");
 
     const cjsAfter = fx.read("src/mixed.cjs");
-    expect(cjsAfter).toContain('const { getErrorCode } = require("@callsign/runtime");');
-    expect(cjsAfter).toContain('const { callsignErrorHandler } = require("@callsign/runtime/express");');
+    expect(cjsAfter).toContain('const { getErrorCode } = require("@callsign-dev/runtime");');
+    expect(cjsAfter).toContain('const { callsignErrorHandler } = require("@callsign-dev/runtime/express");');
     expect(cjsAfter).not.toContain("identify");
 
     const followUps = ej.json.manualFollowUps as { kind: string; file: string | null; message: string }[];
@@ -308,9 +308,9 @@ describe("callsign eject: dry-run, setup artifacts, workflows, AGENTS.md, and co
   it("--dry-run --json modifies zero files on disk and reports edits, artifacts, and follow-ups", async () => {
     fx = fixture(
       {
-        "package.json": JSON.stringify({ name: "dry-app", dependencies: { "@callsign/runtime": "0.6.0" } }),
+        "package.json": JSON.stringify({ name: "dry-app", dependencies: { "@callsign-dev/runtime": "0.6.0" } }),
         "src/app.ts": [
-          `import { identify, getErrorCode } from "@callsign/runtime";`,
+          `import { identify, getErrorCode } from "@callsign-dev/runtime";`,
           `export function f() { throw identify(new Error("x"), "APP-12345678"); }`,
           `export const code = getErrorCode;`,
         ].join("\n") + "\n",
@@ -404,7 +404,7 @@ describe("callsign eject: dry-run, setup artifacts, workflows, AGENTS.md, and co
 
     fx = fixture(
       {
-        "src/index.ts": `import { identify } from "@callsign/runtime";\nexport function f() { throw identify(new Error("x"), "APP-12345678"); }\n`,
+        "src/index.ts": `import { identify } from "@callsign-dev/runtime";\nexport function f() { throw identify(new Error("x"), "APP-12345678"); }\n`,
         ".github/workflows/callsign.yml": customWorkflow,
       },
       { namespace: "APP", include: ["src/**/*.ts"] },
@@ -424,7 +424,7 @@ describe("callsign eject: dry-run, setup artifacts, workflows, AGENTS.md, and co
   it("--keep-artifacts preserves config, .callsign/, workflow, and AGENTS.md", async () => {
     fx = fixture(
       {
-        "src/index.ts": `import { identify } from "@callsign/runtime";\nexport function f() { throw identify(new Error("x"), "APP-12345678"); }\n`,
+        "src/index.ts": `import { identify } from "@callsign-dev/runtime";\nexport function f() { throw identify(new Error("x"), "APP-12345678"); }\n`,
         ".callsign/errors.json": JSON.stringify({ version: 1, namespace: "APP", errors: {} }),
         "AGENTS.md": `## Error codes (Callsign)\n\nUse callsign check.\n`,
       },
@@ -486,7 +486,7 @@ describe("callsign eject: dry-run, setup artifacts, workflows, AGENTS.md, and co
 
 describe("callsign eject: guardrails and monorepo workspaces", () => {
   it("refuses to modify any source file or delete artifacts when scan reports parse problems", async () => {
-    const goodSrc = `import { identify } from "@callsign/runtime";\nexport function ok() { throw identify(new Error("ok"), "APP-12345678"); }\n`;
+    const goodSrc = `import { identify } from "@callsign-dev/runtime";\nexport function ok() { throw identify(new Error("ok"), "APP-12345678"); }\n`;
     fx = fixture(
       {
         "src/good.ts": goodSrc,
@@ -504,11 +504,11 @@ describe("callsign eject: guardrails and monorepo workspaces", () => {
   });
 
   it("never follows symlinks pointing outside the project root", async () => {
-    const external = fixture({ "outside.ts": `import { identify } from "@callsign/runtime";\nthrow identify(new Error("ext"), "APP-12345678");\n` }, null);
+    const external = fixture({ "outside.ts": `import { identify } from "@callsign-dev/runtime";\nthrow identify(new Error("ext"), "APP-12345678");\n` }, null);
     try {
       fx = fixture(
         {
-          "src/local.ts": `import { identify } from "@callsign/runtime";\nexport function f() { throw identify(new Error("local"), "APP-87654321"); }\n`,
+          "src/local.ts": `import { identify } from "@callsign-dev/runtime";\nexport function f() { throw identify(new Error("local"), "APP-87654321"); }\n`,
         },
         { namespace: "APP", include: ["src/**/*.ts"] },
       );
@@ -532,7 +532,7 @@ describe("callsign eject: guardrails and monorepo workspaces", () => {
           name: "mono",
           private: true,
           workspaces: ["packages/*"],
-          devDependencies: { "@callsign/cli": "0.6.0" },
+          devDependencies: { "@callsign-dev/cli": "0.6.0" },
         }),
         "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
         ".github/workflows/callsign.yml": [
@@ -546,10 +546,10 @@ describe("callsign eject: guardrails and monorepo workspaces", () => {
           `      - uses: EvanGribar/Callsign@v0.6.0`,
         ].join("\n") + "\n",
         "AGENTS.md": `# Monorepo\n\n## Error codes (Callsign)\n\nRun callsign check.\n`,
-        "packages/api/package.json": JSON.stringify({ name: "@mono/api", type: "module", dependencies: { "@callsign/runtime": "0.6.0" } }),
+        "packages/api/package.json": JSON.stringify({ name: "@mono/api", type: "module", dependencies: { "@callsign-dev/runtime": "0.6.0" } }),
         "packages/api/callsign.config.json": JSON.stringify({ namespace: "API", include: ["src/**/*.ts"] }),
         "packages/api/src/index.ts": `export function api() { throw new Error("api fail"); }\n`,
-        "packages/web/package.json": JSON.stringify({ name: "@mono/web", type: "module", dependencies: { "@callsign/runtime": "0.6.0" } }),
+        "packages/web/package.json": JSON.stringify({ name: "@mono/web", type: "module", dependencies: { "@callsign-dev/runtime": "0.6.0" } }),
         "packages/web/callsign.config.json": JSON.stringify({ namespace: "WEB", include: ["src/**/*.ts"] }),
         "packages/web/src/index.ts": `export function web() { throw new Error("web fail"); }\n`,
       },
@@ -583,6 +583,6 @@ describe("callsign eject: guardrails and monorepo workspaces", () => {
     expect(existsSync(join(fx.root, ".github/workflows/callsign.yml"))).toBe(false);
     expect(fx.read("AGENTS.md")).not.toContain("## Error codes (Callsign)");
     expect(fx.read("AGENTS.md")).toContain("# Monorepo");
-    expect(ej.json.uninstallCommands.some((c: string) => c.includes("pnpm -w remove @callsign/cli"))).toBe(true);
+    expect(ej.json.uninstallCommands.some((c: string) => c.includes("pnpm -w remove @callsign-dev/cli"))).toBe(true);
   });
 });

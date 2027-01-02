@@ -30,7 +30,7 @@ describe("CommonJS single-export and .cts compatibility", () => {
     const gen = await fx.cli("generate", "--json");
     expect(gen.code).toBe(0);
     expect(gen.json.assigned).toHaveLength(1);
-    expect(fx.read("src/use.cjs")).toContain('const { identify } = require("@callsign/runtime");');
+    expect(fx.read("src/use.cjs")).toContain('const { identify } = require("@callsign-dev/runtime");');
     expect((await fx.cli("check")).code).toBe(0);
   });
 
@@ -88,10 +88,10 @@ describe("CommonJS single-export and .cts compatibility", () => {
     expect(scan.json.ambiguous).toHaveLength(1);
   });
 
-  it("recognizes import rt = require('@callsign/runtime') and rt.identify(...) in .cts files", () => {
+  it("recognizes import rt = require('@callsign-dev/runtime') and rt.identify(...) in .cts files", () => {
     const s = scanSource(
       "src/rt.cts",
-      `import rt = require("@callsign/runtime");\nexport function fail() {\n  throw rt.identify(new Error("boom"), "APP-12345678");\n}\n`,
+      `import rt = require("@callsign-dev/runtime");\nexport function fail() {\n  throw rt.identify(new Error("boom"), "APP-12345678");\n}\n`,
     );
     expect(s.ambiguous).toEqual([]);
     expect(s.sites).toMatchObject([{ kind: "Error", message: "boom", code: "APP-12345678" }]);
@@ -99,7 +99,7 @@ describe("CommonJS single-export and .cts compatibility", () => {
 
     const next = scanSource(
       "src/rt-next.cts",
-      `import rt = require("@callsign/runtime/next");\nexport function fail() {\n  throw rt.identify(new Error("boom"), "APP-12345678");\n}\n`,
+      `import rt = require("@callsign-dev/runtime/next");\nexport function fail() {\n  throw rt.identify(new Error("boom"), "APP-12345678");\n}\n`,
     );
     expect(next.ambiguous).toEqual([]);
     expect(next.sites).toMatchObject([{ kind: "Error", message: "boom", code: "APP-12345678" }]);
@@ -107,7 +107,7 @@ describe("CommonJS single-export and .cts compatibility", () => {
     // Type-only import = require must not be treated as a runtime binding.
     const typeOnly = scanSource(
       "src/type-only.cts",
-      `import type rt = require("@callsign/runtime");\nexport function fail() {\n  throw (rt as any).identify(new Error("boom"), "APP-12345678");\n}\n`,
+      `import type rt = require("@callsign-dev/runtime");\nexport function fail() {\n  throw (rt as any).identify(new Error("boom"), "APP-12345678");\n}\n`,
     );
     expect(typeOnly.sites.map((x) => x.code)).not.toContain("APP-12345678");
   });
@@ -171,13 +171,13 @@ describe("CommonJS single-export and .cts compatibility", () => {
     expect(gen.json.assigned).toHaveLength(1);
 
     const out = fx.read("src/worker.cts");
-    expect(out).toContain('import { identify } from "@callsign/runtime";');
-    expect(out).not.toContain('require("@callsign/runtime")');
+    expect(out).toContain('import { identify } from "@callsign-dev/runtime";');
+    expect(out).not.toContain('require("@callsign-dev/runtime")');
     expect((await fx.cli("check")).code).toBe(0);
 
-    // Link only @callsign/runtime (no @types/node) and run tsc --noEmit.
-    mkdirSync(join(fx.root, "node_modules", "@callsign"), { recursive: true });
-    symlinkSync(join(ROOT, "packages/runtime"), join(fx.root, "node_modules", "@callsign", "runtime"), "junction");
+    // Link only @callsign-dev/runtime (no @types/node) and run tsc --noEmit.
+    mkdirSync(join(fx.root, "node_modules", "@callsign-dev"), { recursive: true });
+    symlinkSync(join(ROOT, "packages/runtime"), join(fx.root, "node_modules", "@callsign-dev", "runtime"), "junction");
     const tscBin = join(dirname(createRequire(import.meta.url).resolve("typescript/package.json")), "bin", "tsc");
     execFileSync(process.execPath, [tscBin, "-p", join(fx.root, "tsconfig.json")], { encoding: "utf8" });
   });

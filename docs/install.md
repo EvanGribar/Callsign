@@ -1,9 +1,9 @@
 # Install and upgrade
 
 **In short:** the easiest way is to install the Callsign plugin in your coding agent and ask it to
-set Callsign up. Without an agent, one command installs Callsign from a GitHub release and sets up
-your project. You can also do each step yourself. Callsign is
-**not** on the npm registry, so `npm install @callsign/cli` will not work.
+set Callsign up. Without an agent, one command installs Callsign from a GitHub release (with SHA-256
+verification) and sets up your project, or you can install `@callsign-dev/runtime` and `@callsign-dev/cli`
+from npm or directly from release tarball URLs.
 
 Requires Node.js ^22.18.0 or >=24.11.0.
 
@@ -11,8 +11,8 @@ Requires Node.js ^22.18.0 or >=24.11.0.
 
 | Package | What it does | Install as |
 |---|---|---|
-| `@callsign/cli` | The `callsign` command: finds errors, assigns codes, checks and looks them up | Dev dependency (only used while developing and in CI) |
-| `@callsign/runtime` | `identify()` and the helpers that read codes at runtime. No dependencies. | Regular dependency (ships with your app) |
+| `@callsign-dev/cli` | The `callsign` command: finds errors, assigns codes, checks and looks them up | Dev dependency (only used while developing and in CI) |
+| `@callsign-dev/runtime` | `identify()` and the helpers that read codes at runtime. No dependencies. | Regular dependency (ships with your app) |
 
 Always install both from the **same release**.
 
@@ -43,7 +43,7 @@ the [releases page](https://github.com/EvanGribar/Callsign/releases), where `SHA
 the installer's hash.
 
 ```bash
-curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v1.0.2/callsign-install.mjs
+curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v1.1.0/callsign-install.mjs
 node callsign-install.mjs --namespace APP
 rm callsign-install.mjs
 ```
@@ -58,7 +58,7 @@ checked. (Passing the URL to the package manager would download each tarball a s
 the check, so the installer installs the verified files instead and rewrites the recorded specs
 back to the URL; if that rewrite cannot be verified, it restores your `package.json` and lockfiles
 and fails.) In a
-Python or Go repository without `package.json`, it installs `@callsign/cli` into `.callsign/cli/`
+Python or Go repository without `package.json`, it installs `@callsign-dev/cli` into `.callsign/cli/`
 and sets up the Python wheel or Go module (see [Languages](languages.md)), then runs
 [`callsign setup`](cli.md#setup), which:
 
@@ -79,33 +79,44 @@ and `--no-agents` leave CI and the agent file alone, and `--no-setup` only insta
 
 ### 1. Install the packages
 
-Each [GitHub release](https://github.com/EvanGribar/Callsign/releases) has two package tarballs
-and a `SHA256SUMS` file. Install them by their versioned URLs (shown here for v1.0.2):
+Install both scoped packages from npm (published via OIDC Trusted Publishing with provenance and no
+runtime dependencies):
 
 ```bash
-npm install https://github.com/EvanGribar/Callsign/releases/download/v1.0.2/callsign-runtime-1.0.2.tgz
-npm install --save-dev https://github.com/EvanGribar/Callsign/releases/download/v1.0.2/callsign-cli-1.0.2.tgz
+npm install @callsign-dev/runtime
+npm install --save-dev @callsign-dev/cli
 ```
 
-With pnpm, use `pnpm add` (and `pnpm add -D`) with the same URLs. Your `package.json` records the
-URL and your lockfile pins it with an integrity hash, so installs are reproducible.
+Or install directly from a [GitHub release](https://github.com/EvanGribar/Callsign/releases) by
+versioned tarball URL (shown here for v1.1.0):
+
+```bash
+npm install https://github.com/EvanGribar/Callsign/releases/download/v1.1.0/callsign-runtime-1.1.0.tgz
+npm install --save-dev https://github.com/EvanGribar/Callsign/releases/download/v1.1.0/callsign-cli-1.1.0.tgz
+```
+
+With pnpm, use `pnpm add` (and `pnpm add -D`) with the same package names or URLs. When using
+tarball URLs, your `package.json` records the URL and your lockfile pins it with an integrity hash,
+so installs are reproducible. Always use the `@callsign-dev/` scope — never install bare `callsign`,
+which is an unrelated package on npm. (Existing projects installed from `1.0.2` or earlier tarballs
+using `@callsign/runtime` continue to work with newer CLIs.)
 
 ### Runtime library for another language
 
 Java, Kotlin, C#, PHP, Ruby, Python and Go have their own runtime library instead of the npm
 tarball. Releases from 0.8.0 on attach a package for each; the install commands are below (the
 [Languages](languages.md#installing-the-runtime-libraries) page has the details). Download a file
-with `curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v1.0.2/<file>` and check it
+with `curl -fsSLO https://github.com/EvanGribar/Callsign/releases/download/v1.1.0/<file>` and check it
 against `SHA256SUMS`. Use the release that matches the CLI you run.
 
 | Language | Release file | Install |
 |---|---|---|
-| Python | `callsign_runtime-1.0.2-py3-none-any.whl` | `pip install <url of the file>` |
-| Go | tag `runtimes/go/callsign/v1.0.2` | `go get github.com/EvanGribar/Callsign/runtimes/go/callsign@v1.0.2` |
-| Java, Kotlin | `callsign-runtime-jvm-1.0.2.jar` and `.pom` | `mvn install:install-file -Dfile=callsign-runtime-jvm-1.0.2.jar -DpomFile=callsign-runtime-jvm-1.0.2.pom`, then depend on `io.github.evangribar:callsign-runtime:1.0.2` |
-| C# | `Callsign.Runtime.1.0.2.nupkg` | `dotnet nuget add source ./callsign-packages --name callsign` (the folder holding the file), then `dotnet add package Callsign.Runtime --version 1.0.2` |
-| PHP | `callsign-runtime-php-1.0.2.zip` | a Composer `package` repository whose `dist.url` is the file (example in [Languages](languages.md#installing-the-runtime-libraries)), then `composer require callsign/runtime:1.0.2` |
-| Ruby | `callsign-runtime-1.0.2.gem` | `gem install --local callsign-runtime-1.0.2.gem` |
+| Python | `callsign_runtime-1.1.0-py3-none-any.whl` | `pip install <url of the file>` |
+| Go | tag `runtimes/go/callsign/v1.1.0` | `go get github.com/EvanGribar/Callsign/runtimes/go/callsign@v1.1.0` |
+| Java, Kotlin | `callsign-runtime-jvm-1.1.0.jar` and `.pom` | `mvn install:install-file -Dfile=callsign-runtime-jvm-1.1.0.jar -DpomFile=callsign-runtime-jvm-1.1.0.pom`, then depend on `io.github.evangribar:callsign-runtime:1.1.0` |
+| C# | `Callsign.Runtime.1.1.0.nupkg` | `dotnet nuget add source ./callsign-packages --name callsign` (the folder holding the file), then `dotnet add package Callsign.Runtime --version 1.1.0` |
+| PHP | `callsign-runtime-php-1.1.0.zip` | a Composer `package` repository whose `dist.url` is the file (example in [Languages](languages.md#installing-the-runtime-libraries)), then `composer require callsign/runtime:1.1.0` |
+| Ruby | `callsign-runtime-1.1.0.gem` | `gem install --local callsign-runtime-1.1.0.gem` |
 
 ### 2. Set up the project
 
@@ -232,8 +243,8 @@ and your agent picks up a new plugin version through its usual plugin update mec
 Each release includes `SHA256SUMS`. To check a tarball by hand:
 
 ```bash
-curl -LO https://github.com/EvanGribar/Callsign/releases/download/v1.0.2/callsign-cli-1.0.2.tgz
-curl -LO https://github.com/EvanGribar/Callsign/releases/download/v1.0.2/SHA256SUMS
+curl -LO https://github.com/EvanGribar/Callsign/releases/download/v1.1.0/callsign-cli-1.1.0.tgz
+curl -LO https://github.com/EvanGribar/Callsign/releases/download/v1.1.0/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
@@ -257,5 +268,5 @@ keep config and setup files, or `--remove-comments` to also remove `callsign:fai
 `callsign-ignore` comments.
 
 After reviewing the git diff, uninstall the CLI and runtime packages using the package manager
-commands printed by `callsign eject` (for example, `npm uninstall @callsign/runtime @callsign/cli`).
+commands printed by `callsign eject` (for example, `npm uninstall @callsign-dev/runtime @callsign-dev/cli`).
 

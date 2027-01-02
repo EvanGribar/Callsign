@@ -86,7 +86,7 @@ for (const s of skills) {
 for (const s of copied) expect(skills.includes(s), `plugins/callsign/skills/${s} has no source in skills/`);
 
 expect(json("package.json").version === version, "the root package.json version (release-please's source) must match the packages");
-expect(json("packages/cli/package.json").version === version, "@callsign/cli and @callsign/runtime versions differ");
+expect(json("packages/cli/package.json").version === version, "@callsign-dev/cli and @callsign-dev/runtime versions differ");
 for (const [runtimeFile, re] of [
   ["runtimes/python/pyproject.toml", /^(version\s*=\s*")([^"]+)(")/m],
   ["runtimes/python/src/callsign/__init__.py", /^(__version__\s*=\s*")([^"]+)(")/m],

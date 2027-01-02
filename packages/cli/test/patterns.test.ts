@@ -156,7 +156,7 @@ describe("supported patterns fixture", () => {
       [7, "AppError"],
     ]);
     expect(r.json.ambiguous).toEqual([]);
-    expect(fx.read("src/use.cjs")).toMatch(/^const \{ identify \} = require\("@callsign\/runtime"\);/);
+    expect(fx.read("src/use.cjs")).toMatch(/^const \{ identify \} = require\("@callsign-dev\/runtime"\);/);
     expect((await fx.cli("check", "--json")).json.ok).toBe(true);
   });
 
@@ -205,11 +205,11 @@ describe("supported patterns fixture", () => {
     expect((await fx.cli("check", "--json")).json.ok).toBe(true);
 
     // Run the instrumented module against the real runtime.
-    mkdirSync(join(fx.root, "node_modules/@callsign"), { recursive: true });
-    symlinkSync(runtimeDir, join(fx.root, "node_modules/@callsign/runtime"), "junction");
+    mkdirSync(join(fx.root, "node_modules/@callsign-dev"), { recursive: true });
+    symlinkSync(runtimeDir, join(fx.root, "node_modules/@callsign-dev/runtime"), "junction");
     fx.write(
       "run.mjs",
-      `import { getErrorCode } from "@callsign/runtime";
+      `import { getErrorCode } from "@callsign-dev/runtime";
 import * as m from "./src/factories.mjs";
 const out = {};
 for (const name of ["a", "b", "c", "d", "e"]) {
@@ -272,11 +272,11 @@ console.log(JSON.stringify(out));
       [8, expect.stringMatching(/constructor of `Replaces` returns a value/)],
     ]);
 
-    mkdirSync(join(fx.root, "node_modules/@callsign"), { recursive: true });
-    symlinkSync(runtimeDir, join(fx.root, "node_modules/@callsign/runtime"), "junction");
+    mkdirSync(join(fx.root, "node_modules/@callsign-dev"), { recursive: true });
+    symlinkSync(runtimeDir, join(fx.root, "node_modules/@callsign-dev/runtime"), "junction");
     fx.write(
       "run.cjs",
-      `const { getErrorCode } = require("@callsign/runtime");
+      `const { getErrorCode } = require("@callsign-dev/runtime");
 const m = require("./src/use.cjs");
 const out = {};
 for (const name of ["a", "b", "c", "d", "e", "f"]) {

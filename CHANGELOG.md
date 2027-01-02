@@ -6,6 +6,28 @@ After 0.1.0, [release-please](https://github.com/googleapis/release-please) writ
 from [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [RELEASING.md](RELEASING.md).
 
+## [1.1.0](https://github.com/EvanGribar/Callsign/compare/v1.0.2...v1.1.0) (2027-01-02)
+
+
+### Features
+
+* **init:** detect annotation-only languages from their manifests ([#375](https://github.com/EvanGribar/Callsign/issues/375)) ([683a6c0](https://github.com/EvanGribar/Callsign/commit/683a6c04c0b8e180319ee966fd035e72dfded9d2))
+* **mcp:** add read-only callsign_list tool ([#377](https://github.com/EvanGribar/Callsign/issues/377)) ([bbebcfe](https://github.com/EvanGribar/Callsign/commit/bbebcfe7303e8f5c5fb19d82a83a186b4f3fa9f8))
+* **release:** publish @callsign-dev/cli and @callsign-dev/runtime to npm via OIDC ([#379](https://github.com/EvanGribar/Callsign/issues/379)) ([7d2be2d](https://github.com/EvanGribar/Callsign/commit/7d2be2d8cd9fbb7660c7244097d103411b26baf0))
+* **spec:** add JSON Schema for callsign inspect --json ([#378](https://github.com/EvanGribar/Callsign/issues/378)) ([173a08c](https://github.com/EvanGribar/Callsign/commit/173a08c179dc9de5665995783742b3abdc08c870))
+
+
+### Bug Fixes
+
+* **cli:** refresh duplicate diagnostics when an editor closes ([#373](https://github.com/EvanGribar/Callsign/issues/373)) ([f7177ea](https://github.com/EvanGribar/Callsign/commit/f7177ea8718e6650f13a1b15334a664db8b4baf8))
+* **cli:** validate explicit workspace root namespaces ([#371](https://github.com/EvanGribar/Callsign/issues/371)) ([c8a1413](https://github.com/EvanGribar/Callsign/commit/c8a14131c8018d4942355e17db04df362509fab2))
+* **installer:** rewrite npm lockfile specs from longest to shortest ([#374](https://github.com/EvanGribar/Callsign/issues/374)) ([fd37a12](https://github.com/EvanGribar/Callsign/commit/fd37a1269bc3704b88f3698b8e4f65424e521502))
+
+
+### Performance Improvements
+
+* **release:** minify the standalone CLI Action bundle ([#383](https://github.com/EvanGribar/Callsign/issues/383)) ([2663e1b](https://github.com/EvanGribar/Callsign/commit/2663e1b0549a3b487e3cd4954809f6c853406688))
+
 ## [1.0.2](https://github.com/EvanGribar/Callsign/compare/v1.0.1...v1.0.2) (2026-12-27)
 
 

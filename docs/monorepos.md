@@ -49,7 +49,7 @@ with `callsign check`. Re-running `callsign setup` is idempotent and never overw
 package configs or namespaces.
 
 The release installer (`callsign-install.mjs`) also understands workspace roots: it adds
-`@callsign/cli` at the repository root and `@callsign/runtime` in each workspace package before
+`@callsign-dev/cli` at the repository root and `@callsign-dev/runtime` in each workspace package before
 running `callsign setup`.
 
 You can also initialize individual packages manually:
@@ -205,8 +205,8 @@ when its source cannot be read.
 
 `callsign doctor` has a `workspace` check: which workspace the project is in, every Callsign
 project in it with its namespace, and a `fail` when another project uses the same namespace. A
-`@callsign/cli` dev dependency in the workspace root's `package.json` counts for every package.
-`@callsign/runtime` must be a dependency of each package that calls `identify()`, since that
+`@callsign-dev/cli` dev dependency in the workspace root's `package.json` counts for every package.
+`@callsign-dev/runtime` must be a dependency of each package that calls `identify()`, since that
 package imports it at run time.
 
 ## Limits

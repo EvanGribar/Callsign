@@ -1,6 +1,6 @@
 "use client";
 
-import { readErrorReport } from "@callsign/runtime/next/client";
+import { readErrorReport } from "@callsign-dev/runtime/next/client";
 
 // Commerce's own error page, unchanged except that it shows the code and the reference when the
 // error has them. An error with no code (or only Next.js's own hash) shows neither.

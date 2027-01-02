@@ -6,6 +6,14 @@ codes, so changes are held to a high bar for correctness and reproducibility.
 The source of truth for repository layout, commands and workflows is
 [docs/development.md](docs/development.md). This page is the short version.
 
+## Where to start
+
+- Browse issues labeled [`good first issue`](https://github.com/EvanGribar/Callsign/labels/good%20first%20issue) or [`help wanted`](https://github.com/EvanGribar/Callsign/labels/help%20wanted).
+- Comment on an issue to claim it, so nobody else starts the same work.
+- Read [docs/development.md](docs/development.md) for setup, commands and checks, and
+  [docs/architecture.md](docs/architecture.md) for how the repository is organized.
+- Have an idea or a question? Start a [Discussion](https://github.com/EvanGribar/Callsign/discussions).
+
 ## Setup
 
 You need Node.js `^22.18.0 || >=24.11.0` and pnpm 10.28.0.

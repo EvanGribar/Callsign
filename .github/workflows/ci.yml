@@ -115,7 +115,17 @@ jobs:
           version="$(node -p "require('./package.json').version")"
           code="$(curl -sSL --retry 3 -o /dev/null -w '%{http_code}' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v$version/SHA256SUMS")"
           case "$code" in
-            200) echo "ok=true" >> "$GITHUB_OUTPUT" ;;
+            200)
+              echo "ok=true" >> "$GITHUB_OUTPUT"
+              # v1.0.2 and earlier only recognize @callsign/runtime, not @callsign-dev/runtime.
+              # Once a newer release is pinned, the action runs directly on examples/nextjs-app.
+              if [ "$version" = "1.0.2" ] && grep -q '@callsign-dev/runtime' examples/nextjs-app/lib/orders.ts; then
+                echo "workdir=compat/releases/1.0.2/project" >> "$GITHUB_OUTPUT"
+                echo "::notice::Testing action against compat/releases/1.0.2/project because pinned v1.0.2 predates @callsign-dev/runtime."
+              else
+                echo "workdir=examples/nextjs-app" >> "$GITHUB_OUTPUT"
+              fi
+              ;;
             404) echo "::notice::v$version is not published yet, so the action is not tested here." ;;
             *) echo "::error::Checking for v$version answered $code"; exit 1 ;;
           esac
@@ -124,7 +134,7 @@ jobs:
         if: steps.published.outputs.ok == 'true'
         uses: ./
         with:
-          working-directory: examples/nextjs-app
+          working-directory: ${{ steps.published.outputs.workdir }}
           changed-only: true
       - name: The action reported success
         if: steps.published.outputs.ok == 'true'
@@ -195,7 +205,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pm: [npm, pnpm]
+        pm: [npm, pnpm, yarn, bun]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -205,6 +215,13 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - name: Install Yarn Classic
+        if: matrix.pm == 'yarn'
+        run: npm install -g yarn@1.22.22
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: matrix.pm == 'bun'
+        with:
+          bun-version: 1.4.2
       - run: pnpm install --frozen-lockfile
       - run: pnpm pack:release
       - run: node scripts/verify-tarball-install.mjs --serve release --pm ${{ matrix.pm }}
@@ -256,6 +273,9 @@ jobs:
     name: Other languages (${{ matrix.runtime }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    env:
+      KOTLIN_VERSION: "2.5.0"
+      KOTLIN_COMPILER_SHA256: "eed3e0c994d7588d27f74e80c5623a97118006d78ed2c5bb756af97903815a27"
     strategy:
       fail-fast: false
       matrix:
@@ -269,11 +289,6 @@ jobs:
             conformance: go
             e2e: go
           - runtime: jvm
-            conformance: java
-            e2e: java
-          # kotlinc ships pre-installed on ubuntu-latest only.
-          - runtime: jvm
-            os: ubuntu-latest
             conformance: java
             e2e: java kotlin
           - runtime: dotnet
@@ -327,7 +342,7 @@ jobs:
         with:
           php-version: "8.3"
           coverage: none
-      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         if: matrix.runtime == 'ruby'
         with:
           ruby-version: "3.3"
@@ -363,10 +378,30 @@ jobs:
         run: php runtimes/php/tests/run.php
       - if: matrix.runtime == 'ruby'
         run: ruby runtimes/ruby/test/test_callsign.rb
+      # kotlinc ships pre-installed on ubuntu-latest; install a pinned compiler on the other runners.
+      - name: Install Kotlin compiler (macOS)
+        if: matrix.runtime == 'jvm' && matrix.os == 'macos-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/kotlin-compiler.zip" "https://github.com/JetBrains/kotlin/releases/download/v$KOTLIN_VERSION/kotlin-compiler-$KOTLIN_VERSION.zip"
+          echo "$KOTLIN_COMPILER_SHA256  $RUNNER_TEMP/kotlin-compiler.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/kotlin-compiler.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/kotlinc/bin/kotlinc"
+          echo "$RUNNER_TEMP/kotlinc/bin" >> "$GITHUB_PATH"
+      - name: Install Kotlin compiler (Windows)
+        if: matrix.runtime == 'jvm' && matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP\kotlin-compiler.zip"
+          Invoke-WebRequest -Uri "https://github.com/JetBrains/kotlin/releases/download/v$env:KOTLIN_VERSION/kotlin-compiler-$env:KOTLIN_VERSION.zip" -OutFile $zip
+          $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $env:KOTLIN_COMPILER_SHA256.ToLowerInvariant()) { throw "Kotlin compiler SHA-256 mismatch: $hash" }
+          Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP -Force
+          echo "$env:RUNNER_TEMP\kotlinc\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       # Every native language end to end: generate writes the wrappers, check passes, the program
-      # compiles against the runtime library and prints the codes the registry holds. Kotlin uses
-      # the kotlinc that ships on the runner image.
-      - if: matrix.runtime == 'jvm' && matrix.os == 'ubuntu-latest'
+      # compiles against the runtime library and prints the codes the registry holds.
+      - if: matrix.runtime == 'jvm'
         run: kotlinc -version
       - run: pnpm build && node scripts/runtime-conformance.mjs --require-all js ${{ matrix.conformance }} && node scripts/languages-e2e.mjs --require-all ${{ matrix.e2e }}
 

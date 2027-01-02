@@ -32,21 +32,21 @@ pnpm add -D <cli URL>
 
 `package.json` records the URLs, and the lockfile pins each one with an integrity hash. Commit both.
 
-For non-JavaScript repositories without `package.json`, install `@callsign/cli` into `.callsign/cli/`
+For non-JavaScript repositories without `package.json`, install `@callsign-dev/cli` into `.callsign/cli/`
 so the repository root stays free of `package.json` and `node_modules/`:
 
 ```bash
 mkdir -p .callsign/cli
 printf 'node_modules/\n' > .callsign/cli/.gitignore
-printf '{\n  "name": "callsign-cli-local",\n  "private": true,\n  "type": "module",\n  "dependencies": { "@callsign/cli": "<cli URL>" }\n}\n' > .callsign/cli/package.json
-printf '#!/usr/bin/env node\nimport "./node_modules/@callsign/cli/dist/bin.js";\n' > .callsign/cli/callsign.js
+printf '{\n  "name": "callsign-cli-local",\n  "private": true,\n  "type": "module",\n  "dependencies": { "@callsign-dev/cli": "<cli URL>" }\n}\n' > .callsign/cli/package.json
+printf '#!/usr/bin/env node\nimport "./node_modules/@callsign-dev/cli/dist/bin.js";\n' > .callsign/cli/callsign.js
 npm --prefix .callsign/cli install --omit=dev --ignore-scripts
 ```
 
 Then add the runtime library for your language before running `generate`:
 
-- **Python:** `pip install https://github.com/EvanGribar/Callsign/releases/download/v1.0.2/callsign_runtime-1.0.2-py3-none-any.whl` (or pass `--vendor-python` to `callsign-install.mjs`).
-- **Go:** `go get github.com/EvanGribar/Callsign/runtimes/go/callsign@v1.0.2`.
+- **Python:** `pip install https://github.com/EvanGribar/Callsign/releases/download/v1.1.0/callsign_runtime-1.1.0-py3-none-any.whl` (or pass `--vendor-python` to `callsign-install.mjs`).
+- **Go:** `go get github.com/EvanGribar/Callsign/runtimes/go/callsign@v1.1.0`.
 - **Java, Kotlin, C#, PHP, and Ruby:** runtimes live in `runtimes/` in the Callsign repository (`runtimes/jvm` via `mvn install`, `runtimes/dotnet` via `ProjectReference`, `runtimes/php` via a Composer `path` repository, `runtimes/ruby` via `gem build`, or copy the single source file; see `docs/languages.md` and `runtimes/examples`). `callsign setup` skips source rewrites until the runtime is added (pass `--allow-unverified-runtime` to override).
 
 ### Check the installed version

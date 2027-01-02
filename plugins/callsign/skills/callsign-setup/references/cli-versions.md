@@ -9,7 +9,7 @@ improvise or work around it: upgrade first (see "Upgrade" in the `callsign-setup
 the user. Rows marked `unreleased` are on the main branch but in no release yet: do not rely on
 them, and do not install Callsign from anything but a release.
 
-Latest release this table knows: 1.0.2
+Latest release this table knows: 1.1.0
 
 | Command or option | First release |
 | --- | --- |

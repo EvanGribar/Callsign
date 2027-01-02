@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-// Callsign __VERSION__ installer. Callsign is not on the npm registry: this script installs the
-// CLI (and runtime library for JS, Python or Go) from this release's GitHub artifacts and then
-// runs `callsign setup`.
+// Callsign __VERSION__ installer. Downloads the CLI (and runtime library for JS, Python or Go)
+// from this release's GitHub artifacts, verifies SHA-256 hashes, and runs `callsign setup`.
 //
 //   node callsign-install.mjs [--namespace APP] [--ci none] [--no-agents] [--no-setup] [--no-runtime] [--vendor-python]
 //
@@ -13,7 +12,7 @@
 //      match that hash. (No package manager accepts a hash on `add`, so handing it the URL after the
 //      SHA-256 check would fetch the tarballs a second, unverified time; installing the local files
 //      avoids that, and rewriting the recorded `file:` specs restores the URL pinning.) Without
-//      package.json it installs @callsign/cli into .callsign/cli/ so no package.json or node_modules
+//      package.json it installs @callsign-dev/cli into .callsign/cli/ so no package.json or node_modules
 //      pollutes a non-JavaScript repository,
 //   3. for Python or Go: installs the SHA-256-verified Python wheel into a project virtualenv (or
 //      vendors callsign/__init__.py with --vendor-python) and adds the Go module with `go get`, or
@@ -114,14 +113,14 @@ try {
       const wsFlag = workspaceRootFlag(project, pm);
       const runtimeFile = downloaded.runtime.path;
       const cliFile = downloaded.cli.path;
-      const runtimeItem = { name: "@callsign/runtime", url: urls.runtime, localPath: runtimeFile, ...downloaded.runtime };
-      const cliItem = { name: "@callsign/cli", url: urls.cli, localPath: cliFile, ...downloaded.cli };
+      const runtimeItem = { name: "@callsign-dev/runtime", url: urls.runtime, localPath: runtimeFile, ...downloaded.runtime };
+      const cliItem = { name: "@callsign-dev/cli", url: urls.cli, localPath: cliFile, ...downloaded.cli };
       if (wsPackages.length > 0) {
-        // Workspace root: install @callsign/cli at the root and @callsign/runtime in each workspace package.
+        // Workspace root: install @callsign-dev/cli at the root and @callsign-dev/runtime in each workspace package.
         const cliPlans = {
           npm: ["install", "--save-dev", cliFile],
           pnpm: ["add", "-D", ...wsFlag, cliFile],
-          yarn: ["add", "-D", ...wsFlag, `@callsign/cli@file:${toPosix(cliFile)}`],
+          yarn: ["add", "-D", ...wsFlag, `@callsign-dev/cli@file:${toPosix(cliFile)}`],
           bun: ["add", "-d", cliFile],
         };
         run(pm, cliPlans[pm]);
@@ -142,8 +141,8 @@ try {
           rewriteRecordedWorkspaceSpecs(project, pm, wsPackages, cliItem, runtimeItem);
         } else if (pm === "yarn") {
           for (const p of wsPackages) {
-            if (p.name) run("yarn", ["workspace", p.name, "add", `@callsign/runtime@file:${toPosix(runtimeFile)}`]);
-            else run("yarn", ["--cwd", p.dir, "add", `@callsign/runtime@file:${toPosix(runtimeFile)}`]);
+            if (p.name) run("yarn", ["workspace", p.name, "add", `@callsign-dev/runtime@file:${toPosix(runtimeFile)}`]);
+            else run("yarn", ["--cwd", p.dir, "add", `@callsign-dev/runtime@file:${toPosix(runtimeFile)}`]);
           }
           rewriteRecordedWorkspaceSpecs(project, pm, wsPackages, cliItem, runtimeItem);
         } else if (pm === "bun") {
@@ -160,8 +159,8 @@ try {
           npm: [["install", runtimeFile], ["install", "--save-dev", cliFile]],
           pnpm: [["add", ...wsFlag, runtimeFile], ["add", "-D", ...wsFlag, cliFile]],
           yarn: [
-            ["add", ...wsFlag, `@callsign/runtime@file:${toPosix(runtimeFile)}`],
-            ["add", "-D", ...wsFlag, `@callsign/cli@file:${toPosix(cliFile)}`],
+            ["add", ...wsFlag, `@callsign-dev/runtime@file:${toPosix(runtimeFile)}`],
+            ["add", "-D", ...wsFlag, `@callsign-dev/cli@file:${toPosix(cliFile)}`],
           ],
           bun: [["add", runtimeFile], ["add", "-d", cliFile]],
         };
@@ -172,7 +171,7 @@ try {
       }
     } catch (e) {
       restoreProjectFiles(project, snapshot);
-      fail(`installing @callsign/runtime/@callsign/cli failed; your package.json and lockfiles were restored unchanged. (${e.message})`);
+      fail(`installing @callsign-dev/runtime/@callsign-dev/cli failed; your package.json and lockfiles were restored unchanged. (${e.message})`);
     }
   } else {
     installLocalCli(project, urls.cli, downloaded.cli);
@@ -196,7 +195,7 @@ if (noSetup) {
   process.exit(0);
 }
 const bin = findCli(project);
-if (!bin) fail(`installed, but could not find @callsign/cli in node_modules. Run \`${runnerCmd} setup\` yourself.`);
+if (!bin) fail(`installed, but could not find @callsign-dev/cli in node_modules. Run \`${runnerCmd} setup\` yourself.`);
 const r = spawnCommand(process.execPath, [bin, "setup", ...setupArgs], { cwd: project, stdio: "inherit" });
 process.exit(r.status ?? 1);
 
@@ -249,11 +248,11 @@ function installLocalCli(dir, cliUrl, cliFile) {
     // unverified download, then the recorded spec is rewritten to the release URL.
     writeFileSync(
       join(stageDir, "package.json"),
-      JSON.stringify({ name: "callsign-cli-local", private: true, type: "module", dependencies: { "@callsign/cli": cliFile.path } }, null, 2) + "\n",
+      JSON.stringify({ name: "callsign-cli-local", private: true, type: "module", dependencies: { "@callsign-dev/cli": cliFile.path } }, null, 2) + "\n",
     );
-    writeFileSync(join(stageDir, "callsign.js"), '#!/usr/bin/env node\nimport "./node_modules/@callsign/cli/dist/bin.js";\n');
+    writeFileSync(join(stageDir, "callsign.js"), '#!/usr/bin/env node\nimport "./node_modules/@callsign-dev/cli/dist/bin.js";\n');
     run("npm", ["install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], stageDir);
-    rewriteRecordedSpecs(stageDir, "npm", [{ name: "@callsign/cli", url: cliUrl, localPath: cliFile.path, ...cliFile }]);
+    rewriteRecordedSpecs(stageDir, "npm", [{ name: "@callsign-dev/cli", url: cliUrl, localPath: cliFile.path, ...cliFile }]);
 
     if (existsSync(cliDir)) {
       renameWithRetry(cliDir, backupDir);
@@ -272,7 +271,7 @@ function installLocalCli(dir, cliUrl, cliFile) {
   if (movedToBackup) {
     rmSync(backupDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
   }
-  console.log("Installed @callsign/cli into .callsign/cli/ (run with `node .callsign/cli/callsign.js`).");
+  console.log("Installed @callsign-dev/cli into .callsign/cli/ (run with `node .callsign/cli/callsign.js`).");
 }
 
 // installer-pure-helpers:start
@@ -519,7 +518,10 @@ function rewriteTextLockfile(text, kind, item, forms) {
     out = out.replace(new RegExp(`"${escapeRegExp(item.name)}@file:[^"]*"`, "g"), `"${item.name}@${item.url}"`);
   }
   if (kind === "npm") {
-    for (const spec of item.specs ?? []) out = replaceAllText(out, escapeJsonStringContent(spec), escapeJsonStringContent(item.url));
+    // Longest first: a relative `file:` path can end with the absolute path as a suffix, so
+    // replacing the absolute path first would corrupt the relative one.
+    const specs = [...new Set(item.specs ?? [])].sort((a, b) => b.length - a.length);
+    for (const spec of specs) out = replaceAllText(out, escapeJsonStringContent(spec), escapeJsonStringContent(item.url));
     return out;
   }
   for (const form of forms) out = replaceAllText(out, form, item.url);
@@ -846,7 +848,7 @@ function rewriteRecordedWorkspaceSpecs(dir, pm, wsPackages, cliItem, runtimeItem
   const lock = kind === "npm" ? JSON.parse(lockText) : null;
   const checksums = new Map();
 
-  // Rewrite root package.json (@callsign/cli)
+  // Rewrite root package.json (@callsign-dev/cli)
   const cliSpec = packageJsonSpec(rootPkg, cliItem.name);
   if (!cliSpec) throw new Error(`package.json: no ${cliItem.name} spec recorded by ${pm}`);
   rootPkgText = replaceAllText(rootPkgText, escapeJsonStringContent(cliSpec), escapeJsonStringContent(cliItem.url));
@@ -856,7 +858,7 @@ function rewriteRecordedWorkspaceSpecs(dir, pm, wsPackages, cliItem, runtimeItem
     cliFormsSet.add(toPosix(cliSpec));
   }
 
-  // Rewrite each workspace package's package.json (@callsign/runtime)
+  // Rewrite each workspace package's package.json (@callsign-dev/runtime)
   const rewrittenPkgs = [];
   const runtimeFormsSet = new Set(localSpecForms(runtimeItem.localPath, relative(dir, runtimeItem.localPath)));
   for (const wsPkg of wsPackages) {
@@ -1159,10 +1161,10 @@ function detectPackageManager(dir) {
 }
 
 function findCli(dir) {
-  const local = join(resolve(dir), ".callsign", "cli", "node_modules", "@callsign", "cli", "dist", "bin.js");
+  const local = join(resolve(dir), ".callsign", "cli", "node_modules", "@callsign-dev", "cli", "dist", "bin.js");
   if (existsSync(local)) return local;
   for (let d = resolve(dir); ; d = dirname(d)) {
-    const bin = join(d, "node_modules", "@callsign", "cli", "dist", "bin.js");
+    const bin = join(d, "node_modules", "@callsign-dev", "cli", "dist", "bin.js");
     if (existsSync(bin)) return bin;
     if (dirname(d) === d) return null;
   }

@@ -8,7 +8,10 @@ import { findWorkspaceRoot } from "./workspace-cache.js";
 
 export const CONFIG_FILE = "callsign.config.json";
 export const CONFIG_SCHEMA_URL = "https://raw.githubusercontent.com/EvanGribar/Callsign/main/spec/schemas/config.schema.json";
-export const RUNTIME_MODULE = "@callsign/runtime";
+export const RUNTIME_MODULE = "@callsign-dev/runtime";
+export const LEGACY_RUNTIME_MODULE = "@callsign/runtime";
+export const CLI_PACKAGE = "@callsign-dev/cli";
+export const LEGACY_CLI_PACKAGE = "@callsign/cli";
 /** Biome-style token meaning "extend the nearest workspace root's callsign.config.json". */
 export const EXTENDS_ROOT = "//";
 

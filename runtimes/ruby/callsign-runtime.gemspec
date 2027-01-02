@@ -2,7 +2,7 @@
 
 Gem::Specification.new do |spec|
   spec.name = "callsign-runtime"
-  spec.version = "1.0.2" # x-release-please-version
+  spec.version = "1.1.0" # x-release-please-version
   spec.authors = ["Evan Gribar"]
   spec.summary = "Carry persistent Callsign error codes on Ruby exceptions."
   spec.homepage = "https://github.com/EvanGribar/Callsign"

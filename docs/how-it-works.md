@@ -13,9 +13,9 @@ This page explains the ideas behind that. For the exact list of errors Callsign 
 |---|---|---|
 | **Error code** (identifier) | A short name like `APP-8F29C2A1` for one place in the code that raises an error | In your source, inside an `identify(...)` call |
 | **Registry** | A JSON list of every code, whether it is active or retired, and what it currently points to | `.callsign/errors.json`, committed to your repository |
-| **CLI** | The `callsign` command that finds errors, assigns codes, checks consistency and looks codes up | A dev dependency (`@callsign/cli`) |
+| **CLI** | The `callsign` command that finds errors, assigns codes, checks consistency and looks codes up | A dev dependency (`@callsign-dev/cli`) |
 
-A fourth, tiny piece, the **runtime** (`@callsign/runtime`), ships with your app. It attaches the
+A fourth, tiny piece, the **runtime** (`@callsign-dev/runtime`), ships with your app. It attaches the
 code to the error object when the error happens, so your app can show it to a user, return it from
 an API or write it to a log. See [Runtime and frameworks](runtime.md).
 
@@ -40,7 +40,7 @@ When `callsign generate` labels an error, it rewrites the expression in place:
 throw new Error("Payment processing failed");
 
 // after
-import { identify } from "@callsign/runtime";
+import { identify } from "@callsign-dev/runtime";
 throw identify(new Error("Payment processing failed"), "APP-8F29C2A1");
 ```
 

@@ -2,8 +2,9 @@
 
 **In short:** Callsign is built to be safe to run in a repository you care about. It never runs
 your code, never makes network calls of its own, and only writes to a short list of files inside
-the project. Releases are built by GitHub Actions, come with signed provenance and a software bill
-of materials, and can be verified with one command. To report a vulnerability, see
+the project. Releases are built by GitHub Actions, come with signed provenance, include software
+bills of materials for the CLI, the JavaScript runtime and the Python wheel, and can be verified
+with one command. To report a vulnerability, see
 [SECURITY.md](../SECURITY.md).
 
 ## What Callsign does to your repository
@@ -11,7 +12,7 @@ of materials, and can be verified with one command. To report a vulnerability, s
 | Part | Reads | Writes | Network |
 |---|---|---|---|
 | CLI (`callsign ...`) | Source files that match `include`, `callsign.config.json`, the registry, the baseline, release manifests, git history (for `--changed` and `diff`) | Only: source files (`generate`, `check --fix`, `annotate --apply`, `eject`); the registry (`generate`, `recover`, `check --fix`); the baseline (`baseline`, `check --fix`); `callsign.config.json` (`init`, `setup`); `manifest --out`; a SARIF report (`check --sarif-file`); CI and `AGENTS.md` files (`setup`); and removals (`eject`). `lsp` applies workspace edits when the editor asks | None |
-| Runtime (`@callsign/runtime`) | Nothing | Nothing | None. It has no dependencies. |
+| Runtime (`@callsign-dev/runtime`) | Nothing | Nothing | None. It has no dependencies. |
 | GitHub Action | Your checkout | The job summary, and a pull request comment only if you turn `comment` on | Downloads the pinned, self-contained CLI release tarball from GitHub (zero npm registry calls for bundled releases; see below) |
 | Installer (`callsign-install.mjs`) | `package.json` (and lockfiles), plus Python (`pyproject.toml`, `requirements*.txt`, `*.py`, virtualenv) and Go (`go.mod`, `*.go`) project markers | For JS/TS: what your package manager writes (restored on failure); without `package.json`: `.callsign/cli/`; for Python: installs the verified wheel into an active or project virtualenv (or writes `callsign/__init__.py` with `--vendor-python`); for Go: updates `go.mod` via `go get`; plus `callsign setup`'s files | Downloads the needed GitHub release assets (CLI tarball, JS runtime tarball when `package.json` is present, and Python wheel when Python is detected), checks every SHA-256 before installing (recording the release URL and the integrity computed from those verified copies for JS/TS, and restoring `package.json` and lockfiles on failure), and runs `go get` for Go projects |
 
@@ -75,19 +76,26 @@ the tarball as `THIRD-PARTY-LICENSES.txt`.
 
 ## How releases are built
 
-- **No npm registry.** Callsign ships only as GitHub Release assets, so there is no registry
-  account to take over and no install scripts.
+- **Zero long-lived npm tokens (OIDC Trusted Publishing).** The npm packages (`@callsign-dev/runtime`
+  and `@callsign-dev/cli`) are published from the exact same bundled, zero-dependency tarballs attached
+  to the GitHub Release, using npm OIDC Trusted Publishing with `--provenance` and no `NPM_TOKEN`
+  secret. The CLI tarball bundles its pure-JS dependencies and declares no runtime `dependencies`.
 - **Built in CI from a tag.** The Release workflow runs the tests, packs the tarballs, installs them
   into real projects with npm and pnpm, and only then publishes. It runs with the least privilege
   each job needs, and every third-party action is pinned to a commit SHA (a CI check enforces this).
-- **Signed provenance.** Every release file (tarballs, Python wheel `callsign_runtime-X.Y.Z-py3-none-any.whl`,
-  installer, SBOMs and `SHA256SUMS`) has a
+- **Signed provenance.** Every file in `release/` — the CLI and JavaScript runtime tarballs, the CLI
+  bundle, the Python wheel `callsign_runtime-X.Y.Z-py3-none-any.whl`, the JVM, .NET, Ruby and PHP
+  libraries, the installer, the SBOMs and `SHA256SUMS` — has a
   Sigstore-signed [build provenance attestation](https://docs.github.com/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds)
   that names the repository, workflow and commit that built it. The workflow verifies them after
   publishing.
-- **SBOM.** `callsign-cli-X.Y.Z.cdx.json` and `callsign-runtime-X.Y.Z.cdx.json` are
-  [CycloneDX](https://cyclonedx.org/) software bills of materials of what each tarball depends on
-  (production dependencies only, with SHA-512 hashes from the lockfile). The runtime has none.
+- **SBOM.** Callsign ships three [CycloneDX](https://cyclonedx.org/) software bills of materials:
+  `callsign-cli-X.Y.Z.cdx.json` for the CLI tarball, `callsign-runtime-X.Y.Z.cdx.json` for the
+  JavaScript runtime tarball, and `callsign_runtime-X.Y.Z-py3-none-any.cdx.json` for the Python
+  wheel. Each records what that package depends on (production dependencies only, with SHA-512
+  hashes from the lockfile); the JavaScript runtime has no dependencies, so its SBOM has no
+  components. The JVM, C#, Ruby and PHP libraries have no SBOM: each is one source file with no
+  dependencies.
 - **Pinned hashes.** The setup skill, the installer and the Action pin the SHA-256 of each
   downloaded release archive (the CLI and JS runtime tarballs, plus the Python wheel in the
   installer), so a changed download is refused.
@@ -101,14 +109,14 @@ With the [GitHub CLI](https://cli.github.com/), download a file from the release
 was built by this repository's workflow:
 
 ```bash
-gh release download v1.0.2 --repo EvanGribar/Callsign --pattern 'callsign-cli-*.tgz'
-gh attestation verify callsign-cli-1.0.2.tgz --repo EvanGribar/Callsign
+gh release download v1.1.0 --repo EvanGribar/Callsign --pattern 'callsign-cli-*.tgz'
+gh attestation verify callsign-cli-1.1.0.tgz --repo EvanGribar/Callsign
 ```
 
 Without it, compare checksums:
 
 ```bash
-gh release download v1.0.2 --repo EvanGribar/Callsign --pattern SHA256SUMS
+gh release download v1.1.0 --repo EvanGribar/Callsign --pattern SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
@@ -172,23 +172,23 @@ describe("install-template pure helpers", () => {
 
   it("rewrites a Berry lockfile descriptor and its workspace entry to the URL", () => {
     const url = "https://example.test/callsign-runtime-1.tgz";
-    const lock = `"@callsign/runtime@file:C:/tmp/x.tgz::locator=t%40workspace%3A.":\n  resolution: "@callsign/runtime@file:/C%3A/tmp/x.tgz#/C%3A/tmp/x.tgz::hash=036820&locator=t%40workspace%3A."\n  checksum: 10c0/abc123\n\n"t@workspace:.":\n  dependencies:\n    "@callsign/runtime": "file:C:/tmp/x.tgz"\n`;
-    const out = helpers.rewriteTextLockfile(lock, "yarn-berry", { name: "@callsign/runtime", url }, helpers.localSpecForms("C:\\tmp\\x.tgz", "../x.tgz"));
-    assert.ok(out.includes(`"@callsign/runtime@${url}":`));
-    assert.ok(out.includes(`resolution: "@callsign/runtime@${url}"`));
-    assert.ok(out.includes(`"@callsign/runtime": "${url}"`));
+    const lock = `"@callsign-dev/runtime@file:C:/tmp/x.tgz::locator=t%40workspace%3A.":\n  resolution: "@callsign-dev/runtime@file:/C%3A/tmp/x.tgz#/C%3A/tmp/x.tgz::hash=036820&locator=t%40workspace%3A."\n  checksum: 10c0/abc123\n\n"t@workspace:.":\n  dependencies:\n    "@callsign-dev/runtime": "file:C:/tmp/x.tgz"\n`;
+    const out = helpers.rewriteTextLockfile(lock, "yarn-berry", { name: "@callsign-dev/runtime", url }, helpers.localSpecForms("C:\\tmp\\x.tgz", "../x.tgz"));
+    assert.ok(out.includes(`"@callsign-dev/runtime@${url}":`));
+    assert.ok(out.includes(`resolution: "@callsign-dev/runtime@${url}"`));
+    assert.ok(out.includes(`"@callsign-dev/runtime": "${url}"`));
     assert.ok(!out.includes("@file:"));
-    assert.equal(helpers.findYarnBerryChecksum(out, `"@callsign/runtime@${url}"`), "10c0/abc123");
+    assert.equal(helpers.findYarnBerryChecksum(out, `"@callsign-dev/runtime@${url}"`), "10c0/abc123");
   });
 
   it("rewrites pnpm, Classic Yarn and Bun lockfile specs to the URL", () => {
     const url = "https://example.test/callsign-runtime-1.tgz";
     const forms = helpers.localSpecForms("C:\\tmp\\x.tgz", "../x.tgz");
-    const pnpm = helpers.rewriteTextLockfile("specifier: file:C:/tmp/x.tgz\nversion: file:../x.tgz\ntarball: file:../x.tgz\n", "pnpm", { name: "@callsign/runtime", url }, forms);
+    const pnpm = helpers.rewriteTextLockfile("specifier: file:C:/tmp/x.tgz\nversion: file:../x.tgz\ntarball: file:../x.tgz\n", "pnpm", { name: "@callsign-dev/runtime", url }, forms);
     assert.ok(!pnpm.includes("file:") && pnpm.includes(`tarball: ${url}`));
-    const classic = helpers.rewriteTextLockfile(`resolved "file:C:/tmp/x.tgz#${sha1(Buffer.from("x"))}"\n`, "yarn-classic", { name: "@callsign/runtime", url }, forms);
+    const classic = helpers.rewriteTextLockfile(`resolved "file:C:/tmp/x.tgz#${sha1(Buffer.from("x"))}"\n`, "yarn-classic", { name: "@callsign-dev/runtime", url }, forms);
     assert.ok(classic.includes(`resolved "${url}#${sha1(Buffer.from("x"))}"`));
-    const bun = helpers.rewriteTextLockfile('"@callsign/runtime": "C:/tmp/x.tgz",\n"@callsign/runtime@C:/tmp/x.tgz"\n', "bun", { name: "@callsign/runtime", url }, forms);
+    const bun = helpers.rewriteTextLockfile('"@callsign-dev/runtime": "C:/tmp/x.tgz",\n"@callsign-dev/runtime@C:/tmp/x.tgz"\n', "bun", { name: "@callsign-dev/runtime", url }, forms);
     assert.ok(!bun.includes("C:/tmp") && bun.includes(url));
   });
 
@@ -199,30 +199,47 @@ describe("install-template pure helpers", () => {
     const other = "file:../../tmp/callsign-runtime-0.6.0.tgz.bak";
     const lock = [
       `        version: ${p}`,
-      `  '@callsign/runtime@${p}':`,
+      `  '@callsign-dev/runtime@${p}':`,
       `    resolution: {integrity: sha512-AAA==, tarball: ${p}}`,
-      `  '@callsign/runtime@${p}': {}`,
+      `  '@callsign-dev/runtime@${p}': {}`,
       `        version: ${other}`,
       "",
     ].join("\n");
-    const out = helpers.rewriteTextLockfile(lock, "pnpm", { name: "@callsign/runtime", url, localPath }, []);
+    const out = helpers.rewriteTextLockfile(lock, "pnpm", { name: "@callsign-dev/runtime", url, localPath }, []);
     assert.ok(out.includes(`tarball: ${url}}`), out);
-    assert.ok(out.includes(`'@callsign/runtime@${url}':`), out);
+    assert.ok(out.includes(`'@callsign-dev/runtime@${url}':`), out);
     assert.ok(out.includes(other), "a different file name is left alone");
     assert.ok(!helpers.pnpmFileSpecPattern(localPath).test(out));
+  });
+
+  it("rewrites npm lockfile specs longest-first so a relative file: path is not corrupted", () => {
+    const url = "https://example.test/callsign-cli-1.0.2.tgz";
+    const localPath = "/var/folders/x/T/scratch/callsign-cli-1.0.2.tgz";
+    const relative = `file:../../../../private${localPath}`;
+    const lock = JSON.stringify({
+      packages: {
+        "": { dependencies: { "@callsign-dev/cli": localPath } },
+        "node_modules/@callsign-dev/cli": { version: "1.0.2", resolved: relative, integrity: "sha512-AAA" },
+      },
+    });
+    const out = helpers.rewriteTextLockfile(lock, "npm", { name: "@callsign-dev/cli", url, specs: [localPath, relative] }, []);
+    const parsed = JSON.parse(out);
+    assert.equal(parsed.packages[""].dependencies["@callsign-dev/cli"], url);
+    assert.equal(parsed.packages["node_modules/@callsign-dev/cli"].resolved, url);
+    assert.deepEqual(helpers.npmLockSpecStrings(parsed, "@callsign-dev/cli"), [url]);
   });
 
   it("collects npm lockfile specs and integrity", () => {
     const lock = {
       packages: {
-        "": { dependencies: { "@callsign/runtime": "file:../x.tgz" } },
-        "node_modules/@callsign/runtime": { resolved: "file:../x.tgz", integrity: "sha512-AAA" },
+        "": { dependencies: { "@callsign-dev/runtime": "file:../x.tgz" } },
+        "node_modules/@callsign-dev/runtime": { resolved: "file:../x.tgz", integrity: "sha512-AAA" },
       },
     };
-    assert.deepEqual(helpers.npmLockSpecStrings(lock, "@callsign/runtime"), ["file:../x.tgz"]);
-    assert.equal(helpers.npmLockIntegrity(lock, "@callsign/runtime"), "sha512-AAA");
-    assert.deepEqual(helpers.npmLockIntegrities(lock, "@callsign/runtime"), ["sha512-AAA"]);
-    assert.equal(helpers.packageJsonSpec({ devDependencies: { "@callsign/cli": "file:../y.tgz" } }, "@callsign/cli"), "file:../y.tgz");
+    assert.deepEqual(helpers.npmLockSpecStrings(lock, "@callsign-dev/runtime"), ["file:../x.tgz"]);
+    assert.equal(helpers.npmLockIntegrity(lock, "@callsign-dev/runtime"), "sha512-AAA");
+    assert.deepEqual(helpers.npmLockIntegrities(lock, "@callsign-dev/runtime"), ["sha512-AAA"]);
+    assert.equal(helpers.packageJsonSpec({ devDependencies: { "@callsign-dev/cli": "file:../y.tgz" } }, "@callsign-dev/cli"), "file:../y.tgz");
   });
 
   it("parses workspace manifests and matches workspace directories", () => {
@@ -331,12 +348,12 @@ describe("install-template end to end (fake release, local server)", () => {
     }
     writeFileSync(
       join(src, "package.json"),
-      JSON.stringify({ name: `@callsign/${short}`, version, type: "module", main: "index.js" }),
+      JSON.stringify({ name: `@callsign-dev/${short}`, version, type: "module", main: "index.js" }),
     );
     const dest = tempDir("callsign-fake-out-");
     const r = run("npm", ["pack", src, "--silent", "--pack-destination", dest]);
     assert.equal(r.status, 0, `npm pack failed: ${r.stderr}`);
-    const file = `callsign-${short}-${version}.tgz`;
+    const file = `callsign-dev-${short}-${version}.tgz`;
     return readFileSync(join(dest, file));
   }
 
@@ -431,9 +448,9 @@ describe("install-template end to end (fake release, local server)", () => {
     assert.equal(counts.get(`callsign-runtime-${version}.tgz`), 1, "runtime fetched more than once");
     assert.equal(counts.get(`callsign-cli-${version}.tgz`), 1, "cli fetched more than once");
     const written = JSON.parse(readFileSync(join(project, "package.json"), "utf8"));
-    assert.equal(written.dependencies["@callsign/runtime"], urls.runtime);
-    assert.equal(written.devDependencies["@callsign/cli"], urls.cli);
-    const installed = JSON.parse(readFileSync(join(project, "node_modules/@callsign/runtime/package.json"), "utf8"));
+    assert.equal(written.dependencies["@callsign-dev/runtime"], urls.runtime);
+    assert.equal(written.devDependencies["@callsign-dev/cli"], urls.cli);
+    const installed = JSON.parse(readFileSync(join(project, "node_modules/@callsign-dev/runtime/package.json"), "utf8"));
     assert.equal(installed.version, version);
     return { project, urls, stdout: r.stdout };
   }
@@ -442,7 +459,7 @@ describe("install-template end to end (fake release, local server)", () => {
     const { project, urls, stdout } = await runInstaller("npm");
     assert.match(stdout, /run `npx --no -- callsign setup`/);
     const lock = JSON.parse(readFileSync(join(project, "package-lock.json"), "utf8"));
-    for (const [name, key] of [["@callsign/runtime", "runtime"], ["@callsign/cli", "cli"]]) {
+    for (const [name, key] of [["@callsign-dev/runtime", "runtime"], ["@callsign-dev/cli", "cli"]]) {
       const entry = lock.packages[`node_modules/${name}`];
       assert.equal(entry.resolved, urls[key], `${name} resolved`);
       assert.equal(entry.integrity, sha512(tarballs[key]), `${name} integrity`);
@@ -494,27 +511,27 @@ describe("install-template end to end (fake release, local server)", () => {
     assert.equal(counts.get(`callsign-cli-${version}.tgz`), 1, "cli fetched more than once");
 
     const writtenRoot = JSON.parse(readFileSync(join(project, "package.json"), "utf8"));
-    assert.equal(writtenRoot.devDependencies["@callsign/cli"], urls.cli);
-    assert.equal(writtenRoot.dependencies?.["@callsign/runtime"], undefined, "runtime should not be installed at workspace root");
+    assert.equal(writtenRoot.devDependencies["@callsign-dev/cli"], urls.cli);
+    assert.equal(writtenRoot.dependencies?.["@callsign-dev/runtime"], undefined, "runtime should not be installed at workspace root");
 
     for (const name of ["api", "web"]) {
       const pkg = JSON.parse(readFileSync(join(project, "packages", name, "package.json"), "utf8"));
-      assert.equal(pkg.dependencies["@callsign/runtime"], urls.runtime, `${name} should have @callsign/runtime`);
+      assert.equal(pkg.dependencies["@callsign-dev/runtime"], urls.runtime, `${name} should have @callsign-dev/runtime`);
     }
     return { project, urls };
   }
 
-  it("npm workspace: installs @callsign/cli at root and @callsign/runtime in workspace packages with rewritten URLs and integrity", async () => {
+  it("npm workspace: installs @callsign-dev/cli at root and @callsign-dev/runtime in workspace packages with rewritten URLs and integrity", async () => {
     const { project, urls } = await runWorkspaceInstaller("npm");
     const lock = JSON.parse(readFileSync(join(project, "package-lock.json"), "utf8"));
-    for (const [name, key] of [["@callsign/runtime", "runtime"], ["@callsign/cli", "cli"]]) {
+    for (const [name, key] of [["@callsign-dev/runtime", "runtime"], ["@callsign-dev/cli", "cli"]]) {
       const entry = lock.packages[`node_modules/${name}`];
       assert.equal(entry.resolved, urls[key], `${name} resolved`);
       assert.equal(entry.integrity, sha512(tarballs[key]), `${name} integrity`);
     }
   });
 
-  it("pnpm workspace: installs @callsign/cli at root and @callsign/runtime in workspace packages with rewritten URLs and integrity", async (t) => {
+  it("pnpm workspace: installs @callsign-dev/cli at root and @callsign-dev/runtime in workspace packages with rewritten URLs and integrity", async (t) => {
     const check = run("pnpm", ["--version"]);
     if (check.status !== 0) return t.skip("pnpm not available");
     const { project, urls } = await runWorkspaceInstaller("pnpm");
@@ -558,7 +575,8 @@ describe("install-template end to end (fake release, local server)", () => {
     writeFileSync(join(project, "pyproject.toml"), '[project]\nname = "spaced-py"\nversion = "0.1.0"\n');
 
     const venvSub = process.platform === "win32" ? ["Scripts", "python.exe"] : ["bin", "python"];
-    const venvPy = join(project, ".venv", ...venvSub);
+    // process.cwd() resolves symlinks (on macOS /var -> /private/var), so compare with the real path.
+    const venvPy = join(realpathSync(project), ".venv", ...venvSub);
     mkdirSync(dirname(venvPy), { recursive: true });
     writeFileSync(venvPy, "");
 
@@ -612,7 +630,7 @@ describe("install-template end to end (fake release, local server)", () => {
     assert.ok(uvArgs[5].includes(" "), "wheelPath should contain spaces");
   });
 
-  it("non-JS (Java): installs @callsign/cli into .callsign/cli/ and prints manual runtime guidance", async () => {
+  it("non-JS (Java): installs @callsign-dev/cli into .callsign/cli/ and prints manual runtime guidance", async () => {
     renderInstaller();
     counts.clear();
     const project = tempDir("callsign-java-project-");
@@ -624,7 +642,7 @@ describe("install-template end to end (fake release, local server)", () => {
       env: { ...process.env, npm_config_audit: "false", npm_config_fund: "false", npm_config_update_notifier: "false" },
     });
     assert.equal(r.status, 0, `installer failed:\n${r.stdout}\n${r.stderr}`);
-    assert.ok(r.stdout.includes("Installed @callsign/cli into .callsign/cli/"));
+    assert.ok(r.stdout.includes("Installed @callsign-dev/cli into .callsign/cli/"));
     assert.ok(r.stdout.includes("Java runtime:") && r.stdout.includes("runtimes/jvm"));
     assert.ok(r.stdout.includes("node .callsign/cli/callsign.js generate"));
   });
@@ -815,7 +833,7 @@ describe("install-template multi-language smoke checks (bundled CLI, local serve
 
   before(async () => {
     if (!hasBuiltCli) return;
-    // Stage and bundle @callsign/cli inside a temp dir so packages/cli/ is never modified.
+    // Stage and bundle @callsign-dev/cli inside a temp dir so packages/cli/ is never modified.
     const cliStage = tempDir("callsign-smoke-cli-stage-");
     const packOut = tempDir("callsign-smoke-pack-out-");
     const cliPkgDir = join(repo, "packages/cli");
@@ -825,7 +843,7 @@ describe("install-template multi-language smoke checks (bundled CLI, local serve
     writeFileSync(join(cliStage, "config.schema.json"), readFileSync(join(cliPkgDir, "config.schema.json")));
     const packResult = run("npm", ["pack", cliStage, "--silent", "--pack-destination", packOut]);
     assert.equal(packResult.status, 0, `npm pack failed: ${packResult.stderr}`);
-    tarballs.cli = readFileSync(join(packOut, `callsign-cli-${version}.tgz`));
+    tarballs.cli = readFileSync(join(packOut, `callsign-dev-cli-${version}.tgz`));
     tarballs.python = buildPythonWheel(repo, version);
 
     server = createServer((req, res) => {

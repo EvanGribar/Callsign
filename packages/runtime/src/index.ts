@@ -1,5 +1,5 @@
 /**
- * @callsign/runtime
+ * @callsign-dev/runtime
  *
  * Associates Callsign error identifiers with error objects at runtime.
  * Dependency-free, side-effect free, and safe to ship to browsers, Node.js

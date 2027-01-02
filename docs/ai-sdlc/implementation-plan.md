@@ -7,23 +7,23 @@ Callsign keeps a **zero-additional-cost, provider-independent** engineering work
 - **No** external agent orchestration framework (`gh-aw`, Evergreen, Central Agentic Ops), Copilot subscription, or separate API inference credentials are used.
 - Deterministic local and CI checks remain the sole automated gates.
 
-## Baseline & Verification Results (2026-12-18)
+## Baseline & Verification Results (2027-01-01)
 
-Measured locally on Windows (`Node >=22.12`, `pnpm@10.28.0`, Callsign `0.6.0`, branch `chore/ai-native-sdlc-foundation`):
+Measured on Callsign `1.0.2` (`Node v24.24.0`, `pnpm@10.28.0`, branch `nightly`) locally on macOS and in CI:
 
 | Check | Result | Command |
 | :--- | :--- | :--- |
 | Typecheck (`packages/cli`, `packages/runtime`) | Pass | `pnpm verify` |
-| Vitest unit/integration suite | Pass — 52 test files, 723 tests | `pnpm verify` |
-| Skill compatibility & plugins | Pass — 34 commands/options (`0.6.0`), 6 release records | `pnpm skills:check` |
+| Vitest unit/integration suite | Pass — 87 test files, 1,242 tests passed (2 skipped) | `pnpm verify` |
+| Skill compatibility & plugins | Pass — 29 documented commands/options (`1.0.2`), 13 release records | `pnpm skills:check` |
 | Agent docs sync | Pass | `node scripts/check-agent-docs.mjs` |
-| Workflow security hardening | Pass — 6 workflows OK | `node scripts/check-workflows.mjs` |
+| Workflow security hardening | Pass — 8 workflows OK | `node scripts/check-workflows.mjs` |
 | Runtime dependency-free & bundle budgets | Pass — dependency-free, 14 bundle sizes within budget | `pnpm bench:runtime:check` |
-| CLI scale benchmark smoke | Pass — 4/4 unit tests + smoke run ok | `pnpm bench:cli-scale:check` |
+| CLI scale benchmark smoke | Pass — 6/6 unit tests + smoke run ok | `pnpm bench:cli-scale:check` |
 | Maintenance benchmark | Pass — results are up to date | `node benchmark/maintenance/run.mjs --check` |
 | Lifecycle reference e2e | Pass — 8/8 tests | `pnpm lifecycle:e2e` |
 | Public demo test | Pass — 1/1 test | `pnpm demo:test` |
-| Script unit tests (incl. `project-changes`) | Pass — included in `pnpm verify` | `node --test "scripts/test/*.test.mjs"` |
+| Script unit tests (incl. `project-changes`) | Pass in CI — included in `pnpm verify` (the 7 macOS installer test failures are fixed by #374) | `node --test "scripts/test/*.test.mjs"` |
 | Additional CI inference cost | **$0 / 0 tokens** | Deterministic CI only |
 
 ## Retained Improvements
@@ -44,4 +44,4 @@ Measured locally on Windows (`Node >=22.12`, `pnpm@10.28.0`, Callsign `0.6.0`, b
 
 ## Product Direction Note
 
-Callsign itself remains focused on deterministic error-code lifecycle management for developers and agents. Documenting how users invoke existing `callsign context` and `callsign diff --markdown` outputs from their own workflows requires no changes to `@callsign/cli` or `@callsign/runtime`.
+Callsign itself remains focused on deterministic error-code lifecycle management for developers and agents. The `callsign context` and `callsign diff --markdown` recipes for third-party workflows now live in [docs/agents.md](../agents.md#investigate-an-error-and-summarize-a-pull-request), and the runtime and CLI scale benchmark harnesses live in [`benchmark/runtime`](../../benchmark/runtime/README.md) and [`benchmark/cli-scale`](../../benchmark/cli-scale/README.md).
