@@ -35,7 +35,7 @@ node callsign-install.mjs
 rm callsign-install.mjs
 ```
 
-The installer verifies every download by SHA-256, installs `@callsign/cli` into `.callsign/cli/`
+The installer verifies every download by SHA-256, installs `@callsign-dev/cli` into `.callsign/cli/`
 (leaving your repository root free of `package.json` and `node_modules/`), wires the runtime
 library for Python or Go, and runs `callsign setup` (deriving the namespace from `pyproject.toml`
 or `go.mod`, assigning codes, adding the GitHub Action, and writing `AGENTS.md` with
@@ -65,7 +65,8 @@ To install the runtime library by hand:
 `callsign init` looks at the project and writes an `include` for the languages it finds. A
 native language is included when its manifest is present (`pyproject.toml`, `go.mod`, `pom.xml`,
 `build.gradle(.kts)`, `*.csproj`, `composer.json`, `Gemfile`, ...) or when it is the language with the most files. A language read only for annotations is
-included when it has the most files or when no native language was found. It prints what it found:
+included when it has the most files, when its manifest is present (`Cargo.toml`, `Package.swift`,
+`build.sbt`, `mix.exs`, `pubspec.yaml`), or when no native language was found. It prints what it found:
 
 ```text
 Languages:
@@ -129,7 +130,7 @@ is not taken to be the built-in of the same name.
 ## Runtime libraries
 
 Each library is small, has no dependencies and offers the same functions as
-`@callsign/runtime`: identify an error, read its code (directly or through its causes and
+`@callsign-dev/runtime`: identify an error, read its code (directly or through its causes and
 multi-error containers), make an incident ID, build RFC 9457 problem details and log attributes.
 Codes are attached without changing the error's type, message or stack. All runtimes ignore empty
 string codes without locking the error, enforce first-code-wins for non-empty codes, bound
@@ -220,8 +221,8 @@ single source file; [`runtimes/examples`](../runtimes/examples) shows each libra
 missing), `generate`, `check` again (it must pass) and `generate` once more (it must change
 nothing), then compiles and runs the program with the real toolchain and confirms that each error
 carries the code the registry recorded. CI runs each runtime library's own tests, conformance checks, and end-to-end
-script across Linux, macOS, and Windows (Kotlin runs on `ubuntu-latest`, where `kotlinc` ships
-pre-installed on the runner image; the other six native runtimes are required on all three OSes).
+script across Linux, macOS, and Windows for all seven native runtimes. Kotlin uses the
+pre-installed `kotlinc` on Ubuntu and a pinned Kotlin 2.5.0 compiler on macOS and Windows.
 
 `scripts/test/install-template.test.mjs` also runs `callsign-install.mjs` end-to-end offline
 against clean Python (with `--vendor-python`) and Go fixture repositories served from a local

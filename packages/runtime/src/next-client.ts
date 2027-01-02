@@ -21,7 +21,7 @@ export function readDigest(error: unknown): string | undefined {
 }
 
 /**
- * Parse a digest made by `identify` from `@callsign/runtime/next` (or `exposeErrorCode`):
+ * Parse a digest made by `identify` from `@callsign-dev/runtime/next` (or `exposeErrorCode`):
  * `CODE:INCIDENT`. Returns null for every other digest, such as Next.js's own hash.
  */
 export function parseErrorDigest(digest: string | undefined | null): { code: string; incidentId: string | null } | null {

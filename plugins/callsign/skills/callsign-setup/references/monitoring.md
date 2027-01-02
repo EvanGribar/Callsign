@@ -1,7 +1,7 @@
 # Monitoring
 
 Use this only if the project **already** uses the tool. Do not add a monitoring tool the project
-does not use. The helpers come from `@callsign/runtime/observability` and make production errors
+does not use. The helpers come from `@callsign-dev/runtime/observability` and make production errors
 carry `callsign.code`:
 
 - Sentry: `sentryIntegration()` in `Sentry.init({ integrations })`.

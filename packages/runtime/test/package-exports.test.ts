@@ -15,7 +15,7 @@ interface Pkg {
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as Pkg;
 const subpaths = Object.keys(pkg.exports).filter((key) => key !== ".");
 
-describe("@callsign/runtime package.json export map", () => {
+describe("@callsign-dev/runtime package.json export map", () => {
   it("has the next/client entry for readErrorReport", () => {
     expect(Object.keys(pkg.exports)).toContain("./next/client");
   });

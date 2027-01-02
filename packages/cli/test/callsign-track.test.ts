@@ -38,7 +38,7 @@ describe("// callsign-track directive", () => {
     expect(gen.json.ambiguous).toHaveLength(0);
 
     const after = fx.read("src/a.ts");
-    expect(after).toContain('import { identify } from "@callsign/runtime";');
+    expect(after).toContain('import { identify } from "@callsign-dev/runtime";');
     expect(after).toMatch(/throw identify\(factory\.make\(\), "APP-[0-9A-F]{8}"\);/);
     expect(after).toMatch(/throw identify\(new UnknownCtor\('boom'\), "APP-[0-9A-F]{8}"\);/);
     expect(after).toMatch(/Promise\.reject\(identify\(factory\.rejectErr\(\), "APP-[0-9A-F]{8}"\)\);/);
@@ -65,7 +65,7 @@ describe("// callsign-track directive", () => {
     expect(chk2.json.ok).toBe(true);
   });
 
-  it("inserts CommonJS require for CJS files and @callsign/runtime/next for Next.js projects", async () => {
+  it("inserts CommonJS require for CJS files and @callsign-dev/runtime/next for Next.js projects", async () => {
     const cjsFx = make({
       "src/a.cjs": [
         "const dep = require('node:path');",
@@ -80,7 +80,7 @@ describe("// callsign-track directive", () => {
     const cjsGen = await cjsFx.cli("generate", "--json");
     expect(cjsGen.code).toBe(0);
     expect(cjsGen.json.assigned).toHaveLength(1);
-    expect(cjsFx.read("src/a.cjs")).toContain('const { identify } = require("@callsign/runtime");');
+    expect(cjsFx.read("src/a.cjs")).toContain('const { identify } = require("@callsign-dev/runtime");');
     expect((await cjsFx.cli("check", "--strict", "--json")).code).toBe(0);
 
     const nextFx = make({
@@ -96,7 +96,7 @@ describe("// callsign-track directive", () => {
     const nextGen = await nextFx.cli("generate", "--json");
     expect(nextGen.code).toBe(0);
     expect(nextGen.json.assigned).toHaveLength(1);
-    expect(nextFx.read("src/page.ts")).toContain('import { identify } from "@callsign/runtime/next";');
+    expect(nextFx.read("src/page.ts")).toContain('import { identify } from "@callsign-dev/runtime/next";');
     expect((await nextFx.cli("check", "--strict", "--json")).code).toBe(0);
   });
 
@@ -177,7 +177,7 @@ describe("// callsign-track directive", () => {
   it("keeps existing hand-wrapped 2-argument identify() calls backward compatible", async () => {
     const fx = make({
       "src/a.ts": [
-        'import { identify } from "@callsign/runtime";',
+        'import { identify } from "@callsign-dev/runtime";',
         "export function f(factory: any) {",
         '  throw identify(factory.make(), "APP-5C0FFEE1");',
         "}",
@@ -203,7 +203,7 @@ describe("incomplete and non-static identify() detection", () => {
     it(`fails check --strict with invalid-identifier on ${label}`, async () => {
       const fx = make({
         "src/a.ts": [
-          'import { identify } from "@callsign/runtime";',
+          'import { identify } from "@callsign-dev/runtime";',
           "export function f(factory: any, codeVar: string) {",
           `  throw ${call};`,
           "}",

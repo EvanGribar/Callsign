@@ -25,7 +25,7 @@ print JSON for scripts and coding agents.
 | [`callsign diff <from> [to]`](#diff) | Show codes added, retired, relocated or modified between releases or branches | No |
 | [`callsign eject`](#eject) | Remove Callsign: unwrap `identify()` calls, remove runtime imports, and clean up setup artifacts | Yes (not with `--dry-run`) |
 | [`callsign lsp`](#lsp) | Start the Language Server Protocol (LSP) server over stdio for real-time editor diagnostics, quick fixes, hover, and definitions | Editor-driven (via workspace edits) |
-| [`callsign mcp`](#mcp) | Start a local, read-only Model Context Protocol (MCP) server over stdio: `inspect`, `context`, `check` and `diff` for coding agents | Never (read-only) |
+| [`callsign mcp`](#mcp) | Start a local, read-only Model Context Protocol (MCP) server over stdio: `inspect`, `context`, `check`, `diff` and `list` for coding agents | Never (read-only) |
 
 Run the CLI that is installed in your project: `npx --no -- callsign <command>` or
 `pnpm exec callsign <command>` (see [why](install.md#why-npx---no)).
@@ -570,9 +570,9 @@ Callsign doctor (1.0.1)
   ✓ Configuration valid
       callsign.config.json: namespace APP, enforcement default
   ✓ CLI installed
-      @callsign/cli 1.0.1 (devDependencies)
+      @callsign-dev/cli 1.0.1 (devDependencies)
   ✓ Runtime installed
-      @callsign/runtime 1.0.1 (dependencies)
+      @callsign-dev/runtime 1.0.1 (dependencies)
   ✓ Registry in sync with the source
       34 identified error locations in 128 files
   ! 3 ambiguous error locations are not enforced
@@ -582,7 +582,7 @@ Callsign doctor (1.0.1)
   ✓ Agent instructions found
       AGENTS.md
   ! Sentry is not sending callsign.code
-      Fix: Import from @callsign/runtime/observability and use sentryIntegration() in Sentry.init({ integrations }). ...
+      Fix: Import from @callsign-dev/runtime/observability and use sentryIntegration() in Sentry.init({ integrations }). ...
 
 6 checks passed · 2 warnings
 ```
@@ -591,20 +591,20 @@ Callsign doctor (1.0.1)
 |---|---|---|
 | `config` | `callsign.config.json` exists and is valid | `warn` when it is missing (defaults are used), `fail` when it is invalid (then `check`, `ambiguous`, `exposure`, `monitoring` and `framework` are skipped) |
 | `workspace` | In a pnpm, npm, Yarn or Bun workspace: no other Callsign project uses the same namespace | `fail` on a shared namespace; `skip` outside a workspace. Details list every project and its namespace ([Monorepos](monorepos.md)) |
-| `cli` | `@callsign/cli` is in `package.json` (the package's or the workspace root's) and installed | `warn`: CI and teammates may not have the same CLI |
-| `runtime` | `@callsign/runtime` is a regular dependency, installed, at the CLI's version | `fail` when source calls `identify()` but the runtime is missing; otherwise `warn` (missing, a dev dependency, or a different version) |
+| `cli` | `@callsign-dev/cli` is in `package.json` (the package's or the workspace root's) and installed | `warn`: CI and teammates may not have the same CLI |
+| `runtime` | `@callsign-dev/runtime` is a regular dependency, installed, at the CLI's version | `fail` when source calls `identify()` but the runtime is missing; otherwise `warn` (missing, a dev dependency, or a different version) |
 | `check` | `callsign check` passes, at the configured enforcement level | `fail`, with the issue counts by type |
 | `ambiguous` | There are no ambiguous locations, or `strict`/`baseline` enforcement covers them | `warn` under default enforcement |
 | `exposure` | Every failure annotation (`// callsign:failure`) has consistent code references with no parse errors, warnings, violations or diagnostics (source check only; visibility is unverified) | `warn` on parse errors, stale references, warnings or diagnostics; `skip` when there are no failure annotations (or when config is invalid) |
 | `ci` | A CI file runs `callsign check` for this project, directly or through a `package.json` script (in a monorepo: from the project, or from a workspace root that lists it; a `--cwd`, `working-directory` or `--filter` for another package does not count) | `warn` |
 | `agents` | `AGENTS.md` or `CLAUDE.md` has the [`## Error codes (Callsign)`](agents.md#add-callsign-to-your-agent-instructions) section | `warn` |
-| `monitoring` | Each Sentry, OpenTelemetry, Pino or PostHog dependency has its [`@callsign/runtime/observability`](runtime.md) helper in the scanned source | `warn` per tool without it; `skip` when the project uses none of them |
-| `framework` | Each Next.js, Express, Hono or Fastify dependency has its [adapter](runtime.md#express-hono-and-fastify) (`@callsign/runtime/next`, `/express`, `/hono`, `/fastify`) imported in the scanned source | `warn` per framework without it; `skip` when the project uses none of them |
+| `monitoring` | Each Sentry, OpenTelemetry, Pino or PostHog dependency has its [`@callsign-dev/runtime/observability`](runtime.md) helper in the scanned source | `warn` per tool without it; `skip` when the project uses none of them |
+| `framework` | Each Next.js, Express, Hono or Fastify dependency has its [adapter](runtime.md#express-hono-and-fastify) (`@callsign-dev/runtime/next`, `/express`, `/hono`, `/fastify`) imported in the scanned source | `warn` per framework without it; `skip` when the project uses none of them |
 
 `ci` and `agents` look in the project root and its parent folders up to the git repository root,
 so a package inside a monorepo finds the repository's CI and `AGENTS.md`. `monitoring` looks for
 the helper (`sentryIntegration`, `recordSpanError`, `pinoLogFormatter`, `errorAttributes`) in files
-that import `@callsign/runtime/observability`, among the files Callsign scans.
+that import `@callsign-dev/runtime/observability`, among the files Callsign scans.
 
 Exit code 0 when no check failed (warnings are allowed), 1 when one did, 2 when Callsign could
 not run.
@@ -1036,6 +1036,7 @@ callsign --cwd apps/web mcp
 | `callsign_context` | `context <codes...> --json` | `codes` (1-10), optional `release`, `lines` |
 | `callsign_check` | `check --json` | optional `paths`, `changed`, `base`, `maxIssues` |
 | `callsign_diff` | `diff <from> [to] --json` | `from`, optional `to` |
+| `callsign_list` | `list --json` | optional `status`, `file`, `search`, `symbol`, `kind`, `limit` |
 
 - **Same output as the CLI:** each tool runs the matching command in-process and returns its JSON
   unchanged (as text and as `structuredContent`), so the [JSON contract](agents.md#the-json-contract)
@@ -1047,7 +1048,7 @@ callsign --cwd apps/web mcp
   revision ranges, absolute or `..` paths and manifests outside the project root are rejected, and
   the project boundary checks of the CLI still apply.
 - **No cost elsewhere:** the server code loads only for `callsign mcp`; other commands start as fast
-  as before. It adds no dependency and does not touch `@callsign/runtime`.
+  as before. It adds no dependency and does not touch `@callsign-dev/runtime`.
 - Run the server with the project's own CLI (see [Running the CLI](agents.md#running-the-cli)). It
   speaks protocol versions 2025-06-18, 2025-03-26 and 2024-11-05, and logs only to stderr.
 

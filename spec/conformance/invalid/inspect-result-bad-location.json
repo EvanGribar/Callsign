@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "command": "inspect",
+  "ok": true,
+  "code": "APP-8F29C2A1",
+  "status": "active",
+  "kind": null,
+  "message": null,
+  "messagePattern": null,
+  "source": {
+    "file": "src/payments.ts",
+    "line": 0,
+    "column": 9,
+    "symbol": null
+  },
+  "sourceVerified": true
+}

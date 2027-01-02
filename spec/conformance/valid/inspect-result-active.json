@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "cliVersion": "1.0.2",
+  "command": "inspect",
+  "ok": true,
+  "code": "APP-8F29C2A1",
+  "status": "active",
+  "kind": "Error",
+  "message": "Payment provider unavailable",
+  "messagePattern": null,
+  "source": {
+    "file": "src/payments.ts",
+    "line": 42,
+    "column": 9,
+    "symbol": "processPayment"
+  },
+  "sourceVerified": true
+}

@@ -11,7 +11,7 @@ import { forEachChild, staticString, unwrapTs, type Node } from "./ast.js";
 import { atomicWrite } from "./atomic-write.js";
 import { isInsideRoot, isSymlink } from "./boundary.js";
 import { isDirectory, readTextFile } from "./ci-coverage.js";
-import { CONFIG_FILE, RUNTIME_MODULE, type LoadedConfig } from "./config.js";
+import { CLI_PACKAGE, CONFIG_FILE, LEGACY_CLI_PACKAGE, LEGACY_RUNTIME_MODULE, RUNTIME_MODULE, type LoadedConfig } from "./config.js";
 import { AGENTS_HEADING } from "./repo-checks.js";
 import { collectMarks } from "./failure-marks.js";
 import { languageById, languageOf, type LanguageSpec } from "./languages/catalog.js";
@@ -115,13 +115,17 @@ const DETECTORS: Record<string, NativeDetector> = { python, go, java, kotlin, cs
 const GO_MODULE = "github.com/EvanGribar/Callsign/runtimes/go/callsign";
 const JVM_PACKAGE = "io.github.evangribar.callsign";
 const DOTNET_NAMESPACE = "CallsignRuntime";
-const CLI_PACKAGE = "@callsign/cli";
-
 const IGNORE_COMMENT = /^\s*\*?\s*callsign-ignore\b/;
 const TRACK_COMMENT = /^\s*\*?\s*callsign-track\b/;
 
 function isAnyCallsignRuntimeModule(source: unknown): source is string {
-  return typeof source === "string" && (source === RUNTIME_MODULE || source.startsWith(`${RUNTIME_MODULE}/`));
+  return (
+    typeof source === "string" &&
+    (source === RUNTIME_MODULE ||
+      source.startsWith(`${RUNTIME_MODULE}/`) ||
+      source === LEGACY_RUNTIME_MODULE ||
+      source.startsWith(`${LEGACY_RUNTIME_MODULE}/`))
+  );
 }
 
 function escapeRegExp(s: string): string {
@@ -1349,7 +1353,9 @@ function detectUninstallCommands(
   const pkg = readPackageJson(root);
   const jsPkgs: string[] = [];
   if (hasPkgDep(pkg, RUNTIME_MODULE)) jsPkgs.push(RUNTIME_MODULE);
+  if (hasPkgDep(pkg, LEGACY_RUNTIME_MODULE)) jsPkgs.push(LEGACY_RUNTIME_MODULE);
   if (hasPkgDep(pkg, CLI_PACKAGE)) jsPkgs.push(CLI_PACKAGE);
+  if (hasPkgDep(pkg, LEGACY_CLI_PACKAGE)) jsPkgs.push(LEGACY_CLI_PACKAGE);
   if (jsPkgs.length > 0) {
     const { packageManager } = detectCliRunner(root);
     const cmd = jsUninstallCommand(packageManager, jsPkgs, options.isWorkspaceRoot);

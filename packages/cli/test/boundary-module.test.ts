@@ -126,7 +126,7 @@ describe("project boundary: symlinks in source", () => {
     await fx.cli("generate");
     const reg = JSON.parse(fx.read(".callsign/errors.json"));
     const code = Object.keys(reg.errors)[0]!;
-    writeFileSync(join(outside, "a.ts"), `import { identify } from "@callsign/runtime";\nthrow identify(new Error("evil"), "${code}");\n`);
+    writeFileSync(join(outside, "a.ts"), `import { identify } from "@callsign-dev/runtime";\nthrow identify(new Error("evil"), "${code}");\n`);
     reg.errors[code].file = "../" + outside.split(/[\\/]/).pop() + "/a.ts";
     fx.write(".callsign/errors.json", JSON.stringify(reg));
     const r = await fx.cli("inspect", code, "--json");
@@ -158,13 +158,13 @@ describe("module-style detection", () => {
       "src/b.js": `const meta = import.meta.url;\nexport const g = () => { throw new Error("y"); };\n`,
     });
     await fx.cli("generate");
-    expect(fx.read("src/a.js")).toMatch(/^import \{ identify \} from "@callsign\/runtime";/);
-    expect(fx.read("src/b.js")).toMatch(/^import \{ identify \} from "@callsign\/runtime";/);
+    expect(fx.read("src/a.js")).toMatch(/^import \{ identify \} from "@callsign-dev\/runtime";/);
+    expect(fx.read("src/b.js")).toMatch(/^import \{ identify \} from "@callsign-dev\/runtime";/);
   });
 
   it("generate still emits require in real CommonJS files", async () => {
     fx = fixture({ "src/a.js": `const fs = require("fs");\nmodule.exports = () => { throw new Error("x"); };\n` });
     await fx.cli("generate");
-    expect(fx.read("src/a.js")).toMatch(/^const \{ identify \} = require\("@callsign\/runtime"\);/);
+    expect(fx.read("src/a.js")).toMatch(/^const \{ identify \} = require\("@callsign-dev\/runtime"\);/);
   });
 });

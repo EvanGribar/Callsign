@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "cliVersion": "1.0.2",
+  "command": "inspect",
+  "ok": false,
+  "error": {
+    "type": "not-found",
+    "message": "WEB-8F29C2A1 is not in the registry of apps/web",
+    "details": []
+  },
+  "workspace": "apps/web"
+}

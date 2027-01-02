@@ -26,7 +26,7 @@ const SPEC = fileURLToPath(new URL("../../../spec/", import.meta.url));
 const readJson = (path: string): any => JSON.parse(readFileSync(path, "utf8"));
 
 const ajv = new Ajv2020({ allErrors: true, strict: true });
-const SCHEMAS = ["config", "registry", "manifest", "baseline", "check-result", "diff-result", "problem-details", "exposure-result"] as const;
+const SCHEMAS = ["config", "registry", "manifest", "baseline", "check-result", "diff-result", "problem-details", "exposure-result", "inspect-result"] as const;
 type Name = (typeof SCHEMAS)[number];
 const validators = Object.fromEntries(SCHEMAS.map((n) => [n, ajv.compile(readJson(join(SPEC, `schemas/${n}.schema.json`)))])) as Record<Name, ReturnType<typeof ajv.compile>>;
 
@@ -89,6 +89,45 @@ describe("real output matches the schemas", () => {
     expectValid("diff-result", diff.json);
     expect(diff.json.cliVersion).toBe(VERSION);
     expect(diff.json.summary.added).toBe(1);
+  });
+
+  it("inspect: active, retired, release and not-found", async () => {
+    fx = fixture({ "src/a.ts": `export function a() {\n  throw new Error("boom");\n}\n` }, { namespace: "APP", include: ["src/**/*.ts"] });
+    await fx.cli("generate");
+    const code = /APP-[0-9A-F]{8}/.exec(fx.read("src/a.ts"))![0];
+
+    const active = await fx.cli("inspect", code, "--json");
+    expect(active.code).toBe(0);
+    expectValid("inspect-result", active.json);
+    expect(active.json.cliVersion).toBe(VERSION);
+    expect(active.json).toMatchObject({ status: "active", sourceVerified: true });
+
+    const manifest = await fx.cli("manifest", "--release", "1.0.0", "--out", "m.json");
+    expect(manifest.code).toBe(0);
+    const released = await fx.cli("inspect", code, "--release", "m.json", "--json");
+    expect(released.code).toBe(0);
+    expectValid("inspect-result", released.json);
+    expect(released.json.manifest.release).toBe("1.0.0");
+    expect(released.json.current.status).toBe("active");
+
+    const notInManifest = await fx.cli("inspect", "APP-DEADBEEF", "--release", "m.json", "--json");
+    expect(notInManifest.code).toBe(1);
+    expectValid("inspect-result", notInManifest.json);
+    expect(notInManifest.json.error.type).toBe("not-in-manifest");
+
+    const notFound = await fx.cli("inspect", "APP-DEADBEEF", "--json");
+    expect(notFound.code).toBe(1);
+    expectValid("inspect-result", notFound.json);
+    expect(notFound.json.error.type).toBe("not-found");
+
+    const registryPath = join(fx.root, ".callsign/errors.json");
+    const registry = readJson(registryPath);
+    registry.errors[code].status = "retired";
+    fx.write(".callsign/errors.json", JSON.stringify(registry));
+    const retired = await fx.cli("inspect", code, "--json");
+    expect(retired.code).toBe(0);
+    expectValid("inspect-result", retired.json);
+    expect(retired.json).toMatchObject({ status: "retired", sourceVerified: false });
   });
 
   it("exposure", async () => {
@@ -190,6 +229,20 @@ describe("workspace output matches the schemas", () => {
     expect(r.json.workspaces.some((w: any) => "summary" in w)).toBe(true);
     expect(r.json.workspaces.some((w: any) => w.skipped?.type === "diff-source-not-found")).toBe(true);
     expectValid("diff-result", r.json);
+  });
+
+  it("inspect --json at a workspace root, found and not found", async () => {
+    fx = monorepo("API");
+    await fx.cli("generate");
+    const code = /WEB-[0-9A-F]{8}/.exec(fx.read("apps/web/src/a.ts"))![0];
+    const found = await fx.cli("inspect", code, "--json");
+    expect(found.code).toBe(0);
+    expectValid("inspect-result", found.json);
+    expect(found.json.workspace).toBe("apps/web");
+    const missing = await fx.cli("inspect", "WEB-DEADBEEF", "--json");
+    expect(missing.code).toBe(1);
+    expectValid("inspect-result", missing.json);
+    expect(missing.json).toMatchObject({ workspace: "apps/web", error: { type: "not-found" } });
   });
 
   it("exposure --json at a workspace root", async () => {

@@ -1,6 +1,6 @@
 # Runtime and frameworks
 
-**In short:** `@callsign/runtime` is the small library that ships with your app. It lets the app
+**In short:** `@callsign-dev/runtime` is the small library that ships with your app. It lets the app
 read an error's code when the error happens, so you can show it on an error page, return it from an
 API or write it to your logs. It never exposes internal details such as messages or stack traces
 to users, and it never makes up a code for an error Callsign does not know.
@@ -10,12 +10,12 @@ module and CommonJS builds. It has eight entry points:
 
 | Import from | For |
 |---|---|
-| `@callsign/runtime` | Attaching and reading codes, and making incident ids |
-| `@callsign/runtime/http` | Safe error responses for any HTTP framework ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details) |
-| `@callsign/runtime/next` | Next.js App Router helpers |
-| `@callsign/runtime/next/client` | `readErrorReport`: read the code and incident id on a Next.js error page, with none of the server helpers |
-| `@callsign/runtime/express`, `/hono`, `/fastify` | One-line error handlers for Express, Hono and Fastify |
-| `@callsign/runtime/observability` | Putting codes into Sentry, OpenTelemetry, Pino and PostHog |
+| `@callsign-dev/runtime` | Attaching and reading codes, and making incident ids |
+| `@callsign-dev/runtime/http` | Safe error responses for any HTTP framework ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details) |
+| `@callsign-dev/runtime/next` | Next.js App Router helpers |
+| `@callsign-dev/runtime/next/client` | `readErrorReport`: read the code and incident id on a Next.js error page, with none of the server helpers |
+| `@callsign-dev/runtime/express`, `/hono`, `/fastify` | One-line error handlers for Express, Hono and Fastify |
+| `@callsign-dev/runtime/observability` | Putting codes into Sentry, OpenTelemetry, Pino and PostHog |
 
 ## Core API
 
@@ -29,7 +29,7 @@ import {
   attachIncidentId,
   getIncidentId,
   findIncidentId,
-} from "@callsign/runtime";
+} from "@callsign-dev/runtime";
 ```
 
 | Function | Returns | What it does |
@@ -73,7 +73,7 @@ Guarantees:
 ## Any framework: problem details
 
 ```ts
-import { toProblemDetails, problemResponse } from "@callsign/runtime/http";
+import { toProblemDetails, problemResponse } from "@callsign-dev/runtime/http";
 
 export async function handle(request: Request): Promise<Response> {
   try {
@@ -125,7 +125,7 @@ The [demo app](../examples/nextjs-app) shows all of them working against a produ
 
 ```ts
 // app/api/checkout/route.ts
-import { withCallsign } from "@callsign/runtime/next";
+import { withCallsign } from "@callsign-dev/runtime/next";
 
 export const POST = withCallsign(async (request: Request) => {
   const charge = await processPayment(await request.json());
@@ -165,13 +165,13 @@ the code reaches the error page without wrapping anything:
 
 ```ts
 // anywhere on the server (Server Component, Server Action, lib code), written by `callsign generate`
-import { identify } from "@callsign/runtime/next";
+import { identify } from "@callsign-dev/runtime/next";
 
 throw identify(new Error("Payment failed"), "APP-8F29C2A1");
 ```
 
-`generate` imports `identify` from `@callsign/runtime/next` in projects that depend on `next`, and
-from `@callsign/runtime` elsewhere. Both are the same to Callsign: an existing project can change the
+`generate` imports `identify` from `@callsign-dev/runtime/next` in projects that depend on `next`, and
+from `@callsign-dev/runtime` elsewhere. Both are the same to Callsign: an existing project can change the
 import by hand and no code changes. The Next.js `identify` also gives the error a `digest` of the form
 `APP-8F29C2A1:01M98Y2GQ2WPANGBWVRS`: the **stable code**, then a **reference** that is new for every
 error. It is a plain property, like the digest Next.js sets itself, so it appears in Next.js's own
@@ -186,7 +186,7 @@ What the page receives, measured on production builds of Next.js 14, 15 and 16
 | Next.js's default error page (no `error.tsx`) | Yes: it prints the digest, so the code appears with no UI work |
 | A browser (client) component | Yes: the code is on the error object |
 | Server error with no code | No code is made up: only Next.js's own hash |
-| Server error thrown with the core `identify` (`@callsign/runtime`) | **No**: Next.js reduces it to a hash. Use the Next.js entry |
+| Server error thrown with the core `identify` (`@callsign-dev/runtime`) | **No**: Next.js reduces it to a hash. Use the Next.js entry |
 | `notFound()`, `redirect()` | Untouched |
 
 Next.js does not document a custom digest as a contract. If a future version stops respecting it,
@@ -197,7 +197,7 @@ the code degrades to Next.js's hash and nothing unsafe is shown; the CI job abov
 ```tsx
 // app/error.tsx
 "use client";
-import { readErrorReport } from "@callsign/runtime/next/client";
+import { readErrorReport } from "@callsign-dev/runtime/next/client";
 
 export default function ErrorPage({ error }: { error: Error & { digest?: string } }) {
   const { code, incidentId } = readErrorReport(error); // each is null when there is none
@@ -207,7 +207,7 @@ export default function ErrorPage({ error }: { error: Error & { digest?: string 
 
 `readErrorReport` never throws and never makes up a code. It returns `{ code, incidentId, reference, digest }`
 (`reference` is a deprecated alias of `incidentId` with the same value) and puts Next.js's own hash in
-`digest` when the error has no code. It is in a separate entry, `@callsign/runtime/next/client`, that
+`digest` when the error has no code. It is in a separate entry, `@callsign-dev/runtime/next/client`, that
 imports none of the server helpers, so it adds about 0.5 kB gzipped to a client bundle. The
 occurrence `incidentId` differs every time the failure happens; the code does not. The `digest` it
 returns is an arbitrary string: it may be Next.js's hash or a value another library set, so treat it
@@ -235,7 +235,7 @@ Cost, measured: a throw with the core `identify` adds about 0.16 µs over a plai
 
 ```ts
 // instrumentation.ts
-import { createOnRequestError } from "@callsign/runtime/next";
+import { createOnRequestError } from "@callsign-dev/runtime/next";
 
 export const onRequestError = createOnRequestError();
 ```
@@ -259,15 +259,15 @@ trace, no file paths. Whoever gets the report runs `callsign inspect <code>` to 
 
 ```ts
 // Express (4 and 5): after your routes
-import { callsignErrorHandler } from "@callsign/runtime/express";
+import { callsignErrorHandler } from "@callsign-dev/runtime/express";
 app.use(callsignErrorHandler());
 
 // Hono (any runtime)
-import { callsignErrorHandler } from "@callsign/runtime/hono";
+import { callsignErrorHandler } from "@callsign-dev/runtime/hono";
 app.onError(callsignErrorHandler());
 
 // Fastify
-import { callsignErrorHandler } from "@callsign/runtime/fastify";
+import { callsignErrorHandler } from "@callsign-dev/runtime/fastify";
 fastify.setErrorHandler(callsignErrorHandler());
 ```
 
@@ -342,7 +342,7 @@ import {
   errorAttributes,
   CODE_ATTRIBUTE,
   INCIDENT_ID_ATTRIBUTE,
-} from "@callsign/runtime/observability";
+} from "@callsign-dev/runtime/observability";
 ```
 
 None of these import a vendor SDK, so Callsign adds no dependencies and works with whichever SDK
@@ -361,7 +361,7 @@ code or incident id when none exists, and never throws or drops an event.
 
 ```ts
 import * as Sentry from "@sentry/node"; // or @sentry/nextjs, @sentry/react, ...
-import { sentryIntegration } from "@callsign/runtime/observability";
+import { sentryIntegration } from "@callsign-dev/runtime/observability";
 
 Sentry.init({ dsn: process.env.SENTRY_DSN, integrations: [sentryIntegration()] });
 ```
@@ -386,7 +386,7 @@ automatically gets `callsign.code` and `callsign.incident_id` attributes — no 
 ```ts
 import { NodeSDK } from "@opentelemetry/sdk-node";
 import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
-import { callsignSpanProcessor } from "@callsign/runtime/observability";
+import { callsignSpanProcessor } from "@callsign-dev/runtime/observability";
 
 const sdk = new NodeSDK({
   spanProcessors: [callsignSpanProcessor(), new BatchSpanProcessor(exporter)],
@@ -400,7 +400,7 @@ sets the span status to error:
 
 ```ts
 import { trace } from "@opentelemetry/api";
-import { recordSpanError } from "@callsign/runtime/observability";
+import { recordSpanError } from "@callsign-dev/runtime/observability";
 
 await trace.getTracer("checkout").startActiveSpan("charge", async (span) => {
   try {
@@ -421,7 +421,7 @@ you set attributes, such as `span.setAttributes(errorAttributes(err))` or an Ope
 
 ```ts
 import pino from "pino";
-import { pinoLogFormatter } from "@callsign/runtime/observability";
+import { pinoLogFormatter } from "@callsign-dev/runtime/observability";
 
 const logger = pino({ formatters: { log: pinoLogFormatter() } });
 logger.error(err, "checkout failed");
@@ -439,7 +439,7 @@ properties. Object spread and JSON.stringify omit the non-enumerable code symbol
 Pass ordinary metadata to Winston or emit one structured line to a stream.
 
 ```ts
-import { errorAttributes } from "@callsign/runtime/observability";
+import { errorAttributes } from "@callsign-dev/runtime/observability";
 
 const fields = { operation: "checkout", ...errorAttributes(err) };
 logger.error("checkout failed", fields); // Winston with a JSON formatter
@@ -470,7 +470,7 @@ the comment:
 
 ```ts
 import * as Sentry from "@sentry/node";
-import { captureFailure } from "@callsign/runtime/observability";
+import { captureFailure } from "@callsign-dev/runtime/observability";
 
 try {
   await stripe.invoices.list();
@@ -509,7 +509,7 @@ add 0.3 to 2.3 KB gzipped (0.3 KB for core `identify`/`getErrorCode`, 1.9 to 2.0
 error handlers, 2.3 KB for `/next` `withCallsign`). The larger numbers below are what a handled
 error costs inside an error handler, and errors are the rare path.
 
-Measured with [`benchmark/runtime`](../benchmark/runtime/README.md) (`@callsign/runtime` 0.6.0,
+Measured with [`benchmark/runtime`](../benchmark/runtime/README.md) (`@callsign-dev/runtime` 0.6.0,
 Node 24.13.0, 16-core win32 x64; absolute numbers differ by machine, re-run `pnpm bench:runtime`
 to see yours):
 

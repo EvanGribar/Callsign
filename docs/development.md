@@ -7,8 +7,8 @@ and pnpm.
 
 | Path | What it is |
 |---|---|
-| [`packages/cli`](../packages/cli) | `@callsign/cli`: scanner (Babel parser plus lexical scope analysis), registry and the `callsign` command |
-| [`packages/runtime`](../packages/runtime) | `@callsign/runtime`: the dependency-free runtime, with `./http`, `./next`, `./next/client`, `./observability`, `./express`, `./hono` and `./fastify` entry points |
+| [`packages/cli`](../packages/cli) | `@callsign-dev/cli`: scanner (Babel parser plus lexical scope analysis), registry and the `callsign` command |
+| [`packages/runtime`](../packages/runtime) | `@callsign-dev/runtime`: the dependency-free runtime, with `./http`, `./next`, `./next/client`, `./observability`, `./express`, `./hono` and `./fastify` entry points |
 | [`runtimes`](../runtimes) | Native runtime libraries for Python, Go, Java/Kotlin, .NET, PHP and Ruby |
 | [`examples/nextjs-app`](../examples/nextjs-app) | Next.js demo app and its end-to-end test |
 | [`examples/lifecycle`](../examples/lifecycle) | Reference app and test for the whole lifecycle: setup, CI check, manifest, deploy, production error, fix |
@@ -42,7 +42,7 @@ node scripts/check-workflows.mjs  # check GitHub Actions SHA pinning, permission
 pnpm bench:maintenance:check      # deterministic maintenance benchmark regression check
 pnpm bench:runtime:check          # runtime size budgets and zero-dependency check
 pnpm bench:maintenance --write  # re-run the maintenance benchmark and update its results
-pnpm bench:runtime             # time and size cost of @callsign/runtime (timings are machine-specific)
+pnpm bench:runtime             # time and size cost of @callsign-dev/runtime (timings are machine-specific)
 pnpm bench:cli-scale          # CLI speed and memory on 1k, 10k and 100k error locations (a few minutes)
 pnpm bench:compat --tests       # run Callsign on pinned open-source projects and their test suites
 pnpm build && node scripts/languages-e2e.mjs --require-all  # end-to-end tests across native runtimes
@@ -65,5 +65,6 @@ Inside the demo app, run the CLI with `pnpm callsign <command>`.
 
 ## Releasing
 
-See [RELEASING.md](../RELEASING.md). Releases are GitHub Releases with package tarballs, cut by
-merging release-please's release PR; nothing is published to the npm registry.
+See [RELEASING.md](../RELEASING.md). Releases are cut by merging release-please's release PR and
+promoting `nightly` to `main`, publishing signed GitHub Release artifacts and the exact bundled
+`@callsign-dev/runtime` and `@callsign-dev/cli` tarballs to npm via OIDC Trusted Publishing.
